@@ -11,11 +11,14 @@ final class TodoStore: ObservableObject {
 
     @Published private(set) var items: [Item] = []
     private let key = "todoItems"
+    private let defaults: UserDefaults
 
     var remaining: Int { items.filter { !$0.done }.count }
 
-    init() {
-        if let data = UserDefaults.standard.data(forKey: key),
+    /// `defaults` is replaceable so tests can use a throwaway store instead of the user's to-dos.
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: key),
            let saved = try? JSONDecoder().decode([Item].self, from: data) {
             items = saved
         }
@@ -58,6 +61,6 @@ final class TodoStore: ObservableObject {
 
     private func save() {
         guard !isDemoMode, let data = try? JSONEncoder().encode(items) else { return }
-        UserDefaults.standard.set(data, forKey: key)
+        defaults.set(data, forKey: key)
     }
 }

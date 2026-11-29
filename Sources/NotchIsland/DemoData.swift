@@ -62,8 +62,11 @@ enum DemoData {
         case "device":
             vm.collapse()
             if let d = vm.bluetooth.devices.first { vm.show(.device(d), for: 60) }
-        case "music": vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
-        case "agents-live": vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
+        case "music":
+            // Hide agents so the music live activity shows (agents at work take priority).
+            vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
+            vm.setDemoTabs([.home, .claude, .calendar, .timer, .weather, .todo, .lyrics, .shelf, .bluetooth, .system, .screenTime, .notifications])
+        case "agents-live": vm.demoEnableAllTabs(); vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
         case "agent-done":
             vm.collapse()
             vm.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · Add rate limiting to /login", tint: .green), for: 60, tab: .agents)
@@ -92,8 +95,36 @@ enum DemoData {
         case "snap":
             NotificationCenter.default.post(name: .notchySnapshot, object: path)
         case "claude":
+            vm.assistant.applyDemo(files: demoFiles().filter { $0.pathExtension == "png" })
             vm.dropPreview = false
             vm.tab = .claude
+            vm.expand()
+        case "home":
+            vm.dropPreview = false
+            vm.tab = .home
+            vm.expand()
+        case let s where s.hasPrefix("tab-"):
+            // tab-<name>: open that tab, with the full set of tabs and no brief card.
+            guard let t = NotchTab(rawValue: String(s.dropFirst(4))) else { break }
+            vm.demoEnableAllTabs()
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
+            vm.tab = t
+            vm.expand()
+        case "voice":
+            vm.collapse()
+            vm.voice.applyDemo("What's on my calendar this afternoon?")
+        case "action":
+            vm.voice.cancel()
+            vm.assistant.demoAction()
+            vm.dropPreview = false
+            vm.tab = .claude
+            vm.expand()
+        case "brief":
+            vm.brief.applyDemo()
+            vm.dropPreview = false
+            vm.tab = .home
             vm.expand()
         case "ai-quick":
             vm.assistant.demoQuick()
@@ -111,6 +142,7 @@ enum DemoData {
             vm.tab = .agents
             vm.expand()
         case "approval-live":
+            vm.timer.cancel()
             vm.agents.applyDemoWaiting(question: false)
             vm.dismissTransient()
             vm.collapse()

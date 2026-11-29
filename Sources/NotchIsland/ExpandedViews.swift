@@ -144,6 +144,13 @@ struct HomeTab: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if vm.brief.isVisible { BriefCard(brief: vm.brief) }
+            homeContent
+        }
+    }
+
+    private var homeContent: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 NowPlayingCard(music: vm.music)

@@ -46,6 +46,23 @@ final class T3Remote {
         try dispatch(command, cli: cli, retryAuth: true)
     }
 
+    /// Creates a T3 Code thread that asks before running commands or changing files (`approval-required`), unlike
+    /// `t3 thread start`, which uses T3 Code's full-access default. Returns the new thread id.
+    func createSafeThread(cli: String, projectID: String, title: String, provider: String, model: String) throws -> String {
+        let id = UUID().uuidString.lowercased()
+        try dispatch(Self.createThreadCommand(threadID: id, projectID: projectID, title: title, provider: provider, model: model),
+                     cli: cli, retryAuth: true)
+        return id
+    }
+
+    static func createThreadCommand(threadID: String, projectID: String, title: String, provider: String, model: String,
+                                    commandID: String = UUID().uuidString.lowercased()) -> [String: Any] {
+        ["type": "thread.create", "createdBy": "user", "creationSource": "mcp", "commandId": commandID, "threadId": threadID,
+         "projectId": projectID, "title": title.isEmpty ? "Notchy chat" : String(title.prefix(80)),
+         "modelSelection": ["instanceId": provider, "model": model],
+         "runtimeMode": "approval-required", "interactionMode": "default", "branch": NSNull(), "worktreePath": NSNull()]
+    }
+
     private func dispatch(_ command: [String: Any], cli: String, retryAuth: Bool) throws {
         guard let origin = Self.serverOrigin() else { throw RemoteError.notRunning }
         let session = try ensureSession(cli: cli)
@@ -69,15 +86,28 @@ final class T3Remote {
 
     // MARK: Access token
 
+    /// Longest token lifetime Notchy accepts (tokens are issued for 30 days).
+    static let maxTokenLifetime: TimeInterval = 31 * 24 * 3600
+
     func ensureSession(cli: String) throws -> Session {
-        if let s = session, (s.expiresAt ?? .distantFuture) > Date().addingTimeInterval(3600) { return s }
-        var args = ["auth", "session", "issue", "--ttl", "90d", "--label", "Notchy", "--json"]
+        if let s = session {
+            // Reuse only a token with a known expiry inside our cap; older long-lived ones (e.g. 90-day tokens from
+            // earlier versions) are revoked and replaced.
+            if Self.isReusable(s) { return s }
+            disconnect(cli: cli)
+        }
+        var args = ["auth", "session", "issue", "--ttl", "30d", "--label", "Notchy", "--json"]
         for s in Self.scopes { args += ["--scope", s] }
         guard let out = AgentsService.run(cli, args), let s = Self.parseIssued(out) else { throw RemoteError.noToken }
         if let data = try? Self.encoder.encode(s), let json = String(data: data, encoding: .utf8) {
             Keychain.write(json, for: Self.keychainAccount)
         }
         return s
+    }
+
+    static func isReusable(_ s: Session, now: Date = Date()) -> Bool {
+        guard let expires = s.expiresAt else { return false }
+        return expires > now.addingTimeInterval(3600) && expires <= now.addingTimeInterval(maxTokenLifetime)
     }
 
     /// Revokes Notchy's access token in T3 Code and forgets it.
@@ -125,8 +155,15 @@ final class T3Remote {
 
     static func originFromRuntime(_ data: Data) -> URL? {
         guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let origin = obj["origin"] as? String, let url = URL(string: origin), url.scheme?.hasPrefix("http") == true else { return nil }
+              let origin = obj["origin"] as? String, let url = URL(string: origin), url.scheme?.hasPrefix("http") == true,
+              isLoopback(url) else { return nil }
         return url
+    }
+
+    /// Notchy's token only ever goes to T3 Code on this Mac, whatever the runtime file says.
+    static func isLoopback(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
     }
 
     static func socketURL(origin: URL, ticket: String) -> URL? {

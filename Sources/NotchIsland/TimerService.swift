@@ -54,8 +54,12 @@ final class TimerService: ObservableObject {
         total > 0 ? remaining(at: date) / total : 0
     }
 
+    /// Changes whenever a new timer or Pomodoro starts (not on pause/resume), so Undo can tell it's the same one.
+    private(set) var sessionID = UUID()
+
     func start(seconds: TimeInterval) {
         phase = nil
+        sessionID = UUID()
         run(seconds: seconds)
     }
 
@@ -93,6 +97,7 @@ final class TimerService: ObservableObject {
 
     func startPomodoro() {
         completedFocus = 0
+        sessionID = UUID()
         begin(.focus)
     }
 

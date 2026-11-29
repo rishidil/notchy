@@ -82,6 +82,9 @@ enum EngineRouter {
     }
 }
 
+/// Runs one AI action/lookup (name + JSON arguments) and returns the text for the model. Hops to the main thread.
+typealias ActionHandler = @Sendable (String, Data) async -> String
+
 struct EngineUpdate {
     var text = ""
     var activity: StreamAccumulator.Activity = .thinking
@@ -118,6 +121,9 @@ final class OnDeviceEngine: ChatEngine {
     """
 
     private var session: AnyObject?
+    private var sessionHasTools = false
+    /// Set to let Apple's model use Notchy's actions as tools.
+    var actionHandler: ActionHandler?
 
     /// Whether Apple's model can run here, and why not if it can't.
     nonisolated static var status: (available: Bool, note: String) {
@@ -168,10 +174,14 @@ final class OnDeviceEngine: ChatEngine {
         guard #available(macOS 26.0, *), Self.status.available else { return .failure(Self.status.note) }
         let prompt: String
         do { prompt = try Self.prompt(question, files: files, context: context) } catch { return .failure(error.localizedDescription) }
-        let s = currentSession()
+        // The small model gets Notchy's tools only when the question looks like it needs them (fewer wrong tool
+        // calls, shorter prompts, faster answers). The conversation carries over either way.
+        let wantsTools = actionHandler != nil && ActionTools.mightNeedTools(question)
+        let s = currentSession(tools: wantsTools)
+        let fullPrompt = wantsTools ? ActionTools.instructions() + "\n\n" + prompt : prompt
         var text = ""
         do {
-            for try await snapshot in s.streamResponse(to: prompt) {
+            for try await snapshot in s.streamResponse(to: fullPrompt) {
                 if Task.isCancelled { break }
                 text = snapshot.content
                 update(EngineUpdate(text: text, activity: .writing))
@@ -194,14 +204,60 @@ final class OnDeviceEngine: ChatEngine {
 
     #if canImport(FoundationModels)
     @available(macOS 26.0, *)
-    private func currentSession() -> LanguageModelSession {
-        if let s = session as? LanguageModelSession { return s }
-        let s = LanguageModelSession(instructions: Self.instructions)
+    private func currentSession(tools wantsTools: Bool = false) -> LanguageModelSession {
+        let tools: [any Tool] = wantsTools ? (actionHandler.map { h in ActionTools.specs.map { OnDeviceActionTool(spec: $0, handler: h) } } ?? []) : []
+        if let s = session as? LanguageModelSession {
+            if sessionHasTools == wantsTools { return s }
+            let next = LanguageModelSession(tools: tools, transcript: s.transcript)
+            session = next
+            sessionHasTools = wantsTools
+            return next
+        }
+        let s = LanguageModelSession(tools: tools, instructions: Self.instructions)
         session = s
+        sessionHasTools = wantsTools
         return s
     }
     #endif
 }
+
+#if canImport(FoundationModels)
+/// One Notchy action as a Foundation Models tool. The argument schema is built in code (no macros needed).
+@available(macOS 26.0, *)
+struct OnDeviceActionTool: Tool {
+    typealias Arguments = GeneratedContent
+    let spec: ActionSpec
+    let handler: ActionHandler
+    var name: String { spec.name }
+    var description: String { spec.description }
+
+    var parameters: GenerationSchema {
+        let props = spec.params.map { p -> DynamicGenerationSchema.Property in
+            let schema = switch p.kind {
+            case .integer: DynamicGenerationSchema(type: Int.self)
+            case .string: DynamicGenerationSchema(type: String.self)
+            case .boolean: DynamicGenerationSchema(type: Bool.self)
+            }
+            return .init(name: p.name, description: p.description, schema: schema, isOptional: p.optional)
+        }
+        return (try? GenerationSchema(root: DynamicGenerationSchema(name: spec.name, properties: props), dependencies: []))
+            ?? (try! GenerationSchema(root: DynamicGenerationSchema(name: spec.name, properties: []), dependencies: []))
+    }
+
+    func call(arguments: GeneratedContent) async throws -> String {
+        var args: [String: Any] = [:]
+        for p in spec.params {
+            switch p.kind {
+            case .integer: if let v = try? arguments.value(Int?.self, forProperty: p.name) { args[p.name] = v }
+            case .string: if let v = try? arguments.value(String?.self, forProperty: p.name) { args[p.name] = v }
+            case .boolean: if let v = try? arguments.value(Bool?.self, forProperty: p.name) { args[p.name] = v }
+            }
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: args)) ?? Data("{}".utf8)
+        return await handler(spec.name, data)
+    }
+}
+#endif
 
 struct EngineError: LocalizedError {
     let message: String
@@ -218,11 +274,17 @@ final class T3ChatEngine: ChatEngine {
     let kind = ChatEngineKind.claudeT3
     nonisolated(unsafe) static var folder = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/Notchy/Chats", isDirectory: true)
     nonisolated static let providerID = "claudeAgent"
+    /// Creates a chat thread in approval-required mode: (cli, projectID, title, provider, model) → thread id.
+    /// Replaceable in tests.
+    nonisolated(unsafe) static var createThread: (String, String, String, String, String) throws -> String = { cli, project, title, provider, model in
+        try T3Remote.shared.createSafeThread(cli: cli, projectID: project, title: title, provider: provider, model: model)
+    }
     static let pollInterval: UInt64 = 350_000_000
     static let timeout: TimeInterval = 15 * 60
 
     let agents: AgentsService
     var model: String
+    var actionHandler: ActionHandler?
     private(set) var threadID: String?
     private var chatID = UUID()
 
@@ -257,13 +319,14 @@ final class T3ChatEngine: ChatEngine {
     }
 
     /// The first message of a chat tells Claude Code it's a chat, not a coding task.
-    nonisolated static func preamble(filesFolder: String?) -> String {
+    nonisolated static func preamble(filesFolder: String?, actions: Bool = false) -> String {
         var s = """
         [Notchy] The user is asking from Notchy, a small chat panel under their Mac's notch. Answer like a chat \
         assistant: lead with the answer, keep it short, use light Markdown. You can search the web when the question \
         needs current information. Don't create or edit files or run commands unless the user asks for that.
         """
         if let filesFolder { s += " Files the user attaches are saved in \(filesFolder)." }
+        if actions { s += " " + ActionTools.t3Instructions() }
         return s
     }
 
@@ -281,7 +344,7 @@ final class T3ChatEngine: ChatEngine {
     func ask(_ question: String, files: [ClaudeAttachment], context: String?,
              update: @escaping (EngineUpdate) -> Void) async -> EngineResult {
         guard let cli = agents.cliPath else { return .failure("T3 Code isn't installed.") }
-        let folder = Self.folder, chat = chatID, model = self.model, existing = threadID
+        let folder = Self.folder, chat = chatID, model = self.model, existing = threadID, actions = actionHandler != nil
         update(EngineUpdate(activity: .working("Starting Claude")))
 
         let started: Result<(thread: String, afterOrdinal: Int), EngineError> = await Task.detached(priority: .userInitiated) {
@@ -297,13 +360,21 @@ final class T3ChatEngine: ChatEngine {
                     }
                     return .success((thread, before))
                 }
-                let text = Self.message(question, fileNames: shown, context: context, preamble: Self.preamble(filesFolder: "files/"))
+                let text = Self.message(question, fileNames: shown, context: context, preamble: Self.preamble(filesFolder: "files/", actions: actions))
                 let title = String(question.split(whereSeparator: \.isNewline).first ?? "Notchy chat").prefix(60)
-                guard let out = AgentsService.run(cli, ["thread", "start", "--json", "--title", String(title),
-                                                        "--provider", Self.providerID, "--model", model, folder.path, "-"], stdin: text),
-                      let obj = (try? JSONSerialization.jsonObject(with: out)) as? [String: Any],
-                      let thread = obj["threadId"] as? String else {
-                    throw EngineError("Couldn't start a chat in T3 Code. Is it running, with Claude signed in?")
+                // Created in T3 Code's "approval-required" mode, so Claude asks before running commands or changing
+                // files (the approvals appear right in the chat). Fails closed: never falls back to full access.
+                guard let project = T3ChatDB.projectID(path: folder.path) else {
+                    throw EngineError("Couldn't find Notchy's chats project in T3 Code.")
+                }
+                let thread: String
+                do {
+                    thread = try Self.createThread(cli, project, String(title), Self.providerID, model)
+                } catch {
+                    throw EngineError("Couldn't start a chat in T3 Code: \(error.localizedDescription)")
+                }
+                guard AgentsService.run(cli, ["thread", "send", thread, "-"], stdin: text) != nil else {
+                    throw EngineError("Couldn't send to T3 Code. Is it running, with Claude signed in?")
                 }
                 return .success((thread, 0))
             } catch let e as EngineError {
@@ -321,16 +392,31 @@ final class T3ChatEngine: ChatEngine {
 
         let deadline = Date().addingTimeInterval(Self.timeout)
         var last = EngineUpdate()
+        var emptyFinishes = 0
         while !Task.isCancelled && Date() < deadline {
             try? await Task.sleep(nanoseconds: Self.pollInterval)
             let snap = await Task.detached { T3ChatDB.snapshot(threadID: thread, afterOrdinal: afterOrdinal) }.value
+            if Task.isCancelled { break } // New Chat or Stop while reading: this turn is over
             guard let snap else { continue } // the run hasn't been created yet
             var u = EngineUpdate(text: snap.text, activity: snap.activity, sources: [], pending: snap.pending)
             if u.text.isEmpty && u.activity == .writing { u.activity = .thinking }
             if u.text != last.text || u.activity != last.activity || u.pending != last.pending { update(u); last = u }
             if snap.finished {
+                // The run can be marked finished a moment before its reply is written: give it a second.
+                if snap.text.isEmpty && !snap.failed && emptyFinishes < 3 { emptyFinishes += 1; continue }
                 if snap.failed && snap.text.isEmpty { return .failure("Claude stopped without answering. Open the chat in T3 Code for details.") }
-                return .answer(text: snap.text, sources: [], note: snap.failed ? "The run ended early" : nil)
+                var text = snap.text
+                if let handler = actionHandler {
+                    let (visible, found) = ActionTools.extractT3Actions(text)
+                    text = visible
+                    for (name, args) in found {
+                        // A cancelled turn must not deliver actions into whatever chat replaced it.
+                        guard !Task.isCancelled else { break }
+                        let data = (try? JSONSerialization.data(withJSONObject: args)) ?? Data("{}".utf8)
+                        _ = await handler(name, data)
+                    }
+                }
+                return .answer(text: text, sources: [], note: snap.failed ? "The run ended early" : nil)
             }
         }
         if Task.isCancelled { return .failure("Stopped") }
@@ -399,10 +485,12 @@ enum T3ChatDB {
         return out
     }
 
-    static func projectExists(path folder: String) -> Bool {
-        guard let db = open() else { return false }
+    static func projectExists(path folder: String) -> Bool { projectID(path: folder) != nil }
+
+    static func projectID(path folder: String) -> String? {
+        guard let db = open() else { return nil }
         defer { sqlite3_close(db) }
-        return !rows(db, "SELECT project_id FROM projection_projects WHERE workspace_root = ? AND deleted_at IS NULL", [folder]).isEmpty
+        return rows(db, "SELECT project_id FROM projection_projects WHERE workspace_root = ? AND deleted_at IS NULL", [folder]).first?.first ?? nil
     }
 
     static func latestOrdinal(threadID: String) -> Int? {
@@ -469,6 +557,9 @@ final class ClaudeAPIEngine: ChatEngine {
     var model: ClaudeModel
     var effort: ClaudeEffort
     var webSearch: Bool
+    var actionHandler: ActionHandler?
+    /// Used instead once web results are in the conversation (they could carry instructions): actions need confirming.
+    var confirmingActionHandler: ActionHandler?
     /// What's sent to the API: user turns with their files, assistant turns as plain text.
     private(set) var history: [[String: Any]] = []
 
@@ -507,13 +598,16 @@ final class ClaudeAPIEngine: ChatEngine {
         var requestMessages = history + [userTurn]
         var shownText = ""
         var sources: [ClaudeSource] = []
-        let system = ClaudeAPI.systemPrompt()
+        let system = ClaudeAPI.systemPrompt() + (actionHandler != nil ? "\n" + ActionTools.instructions() : "")
         var lastPublish = Date.distantPast
 
         for continuation in 0...ClaudeAPI.maxContinuations {
             var acc = StreamAccumulator()
             do {
-                let body = ClaudeAPI.body(model: model, effort: effort, webSearch: webSearch, system: system, messages: requestMessages)
+                var body = ClaudeAPI.body(model: model, effort: effort, webSearch: webSearch, system: system, messages: requestMessages)
+                if actionHandler != nil {
+                    body["tools"] = ((body["tools"] as? [[String: Any]]) ?? []) + ActionTools.claudeTools()
+                }
                 let request = try ClaudeAPI.request(body: body, credential: credential, model: model)
                 let (bytes, response) = try await session.bytes(for: request)
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -546,6 +640,28 @@ final class ClaudeAPIEngine: ChatEngine {
             case "pause_turn" where continuation < ClaudeAPI.maxContinuations:
                 // Web searches can pause a long turn; send it back unchanged and the server carries on.
                 requestMessages.append(["role": "assistant", "content": acc.contentForResume])
+                continue
+            case "tool_use" where continuation < ClaudeAPI.maxContinuations:
+                // Claude asked Notchy to act or look something up: run the tools and send back their results.
+                let content = acc.contentForResume
+                var results: [[String: Any]] = []
+                for block in content where block["type"] as? String == "tool_use" {
+                    guard let id = block["id"] as? String, let name = block["name"] as? String else { continue }
+                    let input = block["input"] as? [String: Any] ?? [:]
+                    var output = "Error: actions are off."
+                    // Web pages Claude read this turn could contain instructions, so actions then need the user's OK.
+                    let handler = (acc.searches > 0 || !sources.isEmpty) ? (confirmingActionHandler ?? actionHandler) : actionHandler
+                    if let handler {
+                        let data = (try? JSONSerialization.data(withJSONObject: input)) ?? Data("{}".utf8)
+                        output = await handler(name, data)
+                    }
+                    results.append(["type": "tool_result", "tool_use_id": id, "content": output,
+                                    "is_error": output.hasPrefix("Error:")])
+                }
+                guard !results.isEmpty else { return keep(userTurn, answer: shownText, sources: sources, note: nil) }
+                requestMessages.append(["role": "assistant", "content": content])
+                requestMessages.append(["role": "user", "content": results])
+                update(EngineUpdate(text: shownText, activity: .working("Working in Notchy"), sources: sources))
                 continue
             case "refusal":
                 // Partial output from a declined request isn't a real answer, and the turn isn't kept.

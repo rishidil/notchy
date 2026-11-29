@@ -151,19 +151,21 @@ final class FakeT3 {
         case "$1 $2" in
           "project add")
             sqlite3 "$DB" "INSERT INTO projection_projects VALUES ('p1','Notchy','${@: -1}',NULL,NULL);" ;;
-          "thread start")
+          "thread send")
+            if [ -z "$(sqlite3 "$DB" "SELECT run_id FROM orchestration_v2_projection_runs WHERE run_id='r1'")" ]; then
             cat > '\(dir.url.path)/first-message.txt'
             sqlite3 "$DB" "INSERT INTO orchestration_v2_projection_runs VALUES ('r1','th1',1,'running');
               INSERT INTO orchestration_v2_projection_turn_items VALUES ('i1','th1','r1',1,'web_search','running','{\\"patterns\\":[\\"capital of japan\\"]}');"
             ( sleep 0.6; msg m1 r1 1 a "Tokyo is"; sleep 0.6; msg m1 r1 0 a "Tokyo is the capital.";
               sqlite3 "$DB" "INSERT INTO orchestration_v2_projection_turn_items VALUES ('i2','th1','r1',2,'assistant_message','completed','{}');
                 UPDATE orchestration_v2_projection_runs SET status='completed' WHERE run_id='r1';" ) >/dev/null 2>&1 &
-            echo '{"threadId":"th1","projectId":"p1","runId":"r1"}' ;;
-          "thread send")
+            echo '{"runId":"r1"}'
+            else
             cat > '\(dir.url.path)/second-message.txt'
             ( sleep 0.4; sqlite3 "$DB" "INSERT INTO orchestration_v2_projection_runs VALUES ('r2','th1',2,'completed');"
               msg m2 r2 0 b "About 14 million people." ) >/dev/null 2>&1 &
-            echo '{"runId":"r2"}' ;;
+            echo '{"runId":"r2"}'
+            fi ;;
         esac
         """
         FileManager.default.createFile(atPath: cli, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
@@ -177,10 +179,15 @@ struct T3ChatEngineTests {
     func startsAChatStreamsTheAnswerAndFollowsUp() async throws {
         let fake = FakeT3()
         let chats = TempDir()
-        let oldPath = T3ChatDB.path, oldFolder = T3ChatEngine.folder
+        let oldPath = T3ChatDB.path, oldFolder = T3ChatEngine.folder, oldCreate = T3ChatEngine.createThread
         T3ChatDB.path = fake.db
         T3ChatEngine.folder = chats.url
-        defer { T3ChatDB.path = oldPath; T3ChatEngine.folder = oldFolder }
+        nonisolated(unsafe) var created: [String] = []
+        T3ChatEngine.createThread = { _, project, title, provider, model in
+            created.append("\(project)|\(title)|\(provider)|\(model)")
+            return "th1"
+        }
+        defer { T3ChatDB.path = oldPath; T3ChatEngine.folder = oldFolder; T3ChatEngine.createThread = oldCreate }
 
         let agents = AgentsService()
         agents.overrideCLI(fake.cli)
@@ -208,7 +215,10 @@ struct T3ChatEngineTests {
 
         let calls = try String(contentsOfFile: fake.log, encoding: .utf8)
         #expect(calls.contains("project add --title Notchy \(chats.url.path)"))
-        #expect(calls.contains("thread start --json --title What's the capital of Japan? --provider claudeAgent --model claude-sonnet-5-5"))
+        // The chat thread is created through T3 Code's API in approval-required mode (never `t3 thread start`).
+        #expect(created == ["p1|What's the capital of Japan?|claudeAgent|claude-sonnet-5-5"])
+        #expect(!calls.contains("thread start"))
+        #expect(calls.contains("thread send th1 -"))
         let first = try String(contentsOfFile: fake.dir.url.path + "/first-message.txt", encoding: .utf8)
         #expect(first.hasPrefix("[Notchy]"))
         #expect(first.contains("Attached: files/"))

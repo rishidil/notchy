@@ -116,6 +116,28 @@ struct LiveOnDeviceTests {
     }
 }
 
+extension LiveOnDeviceTests {
+    /// Apple's model calls Notchy's tools: "set a timer" should actually start one.
+    @Test(.timeLimit(.minutes(2)))
+    func usesNotchyTools() async throws {
+        let d = UserDefaults.standard
+        let old = d.object(forKey: "aiAskBeforeActing")
+        d.set(false, forKey: "aiAskBeforeActing")
+        defer { d.set(old, forKey: "aiAskBeforeActing") }
+        let timer = TimerService()
+        defer { timer.cancel() }
+        let s = AssistantService(agents: AgentsService())
+        s.actions.services = ActionCenter.Services(timer: timer, todos: TodoStore(defaults: throwawayDefaults()), calendar: nil, toggles: nil, weather: nil,
+                                                   brief: { "Good morning." })
+        s.choice = .onDevice
+        s.overrideAvailability([.onDevice])
+        s.send("Set a timer for 3 minutes")
+        await waitUntilIdle(s, timeout: 90)
+        #expect(timer.isActive, "\(s.messages.last?.text ?? "")")
+        #expect(s.messages.last?.actions.first?.state == .done)
+    }
+}
+
 @Suite("Live: Claude via T3 Code", .serialized, .enabled(if: env["NOTCHY_LIVE_T3_CHAT"] == "1"))
 @MainActor
 struct LiveT3ChatTests {
@@ -123,6 +145,8 @@ struct LiveT3ChatTests {
     @Test(.timeLimit(.minutes(5)))
     func chatsThroughT3() async throws {
         let agents = AgentsService()
+        // Don't leave a test token in the keychain (the app would then get a keychain prompt).
+        defer { T3Remote.shared.disconnect(cli: agents.cliPath) }
         let s = AssistantService(agents: agents)
         s.choice = .claudeT3
         s.t3Model = .haiku
