@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7: a new website, docs and a safer way to build Notchy
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+Notchy itself works the same as 1.5 (it includes everything from 1.5). This release is about the website and how
+Notchy is built:
+
+- **New website:** every feature with a real, readable screenshot; tap one to see it full size. Faster to load, and it
+  works well on phones.
+- **Developer docs** on the website explain how the AI, T3 Code and permissions connect.
+- **Every change is checked before it ships:** automatic builds, tests, website speed checks and code review run on
+  every proposed change.
+- **Contributor guide** (`CONTRIBUTING.md`, `CLAUDE.md`): who Notchy is for, design rules, security and performance.
+
 ## 1.5: AI that acts, voice and a daily brief
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
