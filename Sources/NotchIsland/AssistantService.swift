@@ -16,6 +16,8 @@ final class AssistantService: ObservableObject {
         var note: String?
         /// Which engine wrote this answer.
         var engine: ChatEngineKind?
+        /// Things the AI did (or proposes to do) while answering.
+        var actions: [ActionRecord] = []
     }
 
     @Published private(set) var messages: [ChatMessage] = []
@@ -33,6 +35,10 @@ final class AssistantService: ObservableObject {
     @Published private(set) var hasSavedKey = Keychain.read(ClaudeCredentialResolver.keychainAccount) != nil
     @Published private(set) var testResult: (ok: Bool, message: String)?
     @Published var focusRequest = 0
+    /// Text from a notchy://ask link, waiting to be placed in the composer (never sent automatically).
+    @Published var linkDraft: String?
+    /// Longest question a link may fill in.
+    static let maxLinkQuestion = 4_000
 
     @Published var choice: EngineChoice = EngineChoice(rawValue: UserDefaults.standard.string(forKey: "aiEngine") ?? "") ?? .auto {
         didSet { UserDefaults.standard.set(choice.rawValue, forKey: "aiEngine") }
@@ -63,10 +69,52 @@ final class AssistantService: ObservableObject {
     var speaker: String { (activeEngine ?? .claudeT3).speaker }
 
     let agents: AgentsService
-    @MainActor private(set) lazy var onDevice = OnDeviceEngine()
-    @MainActor private(set) lazy var t3Engine = T3ChatEngine(agents: agents, model: t3Model.rawValue)
-    @MainActor private(set) lazy var apiEngine = ClaudeAPIEngine(resolver: resolver, session: session, model: model,
-                                                                 effort: effort, webSearch: webSearch)
+    /// Runs the AI's actions (timers, to-dos, events, toggles). The view model plugs in the services.
+    @MainActor private(set) lazy var actions: ActionCenter = {
+        let c = ActionCenter()
+        c.onRecord = { [weak self] r in self?.record(r) }
+        return c
+    }()
+    @MainActor private(set) lazy var onDevice: OnDeviceEngine = {
+        let e = OnDeviceEngine()
+        e.actionHandler = actionHandler
+        return e
+    }()
+    @MainActor private(set) lazy var t3Engine: T3ChatEngine = {
+        let e = T3ChatEngine(agents: agents, model: t3Model.rawValue)
+        // Actions in a T3 Code reply always need confirming: Claude Code reads web pages and files that could carry
+        // instructions, and its replies are plain text Notchy parses.
+        e.actionHandler = confirmingActionHandler
+        return e
+    }()
+    @MainActor private(set) lazy var apiEngine: ClaudeAPIEngine = {
+        let e = ClaudeAPIEngine(resolver: resolver, session: session, model: model, effort: effort, webSearch: webSearch)
+        e.actionHandler = actionHandler
+        e.confirmingActionHandler = confirmingActionHandler
+        return e
+    }()
+
+    /// Like `actionHandler`, but every action becomes a proposal the user confirms.
+    private var confirmingActionHandler: ActionHandler {
+        { [weak self] name, data in
+            let args = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            return await MainActor.run {
+                guard let self else { return "Error: Notchy isn't ready." }
+                let before = self.actions.forceConfirm
+                self.actions.forceConfirm = true
+                defer { self.actions.forceConfirm = before }
+                return self.actions.handle(name, args)
+            }
+        }
+    }
+
+    /// Tool calls from any engine land here, on the main thread.
+    private var actionHandler: ActionHandler {
+        { [weak self] name, data in
+            let args = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            return await MainActor.run { self?.actions.handle(name, args) ?? "Error: Notchy isn't ready." }
+        }
+    }
     var resolver = ClaudeCredentialResolver() { didSet { MainActor.assumeIsolated { apiEngine.resolver = resolver } } }
     var session: URLSession = .shared { didSet { MainActor.assumeIsolated { apiEngine.session = session } } }
     private var task: Task<Void, Never>?
@@ -181,6 +229,7 @@ final class AssistantService: ObservableObject {
 
     @MainActor func clear() {
         cancel()
+        actions.reset()
         messages = []
         attachments = []
         pending = nil
@@ -200,18 +249,36 @@ final class AssistantService: ObservableObject {
     }
 
     /// Asks a question. `preferClaude` sends it to Claude even in Automatic mode ("Ask Claude instead").
-    func send(_ prompt: String, preferClaude: Bool = false) {
+    /// Puts a question from a notchy://ask link in the composer for the user to review. Links can come from any
+    /// website, so this never sends anything by itself.
+    func prefill(fromLink text: String) {
+        let cleaned = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxLinkQuestion))
+        guard !cleaned.isEmpty else { return }
+        linkDraft = cleaned
+        focusRequest &+= 1
+    }
+
+    /// Asks a question. `preferClaude` sends it to Claude even in Automatic mode ("Ask Claude instead").
+    /// `untrusted` marks text that came from a link: it never goes to Claude via T3 Code (a full-access agent), and
+    /// any action it leads to needs the user's confirmation.
+    func send(_ prompt: String, preferClaude: Bool = false, untrusted: Bool = false) {
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = attachments.filter(\.isUsable)
         guard !isStreaming, !text.isEmpty || !files.isEmpty else { return }
         let question = text.isEmpty ? "What's in \(files.count == 1 ? "this file" : "these files")?" : text
 
-        guard let kind = EngineRouter.pick(choice: choice, available: available, hasFiles: !files.isEmpty,
+        let usable = untrusted ? available.subtracting([.claudeT3]) : available
+        guard let kind = EngineRouter.pick(choice: choice, available: usable, hasFiles: !files.isEmpty,
                                            questionLength: question.count, current: chatEngine, preferClaude: preferClaude) else {
             messages.append(ChatMessage(role: .user, text: question, attachmentNames: files.map(\.name)))
-            messages.append(ChatMessage(role: .assistant, text: noEngineMessage(hasFiles: !files.isEmpty), isError: true))
+            let why = untrusted && available.contains(.claudeT3)
+                ? "Text from a link can't be sent to Claude via T3 Code. Retype it yourself, or use the on-device model or Claude API."
+                : noEngineMessage(hasFiles: !files.isEmpty)
+            messages.append(ChatMessage(role: .assistant, text: why, isError: true))
             return
         }
+        // Text from a link, or files the user dropped (which could contain instructions): actions need confirming.
+        MainActor.assumeIsolated { actions.forceConfirm = untrusted || !files.isEmpty }
         // An engine joining mid-chat hasn't seen the earlier turns: give it the transcript.
         let context = (chatEngine != nil && chatEngine != kind) ? EngineRouter.transcript(messages) : nil
         chatEngine = kind
@@ -250,6 +317,17 @@ final class AssistantService: ObservableObject {
         return "No AI is set up yet. Open Settings → Connections → AI."
     }
 
+    /// Adds or updates an action card on the answer being written (or the last answer).
+    private func record(_ r: ActionRecord) {
+        guard let i = messages.lastIndex(where: { $0.role == .assistant }) else { return }
+        if let j = messages[i].actions.firstIndex(where: { $0.id == r.id }) { messages[i].actions[j] = r }
+        else { messages[i].actions.append(r) }
+    }
+
+    @MainActor func confirmAction(_ r: ActionRecord) { actions.confirm(r) }
+    @MainActor func cancelAction(_ r: ActionRecord) { actions.cancel(r) }
+    @MainActor func undoAction(_ r: ActionRecord) { actions.undo(r) }
+
     private func apply(_ u: EngineUpdate) {
         if u.activity != activity { activity = u.activity }
         if u.pending != pending { pending = u.pending }
@@ -259,6 +337,7 @@ final class AssistantService: ObservableObject {
     }
 
     private func finish(text: String, sources: [ClaudeSource], note: String?) {
+        MainActor.assumeIsolated { actions.forceConfirm = false }
         let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let i = messages.indices.last, messages[i].role == .assistant {
             messages[i].text = answer.isEmpty ? "(No answer)" : answer
@@ -273,6 +352,7 @@ final class AssistantService: ObservableObject {
 
     /// Shows an error in place of the answer.
     private func finish(error: String) {
+        MainActor.assumeIsolated { actions.forceConfirm = false }
         if let i = messages.indices.last, messages[i].role == .assistant {
             messages[i].text = error
             messages[i].isError = true
@@ -304,6 +384,15 @@ final class AssistantService: ObservableObject {
             """, engine: .claudeT3),
         ]
         attachments = files.prefix(1).map { ClaudeAttachment(url: $0, kind: .image) }
+    }
+
+    func demoAction() {
+        activeEngine = .onDevice
+        attachments = []
+        var answer = ChatMessage(role: .assistant, text: "Your tea timer is running. Confirm below and I’ll add lunch with Sam to your calendar.", engine: .onDevice)
+        answer.actions = [ActionRecord(summary: "Started a 4-minute timer", state: .done, canUndo: true),
+                          ActionRecord(summary: "Add “Lunch with Sam” to your calendar on Tue 12:30 PM", state: .proposed)]
+        messages = [ChatMessage(role: .user, text: "Start a 4 minute tea timer and put lunch with Sam on Tuesday at 12:30"), answer]
     }
 
     func demoQuick() {

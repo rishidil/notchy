@@ -30,6 +30,7 @@ enum LiveActivity: Equatable {
     case toast(symbol: String, text: String, tint: Color)
     case agents(running: Int, waiting: Int)
     case claude
+    case listening
 }
 
 final class NotchViewModel: ObservableObject {
@@ -84,6 +85,8 @@ final class NotchViewModel: ObservableObject {
     let agents = AgentsService()
     private(set) lazy var assistant = AssistantService(agents: agents)
     let updater = UpdateService()
+    let brief = BriefService()
+    let voice = VoiceService()
     /// Something to do when the user clicks the current pop-up (e.g. open the update screen).
     private var actionForTransient: (() -> Void)?
     /// Tab to open when the user clicks the current pop-up (e.g. an agent finished).
@@ -140,6 +143,8 @@ final class NotchViewModel: ObservableObject {
             agents.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             assistant.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             updater.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            brief.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            voice.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ]
         Publishers.MergeMany(services)
             .receive(on: DispatchQueue.main)
@@ -185,6 +190,10 @@ final class NotchViewModel: ObservableObject {
                       for: 8, tab: .agents)
             NSSound(named: "Tink")?.play()
         }
+        voice.onTranscript = { [weak self] text in
+            guard let self, self.isTabEnabled(.claude) else { return }
+            self.assistant.send(text)
+        }
         assistant.onAnswer = { [weak self] firstLine in
             guard let self, !(self.isExpanded && self.tab == .claude) else { return }
             self.show(.toast(symbol: "sparkle", text: "\(self.assistant.activeEngine == .onDevice ? "AI" : "Claude") · \(firstLine.isEmpty ? "Answer ready" : firstLine)", tint: .claude), for: 6, tab: .claude)
@@ -205,11 +214,49 @@ final class NotchViewModel: ObservableObject {
             self?.screenTime.saveNow()
         })
 
+        MainActor.assumeIsolated {
+            assistant.actions.services = ActionCenter.Services(
+                timer: timer, todos: todos, calendar: calendar, toggles: toggles, weather: weather,
+                brief: { [weak self] in self.map { BriefService.text(BriefService.build($0.briefInputs())) } ?? "" })
+        }
         if isDemoMode { DemoData.apply(to: self) } else { applyFeatureState(); announceClaudeIfNew() }
+    }
+
+    /// Once, after updating to the version with AI actions: say the AI can act on your behalf and where to turn it off.
+    private func announceActionsIfNew() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "announcedActions") else { return }
+        d.set(true, forKey: "announcedActions")
+        guard d.stringArray(forKey: "enabledTabs") != nil else { return } // brand-new install: the welcome window covers it
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            // One stop for the new permissions (microphone, speech), so voice never has to ask mid-use.
+            self?.show(.toast(symbol: "wand.and.stars", text: "New: the AI acts for you, and you can talk to it · Click to finish setup", tint: .claude),
+                       for: 12, action: { [weak self] in self?.openSettings(page: .permissions) })
+        }
+    }
+
+    /// What the daily brief is made from (all local).
+    func briefInputs(now: Date = Date()) -> BriefService.Inputs {
+        let day = weather.days.first { Calendar.current.isDate($0.date, inSameDayAs: now) }
+        return BriefService.Inputs(
+            now: now, events: calendar.agenda, calendarAuthorized: calendar.authorized,
+            weatherNow: weather.current.map { ($0.temperature, $0.code) },
+            weatherToday: day.map { ($0.low, $0.high, $0.precipitation) },
+            todos: todos.items.filter { !$0.done }.map(\.title),
+            timerRemaining: timer.isActive ? timer.remaining(at: now) : nil,
+            threads: isTabEnabled(.agents) ? agents.threads : [],
+            notifications: notifications.history)
+    }
+
+    /// Opens the brief on demand (AI tab "Brief me").
+    func showBrief() {
+        if isTabEnabled(.home) { tab = .home }
+        brief.show(briefInputs(), markShown: false)
     }
 
     /// Once, for people updating from 1.3: point at the new Claude tab.
     private func announceClaudeIfNew() {
+        announceActionsIfNew()
         let d = UserDefaults.standard
         guard !d.bool(forKey: "announcedClaude"), d.stringArray(forKey: "enabledTabs") != nil else {
             d.set(true, forKey: "announcedClaude")
@@ -314,6 +361,8 @@ final class NotchViewModel: ObservableObject {
         case .toast(let s, let t, let c): return .toast(symbol: s, text: t, tint: c)
         case nil: break
         }
+        // Talking to the notch beats everything else that's ongoing.
+        if voice.isListening { return .listening }
         // Without a notch, persistent activities sit in the menu bar; the user can turn that off.
         if !hasNotch && !showMenuBarActivities { return .none }
         if timer.isActive { return .timer }
@@ -338,7 +387,10 @@ final class NotchViewModel: ObservableObject {
     var showsLyricLine: Bool { lyricsInNotch && activity == .music && lyrics.state == .synced }
 
     /// The Claude tab is taller, so answers have room to breathe.
-    var expandedSize: CGSize { CGSize(width: expandedWidth, height: notchSize.height + (tab == .claude && !showsDropActions ? 252 : 162)) }
+    var expandedSize: CGSize {
+        let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .home && brief.isVisible ? 262 : 162))
+        return CGSize(width: expandedWidth, height: notchSize.height + extra)
+    }
 
     // MARK: Header layout (tabs either side of the notch, battery + ⚙︎ always visible on the right)
 
@@ -378,6 +430,7 @@ final class NotchViewModel: ObservableObject {
         case .music where showsLyricLine: return CGSize(width: max(wide, 380), height: n.height + 26)
         case .agents: return CGSize(width: max(wide, 340), height: n.height + 26)
         case .claude: return CGSize(width: max(wide, 400), height: n.height + 26)
+        case .listening: return CGSize(width: max(wide, 420), height: n.height + 26)
         default: return CGSize(width: wide, height: n.height)
         }
     }
@@ -448,6 +501,17 @@ final class NotchViewModel: ObservableObject {
             self.calendar.refresh()
             self.toggles.refreshKeepAwake()
             self.tabDidChange()
+            // First open of the day: the daily brief (after calendar and weather have had a moment to refresh).
+            if self.brief.shouldShowAutomatically() && self.isTabEnabled(.home) && !self.showsDropActions {
+                self.weather.refreshIfStale()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                    guard let self, self.isExpanded else { return }
+                    withAnimation(Self.spring) {
+                        self.tab = .home
+                        self.brief.show(self.briefInputs())
+                    }
+                }
+            }
         }
     }
 
@@ -763,11 +827,12 @@ final class NotchViewModel: ObservableObject {
         case "pomodoro":
             timer.startPomodoro()
         case "ask":
-            // notchy://ask?q=… asks Claude straight away (handy for Shortcuts and Raycast).
+            // notchy://ask?q=… opens the AI tab with the question filled in. It never sends by itself: any website can
+            // open a notchy:// link, so a person has to read the text and press Send (see AssistantService.prefill).
             guard isTabEnabled(.claude) else { return }
             tab = .claude
             expand()
-            if let question = q("q"), !question.isEmpty { assistant.send(question) } else { assistant.focusRequest &+= 1 }
+            if let question = q("q"), !question.isEmpty { assistant.prefill(fromLink: question) } else { assistant.focusRequest &+= 1 }
         case "demo":
             DemoData.showState(q("state") ?? "", on: self, path: q("path"))
         default:

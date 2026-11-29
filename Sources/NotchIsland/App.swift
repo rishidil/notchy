@@ -22,13 +22,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if isDemoMode, let i = CommandLine.arguments.firstIndex(of: "--snapshots"), i + 1 < CommandLine.arguments.count,
            let vm = controller?.viewModel {
             let dir = CommandLine.arguments[i + 1]
-            let shots = ["claude", "ai-quick", "drop-claude", "claude-live", "claude-done", "approval", "question", "approval-live"]
-            for (n, state) in shots.enumerated() {
-                let t = 3.5 + Double(n) * 2.5
-                DispatchQueue.main.asyncAfter(deadline: .now() + t) { DemoData.showState(state, on: vm) }
-                DispatchQueue.main.asyncAfter(deadline: .now() + t + 1.8) { [weak self] in self?.controller?.snapshot(to: "\(dir)/\(state).png") }
+            // (demo state, file name). Order matters: timers and waiting agents would otherwise show up in later shots.
+            let shots: [(String, String)] = [
+                ("home", "warmup"), ("tab-home", "home"), ("claude", "claude"), ("action", "action"), ("brief", "brief"),
+                ("ai-quick", "ai-quick"), ("drop-claude", "drop-claude"), ("drop", "drop"), ("tab-calendar", "calendar"),
+                ("tab-weather", "weather"), ("tab-todo", "todo"), ("tab-agents", "agents"), ("tab-bluetooth", "bluetooth"),
+                ("tab-system", "system"), ("tab-screenTime", "screentime"), ("tab-notifications", "notifications"),
+                ("lyrics", "lyrics"), ("hud", "hud"), ("music", "music-live"), ("agents-live", "agents-live"),
+                ("claude-live", "claude-live"), ("claude-done", "claude-done"), ("pomodoro", "timer"), ("approval", "approval"),
+                ("question", "question"), ("approval-live", "approval-live"), ("voice", "voice"),
+            ]
+            for (n, shot) in shots.enumerated() {
+                let t = 8 + Double(n) * 2.5
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) { DemoData.showState(shot.0, on: vm) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + t + 1.8) { [weak self] in self?.controller?.snapshot(to: "\(dir)/\(shot.1).png") }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5 + Double(shots.count) * 2.5 + 0.5) { NSApp.terminate(nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8 + Double(shots.count) * 2.5 + 0.5) { NSApp.terminate(nil) }
         }
         // First launch: let people choose what their notch shows.
         if !isDemoMode && !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") {

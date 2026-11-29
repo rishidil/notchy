@@ -79,6 +79,8 @@ final class CalendarService: ObservableObject {
     @Published private(set) var denied = false
 
     private let store = EKEventStore()
+    /// For adding events the user (or the AI, with the user's settings) asked for.
+    var eventStoreForWriting: EKEventStore { store }
     private let fetchQueue = DispatchQueue(label: "notchy.calendar", qos: .userInitiated)
     private var observer: NSObjectProtocol?
     private var timer: Timer?

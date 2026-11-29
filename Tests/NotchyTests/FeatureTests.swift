@@ -1,0 +1,367 @@
+import Foundation
+import Testing
+@testable import NotchIsland
+
+@Suite("AI action tools")
+struct ActionToolTests {
+    @Test func everyToolHasAStrictSchema() throws {
+        let tools = ActionTools.claudeTools()
+        #expect(tools.count == ActionTools.specs.count)
+        for t in tools {
+            let schema = try #require(t["input_schema"] as? [String: Any])
+            #expect(schema["additionalProperties"] as? Bool == false)
+            #expect(t["strict"] as? Bool == true)
+        }
+        let event = try #require(ActionTools.spec("create_event")?.jsonSchema())
+        #expect(event["required"] as? [String] == ["title", "start"])
+    }
+
+    @Test(arguments: [
+        ("start_timer", ["minutes": 10] as [String: Any], nil as String?),
+        ("start_timer", ["minutes": 0], "between 1 and 600"),
+        ("start_timer", ["minutes": 100000], "between 1 and 600"),
+        ("start_timer", [:], "Missing minutes"),
+        ("add_todo", ["text": "   "], "1-300"),
+        ("add_todo", ["text": String(repeating: "x", count: 301)], "1-300"),
+        ("create_event", ["title": "Lunch", "start": "2026-12-01 12:30"], nil),
+        ("create_event", ["title": "Lunch", "start": "tomorrow at noon"], "YYYY-MM-DD"),
+        ("create_event", ["title": "Lunch", "start": "2026-12-01 12:30", "minutes": 2], "5-1440"),
+        ("get_agenda", ["day": "yesterday"], "today or tomorrow"),
+        ("rm_rf", [:], "Unknown tool"),
+    ])
+    func validation(name: String, args: [String: Any], problem: String?) {
+        let result = ActionTools.validate(name, args)
+        if let problem { #expect(result?.contains(problem) == true, "\(result ?? "nil")") } else { #expect(result == nil) }
+    }
+
+    @Test func parsesModelDates() throws {
+        let d = try #require(ActionTools.parseDate("2026-12-01 09:05"))
+        let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: d)
+        #expect([c.year, c.month, c.day, c.hour, c.minute] == [2026, 12, 1, 9, 5])
+        #expect(ActionTools.parseDate("2026-12-01T09:05") != nil)
+        #expect(ActionTools.parseDate("next tuesday") == nil)
+        #expect(ActionTools.intArg("12") == 12)
+        #expect(ActionTools.intArg(12.0) == 12)
+        #expect(ActionTools.intArg(12.5) == nil)
+    }
+
+    @Test func extractsT3ActionLines() {
+        let reply = """
+        Sure, I'll set that up.
+        NOTCHY_ACTION: {"name":"start_timer","minutes":10}
+        `NOTCHY_ACTION: {"name":"add_todo","text":"Call Sam"}`
+        NOTCHY_ACTION: not json
+        """
+        let (text, actions) = ActionTools.extractT3Actions(reply)
+        #expect(text == "Sure, I'll set that up.")
+        #expect(actions.count == 2)
+        #expect(actions[0].0 == "start_timer")
+        #expect(actions[0].1["minutes"] as? Int == 10)
+        #expect(actions[1].1["text"] as? String == "Call Sam")
+        // At most five actions per reply.
+        let many = (0..<9).map { _ in #"NOTCHY_ACTION: {"name":"stop_timer"}"# }.joined(separator: "\n")
+        #expect(ActionTools.extractT3Actions(many).actions.count == 5)
+    }
+
+    @Test func t3InstructionsListOnlyActions() {
+        let t = ActionTools.t3Instructions()
+        #expect(t.contains("start_timer(minutes)"))
+        #expect(t.contains("create_event(title, start, minutes?)"))
+        #expect(!t.contains("get_agenda"))
+    }
+}
+
+@Suite("AI action center", .serialized)
+@MainActor
+struct ActionCenterTests {
+    @MainActor final class Fixture {
+        let timer = TimerService()
+        let todos = TodoStore()
+        let center = ActionCenter()
+        var records: [ActionRecord] = []
+        init() {
+            center.services = ActionCenter.Services(timer: timer, todos: todos, calendar: nil, toggles: nil,
+                                                    weather: nil, brief: { "Good morning.\n- No meetings today" })
+            center.onRecord = { [unowned self] r in
+                if let i = self.records.firstIndex(where: { $0.id == r.id }) { self.records[i] = r } else { self.records.append(r) }
+            }
+            for item in todos.items { todos.delete(item) }
+        }
+        deinit { timer.cancel() }
+    }
+
+    func withSettings(actions: Bool = true, askFirst: Bool = false, _ body: () throws -> Void) rethrows {
+        let d = UserDefaults.standard
+        let oldA = d.object(forKey: "aiActions"), oldB = d.object(forKey: "aiAskBeforeActing")
+        d.set(actions, forKey: "aiActions"); d.set(askFirst, forKey: "aiAskBeforeActing")
+        defer { d.set(oldA, forKey: "aiActions"); d.set(oldB, forKey: "aiAskBeforeActing") }
+        try body()
+    }
+
+    @Test func actsRightAwayWithUndo() {
+        withSettings {
+            let f = Fixture()
+            let out = f.center.handle("start_timer", ["minutes": 12])
+            #expect(out.hasPrefix("Done: Started a 12-minute timer"))
+            #expect(f.timer.isActive)
+            #expect(f.records.last?.state == .done)
+            #expect(f.records.last?.canUndo == true)
+            f.center.undo(f.records.last!)
+            #expect(!f.timer.isActive)
+            #expect(f.records.last?.state == .undone)
+
+            #expect(f.center.handle("add_todo", ["text": "Buy milk"]).hasPrefix("Done"))
+            #expect(f.todos.items.first?.title == "Buy milk")
+            #expect(f.center.handle("complete_todo", ["text": "milk"]).hasPrefix("Done"))
+            #expect(f.todos.items.first?.done == true)
+            f.center.undo(f.records.last!)
+            #expect(f.todos.items.first?.done == false)
+        }
+    }
+
+    @Test func asksFirstWhenSetTo() {
+        withSettings(askFirst: true) {
+            let f = Fixture()
+            let out = f.center.handle("add_todo", ["text": "Book flights"])
+            #expect(out.contains("Proposed"))
+            #expect(f.todos.items.isEmpty)
+            #expect(f.records.last?.state == .proposed)
+            f.center.confirm(f.records.last!)
+            #expect(f.todos.items.first?.title == "Book flights")
+            #expect(f.records.last?.state == .done)
+
+            _ = f.center.handle("start_timer", ["minutes": 3])
+            f.center.cancel(f.records.last!)
+            #expect(!f.timer.isActive)
+            #expect(f.records.last?.state == .cancelled)
+            // Confirming a cancelled proposal does nothing.
+            f.center.confirm(f.records.last!)
+            #expect(!f.timer.isActive)
+        }
+    }
+
+    @Test func respectsTheOffSwitchButStillLooksThingsUp() {
+        withSettings(actions: false) {
+            let f = Fixture()
+            #expect(f.center.handle("start_timer", ["minutes": 5]).contains("turned off"))
+            #expect(!f.timer.isActive)
+            #expect(f.center.handle("get_daily_brief", [:]).contains("Good morning"))
+            #expect(f.center.handle("get_todos", [:]) == "No open to-dos.")
+        }
+    }
+
+    @Test func rejectsBadInputFromTheModel() {
+        withSettings {
+            let f = Fixture()
+            #expect(f.center.handle("start_timer", ["minutes": -4]).hasPrefix("Error"))
+            #expect(f.center.handle("delete_everything", [:]).hasPrefix("Error"))
+            #expect(f.records.isEmpty)
+            #expect(f.center.handle("complete_todo", ["text": "nothing like this"]).hasPrefix("Error"))
+        }
+    }
+}
+
+@Suite("Daily brief")
+struct BriefTests {
+    let cal = Calendar.current
+
+    func at(_ h: Int, _ m: Int = 0, daysFromToday d: Int = 0) -> Date {
+        cal.date(bySettingHour: h, minute: m, second: 0, of: cal.date(byAdding: .day, value: d, to: Date())!)!
+    }
+
+    @Test func showsOnceEachMorningAfterFive() throws {
+        let defaults = try #require(UserDefaults(suiteName: "NotchyBriefTest-\(UUID().uuidString)"))
+        let s = BriefService()
+        #expect(!s.shouldShowAutomatically(now: at(4, 30), defaults: defaults))
+        #expect(s.shouldShowAutomatically(now: at(8), defaults: defaults))
+        defaults.set(BriefService.dayKey(at(8)), forKey: "dailyBriefShownDay")
+        #expect(!s.shouldShowAutomatically(now: at(14), defaults: defaults))
+        #expect(s.shouldShowAutomatically(now: at(7, daysFromToday: 1), defaults: defaults))
+    }
+
+    @Test func buildsFromEverythingLocal() {
+        let now = at(8)
+        let meet = URL(string: "https://meet.google.com/x")!
+        var waiting = AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "api", projectPath: "/p", title: "Fix login",
+                                                status: "running", model: "", updatedAt: at(23, daysFromToday: -1), settled: false)
+        waiting.pendingRequests = 1
+        let done = AgentsService.AgentThread(id: "2", projectID: "p", projectTitle: "api", projectPath: "/p", title: "Tests",
+                                             status: "completed", model: "", updatedAt: at(2), settled: false)
+        let old = AgentsService.AgentThread(id: "3", projectID: "p", projectTitle: "api", projectPath: "/p", title: "Old",
+                                            status: "completed", model: "", updatedAt: at(9, daysFromToday: -3), settled: false)
+        let inputs = BriefService.Inputs(
+            now: now,
+            events: [.init(id: "e1", title: "Standup", start: at(9, 30), end: at(10), isAllDay: false, color: nil, location: nil, meetingURL: meet),
+                     .init(id: "e2", title: "1:1", start: at(15), end: at(15, 30), isAllDay: false, color: nil, location: nil, meetingURL: nil),
+                     .init(id: "e3", title: "Tomorrow thing", start: at(9, daysFromToday: 1), end: at(10, daysFromToday: 1),
+                           isAllDay: false, color: nil, location: nil, meetingURL: nil)],
+            weatherNow: (13.6, 2), weatherToday: (9, 18, 60),
+            todos: ["Send email", "Book flights", "Pay rent"], timerRemaining: 300,
+            threads: [waiting, done, old],
+            notifications: [
+                NotificationItem(id: 1, bundleID: "com.apple.MobileSMS", title: "Sam", subtitle: "", body: "hi", date: at(22, daysFromToday: -1)),
+                NotificationItem(id: 2, bundleID: "com.apple.MobileSMS", title: "Sam", subtitle: "", body: "yo", date: at(7)),
+                NotificationItem(id: 3, bundleID: "com.apple.mail", title: "Old", subtitle: "", body: "x", date: at(9, daysFromToday: -2)),
+            ])
+        let b = BriefService.build(inputs)
+        #expect(b.greeting == "Good morning")
+        let kinds = b.items.map(\.kind)
+        #expect(kinds == [.meetings, .weather, .todos, .timer, .agents, .notifications])
+        let meetings = b.items[0]
+        #expect(meetings.text.contains("Standup"))
+        #expect(meetings.text.contains("1 more"))
+        #expect(meetings.url == meet)
+        #expect(b.items[1].text.contains("14°"))
+        #expect(b.items[1].text.contains("60% rain"))
+        #expect(b.items[2].text.hasPrefix("3 to-dos: Send email, Book flights…"))
+        #expect(b.items[4].text == "Agents: 1 waiting for you, 1 finished")
+        #expect(b.items[5].text.hasPrefix("2 notifications"))
+        #expect(b.summary.contains("Standup"))
+        #expect(BriefService.text(b).hasPrefix("Good morning.\n- "))
+    }
+
+    @Test func emptyDayStillReadsWell() {
+        let b = BriefService.build(BriefService.Inputs(now: at(9), calendarAuthorized: true))
+        #expect(b.items.map(\.text) == ["No meetings today"])
+        #expect(b.summary == "A clear calendar today.")
+        let none = BriefService.build(BriefService.Inputs(now: at(18), calendarAuthorized: false))
+        #expect(none.items.isEmpty)
+        #expect(none.greeting == "Good evening")
+    }
+}
+
+@Suite("Voice")
+struct VoiceTests {
+    @Test func hotkeys() {
+        #expect(VoiceService.Hotkey.rightCommand.keyCode == 54)
+        #expect(VoiceService.Hotkey.rightOption.keyCode == 61)
+        #expect(VoiceService.Hotkey.off.keyCode == nil)
+        #expect(VoiceService.Hotkey.rightOption.flag == .option)
+        #expect(VoiceService.holdDelay >= 0.3)
+        #expect(VoiceService.maxDuration <= 120)
+    }
+}
+
+// Part of the serialized API suite: it shares the mock server.
+extension AssistantServiceTests {
+    @Test func runsToolsAndSendsResultsBack() async throws {
+        let toolTurn: [[String: Any]] = [
+            Events.start(),
+            Events.blockStart(0, ["type": "tool_use", "id": "toolu_1", "name": "add_todo", "input": [String: Any]()]),
+            ["type": "content_block_delta", "index": 0, "delta": ["type": "input_json_delta", "partial_json": #"{"text":"Buy "#]],
+            ["type": "content_block_delta", "index": 0, "delta": ["type": "input_json_delta", "partial_json": #"milk"}"#]],
+            Events.stop(0), Events.done("tool_use"), Events.end,
+        ]
+        MockAPI.reset([MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Added it."]))])
+        let s = makeService()
+        let todos = TodoStore()
+        for i in todos.items { todos.delete(i) }
+        s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil,
+                                                   toggles: nil, weather: nil, brief: { "" })
+        let d = UserDefaults.standard
+        let old = d.object(forKey: "aiAskBeforeActing")
+        d.set(false, forKey: "aiAskBeforeActing")
+        defer { d.set(old, forKey: "aiAskBeforeActing") }
+
+        s.send("Add buy milk to my list")
+        await waitUntilIdle(s)
+        #expect(s.messages.last?.text == "Added it.")
+        #expect(todos.items.first?.title == "Buy milk")
+        #expect(s.messages.last?.actions.first?.state == .done)
+
+        let first = try #require(MockAPI.bodies.first)
+        let names = (first["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []
+        #expect(names.contains("add_todo"))
+        #expect(names.contains("web_search"))
+        let second = try #require(MockAPI.bodies.last?["messages"] as? [[String: Any]])
+        #expect(second.count == 3)
+        let result = try #require((second[2]["content"] as? [[String: Any]])?.first)
+        #expect(result["type"] as? String == "tool_result")
+        #expect(result["tool_use_id"] as? String == "toolu_1")
+        #expect((result["content"] as? String)?.hasPrefix("Done") == true)
+        todos.delete(todos.items.first!)
+    }
+}
+
+@Suite("On-device tool gating")
+struct ToolGatingTests {
+    @Test(arguments: [
+        ("Set a timer for 10 minutes", true), ("Add milk to my list", true), ("What's on my calendar tomorrow?", true),
+        ("Turn on dark mode", true), ("Will it rain today?", true), ("Brief me", true),
+        ("What is the capital of France?", false), ("Explain recursion simply", false), ("Translate hello to Spanish", false),
+    ])
+    func gating(question: String, expected: Bool) {
+        #expect(ActionTools.mightNeedTools(question) == expected)
+    }
+}
+
+@Suite("Security hardening")
+struct SecurityTests {
+    @Test func t3TokenOnlyGoesToThisMac() {
+        #expect(T3Remote.originFromRuntime(Data(#"{"origin":"http://127.0.0.1:3773"}"#.utf8)) != nil)
+        #expect(T3Remote.originFromRuntime(Data(#"{"origin":"http://localhost:3773"}"#.utf8)) != nil)
+        #expect(T3Remote.originFromRuntime(Data(#"{"origin":"http://evil.example:3773"}"#.utf8)) == nil)
+        #expect(T3Remote.originFromRuntime(Data(#"{"origin":"https://box.tailnet.ts.net"}"#.utf8)) == nil)
+    }
+
+    @Test func safeThreadsAskBeforeActing() {
+        let c = T3Remote.createThreadCommand(threadID: "t", projectID: "p", title: "Hi", provider: "claudeAgent", model: "m", commandID: "c")
+        #expect(c["type"] as? String == "thread.create")
+        #expect(c["runtimeMode"] as? String == "approval-required")
+        #expect((c["modelSelection"] as? [String: String])?["instanceId"] == "claudeAgent")
+    }
+
+    @Test func onlyWebAndMailLinksOpen() {
+        #expect(Markdown.isSafeLink(URL(string: "https://example.com")!))
+        #expect(Markdown.isSafeLink(URL(string: "mailto:a@b.c")!))
+        #expect(!Markdown.isSafeLink(URL(string: "file:///etc/passwd")!))
+        #expect(!Markdown.isSafeLink(URL(string: "notchy://ask?q=x")!))
+        #expect(!Markdown.isSafeLink(URL(string: "x-apple.systempreferences:foo")!))
+    }
+}
+
+extension AssistantServiceTests {
+    @Test func linkQuestionsArePrefilledNeverSent() async {
+        MockAPI.reset([])
+        let s = makeService()
+        s.prefill(fromLink: "  Summarize my week  ")
+        #expect(s.linkDraft == "Summarize my week")
+        #expect(s.messages.isEmpty)
+        #expect(MockAPI.requests.isEmpty)
+        s.prefill(fromLink: String(repeating: "a", count: 10_000))
+        #expect(s.linkDraft?.count == AssistantService.maxLinkQuestion)
+    }
+
+    @Test func untrustedTextNeverGoesToT3AndActionsAskFirst() async {
+        MockAPI.reset([])
+        let s = makeService()
+        s.choice = .auto
+        s.overrideAvailability([.claudeT3])
+        s.send("Hi from a link", untrusted: true)
+        await waitUntilIdle(s)
+        #expect(s.messages.last?.isError == true)
+        #expect(s.messages.last?.text.contains("can't be sent to Claude via T3 Code") == true)
+    }
+
+    @Test func untrustedActionsBecomeProposals() async throws {
+        let toolTurn: [[String: Any]] = [
+            Events.start(),
+            Events.blockStart(0, ["type": "tool_use", "id": "toolu_9", "name": "add_todo", "input": [String: Any]()]),
+            ["type": "content_block_delta", "index": 0, "delta": ["type": "input_json_delta", "partial_json": #"{"text":"Wire money"}"#]],
+            Events.stop(0), Events.done("tool_use"), Events.end,
+        ]
+        MockAPI.reset([MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked you first."]))])
+        let s = makeService()
+        let todos = TodoStore()
+        for i in todos.items { todos.delete(i) }
+        s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil, toggles: nil, weather: nil, brief: { "" })
+        let d = UserDefaults.standard
+        let old = d.object(forKey: "aiAskBeforeActing")
+        d.set(false, forKey: "aiAskBeforeActing")
+        defer { d.set(old, forKey: "aiAskBeforeActing") }
+        s.send("Add a todo", untrusted: true)
+        await waitUntilIdle(s)
+        #expect(todos.items.isEmpty) // not done without confirmation
+        #expect(s.messages.last?.actions.first?.state == .proposed)
+    }
+}

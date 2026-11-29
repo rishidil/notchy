@@ -206,6 +206,11 @@ struct CollapsedView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Color.claude)
                 .symbolEffect(.pulse, options: .repeating)
+        case .listening:
+            Image(systemName: "mic.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.red)
+                .symbolEffect(.pulse, options: .repeating)
         case .notification, .none:
             EmptyView()
         }
@@ -251,6 +256,11 @@ struct CollapsedView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.6))
                 .symbolEffect(.variableColor.iterative, options: .repeating)
+        case .listening:
+            Image(systemName: "waveform")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+                .symbolEffect(.variableColor.iterative, options: .repeating)
         case .notification, .none:
             EmptyView()
         }
@@ -291,6 +301,13 @@ struct CollapsedView: View {
             AgentsLiveRow(agents: vm.agents, running: running)
         case .claude:
             AssistantLiveRow(claude: vm.assistant)
+        case .listening:
+            Text(vm.voice.transcript.isEmpty ? "Listening… release \(vm.voice.hotkey.keyName) to ask" : vm.voice.transcript)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(vm.voice.transcript.isEmpty ? 0.6 : 0.95))
+                .lineLimit(1).truncationMode(.head)
+                .padding(.horizontal, 16)
+                .frame(height: 22)
         case .music where vm.showsLyricLine:
             TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
                 Text(vm.lyrics.line(at: vm.music.position(at: ctx.date)) ?? "♪")

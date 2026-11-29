@@ -296,7 +296,7 @@ struct StreamAccumulator {
         case "content_block_start":
             guard let i = event["index"] as? Int, var block = event["content_block"] as? [String: Any] else { return }
             let type = block["type"] as? String
-            if type == "server_tool_use" { block["input"] = block["input"] ?? [String: Any](); partialJSON[i] = "" }
+            if type == "server_tool_use" || type == "tool_use" { block["input"] = block["input"] ?? [String: Any](); partialJSON[i] = "" }
             if type == "fallback" { usedFallback = true }
             blocks[i] = block
             switch type {

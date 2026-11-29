@@ -8,6 +8,26 @@ struct AssistantTab: View {
     @EnvironmentObject var vm: NotchViewModel
     @State private var draft = ""
     @FocusState private var focused: Bool
+    /// The composer holds text that came from a notchy://ask link (treated as untrusted when sent).
+    @State private var draftFromLink = false
+    @AppStorage("seenActionsNotice") private var seenActionsNotice = false
+    @AppStorage("aiAskBeforeActing") private var askFirst = false
+    @AppStorage("aiActions") private var actionsOn = true
+
+    /// Shown once after updating: the AI can now act on your behalf, and how to change that.
+    private var actionsNotice: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "wand.and.stars").foregroundStyle(Color.claude)
+            Text("New: the AI can act for you (timers, to-dos, calendar events, Dark Mode).")
+                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
+            Spacer(minLength: 4)
+            Toggle("Ask first", isOn: $askFirst).toggleStyle(.switch).controlSize(.mini).font(.system(size: 10.5))
+            Toggle("On", isOn: $actionsOn).toggleStyle(.switch).controlSize(.mini).font(.system(size: 10.5))
+            PillButton(title: "Got it") { seenActionsNotice = true }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.claude.opacity(0.12)))
+    }
 
     var body: some View {
         if !claude.isConfigured {
@@ -21,11 +41,27 @@ struct AssistantTab: View {
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 header
+                if !seenActionsNotice && !isDemoMode { actionsNotice }
                 conversation
                 if !claude.attachments.isEmpty { attachmentRow }
+                if draftFromLink && !draft.isEmpty { linkNotice }
                 composer
             }
             .onChange(of: claude.focusRequest) { _ in focusSoon() }
+            .onChange(of: draft) { if $0.isEmpty { draftFromLink = false } }
+            // Answers can contain links written by a model (or a web page it read): only open ordinary web and mail
+            // links, never file://, notchy:// or other apps' schemes.
+            .environment(\.openURL, OpenURLAction { url in
+                guard Markdown.isSafeLink(url) else { return .discarded }
+                NSWorkspace.shared.open(url)
+                return .handled
+            })
+            .onChange(of: claude.linkDraft) { text in
+                guard let text else { return }
+                draft = text
+                draftFromLink = true
+                claude.linkDraft = nil
+            }
             .onChange(of: focused) { vm.composerActive = $0 }
             .onAppear {
                 claude.prewarm()
@@ -104,6 +140,13 @@ struct AssistantTab: View {
                 Text("Ask anything").font(.system(size: 13, weight: .semibold))
                 Text(emptyHint)
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center)
+                HStack(spacing: 6) {
+                    if vm.brief.enabled { PillButton(title: "Brief me", symbol: "sun.horizon.fill") { vm.showBrief() } }
+                    if vm.voice.hotkey != .off {
+                        Text("Hold \(vm.voice.hotkey.keyName) to talk").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.4))
+                    }
+                }
+                .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -115,7 +158,9 @@ struct AssistantTab: View {
                                        activity: claude.activity,
                                        offerClaude: !claude.isStreaming && claude.hasClaude && m.engine == .onDevice
                                            && m.id == claude.messages.last?.id,
-                                       askClaude: { claude.askClaudeInstead() })
+                                       askClaude: { claude.askClaudeInstead() },
+                                       onConfirm: { claude.confirmAction($0) }, onCancel: { claude.cancelAction($0) },
+                                       onUndo: { claude.undoAction($0) })
                                 .id(m.id)
                         }
                         if let r = claude.pending { PendingCard(request: r, agents: vm.agents) }
@@ -179,6 +224,16 @@ struct AssistantTab: View {
                 .lineLimit(1...3)
                 .focused($focused)
                 .onSubmit(submit)
+            if vm.isTabEnabled(.claude) {
+                Button { vm.voice.isListening ? vm.voice.finish() : vm.voice.start() } label: {
+                    Image(systemName: vm.voice.isListening ? "waveform" : "mic.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(vm.voice.isListening ? Color.red : .white.opacity(0.6))
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(PressableStyle())
+                .help(vm.voice.isListening ? "Stop and ask" : "Talk (or hold \(vm.voice.hotkey.keyName) anywhere)")
+            }
             Button(action: claude.isStreaming ? claude.cancel : submit) {
                 Image(systemName: claude.isStreaming ? "stop.fill" : "arrow.up")
                     .font(.system(size: claude.isStreaming ? 9 : 11, weight: .bold))
@@ -198,9 +253,23 @@ struct AssistantTab: View {
         !claude.isStreaming && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || claude.attachments.contains(where: \.isUsable))
     }
 
+    /// Shown when a link filled in the question: read it before sending.
+    private var linkNotice: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "link").foregroundStyle(.orange)
+            Text("A link filled in this question. Read it before you send it. It won't go to T3 Code, and any action asks first.")
+                .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
+            Spacer(minLength: 4)
+            PillButton(title: "Clear") { draft = ""; draftFromLink = false }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.orange.opacity(0.1)))
+    }
+
     private func submit() {
         guard canSend else { return }
-        claude.send(draft)
+        claude.send(draft, untrusted: draftFromLink)
+        draftFromLink = false
         draft = ""
     }
 }
@@ -213,6 +282,9 @@ private struct MessageRow: View {
     let activity: StreamAccumulator.Activity
     var offerClaude = false
     var askClaude: () -> Void = {}
+    var onConfirm: (ActionRecord) -> Void = { _ in }
+    var onCancel: (ActionRecord) -> Void = { _ in }
+    var onUndo: (ActionRecord) -> Void = { _ in }
 
     var body: some View {
         HStack(alignment: .top, spacing: 7) {
@@ -238,6 +310,7 @@ private struct MessageRow: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     if streaming, activity != .writing { ActivityLabel(activity: activity) }
+                    ForEach(message.actions) { a in ActionRow(action: a, onConfirm: onConfirm, onCancel: onCancel, onUndo: onUndo) }
                     if !message.sources.isEmpty { sources }
                     HStack(spacing: 8) {
                         if let e = message.engine, !streaming {
@@ -353,6 +426,10 @@ struct AssistantLiveRow: View {
 // MARK: - Markdown
 
 enum Markdown {
+    static func isSafeLink(_ url: URL) -> Bool {
+        ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "")
+    }
+
     /// Inline Markdown (bold, italics, code, links), keeping line breaks so "- " lists read as lists.
     static func render(_ s: String) -> AttributedString {
         let cleaned = s.replacingOccurrences(of: "\n* ", with: "\n• ").replacingOccurrences(of: "\n- ", with: "\n• ")
@@ -410,5 +487,62 @@ private struct PendingCard: View {
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.08)))
+    }
+}
+
+// MARK: - Action cards
+
+/// "✓ Started a 12-minute timer · Undo", or a proposal with Confirm / Cancel when "Ask before acting" is on.
+private struct ActionRow: View {
+    let action: ActionRecord
+    let onConfirm: (ActionRecord) -> Void
+    let onCancel: (ActionRecord) -> Void
+    let onUndo: (ActionRecord) -> Void
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
+            Text(text).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
+            Spacer(minLength: 4)
+            switch action.state {
+            case .proposed:
+                PillButton(title: "Confirm", tint: Color.claude, foreground: .white) { onConfirm(action) }
+                PillButton(title: "Cancel") { onCancel(action) }
+            case .done where action.canUndo:
+                PillButton(title: "Undo", symbol: "arrow.uturn.backward") { onUndo(action) }
+            default:
+                EmptyView()
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.06)))
+    }
+
+    private var text: String {
+        switch action.state {
+        case .proposed: action.summary + "?"
+        case .undone: "Undone: " + action.summary
+        case .cancelled: "Cancelled: " + action.summary
+        case .failed(let why): why
+        case .done: action.summary
+        }
+    }
+
+    private var symbol: String {
+        switch action.state {
+        case .proposed: "questionmark.circle.fill"
+        case .done: "checkmark.circle.fill"
+        case .undone, .cancelled: "arrow.uturn.backward.circle"
+        case .failed: "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var tint: Color {
+        switch action.state {
+        case .proposed: Color.claude
+        case .done: .green
+        case .failed: .orange
+        default: .white.opacity(0.4)
+        }
     }
 }

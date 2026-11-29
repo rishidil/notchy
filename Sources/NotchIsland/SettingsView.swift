@@ -1,7 +1,9 @@
 import AppKit
+import AVFoundation
 import CoreBluetooth
 import CoreLocation
 import EventKit
+import Speech
 import SwiftUI
 
 // MARK: - Window
@@ -370,7 +372,7 @@ private struct ConnectionsPage: View {
 
     var body: some View {
         ConnectionsContent(calendar: vm.calendar, shelf: vm.shelf, files: vm.files, toggles: vm.toggles, music: vm.music,
-                           agents: vm.agents, claude: vm.assistant, agentsTabOn: vm.isTabEnabled(.agents),
+                           agents: vm.agents, claude: vm.assistant, voice: vm.voice, brief: vm.brief, agentsTabOn: vm.isTabEnabled(.agents),
                            claudeTabOn: vm.isTabEnabled(.claude), enableAssistantTab: { vm.setTab(.claude, enabled: true) }) {
             vm.setTab(.agents, enabled: true)
         }
@@ -385,6 +387,8 @@ private struct ConnectionsContent: View {
     @ObservedObject var music: MusicController
     @ObservedObject var agents: AgentsService
     @ObservedObject var claude: AssistantService
+    let voice: VoiceService
+    let brief: BriefService
     let agentsTabOn: Bool
     let claudeTabOn: Bool
     let enableAssistantTab: () -> Void
@@ -397,6 +401,10 @@ private struct ConnectionsContent: View {
 
             group("AI", symbol: "sparkle", tint: .claude) {
                 claudeSection
+            }
+
+            group("AI actions, voice & daily brief", symbol: "wand.and.stars", tint: .indigo) {
+                AIExtrasSection(voice: voice, brief: brief)
             }
 
             group("T3 Code agents", symbol: "sparkles", tint: .purple) {
@@ -712,16 +720,28 @@ private struct ConnectionsContent: View {
 
 private struct PermissionsPage: View {
     @EnvironmentObject var vm: NotchViewModel
+    @State private var requesting = false
+
+    private var voiceOn: Bool { vm.isTabEnabled(.claude) && vm.voice.hotkey != .off }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Permissions",
-                       subtitle: "Notchy only asks for what your tabs need. Everything stays on your Mac.")
+                       subtitle: "Set everything up once and no feature will stop to ask later. Everything stays on your Mac.")
+            allowAllCard
             TimelineView(.periodic(from: .now, by: 2)) { _ in
                 VStack(spacing: 10) {
-                    row("Calendar", symbol: "calendar", tint: .red, needed: vm.isTabEnabled(.calendar) || vm.isTabEnabled(.home),
-                        purpose: "Shows your next meetings (including Google Calendar)", state: calendarState) {
+                    row("Calendar", symbol: "calendar", tint: .red, needed: vm.isTabEnabled(.calendar) || vm.isTabEnabled(.home) || vm.isTabEnabled(.claude),
+                        purpose: "Your meetings (including Google Calendar), the daily brief, and events the AI adds", state: calendarState) {
                         vm.calendar.requestAccess()
+                    }
+                    row("Microphone", symbol: "mic.fill", tint: .pink, needed: voiceOn,
+                        purpose: "Voice: only while you hold the talk key", state: perm(Permissions.microphone)) {
+                        if Permissions.microphone == .denied { open("Privacy_Microphone") } else { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
+                    }
+                    row("Speech Recognition", symbol: "waveform", tint: .pink, needed: voiceOn,
+                        purpose: "Turns what you say into text, on your Mac", state: perm(Permissions.speech)) {
+                        if Permissions.speech == .denied { open("Privacy_SpeechRecognition") } else { SFSpeechRecognizer.requestAuthorization { _ in } }
                     }
                     row("Location", symbol: "location.fill", tint: .blue, needed: vm.isTabEnabled(.weather),
                         purpose: "Local weather. Or pick a city in Features instead", state: locationState) {
@@ -736,8 +756,8 @@ private struct PermissionsPage: View {
                         purpose: "Lists your devices and their battery levels", state: bluetoothState) {
                         if CBManager.authorization == .notDetermined { vm.bluetooth.start() } else { open("Privacy_Bluetooth") }
                     }
-                    row("Accessibility", symbol: "accessibility", tint: .purple, needed: vm.replaceSystemHUD,
-                        purpose: "Replaces Apple's volume & brightness pop-up", state: AXIsProcessTrusted() ? .granted : .missing) {
+                    row("Accessibility", symbol: "accessibility", tint: .purple, needed: vm.replaceSystemHUD || voiceOn,
+                        purpose: "The hold-to-talk key, and replacing Apple's volume & brightness pop-up", state: AXIsProcessTrusted() ? .granted : .missing) {
                         vm.openAccessibilitySettings()
                     }
                     row("Full Disk Access", symbol: "externaldrive.fill", tint: .gray,
@@ -747,7 +767,10 @@ private struct PermissionsPage: View {
                         vm.notifications.openFullDiskAccessSettings()
                     }
                     row("Automation", symbol: "gearshape.2.fill", tint: .orange, needed: true,
-                        purpose: "Controls Spotify, Music, Dark Mode and Amphetamine. macOS asks the first time", state: .info) {}
+                        purpose: "Controls Spotify, Music, Dark Mode and Amphetamine (Music and Spotify are asked when they're open)",
+                        state: perm(Permissions.automationState)) {
+                        if Permissions.automationState == .denied { open("Privacy_Automation") } else { requestAll() }
+                    }
                 }
             }
             Text("For Full Disk Access and Accessibility, click the button, then turn on Notchy in the list (use + to add it if it's missing).")
@@ -756,6 +779,38 @@ private struct PermissionsPage: View {
     }
 
     enum PermState { case granted, missing, denied, info }
+
+    private func perm(_ s: Permissions.State) -> PermState {
+        switch s {
+        case .granted, .notApplicable: .granted
+        case .missing: .missing
+        case .denied: .denied
+        }
+    }
+
+    /// One button for everything the user's features need.
+    private var allowAllCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.shield.fill").font(.system(size: 22)).foregroundStyle(.green)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Allow everything your notch needs").font(.system(size: 13, weight: .semibold))
+                Text("macOS shows its prompts one after another. Full Disk Access (notification previews) is the only one you turn on in System Settings yourself.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if requesting { ProgressView().controlSize(.small) }
+            Button("Allow All") { requestAll() }
+                .buttonStyle(.borderedProminent).controlSize(.large).disabled(requesting)
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.green.opacity(0.08)))
+    }
+
+    private func requestAll() {
+        requesting = true
+        NSApp.activate(ignoringOtherApps: true)
+        Permissions.requestAll(vm: vm) { requesting = false }
+    }
 
     private var calendarState: PermState {
         switch EKEventStore.authorizationStatus(for: .event) {
@@ -986,5 +1041,51 @@ private struct AboutPage: View {
                 Button("Quit Notchy") { NSApp.terminate(nil) }
             }
         }
+    }
+}
+
+// MARK: - AI actions, voice, brief
+
+private struct AIExtrasSection: View {
+    @ObservedObject var voice: VoiceService
+    @ObservedObject var brief: BriefService
+    @AppStorage("aiActions") private var actions = true
+    @AppStorage("aiAskBeforeActing") private var askFirst = false
+
+    var body: some View {
+        Toggle("Let the AI act for me", isOn: $actions)
+        Text("Set timers and Pomodoros, add or check off to-dos, add calendar events, and switch Dark Mode or Keep Awake when you ask. Every action shows up in the chat with Undo.")
+            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Toggle("Ask before acting", isOn: $askFirst).disabled(!actions).padding(.leading, 18)
+        Text("Shows a Confirm button instead of acting right away.")
+            .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 18)
+
+        Divider()
+        Picker("Talk to the notch", selection: $voice.hotkey) {
+            ForEach(VoiceService.Hotkey.allCases) { Text($0.title).tag($0) }
+        }
+        .frame(maxWidth: 360)
+        Text("Hold the key anywhere, speak, and let go to ask. Speech is turned into text on your Mac. Notchy only watches for that key, never your typing, and the microphone is on only while you hold it.")
+            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if voice.hotkeyNeedsAccessibility {
+            HStack {
+                Label("The hotkey needs Accessibility permission", systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12)).foregroundStyle(.orange)
+                Spacer()
+                Button("Allow…") { MediaKeyTap.requestTrust(); voice.installMonitor() }
+            }
+        }
+        if let note = voice.permissionNote {
+            HStack {
+                Label(note, systemImage: "mic.slash.fill").font(.system(size: 12)).foregroundStyle(.orange)
+                Spacer()
+                Button("Open Settings") { voice.openPrivacySettings() }
+            }
+        }
+
+        Divider()
+        Toggle("Show a daily brief each morning", isOn: $brief.enabled)
+        Text("The first time you open the notch after 5am: meetings, weather, to-dos and timers, what your agents did overnight and the notifications you missed. Put together on your Mac.")
+            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
