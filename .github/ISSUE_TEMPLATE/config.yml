@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Developer docs
+    url: https://rishidil.github.io/notchy/docs/
+    about: How Notchy works under the hood
