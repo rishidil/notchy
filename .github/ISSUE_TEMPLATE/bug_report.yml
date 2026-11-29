@@ -1,0 +1,27 @@
+name: Bug report
+description: Something isn't working
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open the AI tab\n2. …"
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Right-click the island → Copy Diagnostics, and paste it here (anonymous; no personal data).
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Notchy version and macOS version
+      placeholder: "Notchy 1.5.0, macOS 26.1"

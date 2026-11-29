@@ -48,7 +48,7 @@ export function Claude() {
       <div className="pointer-events-none absolute inset-x-0 top-1/4 -z-10 h-[520px] bg-[radial-gradient(50%_50%_at_70%_50%,rgb(217_119_87/0.16),transparent)]" />
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <SectionHeading
-          eyebrow="New in 1.4 · AI"
+          eyebrow="AI"
           title={
             <>
               Ask anything, <span style={{ color: claude }}>right from your notch.</span>
@@ -94,9 +94,10 @@ export function Claude() {
             </li>
           ))}
         </ul>
-        <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+        {/* Partial rows sit centered. */}
+        <ul className="mt-4 flex flex-wrap justify-center gap-4">
           {points.map((p) => (
-            <li key={p.title} className="reveal rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+            <li key={p.title} className="reveal w-full rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5 sm:w-[calc(50%-8px)] lg:w-[calc(33.333%-11px)]">
               <p.icon className="size-5" style={{ color: claude }} />
               <h3 className="mt-4 font-semibold">{p.title}</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{p.text}</p>

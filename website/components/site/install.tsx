@@ -48,6 +48,16 @@ const steps = [
       </>
     ),
   },
+  {
+    title: "Allow All, once",
+    body: (
+      <>
+        Pick your tabs in the welcome window, then click{" "}
+        <b className="font-medium text-foreground">Allow All</b> on the Permissions step. Calendar, microphone, speech
+        and the rest are asked together, so no feature stops to ask later.
+      </>
+    ),
+  },
 ];
 
 export function Install() {
@@ -59,15 +69,15 @@ export function Install() {
           eyebrow="Download"
           title={
             <>
-              Up and running in <span className="text-brand">four steps.</span>
+              Up and running in <span className="text-brand">five steps.</span>
             </>
           }
           description="No Terminal needed. Notchy is free, with no account, no subscription and no ads."
         />
 
-        <ol className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <ol className="mt-14 flex flex-wrap justify-center gap-4">
           {steps.map((s, i) => (
-            <li key={s.title} className="reveal">
+            <li key={s.title} className="reveal w-full sm:w-[calc(50%-8px)] lg:w-[calc(20%-13px)]">
               <Card className="relative h-full bg-white/[0.025] ring-white/[0.07] [--card-spacing:--spacing(5)]">
                 <CardContent className="flex flex-col gap-3">
                   <span className="bg-brand grid size-9 place-items-center rounded-full text-sm font-semibold text-black">

@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.5: AI that acts, voice and a daily brief
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **AI actions:** ask the AI to set a timer, start a Pomodoro, add or check off to-dos, add a calendar event, or switch
+  Dark Mode and Keep Awake, and it does it, with Undo. It can also look up your agenda, to-dos, weather and daily brief.
+  By default it acts right away; turn on **Ask before acting** in Settings to confirm each action, or turn actions off.
+- **Voice:** hold **Right ⌘** anywhere, speak, and let go to ask. Speech is turned into text on your Mac. There's also a
+  mic button in the AI tab.
+- **Daily brief:** the first time you open the notch each morning, the Home tab shows today's meetings, the weather,
+  to-dos and timers, what your agents did overnight and the notifications you missed, with a one-line summary written
+  on your Mac. **Brief me** in the AI tab brings it back.
+
+**Set up once**
+- **Allow All** on Settings → Permissions asks for everything your tabs need in one go (calendar, microphone and
+  speech recognition, automation, Accessibility), so features don't stop to ask later. New installs reach it from the
+  welcome window; updating shows a one-time "finish setup" pop-up.
+
+**Security**
+- `notchy://ask` links now only fill in the question; nothing is sent until you press Send. Text from a link never goes
+  to Claude via T3 Code, and actions it leads to need confirming.
+- Notchy's chats in T3 Code now run in T3 Code's approval-required mode: Claude asks before running commands or
+  changing files, right in the chat.
+- Actions need confirming whenever outside content is involved (dropped files, web pages, T3 Code replies).
+- Links in AI answers only open web and email addresses. The T3 Code token only goes to T3 Code on your Mac and now
+  lasts 30 days.
+
+**Performance**
+- The new features add nothing at idle: voice only watches one modifier key and creates its audio engine when you talk,
+  and the brief is put together once a day.
+
+
 ## 1.4: The AI notch
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

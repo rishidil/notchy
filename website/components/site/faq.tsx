@@ -89,6 +89,26 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    q: "Is the AI safe to let act for me?",
+    a: (
+      <p>
+        Every action shows up in the chat with Undo, and you can switch on Ask before acting (or turn actions off) in
+        Settings. Actions always ask first when outside content is involved: files you dropped, web pages, links that
+        open Notchy, or replies from T3 Code. A link can only fill in a question, never send it. Claude chats through T3
+        Code run in T3 Code&apos;s ask-first mode, so Claude asks before running a command or changing a file.
+      </p>
+    ),
+  },
+  {
+    q: "Is voice always listening?",
+    a: (
+      <p>
+        No. Notchy only watches for the talk key (Right ⌘ by default), never your typing, and the microphone is on only
+        while you hold it. What you say is turned into text by Apple&apos;s speech recognition on your Mac.
+      </p>
+    ),
+  },
+  {
     q: "How do updates work?",
     a: (
       <p>

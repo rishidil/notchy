@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit reviews every pull request to main. Notchy's priorities: security, performance (low CPU at idle),
+# and keeping the design and copy consistent.
+language: en-US
+tone_instructions: "Be direct and specific. Prefer concrete fixes over general advice. CLAUDE.md is the project's rulebook."
+
+reviews:
+  profile: assertive
+  request_changes_workflow: true
+  high_level_summary: true
+  review_status: true
+  collapse_walkthrough: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+  path_filters:
+    - "!website/public/**/*.webp"
+    - "!website/public/**/*.png"
+    - "!Resources/AppIcon.icns"
+    - "!website/package-lock.json"
+    - "!build/**"
+    - "!.build/**"
+  path_instructions:
+    - path: "Sources/**/*.swift"
+      instructions: |
+        Notchy is a native macOS menu-bar app (SwiftUI + AppKit, no dependencies) that must stay near 0% CPU at idle.
+        - Performance: flag timers, polling, observers or work that runs while idle or while the island is closed;
+          anything heavy on the main thread; publishing @Published values more often than needed.
+        - Security: model output, notification text, file contents, web results, URL-scheme input (notchy://) and
+          T3 Code data are untrusted. Flag any path where they can trigger actions without the user's confirmation,
+          reach a shell, or get sent to Claude via T3 Code. Process calls must use argument arrays (never shells),
+          SQLite must bind parameters, secrets belong in the Keychain and must never be logged.
+        - Concurrency: UI state changes on the main thread; check @MainActor usage and Task cancellation.
+        - Keep user-facing strings short, plain and consistent with the existing copy.
+    - path: "Tests/**/*.swift"
+      instructions: |
+        Tests use Swift Testing. Live tests must stay opt-in (environment variables) and clean up after themselves
+        (tokens, keychain items, T3 threads). Suites sharing static state must be serialized.
+    - path: "website/**/*.{ts,tsx,css}"
+      instructions: |
+        Next.js static export deployed to GitHub Pages under /notchy (use asset() for public paths).
+        - Performance: keep client components and JavaScript small, lazy-load images below the fold, avoid layout
+          shift. CI enforces Lighthouse scores and size budgets (website/lighthouserc*.json, scripts/check-budgets.mjs).
+        - Accessibility: alt text, focus states, links distinguishable without color.
+        - Keep the existing dark theme, colors and design language.
+    - path: "**/*.md"
+      instructions: "Check that docs match the code (features, settings names, permissions, commands)."
+    - path: ".github/workflows/**"
+      instructions: "Use least-privilege permissions, pinned major versions, and no secrets in pull_request jobs."
+
+chat:
+  auto_reply: true

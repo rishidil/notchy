@@ -1,0 +1,80 @@
+name: CI
+
+# Runs on every pull request and on main. Both jobs must pass before a PR is merged
+# (together with CodeRabbit's review). See CONTRIBUTING.md.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: App · build & test
+    # The on-device AI engine needs the macOS 26 SDK (Xcode 26).
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
+          xcodebuild -version
+          swift --version
+      - name: Cache SwiftPM build
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: spm-${{ runner.os }}-${{ hashFiles('Package.swift', 'Sources/**/*.swift', 'Tests/**/*.swift') }}
+          restore-keys: spm-${{ runner.os }}-
+      - name: Build (debug)
+        run: swift build
+      - name: Unit tests
+        run: ./scripts/test.sh
+      - name: Release build (catches optimizer-only problems)
+        run: swift build -c release
+
+  website:
+    name: Website · lint, build & performance
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Production build (GitHub Pages paths)
+        run: npm run build
+      - name: Type check (after the build, which generates Next.js route types)
+        run: npx tsc --noEmit
+      - name: Build for performance tests (root paths)
+        run: npm run build:test
+      - name: Size budgets
+        run: npm run test:budgets
+      - name: Lighthouse (desktop + mobile)
+        run: npm run test:lighthouse
+      - name: Upload Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-reports
+          path: |
+            website/.lighthouseci
+            website/.lighthouseci-mobile
+          if-no-files-found: ignore
+          include-hidden-files: true
