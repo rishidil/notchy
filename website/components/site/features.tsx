@@ -1,43 +1,17 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { BatteryCharging, Check, Gauge, ShieldCheck } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
+import { Check } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FeatureBento } from "@/components/site/feature-bento";
 import { Screenshot } from "@/components/site/screenshot";
 import { SectionHeading } from "@/components/site/section-heading";
 import { FEATURES } from "@/lib/features";
-import { cn } from "@/lib/utils";
 
-const EXTRAS = [
-  {
-    name: "Battery & charging",
-    text: "A charging animation when you plug in, battery level in the header.",
-    icon: BatteryCharging,
-    color: "#59d9ff",
-  },
-  {
-    name: "~0% CPU at idle",
-    text: "Native SwiftUI + AppKit with zero dependencies.",
-    icon: Gauge,
-    color: "#ffa84d",
-  },
-  {
-    name: "Private by design",
-    text: "Everything runs on your Mac. No accounts, no tracking.",
-    icon: ShieldCheck,
-    color: "#5c6bff",
-  },
-];
 
 export function Features() {
   const [active, setActive] = useState(FEATURES[0].id);
   const showcaseRef = useRef<HTMLDivElement>(null);
-
-  function select(id: string) {
-    setActive(id);
-    showcaseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
 
   return (
     <section id="features" className="relative py-20 sm:py-28">
@@ -46,7 +20,7 @@ export function Features() {
           eyebrow="Features"
           title={
             <>
-              One notch. <span className="text-brand">Fourteen superpowers.</span>
+              One notch. <span className="text-brand">Eighteen superpowers.</span>
             </>
           }
           description="Hover the notch to expand it. When something's happening, it grows a live activity — then gets out of your way."
@@ -129,61 +103,7 @@ export function Features() {
           </Tabs>
         </div>
 
-        <div className="mt-20 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-          {FEATURES.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => select(f.id)}
-              className="reveal group rounded-xl text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <Card
-                size="sm"
-                className={cn(
-                  "h-full bg-white/[0.025] ring-white/[0.07] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:bg-white/[0.05] group-hover:ring-white/15",
-                  active === f.id && "bg-white/[0.06] ring-white/20"
-                )}
-              >
-                <CardContent className="flex items-start gap-3">
-                  <span
-                    className="grid size-8 shrink-0 place-items-center rounded-lg"
-                    style={{ background: `${f.color}1f`, color: f.color }}
-                  >
-                    <f.icon className="size-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-medium sm:text-sm">{f.name}</div>
-                    <div className="mt-0.5 hidden text-[13px] leading-snug text-muted-foreground sm:block">
-                      {f.tagline}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </button>
-          ))}
-          {EXTRAS.map((e) => (
-            <Card
-              key={e.name}
-              size="sm"
-              className="reveal bg-transparent ring-white/[0.07] [background-image:linear-gradient(135deg,rgb(255_255_255/0.035),transparent)]"
-            >
-              <CardContent className="flex items-start gap-3">
-                <span
-                  className="grid size-8 shrink-0 place-items-center rounded-lg"
-                  style={{ background: `${e.color}1f`, color: e.color }}
-                >
-                  <e.icon className="size-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[13px] font-medium sm:text-sm">{e.name}</div>
-                  <div className="mt-0.5 hidden text-[13px] leading-snug text-muted-foreground sm:block">
-                    {e.text}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <FeatureBento />
       </div>
     </section>
   );

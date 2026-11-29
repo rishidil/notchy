@@ -16,6 +16,9 @@ const toc = [
   { id: "overview", label: "Overview" },
   { id: "architecture", label: "Architecture" },
   { id: "ai", label: "AI engines" },
+  { id: "actions", label: "AI actions" },
+  { id: "voice", label: "Voice & daily brief" },
+  { id: "security", label: "Security model" },
   { id: "t3", label: "T3 Code integration" },
   { id: "connections", label: "Connections" },
   { id: "storage", label: "What's stored where" },
@@ -105,7 +108,7 @@ export default function DocsPage() {
           <p className="mt-5 text-lg leading-relaxed text-muted-foreground">
             A high-level tour for developers: how the app is put together, how the AI engines and the T3 Code
             integration work, and exactly what Notchy connects to. The source is{" "}
-            <a href={repo} target="_blank" rel="noreferrer" className="text-foreground underline-offset-4 hover:underline">on GitHub</a>{" "}
+            <a href={repo} target="_blank" rel="noreferrer" className="text-foreground underline decoration-white/30 underline-offset-4 hover:decoration-white">on GitHub</a>{" "}
             under the MIT license.
           </p>
         </div>
@@ -182,8 +185,8 @@ export default function DocsPage() {
             <Flow
               steps={[
                 "Notchy creates ~/Library/Application Support/Notchy/Chats and registers it once: t3 project add --title Notchy",
-                "The first question starts a thread: t3 thread start --json --provider claudeAgent --model <model> <folder> -",
-                "Follow-ups go to the same thread: t3 thread send <threadId> -",
+                "The first question creates a thread through T3 Code's local API (thread.create) in approval-required mode, so Claude asks before commands or file changes.",
+                "The question itself, and every follow-up, is sent with t3 thread send <threadId> -",
                 "Dropped files are copied into the chat's files/ folder so Claude can read them without asking.",
                 "While the run works, Notchy reads its messages and turn items from T3 Code's SQLite database (read-only) a few times a second.",
                 "If Claude needs an approval or asks a question, it appears in the chat and is answered through T3 Code's local API.",
@@ -200,12 +203,71 @@ export default function DocsPage() {
             <P>
               Anthropic doesn&apos;t allow third-party apps to offer Claude.ai login or to use Free, Pro, Max or Ultra plan
               credentials on users&apos; behalf (see{" "}
-              <a href="https://code.claude.com/docs/en/legal-and-compliance" target="_blank" rel="noreferrer" className="text-foreground underline-offset-4 hover:underline">
+              <a href="https://code.claude.com/docs/en/legal-and-compliance" target="_blank" rel="noreferrer" className="text-foreground underline decoration-white/30 underline-offset-4 hover:decoration-white">
                 Anthropic&apos;s legal and compliance page
               </a>
               ). So Notchy offers the two supported routes: the user&apos;s own Claude Code running inside T3 Code, and the
               API with the user&apos;s own key or Anthropic Console sign-in.
             </P>
+
+            <H2 id="actions">AI actions</H2>
+            <P>
+              <Src file="AssistantActions.swift" /> defines one list of tools that every engine shares: actions (start_timer,
+              start_pomodoro, stop_timer, add_todo, complete_todo, create_event, set_dark_mode, set_keep_awake) and
+              read-only look-ups (get_agenda, get_todos, get_weather, get_daily_brief). Each engine receives them in its
+              own format:
+            </P>
+            <Table
+              head={["Engine", "How tools are offered"]}
+              rows={[
+                ["On-device", <>Foundation Models <C>Tool</C>s with argument schemas built in code (<C>DynamicGenerationSchema</C>). The small model gets them only when a question looks like it needs one, which keeps ordinary answers fast; the conversation carries over via the session transcript.</>],
+                ["Claude API", <>Client tools with strict JSON schemas. On <C>stop_reason: &quot;tool_use&quot;</C> Notchy runs them and sends <C>tool_result</C> blocks back in the same answer.</>],
+                ["Claude via T3 Code", <>Claude Code can&apos;t call Notchy directly, so it&apos;s told to add <C>NOTCHY_ACTION: {"{"}…{"}"}</C> lines to its reply, which Notchy strips out and turns into proposals.</>],
+              ]}
+            />
+            <P>
+              <C>ActionCenter</C> validates every argument (ranges, lengths, date format) before anything runs, records each
+              action as a card in the chat with Undo, and turns actions into proposals with a Confirm button when the user
+              asked for that, or when untrusted content is involved (see the security model below).
+            </P>
+
+            <H2 id="voice">Voice &amp; daily brief</H2>
+            <P>
+              <strong className="text-foreground">Voice</strong> (<Src file="VoiceService.swift" />) watches only
+              modifier-key changes (<C>flagsChanged</C>) for the hold-to-talk key. After the key has been held alone for
+              0.35 s (so ⌘-shortcuts never trigger it), it starts <C>SFSpeechRecognizer</C> with on-device recognition
+              and an <C>AVAudioEngine</C> tap, shows the words in the notch as you speak, and sends the text to the AI tab
+              when you let go. The audio engine is created when you start talking and released afterwards, and a recording
+              stops after 60 seconds at most.
+            </P>
+            <P>
+              <strong className="text-foreground">The daily brief</strong> (<Src file="BriefService.swift" />) is built
+              once, the first time the notch opens after 5am, from data Notchy already has: today&apos;s events, the
+              weather, open to-dos, a running timer, T3 Code threads that changed since 6pm yesterday and notification
+              history. Apple&apos;s on-device model writes a one-line summary from those facts (only app names and counts
+              of notifications, never their text); without Apple Intelligence a plain summary is used. Nothing is sent
+              anywhere.
+            </P>
+
+            <P>
+              <strong className="text-foreground">Permissions, once.</strong> <Src file="Permissions.swift" /> checks and
+              requests every permission in one place. The welcome window ends on Settings → Permissions, whose Allow All
+              asks for whatever the enabled features need in a row (calendar, microphone and speech recognition for
+              voice, location, Bluetooth, Apple Events for System Events, Music, Spotify and Amphetamine, and
+              Accessibility). Full Disk Access can only be granted in System Settings, so that pane is opened. Anything
+              skipped is still asked the first time a feature needs it.
+            </P>
+
+            <H2 id="security">Security model</H2>
+            <P>The rules Notchy follows so the AI can&apos;t be steered by someone other than the user:</P>
+            <UL>
+              <li><strong className="text-foreground">Links only fill in.</strong> <C>notchy://ask</C> pre-fills the composer with a notice; a person presses Send. Link text is marked untrusted: it&apos;s never sent to Claude via T3 Code, and its actions need confirming.</li>
+              <li><strong className="text-foreground">Untrusted content means confirm.</strong> Actions become proposals when dropped files are attached, after the Claude API has read web pages in that answer, and for anything in a T3 Code reply.</li>
+              <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
+              <li><strong className="text-foreground">Model output is data.</strong> Tool arguments are validated; links in answers only open <C>http</C>, <C>https</C> and <C>mailto</C>.</li>
+              <li><strong className="text-foreground">Least privilege for secrets.</strong> The T3 Code token has only <C>orchestration:read</C> and <C>orchestration:operate</C>, expires after 30 days, is only sent to loopback addresses, and is revocable. Keys live in the keychain.</li>
+              <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component.</li>
+            </UL>
 
             <H2 id="t3">T3 Code integration</H2>
             <P>
@@ -251,7 +313,8 @@ export default function DocsPage() {
             <Table
               head={["Connection", "Used for", "What's sent"]}
               rows={[
-                ["Apple Foundation Models (on-device)", "Quick AI answers", "Nothing leaves the Mac"],
+                ["Apple Foundation Models (on-device)", "Quick AI answers, AI actions, the brief's summary", "Nothing leaves the Mac"],
+                ["Speech framework & microphone", "Voice (only while the talk key is held)", "On-device recognition where supported"],
                 ["T3 Code CLI, database & local server (127.0.0.1)", "Agents tab, approvals, Claude chats", "Stays on the Mac; Claude Code inside T3 Code then talks to Anthropic on the user's plan"],
                 ["api.anthropic.com", "Claude API engine", "The question, the chat so far and attached files, with the user's key"],
                 ["api.open-meteo.com (and its geocoding API)", "Weather", "Your location's coordinates, or the city name you search for in Settings"],
@@ -269,7 +332,7 @@ export default function DocsPage() {
               rows={[
                 ["Claude API key", <>Keychain, service <C>dev.notchisland.app</C>, account <C>claude-api-key</C></>],
                 ["T3 Code access token", <>Keychain, account <C>t3-session</C> (revocable)</>],
-                ["Settings, tabs, AI engine choice, models", "UserDefaults (dev.notchisland.app)"],
+                ["Settings, tabs, AI engine choice, models, action/voice/brief settings", "UserDefaults (dev.notchisland.app)"],
                 ["Claude chats via T3 Code", "Threads in T3 Code's \"Notchy\" project; attachments under ~/Library/Application Support/Notchy/Chats/files"],
                 ["On-device and API chats", "In memory only, cleared on New Chat or quit"],
                 ["To-dos and the file shelf (file paths only)", "UserDefaults on the Mac"],
@@ -279,7 +342,7 @@ export default function DocsPage() {
 
             <H2 id="automation">URL automation</H2>
             <P>Handy from Shortcuts, Raycast or a terminal:</P>
-            <Pre>{`open "notchy://ask?q=What%27s%20a%20good%20name%20for%20a%20cat"   # ask the AI tab
+            <Pre>{`open "notchy://ask?q=What%27s%20a%20good%20name%20for%20a%20cat"   # fill in a question (you press Send)
 open "notchy://open?tab=claude"     # open a tab (home, claude, calendar, timer, weather, agents, shelf, …)
 open "notchy://timer?minutes=10"
 open "notchy://pomodoro"
@@ -326,7 +389,7 @@ NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh --filter Liv
             </UL>
             <P>
               Issues and pull requests are welcome on{" "}
-              <a href={repo} target="_blank" rel="noreferrer" className="text-foreground underline-offset-4 hover:underline">GitHub</a>.
+              <a href={repo} target="_blank" rel="noreferrer" className="text-foreground underline decoration-white/30 underline-offset-4 hover:decoration-white">GitHub</a>.
               When reporting a bug, right-click the island → <strong className="text-foreground">Copy Diagnostics</strong>{" "}
               for an anonymous report.
             </P>
