@@ -46,7 +46,7 @@ function Shot({ f, big }: { f: Feature; big: boolean }) {
         loading="lazy"
         decoding="async"
         sizes="780px"
-        className="absolute top-0 max-w-none transition-transform duration-500 ease-out group-hover:-translate-y-1.5"
+        className="absolute top-0 max-w-none motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-out motion-safe:group-hover:-translate-y-1.5"
         style={{
           width: NATURAL_WIDTH,
           height,

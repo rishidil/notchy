@@ -3,8 +3,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { gzipSync } from "node:zlib";
+import { fileURLToPath } from "node:url";
 
-const OUT = new URL("../out/", import.meta.url).pathname;
+const OUT = fileURLToPath(new URL("../out/", import.meta.url));
 const KB = 1024;
 const BUDGETS = {
   jsGzipTotal: 220 * KB, // all JavaScript, gzipped (React + the Next.js runtime are ~155 KB of this)

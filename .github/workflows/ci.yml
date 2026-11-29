@@ -77,3 +77,4 @@ jobs:
             website/.lighthouseci
             website/.lighthouseci-mobile
           if-no-files-found: ignore
+          include-hidden-files: true
