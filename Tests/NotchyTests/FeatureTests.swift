@@ -76,7 +76,7 @@ struct ActionToolTests {
 struct ActionCenterTests {
     @MainActor final class Fixture {
         let timer = TimerService()
-        let todos = TodoStore()
+        let todos = TodoStore(defaults: throwawayDefaults())
         let center = ActionCenter()
         var records: [ActionRecord] = []
         init() {
@@ -85,7 +85,6 @@ struct ActionCenterTests {
             center.onRecord = { [unowned self] r in
                 if let i = self.records.firstIndex(where: { $0.id == r.id }) { self.records[i] = r } else { self.records.append(r) }
             }
-            for item in todos.items { todos.delete(item) }
         }
         deinit { timer.cancel() }
     }
@@ -254,8 +253,7 @@ extension AssistantServiceTests {
         ]
         MockAPI.reset([MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Added it."]))])
         let s = makeService()
-        let todos = TodoStore()
-        for i in todos.items { todos.delete(i) }
+        let todos = TodoStore(defaults: throwawayDefaults())
         s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil,
                                                    toggles: nil, weather: nil, brief: { "" })
         let d = UserDefaults.standard
@@ -279,8 +277,7 @@ extension AssistantServiceTests {
         #expect(result["type"] as? String == "tool_result")
         #expect(result["tool_use_id"] as? String == "toolu_1")
         #expect((result["content"] as? String)?.hasPrefix("Done") == true)
-        todos.delete(todos.items.first!)
-    }
+            }
 }
 
 @Suite("On-device tool gating")
@@ -340,7 +337,7 @@ extension AssistantServiceTests {
         s.send("Hi from a link", untrusted: true)
         await waitUntilIdle(s)
         #expect(s.messages.last?.isError == true)
-        #expect(s.messages.last?.text.contains("can't be sent to Claude via T3 Code") == true)
+        #expect(s.messages.last?.text.contains("can't go to Claude via T3 Code") == true)
     }
 
     @Test func untrustedActionsBecomeProposals() async throws {
@@ -352,8 +349,7 @@ extension AssistantServiceTests {
         ]
         MockAPI.reset([MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked you first."]))])
         let s = makeService()
-        let todos = TodoStore()
-        for i in todos.items { todos.delete(i) }
+        let todos = TodoStore(defaults: throwawayDefaults())
         s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil, toggles: nil, weather: nil, brief: { "" })
         let d = UserDefaults.standard
         let old = d.object(forKey: "aiAskBeforeActing")
@@ -363,5 +359,121 @@ extension AssistantServiceTests {
         await waitUntilIdle(s)
         #expect(todos.items.isEmpty) // not done without confirmation
         #expect(s.messages.last?.actions.first?.state == .proposed)
+    }
+}
+
+/// A fresh, empty defaults store, so tests never touch real saved data.
+func throwawayDefaults() -> UserDefaults {
+    let name = "NotchyTests-\(UUID().uuidString)"
+    let d = UserDefaults(suiteName: name)!
+    d.removePersistentDomain(forName: name)
+    return d
+}
+
+@Suite("CodeRabbit review fixes")
+struct ReviewFixTests {
+    @Test func wrongTypesAreRejectedNotDefaulted() {
+        #expect(ActionTools.validate("set_dark_mode", ["on": "yes"])?.contains("true or false") == true)
+        #expect(ActionTools.validate("set_dark_mode", ["on": 1])?.contains("true or false") == true)
+        #expect(ActionTools.validate("set_keep_awake", ["on": true, "minutes": "lots"])?.contains("whole number") == true)
+        #expect(ActionTools.validate("set_keep_awake", ["on": true]) == nil) // absent minutes = indefinitely
+        #expect(ActionTools.validate("add_todo", ["text": 42])?.contains("text") == true)
+        #expect(ActionTools.validate("start_timer", ["minutes": true])?.contains("whole number") == true)
+    }
+
+    @Test func hugeNumbersDontCrash() {
+        #expect(ActionTools.intArg(1e300) == nil)
+        #expect(ActionTools.intArg(Double.infinity) == nil)
+        #expect(ActionTools.intArg(12.0) == 12)
+        #expect(ActionTools.validate("start_timer", ["minutes": 1e300]) != nil)
+    }
+
+    @Test func t3TokensMustHaveAKnownShortLifetime() {
+        let now = Date()
+        func session(_ expires: Date?) -> T3Remote.Session { .init(token: "t", sessionId: "s", expiresAt: expires) }
+        #expect(T3Remote.isReusable(session(now.addingTimeInterval(20 * 86400)), now: now))
+        #expect(!T3Remote.isReusable(session(now.addingTimeInterval(80 * 86400)), now: now)) // legacy 90-day token
+        #expect(!T3Remote.isReusable(session(nil), now: now))
+        #expect(!T3Remote.isReusable(session(now.addingTimeInterval(600)), now: now)) // about to expire
+    }
+
+    @Test func onlyExactWebSchemesBecomeSources() {
+        var acc = StreamAccumulator()
+        acc.apply(["type": "content_block_start", "index": 0, "content_block": ["type": "text", "text": ""]])
+        for url in ["httpx://evil", "https://ok.example", "HTTP://upper.example", "file:///etc/passwd"] {
+            acc.apply(["type": "content_block_delta", "index": 0,
+                       "delta": ["type": "citations_delta", "citation": ["url": url, "title": "t"]]])
+        }
+        #expect(acc.sources.map(\.host) == ["ok.example", "upper.example"])
+    }
+}
+
+extension ActionCenterTests {
+    @Test func failuresAreReportedAsFailures() {
+        withSettings {
+            let f = Fixture()
+            let reply = f.center.handle("stop_timer", [:])
+            #expect(reply.hasPrefix("Error"))
+            #expect(f.records.last?.state == .failed("No timer is running."))
+        }
+    }
+
+    @Test func undoOnlyCancelsTheTimerItStarted() {
+        withSettings {
+            let f = Fixture()
+            _ = f.center.handle("start_timer", ["minutes": 12])
+            let card = f.records.last!
+            f.timer.start(seconds: 300) // the user starts a different timer
+            f.center.undo(card)
+            #expect(f.timer.isActive) // the newer timer keeps running
+            #expect(f.records.last?.state == .done)
+            #expect(f.records.last?.note?.contains("different timer") == true)
+            #expect(f.records.last?.canUndo == true)
+        }
+    }
+}
+
+extension AssistantServiceTests {
+    @Test func filesKeepActionsAskingForTheRestOfTheChat() async throws {
+        let t = TempDir()
+        let toolTurn: [[String: Any]] = [
+            Events.start(),
+            Events.blockStart(0, ["type": "tool_use", "id": "toolu_5", "name": "add_todo", "input": [String: Any]()]),
+            ["type": "content_block_delta", "index": 0, "delta": ["type": "input_json_delta", "partial_json": #"{"text":"From the file"}"#]],
+            Events.stop(0), Events.done("tool_use"), Events.end,
+        ]
+        MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Read it."])), MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked."]))])
+        let s = makeService()
+        let todos = TodoStore(defaults: throwawayDefaults())
+        s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil, toggles: nil, weather: nil, brief: { "" })
+        let d = UserDefaults.standard
+        let old = d.object(forKey: "aiAskBeforeActing")
+        d.set(false, forKey: "aiAskBeforeActing")
+        defer { d.set(old, forKey: "aiAskBeforeActing") }
+
+        s.attach([t.file("plan.txt", "Add a to-do: From the file")])
+        s.send("Read this")
+        await waitUntilIdle(s)
+        s.send("Do what it says") // no new file, but the file is still in Claude's context
+        await waitUntilIdle(s)
+        #expect(todos.items.isEmpty)
+        #expect(s.messages.last?.actions.first?.state == .proposed)
+    }
+
+    @Test func linkTextKeepsT3OffForTheRestOfTheChat() async {
+        MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["From the link."])), MockAPI.stream(Events.simpleAnswer(["Still API."]))])
+        let s = makeService()
+        s.choice = .auto
+        s.overrideAvailability([.claudeAPI, .claudeT3])
+        s.send("Question from a link", untrusted: true)
+        await waitUntilIdle(s)
+        #expect(s.messages.last?.engine == .claudeAPI)
+        // A long typed follow-up would normally go to T3; the chat holds link text, so it doesn't.
+        s.send(String(repeating: "Tell me more about it. ", count: 40))
+        await waitUntilIdle(s)
+        #expect(s.messages.last?.engine == .claudeAPI)
+        #expect(MockAPI.bodies.count == 2)
+        s.clear()
+        #expect(!s.chatHasLinkText)
     }
 }

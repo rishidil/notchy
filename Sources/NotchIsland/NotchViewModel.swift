@@ -192,7 +192,13 @@ final class NotchViewModel: ObservableObject {
         }
         voice.onTranscript = { [weak self] text in
             guard let self, self.isTabEnabled(.claude) else { return }
-            self.assistant.send(text)
+            if self.assistant.isStreaming {
+                // Still answering: keep the question instead of dropping it.
+                self.assistant.keepSpoken(text)
+                self.show(.toast(symbol: "mic.fill", text: "Your question is waiting in the AI tab", tint: .claude), for: 4, tab: .claude)
+            } else {
+                self.assistant.send(text)
+            }
         }
         assistant.onAnswer = { [weak self] firstLine in
             guard let self, !(self.isExpanded && self.tab == .claude) else { return }

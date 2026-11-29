@@ -57,6 +57,8 @@ final class VoiceService: ObservableObject {
     private var recognition: SFSpeechRecognitionTask?
     private var maxWork: DispatchWorkItem?
     private var tapInstalled = false
+    /// Bumped on every start and on key release, so a start waiting on a permission prompt can tell it's stale.
+    private var attempt = 0
 
     init() {
         guard !isDemoMode else { return }
@@ -112,6 +114,7 @@ final class VoiceService: ObservableObject {
         keyIsDown = false
         holdWork?.cancel()
         if startedByHotkey && isListening { finish() }
+        else if startedByHotkey { attempt &+= 1; startedByHotkey = false } // invalidate a start still waiting on permission
     }
 
     /// True when no other key is held with the hotkey (checked once, when the hold delay ends).
@@ -130,8 +133,12 @@ final class VoiceService: ObservableObject {
     func start() {
         guard state != .listening else { return }
         transcript = ""
+        attempt &+= 1
+        let thisAttempt = attempt
         authorize { [weak self] ok, note in
             guard let self else { return }
+            // The key was released (or listening cancelled) while a permission prompt was open: don't start the mic.
+            guard thisAttempt == self.attempt else { return }
             guard ok else {
                 self.permissionNote = note
                 self.state = .failed(note ?? "Voice needs microphone and speech recognition access.")
@@ -160,6 +167,7 @@ final class VoiceService: ObservableObject {
     }
 
     func cancel() {
+        attempt &+= 1
         stopAudio()
         state = .idle
         transcript = ""

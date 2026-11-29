@@ -37,6 +37,8 @@ final class AssistantService: ObservableObject {
     @Published var focusRequest = 0
     /// Text from a notchy://ask link, waiting to be placed in the composer (never sent automatically).
     @Published var linkDraft: String?
+    /// A spoken question that arrived while an answer was still streaming, waiting in the composer.
+    @Published var spokenDraft: String?
     /// Longest question a link may fill in.
     static let maxLinkQuestion = 4_000
 
@@ -118,6 +120,11 @@ final class AssistantService: ObservableObject {
     var resolver = ClaudeCredentialResolver() { didSet { MainActor.assumeIsolated { apiEngine.resolver = resolver } } }
     var session: URLSession = .shared { didSet { MainActor.assumeIsolated { apiEngine.session = session } } }
     private var task: Task<Void, Never>?
+    /// This chat has contained text from a link: Claude via T3 Code (a full-access agent) is off for the rest of it,
+    /// so neither the text nor a transcript containing it can reach T3, and every action needs confirming.
+    private(set) var chatHasLinkText = false
+    /// This chat has contained dropped files (still in the engine's context): every action needs confirming.
+    private(set) var chatHasFiles = false
     private var availabilityOverridden = false
     /// The engine this chat's history lives in.
     private var chatEngine: ChatEngineKind?
@@ -229,6 +236,8 @@ final class AssistantService: ObservableObject {
 
     @MainActor func clear() {
         cancel()
+        chatHasLinkText = false
+        chatHasFiles = false
         actions.reset()
         messages = []
         attachments = []
@@ -267,18 +276,22 @@ final class AssistantService: ObservableObject {
         guard !isStreaming, !text.isEmpty || !files.isEmpty else { return }
         let question = text.isEmpty ? "What's in \(files.count == 1 ? "this file" : "these files")?" : text
 
-        let usable = untrusted ? available.subtracting([.claudeT3]) : available
+        let linkInChat = untrusted || chatHasLinkText
+        let usable = linkInChat ? available.subtracting([.claudeT3]) : available
         guard let kind = EngineRouter.pick(choice: choice, available: usable, hasFiles: !files.isEmpty,
                                            questionLength: question.count, current: chatEngine, preferClaude: preferClaude) else {
             messages.append(ChatMessage(role: .user, text: question, attachmentNames: files.map(\.name)))
-            let why = untrusted && available.contains(.claudeT3)
-                ? "Text from a link can't be sent to Claude via T3 Code. Retype it yourself, or use the on-device model or Claude API."
+            let why = linkInChat && available.contains(.claudeT3)
+                ? "This chat has text from a link, so it can't go to Claude via T3 Code. Start a New Chat and type your question, or use the on-device model or Claude API."
                 : noEngineMessage(hasFiles: !files.isEmpty)
             messages.append(ChatMessage(role: .assistant, text: why, isError: true))
             return
         }
-        // Text from a link, or files the user dropped (which could contain instructions): actions need confirming.
-        MainActor.assumeIsolated { actions.forceConfirm = untrusted || !files.isEmpty }
+        // Text from a link, or files the user dropped (which could contain instructions), stays in the conversation the
+        // engine sees, so actions need confirming for the rest of the chat.
+        if untrusted { chatHasLinkText = true }
+        if !files.isEmpty { chatHasFiles = true }
+        MainActor.assumeIsolated { actions.forceConfirm = chatHasLinkText || chatHasFiles }
         // An engine joining mid-chat hasn't seen the earlier turns: give it the transcript.
         let context = (chatEngine != nil && chatEngine != kind) ? EngineRouter.transcript(messages) : nil
         chatEngine = kind
@@ -317,11 +330,23 @@ final class AssistantService: ObservableObject {
         return "No AI is set up yet. Open Settings → Connections → AI."
     }
 
-    /// Adds or updates an action card on the answer being written (or the last answer).
+    /// Updates a card wherever it is (Undo on an earlier answer updates that answer), or adds a new one to the answer
+    /// being written.
     private func record(_ r: ActionRecord) {
+        for i in messages.indices.reversed() {
+            if let j = messages[i].actions.firstIndex(where: { $0.id == r.id }) {
+                messages[i].actions[j] = r
+                return
+            }
+        }
         guard let i = messages.lastIndex(where: { $0.role == .assistant }) else { return }
-        if let j = messages[i].actions.firstIndex(where: { $0.id == r.id }) { messages[i].actions[j] = r }
-        else { messages[i].actions.append(r) }
+        messages[i].actions.append(r)
+    }
+
+    /// Keeps a spoken question in the composer when it can't be sent right away.
+    func keepSpoken(_ text: String) {
+        spokenDraft = text
+        focusRequest &+= 1
     }
 
     @MainActor func confirmAction(_ r: ActionRecord) { actions.confirm(r) }

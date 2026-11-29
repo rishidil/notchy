@@ -127,7 +127,7 @@ extension LiveOnDeviceTests {
         let timer = TimerService()
         defer { timer.cancel() }
         let s = AssistantService(agents: AgentsService())
-        s.actions.services = ActionCenter.Services(timer: timer, todos: TodoStore(), calendar: nil, toggles: nil, weather: nil,
+        s.actions.services = ActionCenter.Services(timer: timer, todos: TodoStore(defaults: throwawayDefaults()), calendar: nil, toggles: nil, weather: nil,
                                                    brief: { "Good morning." })
         s.choice = .onDevice
         s.overrideAvailability([.onDevice])

@@ -396,6 +396,7 @@ final class T3ChatEngine: ChatEngine {
         while !Task.isCancelled && Date() < deadline {
             try? await Task.sleep(nanoseconds: Self.pollInterval)
             let snap = await Task.detached { T3ChatDB.snapshot(threadID: thread, afterOrdinal: afterOrdinal) }.value
+            if Task.isCancelled { break } // New Chat or Stop while reading: this turn is over
             guard let snap else { continue } // the run hasn't been created yet
             var u = EngineUpdate(text: snap.text, activity: snap.activity, sources: [], pending: snap.pending)
             if u.text.isEmpty && u.activity == .writing { u.activity = .thinking }
@@ -409,6 +410,8 @@ final class T3ChatEngine: ChatEngine {
                     let (visible, found) = ActionTools.extractT3Actions(text)
                     text = visible
                     for (name, args) in found {
+                        // A cancelled turn must not deliver actions into whatever chat replaced it.
+                        guard !Task.isCancelled else { break }
                         let data = (try? JSONSerialization.data(withJSONObject: args)) ?? Data("{}".utf8)
                         _ = await handler(name, data)
                     }

@@ -354,7 +354,7 @@ struct StreamAccumulator {
     }
 
     private mutating func addSource(url: String?, title: String?) {
-        guard let url, let u = URL(string: url), u.scheme?.hasPrefix("http") == true,
+        guard let url, let u = URL(string: url), ["http", "https"].contains(u.scheme?.lowercased() ?? ""),
               !sources.contains(where: { $0.url == u }) else { return }
         sources.append(ClaudeSource(url: u, title: title ?? u.host ?? url))
     }

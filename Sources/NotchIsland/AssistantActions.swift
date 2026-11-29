@@ -38,9 +38,11 @@ struct ActionSpec {
 struct ActionRecord: Identifiable, Equatable {
     enum State: Equatable { case proposed, done, undone, cancelled, failed(String) }
     let id = UUID()
-    let summary: String
+    var summary: String
     var state: State
     var canUndo = false
+    /// Extra line under the card, e.g. why Undo didn't work.
+    var note: String?
 }
 
 enum ActionTools {
@@ -106,7 +108,18 @@ enum ActionTools {
     /// Validates and normalizes tool arguments. Returns an error message for bad input (never trust model output).
     static func validate(_ name: String, _ args: [String: Any]) -> String? {
         guard let spec = spec(name) else { return "Unknown tool \(name)." }
-        for p in spec.params where !p.optional && args[p.name] == nil { return "Missing \(p.name)." }
+        for p in spec.params {
+            guard let value = args[p.name], !(value is NSNull) else {
+                if p.optional { continue }
+                return "Missing \(p.name)."
+            }
+            // Wrong types are rejected, never replaced with a default.
+            switch p.kind {
+            case .integer: if intArg(value) == nil { return "\(p.name) must be a whole number." }
+            case .boolean: if boolArg(value) == nil { return "\(p.name) must be true or false." }
+            case .string: if !(value is String) { return "\(p.name) must be text." }
+            }
+        }
         switch name {
         case "start_timer":
             guard let m = intArg(args["minutes"]), (1...600).contains(m) else { return "minutes must be between 1 and 600." }
@@ -128,10 +141,16 @@ enum ActionTools {
     }
 
     static func intArg(_ v: Any?) -> Int? {
+        if let n = v as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() { return nil } // true/false isn't a number
         if let i = v as? Int { return i }
-        if let d = v as? Double, d.rounded() == d { return Int(d) }
+        if let d = v as? Double { return Int(exactly: d) } // rejects 12.5 and out-of-range values (no trap)
         if let s = v as? String { return Int(s.trimmingCharacters(in: .whitespaces)) }
         return nil
+    }
+
+    static func boolArg(_ v: Any?) -> Bool? {
+        if let n = v as? NSNumber { return CFGetTypeID(n) == CFBooleanGetTypeID() ? n.boolValue : nil }
+        return v as? Bool
     }
 
     static func parseDate(_ s: String?) -> Date? {
@@ -190,16 +209,28 @@ final class ActionCenter {
         var brief: () -> String
     }
 
+    /// What running an action produced. `undo` returns nil when it worked, or why it didn't.
+    enum Outcome {
+        case done(String, undo: (() -> String?)?)
+        case failed(String)
+    }
+
+    struct Plan {
+        let summary: String
+        let run: () -> Outcome
+    }
+
     static var actionsEnabled: Bool { UserDefaults.standard.object(forKey: "aiActions") as? Bool ?? true }
     static var askFirst: Bool { UserDefaults.standard.bool(forKey: "aiAskBeforeActing") }
 
     var services: Services?
-    /// Set while answering text that came from a link: every action needs confirming, whatever the settings say.
+    /// Set while answering text that came from a link, or while untrusted content is in the chat: every action
+    /// needs confirming, whatever the settings say.
     var forceConfirm = false
     /// Called when an action is recorded or changes (the chat shows it).
     var onRecord: ((ActionRecord) -> Void)?
-    private var pendingRun: [UUID: () -> (String, (() -> Void)?)] = [:]
-    private var undos: [UUID: () -> Void] = [:]
+    private var pendingRun: [UUID: () -> Outcome] = [:]
+    private var undos: [UUID: () -> String?] = [:]
 
     /// Handles one tool call and returns the text to give back to the model.
     func handle(_ name: String, _ args: [String: Any]) -> String {
@@ -214,20 +245,16 @@ final class ActionCenter {
             onRecord?(record)
             return "Proposed to the user: \(plan.summary). It happens when they tap Confirm; tell them that."
         }
-        let (result, undo) = plan.run()
-        var record = ActionRecord(summary: result, state: .done)
-        if let undo { undos[record.id] = undo; record.canUndo = true }
+        var record = ActionRecord(summary: plan.summary, state: .proposed)
+        let reply = apply(plan.run(), to: &record)
         onRecord?(record)
-        return "Done: \(result)."
+        return reply
     }
 
     func confirm(_ record: ActionRecord) {
         guard let run = pendingRun.removeValue(forKey: record.id) else { return }
-        let (result, undo) = run()
         var r = record
-        r.state = .done
-        if let undo { undos[r.id] = undo; r.canUndo = true }
-        _ = result
+        _ = apply(run(), to: &r)
         onRecord?(r)
     }
 
@@ -238,72 +265,132 @@ final class ActionCenter {
         onRecord?(r)
     }
 
+    /// Undoes an action. If that fails (e.g. the calendar refused), the card says why and Undo stays available.
     func undo(_ record: ActionRecord) {
-        guard let undo = undos.removeValue(forKey: record.id) else { return }
-        undo()
+        guard let undo = undos[record.id] else { return }
         var r = record
-        r.state = .undone
-        r.canUndo = false
+        if let problem = undo() {
+            r.note = "Couldn't undo: \(problem)"
+        } else {
+            undos.removeValue(forKey: record.id)
+            r.state = .undone
+            r.canUndo = false
+            r.note = nil
+        }
         onRecord?(r)
     }
 
     func reset() {
         pendingRun = [:]
         undos = [:]
+        forceConfirm = false
+    }
+
+    /// Records an outcome on a card and returns the text for the model (errors are marked so the model knows).
+    private func apply(_ outcome: Outcome, to record: inout ActionRecord) -> String {
+        switch outcome {
+        case .done(let result, let undo):
+            record.summary = result
+            record.state = .done
+            record.canUndo = undo != nil
+            if let undo { undos[record.id] = undo }
+            return "Done: \(result)."
+        case .failed(let why):
+            record.state = .failed(why)
+            return "Error: \(why)"
+        }
     }
 
     // MARK: Plans
 
-    private func plan(_ name: String, _ args: [String: Any], _ s: Services) -> (summary: String, run: () -> (String, (() -> Void)?))? {
+    private func plan(_ name: String, _ args: [String: Any], _ s: Services) -> Plan? {
         switch name {
         case "start_timer":
-            let m = ActionTools.intArg(args["minutes"]) ?? 5
-            return ("Start a \(m)-minute timer", { s.timer.start(seconds: Double(m) * 60); return ("Started a \(m)-minute timer", { s.timer.cancel() }) })
+            guard let m = ActionTools.intArg(args["minutes"]) else { return nil }
+            return Plan(summary: "Start a \(m)-minute timer") {
+                s.timer.start(seconds: Double(m) * 60)
+                let session = s.timer.sessionID
+                return .done("Started a \(m)-minute timer", undo: {
+                    // Only cancel the timer this action started, not one started since.
+                    guard s.timer.sessionID == session, s.timer.isActive else { return "a different timer is running now" }
+                    s.timer.cancel()
+                    return nil
+                })
+            }
         case "start_pomodoro":
-            return ("Start a Pomodoro", { s.timer.startPomodoro(); return ("Started a Pomodoro", { s.timer.cancel() }) })
+            return Plan(summary: "Start a Pomodoro") {
+                s.timer.startPomodoro()
+                let session = s.timer.sessionID
+                return .done("Started a Pomodoro", undo: {
+                    guard s.timer.sessionID == session, s.timer.isActive else { return "a different timer is running now" }
+                    s.timer.cancel()
+                    return nil
+                })
+            }
         case "stop_timer":
-            return ("Stop the timer", { s.timer.cancel(); return ("Stopped the timer", nil) })
+            return Plan(summary: "Stop the timer") {
+                guard s.timer.isActive else { return .failed("No timer is running.") }
+                s.timer.cancel()
+                return .done("Stopped the timer", undo: nil)
+            }
         case "add_todo":
             let text = (args["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return ("Add “\(text)” to your to-dos", {
+            return Plan(summary: "Add “\(text)” to your to-dos") {
                 s.todos.add(text)
-                let added = s.todos.items.first { $0.title == text }
-                return ("Added “\(text)” to your to-dos", { if let added { s.todos.delete(added) } })
-            })
+                guard let added = s.todos.items.first(where: { $0.title == text }) else { return .failed("Couldn't add the to-do.") }
+                return .done("Added “\(text)” to your to-dos", undo: {
+                    guard let current = s.todos.items.first(where: { $0.id == added.id }) else { return "it was already removed" }
+                    s.todos.delete(current)
+                    return nil
+                })
+            }
         case "complete_todo":
             let words = (args["text"] as? String ?? "").lowercased()
             guard let item = s.todos.items.first(where: { !$0.done && $0.title.lowercased().contains(words) }) else { return nil }
-            return ("Check off “\(item.title)”", { s.todos.toggle(item); return ("Checked off “\(item.title)”", {
-                if let now = s.todos.items.first(where: { $0.id == item.id }), now.done { s.todos.toggle(now) }
-            }) })
+            return Plan(summary: "Check off “\(item.title)”") {
+                guard let current = s.todos.items.first(where: { $0.id == item.id }), !current.done else {
+                    return .failed("That to-do is already checked off.")
+                }
+                s.todos.toggle(current)
+                return .done("Checked off “\(item.title)”", undo: {
+                    guard let now = s.todos.items.first(where: { $0.id == item.id }) else { return "the to-do was removed" }
+                    if now.done { s.todos.toggle(now) }
+                    return nil
+                })
+            }
         case "create_event":
             guard let start = ActionTools.parseDate(args["start"] as? String), let calendar = s.calendar else { return nil }
             let title = (args["title"] as? String ?? "Event").trimmingCharacters(in: .whitespacesAndNewlines)
             let minutes = args["minutes"].flatMap(ActionTools.intArg) ?? 30
             let when = start.formatted(date: .abbreviated, time: .shortened)
-            return ("Add “\(title)” to your calendar on \(when)", {
+            return Plan(summary: "Add “\(title)” to your calendar on \(when)") {
                 guard let id = calendar.createEvent(title: title, start: start, minutes: minutes) else {
-                    return ("Couldn't add the event (check calendar access in Settings)", nil)
+                    return .failed("Couldn't add the event. Check that Notchy has calendar access in Settings → Permissions.")
                 }
-                return ("Added “\(title)” on \(when)", { calendar.deleteEvent(id: id) })
-            })
+                return .done("Added “\(title)” on \(when)", undo: {
+                    calendar.deleteEvent(id: id) ? nil : "the calendar didn't allow removing it"
+                })
+            }
         case "set_dark_mode":
-            let on = args["on"] as? Bool ?? true
-            guard let toggles = s.toggles else { return nil }
-            return ("Turn Dark Mode \(on ? "on" : "off")", {
+            guard let on = ActionTools.boolArg(args["on"]), let toggles = s.toggles else { return nil }
+            return Plan(summary: "Turn Dark Mode \(on ? "on" : "off")") {
                 let before = toggles.darkMode
                 if before != on { toggles.toggleDarkMode() }
-                return ("Turned Dark Mode \(on ? "on" : "off")", before != on ? { toggles.toggleDarkMode() } : nil)
-            })
+                return .done("Turned Dark Mode \(on ? "on" : "off")", undo: before != on ? {
+                    if toggles.darkMode == on { toggles.toggleDarkMode() }
+                    return nil
+                } : nil)
+            }
         case "set_keep_awake":
-            let on = args["on"] as? Bool ?? true
+            guard let on = ActionTools.boolArg(args["on"]), let toggles = s.toggles else { return nil }
+            // Only an absent `minutes` means indefinitely; a bad value was already rejected by validate.
             let minutes = args["minutes"].flatMap(ActionTools.intArg)
-            guard let toggles = s.toggles else { return nil }
-            return (on ? "Keep your Mac awake\(minutes.map { " for \($0) minutes" } ?? "")" : "Stop keeping your Mac awake", {
+            let length = minutes.map { " for \($0) minutes" } ?? ""
+            return Plan(summary: on ? "Keep your Mac awake\(length)" : "Stop keeping your Mac awake") {
                 if on { toggles.startKeepAwake(minutes: minutes) } else { toggles.stopKeepAwake() }
-                return (on ? "Keeping your Mac awake\(minutes.map { " for \($0) minutes" } ?? "")" : "Stopped keeping your Mac awake",
-                        on ? { toggles.stopKeepAwake() } : nil)
-            })
+                return .done(on ? "Keeping your Mac awake\(length)" : "Stopped keeping your Mac awake",
+                             undo: on ? { toggles.stopKeepAwake(); return nil } : nil)
+            }
         default:
             return nil
         }
@@ -362,9 +449,16 @@ extension CalendarService {
         }
     }
 
-    func deleteEvent(id: String) {
-        guard let e = eventStoreForWriting.event(withIdentifier: id) else { return }
-        try? eventStoreForWriting.remove(e, span: .thisEvent)
-        refresh()
+    /// Removes an event Notchy added. Returns false if the calendar refused (the event is still there).
+    @discardableResult
+    func deleteEvent(id: String) -> Bool {
+        guard let e = eventStoreForWriting.event(withIdentifier: id) else { return true } // already gone
+        do {
+            try eventStoreForWriting.remove(e, span: .thisEvent)
+            refresh()
+            return true
+        } catch {
+            return false
+        }
     }
 }

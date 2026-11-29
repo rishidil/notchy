@@ -86,8 +86,16 @@ final class T3Remote {
 
     // MARK: Access token
 
+    /// Longest token lifetime Notchy accepts (tokens are issued for 30 days).
+    static let maxTokenLifetime: TimeInterval = 31 * 24 * 3600
+
     func ensureSession(cli: String) throws -> Session {
-        if let s = session, (s.expiresAt ?? .distantFuture) > Date().addingTimeInterval(3600) { return s }
+        if let s = session {
+            // Reuse only a token with a known expiry inside our cap; older long-lived ones (e.g. 90-day tokens from
+            // earlier versions) are revoked and replaced.
+            if Self.isReusable(s) { return s }
+            disconnect(cli: cli)
+        }
         var args = ["auth", "session", "issue", "--ttl", "30d", "--label", "Notchy", "--json"]
         for s in Self.scopes { args += ["--scope", s] }
         guard let out = AgentsService.run(cli, args), let s = Self.parseIssued(out) else { throw RemoteError.noToken }
@@ -95,6 +103,11 @@ final class T3Remote {
             Keychain.write(json, for: Self.keychainAccount)
         }
         return s
+    }
+
+    static func isReusable(_ s: Session, now: Date = Date()) -> Bool {
+        guard let expires = s.expiresAt else { return false }
+        return expires > now.addingTimeInterval(3600) && expires <= now.addingTimeInterval(maxTokenLifetime)
     }
 
     /// Revokes Notchy's access token in T3 Code and forgets it.

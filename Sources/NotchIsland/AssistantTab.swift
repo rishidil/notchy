@@ -56,6 +56,12 @@ struct AssistantTab: View {
                 NSWorkspace.shared.open(url)
                 return .handled
             })
+            .onChange(of: claude.spokenDraft) { text in
+                guard let text else { return }
+                draft = text
+                draftFromLink = false
+                claude.spokenDraft = nil
+            }
             .onChange(of: claude.linkDraft) { text in
                 guard let text else { return }
                 draft = text
@@ -345,7 +351,7 @@ private struct MessageRow: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
                 ForEach(message.sources.prefix(6)) { s in
-                    Button { NSWorkspace.shared.open(s.url) } label: {
+                    Button { if Markdown.isSafeLink(s.url) { NSWorkspace.shared.open(s.url) } } label: {
                         HStack(spacing: 3) {
                             Image(systemName: "globe").font(.system(size: 8))
                             Text(s.host).font(.system(size: 9.5, weight: .medium)).lineLimit(1)
@@ -516,6 +522,12 @@ private struct ActionRow: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.06)))
+        .overlay(alignment: .bottomLeading) {
+            if let note = action.note {
+                Text(note).font(.system(size: 9.5)).foregroundStyle(.orange).offset(x: 26, y: 13)
+            }
+        }
+        .padding(.bottom, action.note == nil ? 0 : 12)
     }
 
     private var text: String {
