@@ -1,0 +1,158 @@
+# Notchy: guide for developers and AI agents
+
+Read this before changing anything. It's the source of truth for what Notchy is, who it's for, how it should look
+and feel, and how we keep it fast and safe. `AGENTS.md` points here too.
+
+## What Notchy is
+
+Notchy turns the MacBook notch into an **AI notch**: a Dynamic Island that shows live activities (music, timers,
+calendar, agents at work) and expands into tabs, with AI built in. You can ask anything (free on-device answers, or
+Claude), let the AI do things (timers, to-dos, calendar events), talk to it by holding a key, get a morning brief,
+and answer your T3 Code coding agents without switching apps.
+
+**Who it's for: everyday Mac users, not engineers.** Every screen, setting, error message and web page must make sense
+to someone who has never used a terminal. If a feature needs explaining, simplify the feature first, then the words.
+
+It's free and open source (MIT), native Swift (SwiftUI + AppKit) with **no third-party dependencies**, and ships with
+a Next.js website on GitHub Pages.
+
+## Priorities (in this order)
+
+1. **Security & privacy.** Nothing the user didn't ask for leaves the Mac, and nothing untrusted can make Notchy act.
+2. **Performance.** Near 0% CPU at idle. The notch is always on screen; it must never be the reason a fan spins.
+3. **Simplicity for non-technical users.** Fewer choices, clear defaults, plain words, one-step setup.
+4. **Consistency.** Same look, motion and voice across the notch, Settings and the website.
+
+## Repository map
+
+| Path | What |
+| --- | --- |
+| `Sources/NotchIsland/` | The app. Start with `NotchViewModel.swift` (state, live-activity priority) and `NotchWindowController.swift` (panel, pointer sampling) |
+| `Sources/NotchIsland/AssistantService.swift`, `ChatEngines.swift`, `AssistantActions.swift` | The AI tab: three engines (on-device, Claude via T3 Code, Claude API), routing, AI actions |
+| `Sources/NotchIsland/VoiceService.swift`, `BriefService.swift`, `Permissions.swift` | Hold-to-talk, daily brief, one-step permissions |
+| `Sources/NotchIsland/AgentsService.swift`, `T3Remote.swift` | T3 Code agents and answering their approvals |
+| `Tests/NotchyTests/` | Swift Testing suites (`./scripts/test.sh`) |
+| `website/` | Next.js static site (landing page + `/docs` developer docs) |
+| `website/lib/features.ts` | Feature list used by the landing page (copy + screenshot + crop focus) |
+| `.github/workflows/` | CI (`ci.yml`) and website deploy (`pages.yml`) |
+| `.coderabbit.yaml` | CodeRabbit review rules |
+
+## Design: the notch
+
+The island is the product. Keep it calm, black and glanceable.
+
+- **Shape & surface:** pure black island; expanded panels use white fills at 4–12% opacity for cards and controls,
+  continuous corner radii of 8–16 pt. No new background colors, gradients or shadows inside the island.
+- **Text:** SF system font. Titles 12.5–13 pt semibold; body 11–12 pt; captions 9.5–10.5 pt. White at 0.9 (body),
+  0.6 (secondary), 0.5 (captions), 0.35 (hints). Never smaller than 9.5 pt.
+- **Color means something:** each tab has one tint (`NotchTab.tint`); Claude is clay orange (`Color.claude`,
+  #D97757); Apple's on-device model is cyan; green = running/done, orange = needs you, red = recording or error.
+  Don't add decorative color.
+- **Controls:** reuse `PillButton`, `PressableStyle`, `EmptyTabMessage`. One primary action per card (tinted pill);
+  the rest are neutral pills.
+- **Motion:** springs (`NotchViewModel.spring`, response 0.42, damping 0.8). Symbol effects only for live states
+  (recording, thinking). Nothing animates forever while idle except live activities that represent real work.
+- **Live activities** follow the priority in `NotchViewModel.activity` (pop-ups, voice, timer, agent needs you, AI
+  working, agents running, music, meeting soon). A new one must justify its place and stay one line tall.
+- **Pop-ups (toasts):** one short line, under ~45 characters, with a symbol and tint. Clicking does the obvious thing.
+- **Keyboard focus:** the panel only takes focus for tabs with a text field; it stays open while someone is typing.
+- **Screenshots:** never show personal data. Use `--demo` (sample data, nothing saved);
+  `build/Notchy.app/Contents/MacOS/Notchy --demo --snapshots <folder>` renders every website screenshot.
+
+## Design: the website
+
+Dark, product-first, screenshot-led, in the spirit of the best AI product sites (Anthropic, Linear, Raycast, and
+galleries like Mobbin and Refero), without the generic "AI template" look.
+
+- **Keep the theme:** background #060608, foreground white, muted gray text. `text-brand` gradient on one phrase per
+  heading. Accent palette: cyan #59d9ff, indigo #5c6bff, violet #bf59ff, pink #ff619e, orange #ffa84d, Claude clay
+  #d97757. Don't introduce new colors or fonts (Geist).
+- **Show the real product.** Screenshots beat illustrations and icons. Feature tiles show screenshots **at the size
+  the notch really appears on a Mac** (1560 px images at 2x → 780 CSS px), cropped around each feature's `focus` so
+  the text is readable, and open full size on click (`components/site/feature-bento.tsx`).
+- **Tiles:** quiet neutral surface (white 4%), 24 px radius, centered title + one-line tagline, image running off
+  the bottom edge. No colored icon badges, glows or checkmark lists on overview tiles.
+- **Bento & grids:** headline features get bigger tiles. Every grid must fill its rows; if a row can be partial, it
+  sits **centered** (`flex flex-wrap justify-center`), never hanging to the left.
+- **No redundancy:** each idea appears once on a page. If a feature has a tile, don't repeat it as a card elsewhere.
+- **Copy:** benefit first, short sentences, no jargon ("on your Mac", not "on-device inference"). Headlines ≤ 8
+  words. Every claim must be true for the shipped version.
+- **Accessibility:** alt text on every meaningful image, visible focus, links underlined (not color alone), dialogs
+  via native `<dialog>`, respects reduced motion.
+- **Paths:** the site lives under `/notchy`; reference `public/` files with `asset("/path")`.
+
+## Copy (app, website, docs)
+
+- Plain, friendly, second person. Sentence case. Say what happens and how to undo it.
+- Errors say what to do next ("Connect Claude in Settings → Connections → AI"), never just what failed.
+- Name settings exactly as they appear in the UI, with the path: **Settings → Permissions → Allow All**.
+- No "Oops", no exclamation marks in errors, no emoji in the app UI.
+
+## Performance rules
+
+- **Idle means idle.** No timers, polling or observers while nothing is happening. Pause work while the display
+  sleeps (`Efficiency`). Prefer events over polling; if you must poll, use `Timer.every` (coalesced) and stop it.
+- **Main thread** only for UI. SQLite, file I/O, `Process` and network go to background queues; hop back to publish.
+- **Publish only real changes** (`if new != old`) and throttle streams (~20 updates/s).
+- **Lazy heavy objects** (audio engine, model sessions) until the user needs them; release afterwards.
+- Check CPU before shipping: idle the release build for a few minutes (`ps -o cputime`), sample with `sample <pid>`.
+  Notchy's own code shouldn't show up when idle. Efficiency mode kicks in above 10%.
+- **Website:** CI enforces size budgets (`website/scripts/check-budgets.mjs`) and Lighthouse (`lighthouserc*.json`,
+  90+ everywhere, 85+ mobile performance). Images are WebP, lazy below the fold; keep client components small.
+
+## Security rules
+
+Threat model: anything not typed by the user is untrusted: model output, file contents, web results, notification
+text, calendar text, T3 Code data, and `notchy://` URLs (any website can open them).
+
+- **Untrusted input never acts on its own.** `notchy://ask` only pre-fills; link text is never sent to Claude via T3
+  Code; AI actions become proposals (Confirm) when files, web results or T3 replies are involved.
+- **Validate model output** before acting (`ActionTools.validate`): types, ranges, lengths, dates.
+- **No shells.** `Process` with argument arrays; user text via stdin. SQLite binds parameters; read T3/Notification
+  Center databases read-only.
+- **Secrets** live in the Keychain (`Keychain.swift`), are never logged, never put in URLs or process arguments.
+- **Least privilege:** T3 token scoped to orchestration read/operate, 30-day lifetime, loopback only, revocable.
+  Notchy's T3 chats run in `approval-required` mode and fail closed.
+- **Links in AI answers** open only http(s)/mailto. Never open `file://` or app schemes from model output.
+- **Updates** install only if signed like the running app (`UpdateService.isSignedLikeMe`).
+- **No claude.ai login.** Anthropic doesn't allow third-party apps to use Claude.ai credentials; use T3 Code or an API key.
+
+**Reviewing for vulnerabilities:** for any change touching input handling, AI, URLs, processes, files, tokens or
+network, run a security review (in Claude Code: `/security-review`), then trace each untrusted input above to every
+sensitive action. Add a test for each fix (see the "Security hardening" suite).
+
+## Tests
+
+- `./scripts/test.sh`: all unit tests, offline, a few seconds. Must pass before every PR.
+- Add tests next to the feature (`Tests/NotchyTests/*Tests.swift`). Suites that share static state are `.serialized`.
+- Live tests are opt-in and must clean up (tokens, keychain items, threads):
+  `NOTCHY_LIVE_ONDEVICE=1`, `NOTCHY_LIVE_T3_CHAT=1`, `NOTCHY_LIVE_T3=1`, `NOTCHY_LIVE_CLAUDE=1` (+ API key).
+- Website: `cd website && npm run lint && npm run test:perf`.
+- Try UI changes in the real app (`./build.sh run`) and on the website (`npm run dev`), including mobile widths.
+
+## Docs to update with every behavior change
+
+- `README.md` (features, setup, permissions, security), `CHANGELOG.md` (user-facing release notes),
+  `website/lib/features.ts` + landing sections + FAQ, and the developer docs (`website/app/docs/page.tsx`).
+- New permission? Add it to `Permissions.swift`, the Permissions page, the README table and the docs.
+- New screenshot? Regenerate with `--demo --snapshots`, convert with `cwebp -q 84`, add `shotHeight` and `focus`.
+
+## Pull requests & releases
+
+- Branch from `main`, open a PR using the template. CI (app build/tests, website lint/build/budgets/Lighthouse) and
+  CodeRabbit must pass; resolve review threads; a maintainer merges.
+- Merging website changes deploys GitHub Pages. App releases: bump `CFBundleShortVersionString`/`CFBundleVersion`
+  in `Resources/Info.plist`, `./build.sh dmg`, zip with `ditto -c -k --keepParent build/Notchy.app build/Notchy.zip`,
+  publish both on a GitHub release (the in-app updater downloads `Notchy.zip`). Releases are signed with the same
+  certificate every time, or updates are refused.
+
+## Gotchas
+
+- **Release builds can stall** in Swift's optimizer on very large `@ViewBuilder` functions (20+ minutes). Split the
+  view, or mark that one function `@_optimize(none)` (see `AgentsTab.requestCard`). Avoid key-path expressions
+  inside view builders. Normal release builds take 1–4 minutes.
+- **Swift Testing with only Command Line Tools** needs extra framework flags; always use `./scripts/test.sh`.
+- **Foundation Models macros** (`@Generable`) don't work with Command Line Tools; build tool schemas in code
+  (`DynamicGenerationSchema`, see `OnDeviceActionTool`). Weak-linked, so macOS 14/15 still launch.
+- `NotchViewModel` isn't `@MainActor`; classes with main-actor state use `@MainActor` on methods/lazy properties.
+- T3 Code internals (CLI, database, local API) aren't a public API: fall back gracefully ("Review in T3") if they change.

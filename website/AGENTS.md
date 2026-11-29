@@ -7,3 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Notchy rules
+
+Design, copy, performance, security and testing rules for this site (and the app) are in the root [CLAUDE.md](../CLAUDE.md). Read it before changing anything here.
