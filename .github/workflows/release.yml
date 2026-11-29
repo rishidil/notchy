@@ -1,0 +1,120 @@
+name: Release app
+
+# Merging is deploying: when main has an app version (Resources/Info.plist) that isn't on GitHub Releases yet,
+# this tests, builds, signs and publishes it. The in-app updater then offers it to everyone.
+# Website changes are deployed separately by pages.yml. See CLAUDE.md → "Pull requests & releases".
+on:
+  push:
+    branches: [main]
+    # Only when the version could have changed (or this workflow did), so other merges don't start a Mac runner.
+    paths: ["Resources/Info.plist", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # create the release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish new app version
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this version released yet?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "v$V is already released. Nothing to do."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "v$V isn't released yet. Publishing it."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Release notes from CHANGELOG.md
+        if: steps.version.outputs.publish == 'true'
+        id: notes
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          # "## 1.7.2: Title" or, for x.y.0, "## 1.7: Title"
+          SHORT="${V%.0}"
+          HEADING=$(grep -m1 -E "^## (${V//./\\.}|${SHORT//./\\.}):" CHANGELOG.md || true)
+          if [ -z "$HEADING" ]; then
+            echo "::error::CHANGELOG.md needs a '## $V: …' section for this release."
+            exit 1
+          fi
+          awk -v h="$HEADING" '$0==h{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          echo "title=Notchy ${HEADING#\#\# }" >> "$GITHUB_OUTPUT"
+
+      - name: Check the signing certificate is set up
+        if: steps.version.outputs.publish == 'true'
+        env:
+          P12: ${{ secrets.NOTCHY_SIGNING_P12 }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "::error::Add the NOTCHY_SIGNING_P12 and NOTCHY_SIGNING_PASSWORD secrets (run scripts/setup-release-signing.sh once)."
+            exit 1
+          fi
+
+      - name: Use the newest Xcode
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
+          swift --version
+
+      - name: Unit tests
+        if: steps.version.outputs.publish == 'true'
+        run: ./scripts/test.sh
+
+      - name: Import the signing certificate into a temporary keychain
+        if: steps.version.outputs.publish == 'true'
+        env:
+          P12: ${{ secrets.NOTCHY_SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.NOTCHY_SIGNING_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/notchy-signing.keychain-db"
+          KC_PASS=$(uuidgen)
+          printf %s "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: Build and sign
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          ./build.sh dmg | tee "$RUNNER_TEMP/build.log"
+          # Updates are only installed if they're signed like the running app, so never publish another signature.
+          if ! grep -q "Signed with 'Notch Island Dev'" "$RUNNER_TEMP/build.log"; then
+            echo "::error::The app wasn't signed with the Notch Island Dev certificate."
+            exit 1
+          fi
+          ditto -c -k --keepParent build/Notchy.app build/Notchy.zip
+
+      - name: Publish the release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.version.outputs.version }}
+          TITLE: ${{ steps.notes.outputs.title }}
+        run: |
+          gh release create "v$V" build/Notchy.dmg build/Notchy.zip \
+            --target "$GITHUB_SHA" --latest --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: Remove the temporary keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/notchy-signing.keychain-db" 2>/dev/null || true

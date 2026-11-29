@@ -139,12 +139,22 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 
 ## Pull requests & releases
 
+- **One change per PR.** Every fix or feature gets its own branch, PR and (for app changes) its own version, so CI
+  and CodeRabbit check each change on its own and a bug traces back to one PR. Don't bundle unrelated work, even
+  small fixes you notice along the way: open a separate PR for them.
+- **Versions:** an app change bumps `CFBundleShortVersionString` (patch for fixes, minor for features) and
+  `CFBundleVersion` (+1) in `Resources/Info.plist`, and adds a `## X.Y.Z: Title` section at the top of
+  `CHANGELOG.md` (user-facing notes). Website-, docs- and CI-only PRs don't bump the app version.
 - Branch from `main`, open a PR using the template. CI (app build/tests, website lint/build/budgets/Lighthouse) and
-  CodeRabbit must pass; resolve review threads; a maintainer merges.
-- Merging website changes deploys GitHub Pages. App releases: bump `CFBundleShortVersionString`/`CFBundleVersion`
-  in `Resources/Info.plist`, `./build.sh dmg`, zip with `ditto -c -k --keepParent build/Notchy.app build/Notchy.zip`,
-  publish both on a GitHub release (the in-app updater downloads `Notchy.zip`). Releases are signed with the same
-  certificate every time, or updates are refused.
+  CodeRabbit must pass; resolve review threads.
+- **Approving and merging is deploying.** Nobody runs releases by hand. When a PR merges to `main`:
+  - website changes publish to GitHub Pages (`pages.yml`);
+  - if `Info.plist` has a version with no GitHub release yet, `release.yml` runs the tests, builds, signs with the
+    `Notch Island Dev` certificate, and publishes `Notchy.dmg` + `Notchy.zip` with the CHANGELOG section as notes.
+    The in-app updater then offers it.
+- Releases must be signed with the same certificate every time, or updates are refused. GitHub has it as the
+  `NOTCHY_SIGNING_P12` / `NOTCHY_SIGNING_PASSWORD` secrets (set once with `scripts/setup-release-signing.sh`).
+  Manual fallback: `./build.sh dmg`, `ditto -c -k --keepParent build/Notchy.app build/Notchy.zip`, upload both.
 
 ## Gotchas
 

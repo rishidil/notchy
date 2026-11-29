@@ -293,7 +293,14 @@ rm /tmp/nid.key /tmp/nid.p12 /tmp/nid.pem /tmp/nid.cnf
 
 After the first build signed this way, grant permissions one last time; they'll stick from then on.
 
-## Releasing (signed & notarized)
+## Releasing
+
+Releases happen when a pull request merges: if `Resources/Info.plist` has a new version, GitHub Actions
+([`release.yml`](.github/workflows/release.yml)) tests, builds, signs and publishes it with the notes from
+`CHANGELOG.md`. One-time setup: export the **Notch Island Dev** certificate from Keychain Access as a `.p12` and run
+`./scripts/setup-release-signing.sh path/to/file.p12`.
+
+### Signed & notarized (optional)
 
 Builds from `./build.sh dmg` aren't signed with an Apple Developer ID, so macOS shows *"Apple could not verify…"*
 and people have to click **Open Anyway**. For a download that opens with no warnings:

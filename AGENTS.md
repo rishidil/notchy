@@ -10,6 +10,8 @@ The short version:
   product with readable screenshots, and never leaves a grid row hanging off-center.
 - **Untrusted input never acts on its own:** model output, files, web results, notifications, T3 data and
   `notchy://` links can't trigger actions without the user's confirmation.
+- **One change per PR** (and one app version per app change). Approving and merging a PR deploys it: the website
+  publishes, and a new app version is built, signed and released automatically.
 - **Before a PR:** `./scripts/test.sh`, `cd website && npm run lint && npm run test:perf`, update README / CHANGELOG
   / website docs, try it in the app (`./build.sh run`). CI and CodeRabbit review every PR.
 
