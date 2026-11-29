@@ -1,6 +1,8 @@
 # Notchy
 
-**[Website](https://rishidil.github.io/notchy/) · [Download](https://github.com/rishidil/notchy/releases/latest/download/Notchy.dmg)**
+**[Website](https://rishidil.github.io/notchy/) · [Download](https://github.com/rishidil/notchy/releases/latest/download/Notchy.dmg) · [Developer docs](https://rishidil.github.io/notchy/docs/) · [Contributing](CONTRIBUTING.md) · [Design & engineering guide](CLAUDE.md)**
+
+[![CI](https://github.com/rishidil/notchy/actions/workflows/ci.yml/badge.svg)](https://github.com/rishidil/notchy/actions/workflows/ci.yml)
 
 ![The AI tab in the notch](website/public/screenshots/claude.webp)
 
@@ -18,6 +20,9 @@ notification previews.
 | | |
 | --- | --- |
 | ✳️ **AI** | Ask anything from the notch. Quick questions are answered free on your Mac by Apple's model; files and harder questions go to Claude, through [T3 Code](https://t3.codes) on your own plan or with an API key. Drop files on **Ask AI** to ask about them. Live activity while it works, a pop-up when the answer's ready |
+| 🪄 **AI actions** | "Start a 25-minute focus session", "add milk to my list", "put lunch with Sam on Tuesday at 12:30": the AI sets timers, manages to-dos, adds calendar events and switches Dark Mode or Keep Awake, with Undo |
+| 🎙️ **Voice** | Hold **Right ⌘** anywhere, speak, let go. Speech is turned into text on your Mac |
+| ☀️ **Daily brief** | The first time you open the notch each morning: meetings, weather, to-dos and timers, what your agents did overnight and the notifications you missed |
 | ✨ **Agents (T3 Code)** | See, prompt and start your [T3 Code](https://t3.codes) agents, and **approve actions or answer their questions right in the notch**. Live activity while they work, alerts when one finishes or needs you |
 | 🎵 **Now Playing** | Spotify & Apple Music: artwork, equalizer tinted to the album art, play/pause/skip, seekable progress |
 | 🔊 **Volume & brightness HUD** | Bars pop out of the notch. Optionally replaces the system HUD entirely |
@@ -51,6 +56,10 @@ Works on any Mac with Apple silicon (M1 or newer) running macOS 14 Sonoma or lat
    (this happens because the app isn't sold through Apple, not because anything is wrong)
 4. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to *"Notchy was blocked"*.
    Confirm with your password or Touch ID
+5. In the welcome window, pick your tabs, click **Next: Permissions**, then **Allow All**. macOS asks for everything
+   your tabs need in one go (calendar, microphone and speech recognition for voice, automation for music and Dark Mode,
+   Accessibility for the talk key), so no feature stops to ask later. Updating from an older version? Notchy shows a
+   *"finish setup"* pop-up once that opens the same page.
 
 That's it. The island now lives in your notch. Hover over it to open it (no notch? push the cursor to the top center
 of the screen). You only do step 4 once.
@@ -95,7 +104,39 @@ Using it:
 - **Keep working.** Move away and the closed notch shows *"Claude is searching the web · …"* and then the answer as it
   streams; a pop-up tells you when it's done.
 - **Models:** Claude Sonnet 5.5 by default for both Claude engines, with Opus 5.5 and Haiku 5.5 in Settings.
-- **From Shortcuts or Raycast:** `notchy://ask?q=What%27s%20a%20good%20name%20for%20a%20cat`.
+- **From Shortcuts or Raycast:** `notchy://ask?q=What%27s%20a%20good%20name%20for%20a%20cat` opens the AI tab with the
+  question filled in. You press Return to send it (links can come from any website, so they never send by themselves).
+
+### AI actions
+
+Ask the AI to do things and it does them:
+
+- **Timers & focus:** "set a timer for 12 minutes", "start a Pomodoro", "stop the timer"
+- **To-dos:** "add call the bank to my list", "check off the bank"
+- **Calendar:** "put dentist on Friday at 3pm for an hour" (adds it to your default calendar)
+- **Mac:** "turn on Dark Mode", "keep my Mac awake for 2 hours"
+- **Look-ups:** "what's on my calendar tomorrow?", "what's left on my list?", "will it rain?", "brief me"
+
+Every action shows up in the chat with **Undo**. By default the AI acts right away; switch on **Ask before acting** in
+**Settings → Connections → AI actions, voice & daily brief** to get a **Confirm** button instead, or turn actions off
+there. Actions always ask first when the request involves content from outside (files you dropped, web pages Claude
+read, a `notchy://` link, or a reply from T3 Code), so a document or web page can't make the AI act on its own.
+
+### Voice
+
+Hold **Right ⌘** anywhere (or Right ⌥, set in Settings), say your question, and let go. The closed notch shows what you
+said as you speak, and the answer arrives like any other. The AI tab also has a mic button. Speech is turned into text
+by Apple's speech recognition on your Mac. Notchy only watches for that one key (never your typing), and the
+microphone is on only while you hold it. It needs Microphone, Speech Recognition and Accessibility (for the hold-to-talk key);
+**Settings → Permissions → Allow All** sets them up together with everything else.
+
+### Daily brief
+
+The first time you open the notch each morning (after 5am), the Home tab shows a short brief: today's meetings with a
+**Join** button, the weather, open to-dos and timers, which T3 Code agents finished, failed or are waiting since last
+night, and a count of the notifications you missed. Apple's on-device model writes the one-line summary (a plain one is
+used without Apple Intelligence). Dismiss it with ✕, bring it back with **Brief me** in the AI tab, or turn it off in
+Settings. It's put together entirely on your Mac.
 
 ### Claude via T3 Code
 
@@ -156,6 +197,23 @@ Good to know:
   without polling the CLI. Nothing leaves your Mac.
 - If a T3 Code update changes its database, Notchy falls back to the CLI automatically.
 
+## Security
+
+- **Links can't make the AI do things.** `notchy://ask` only fills in the question; a person has to press Send. Text
+  from a link never goes to Claude via T3 Code, and any action it leads to needs confirming.
+- **Outside content can't either.** When files you dropped, web pages Claude read, or a T3 Code reply are involved,
+  actions become proposals you confirm.
+- **Claude via T3 Code asks first.** Notchy's T3 Code chats run in T3 Code's *approval-required* mode, so Claude asks
+  before running a command or changing a file (the request shows up right in the chat). If that mode isn't available,
+  Notchy won't start the chat rather than fall back to full access.
+- **Model output is checked.** Tool arguments are validated (ranges, lengths, dates) before anything runs, and links in
+  answers only open web and email addresses (never `file://`, `notchy://` or other apps).
+- **Secrets stay put.** The Claude API key and the T3 Code token live in the keychain. The token is limited to reading
+  and operating threads, expires after 30 days, is only ever sent to T3 Code on this Mac, and can be revoked in Settings.
+- **Updates are verified.** An update is installed only if it's signed with the same certificate as the running app.
+
+Found a security problem? Please open an issue on GitHub.
+
 ## Performance
 
 Notchy is built to stay out of the way: about 1–3% CPU with music playing on an M-series Mac.
@@ -177,12 +235,16 @@ permissions. Before installing, it verifies the download is signed with the same
 
 ## Permissions
 
-Each feature asks only when needed:
+Set them all up once in **⚙︎ → Settings → Permissions → Allow All** (the welcome window ends there). Anything you
+skip is asked the first time a feature needs it.
+Full Disk Access is the one you switch on yourself in System Settings.
 
 | Feature | Permission | How |
 | --- | --- | --- |
 | AI (on-device) | Apple Intelligence turned on (macOS 26+) | System Settings → Apple Intelligence & Siri |
 | AI (Claude) | T3 Code signed in to Claude, or an Anthropic API key | Settings → Connections → AI |
+| Voice | Microphone, Speech Recognition, and Accessibility for the hold-to-talk key | Settings → Permissions → Allow All |
+| AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
 | Calendar | Calendars | Prompted on first launch |
 | Weather | Location (or pick a city in Settings) | Prompted when the Weather tab is on |
 | Bluetooth tab | Bluetooth | Prompted when the Bluetooth tab is on |
@@ -270,6 +332,8 @@ asked for permissions one more time.
 | `SettingsView.swift` | Settings / first-launch window |
 | `AssistantService.swift`, `AssistantTab.swift` | The AI tab: conversation, engine choice, attachments, live activity |
 | `ChatEngines.swift` | The three AI engines (on-device, Claude via T3 Code, Claude API) and the router that picks one |
+| `AssistantActions.swift` | AI actions and look-ups as tools for every engine, validation, Confirm/Undo |
+| `VoiceService.swift`, `BriefService.swift` | Hold-to-talk voice input; the daily brief |
 | `ClaudeAPI.swift` | Messages API requests, SSE stream parsing, web search, attachments, credentials |
 | `AgentsService.swift` | T3 Code agents: `t3` CLI for threads/messages, read-only status and pending requests from T3 Code's database |
 | `T3Remote.swift` | Answers T3 Code approvals/questions over T3 Code's local server API with a scoped token |
