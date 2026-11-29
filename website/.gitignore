@@ -12,3 +12,7 @@ next-env.d.ts
 npm-debug.log*
 .env*
 .vercel
+
+# Lighthouse CI reports
+.lighthouseci/
+.lighthouseci-mobile/

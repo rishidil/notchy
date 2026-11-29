@@ -20,8 +20,9 @@ export const metadata: Metadata = {
   applicationName: SITE.name,
   // Paths in /public are not basePath-aware in metadata, so prefix them.
   icons: {
-    icon: [{ url: asset("/icon.png"), type: "image/png" }],
-    apple: [{ url: asset("/icon.png") }],
+    // Small files for the tab icon and home-screen icon; the big icon.png is only for link previews.
+    icon: [{ url: asset("/icon-128.png"), type: "image/png", sizes: "128x128" }],
+    apple: [{ url: asset("/apple-icon-180.png"), sizes: "180x180" }],
   },
   keywords: [
     "MacBook notch",
@@ -37,7 +38,7 @@ export const metadata: Metadata = {
     siteName: SITE.name,
     title: "Notchy — The AI notch for your Mac",
     description: SITE.description,
-    images: [{ url: `${SITE.url}icon.png`, width: 1024, height: 1024 }],
+    images: [{ url: `${SITE.url}icon.png`, width: 512, height: 512 }],
   },
   twitter: {
     card: "summary",
