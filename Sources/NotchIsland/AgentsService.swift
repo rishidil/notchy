@@ -408,15 +408,20 @@ final class AgentsService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.refreshing = false
+                // Started before the Agents tab was turned off: drop it (it may hold old counts), and if the tab is
+                // back on, read again now (its own refresh was skipped while this one was running).
+                guard generation == self.generation, self.isRunning else {
+                    if self.isRunning { self.refresh(force: true) }
+                    return
+                }
                 if self.projects != projects { self.projects = projects }
                 // The CLI said "running" but the run had already stopped: it may have finished or gone on to wait in
                 // the background. Only call it finished if the next CLI read still says "running" (checked in a few
                 // seconds), so a brief mismatch never announces "Agent finished" early.
-                let current = generation == self.generation && self.isRunning
-                let (list, seen, newlySeen) = Self.confirmStops(merged, fast: fast, seen: current ? self.stopsSeen : [])
-                self.stopsSeen = current ? seen : []
+                let (list, seen, newlySeen) = Self.confirmStops(merged, fast: fast, seen: self.stopsSeen)
+                self.stopsSeen = seen
                 self.publish(list)
-                if current, !newlySeen.isEmpty {
+                if !newlySeen.isEmpty {
                     self.confirmCheck?.cancel()
                     // One-off re-check; skipped if the tab was turned off or the display went to sleep meanwhile
                     // (the next tick after waking picks it up).
