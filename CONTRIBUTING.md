@@ -23,16 +23,18 @@ keeps permissions between builds. `--demo` launches with sample data and never s
 
 ## How changes get merged
 
-1. **Branch** from `main` (`feature/…`, `fix/…`) and open a pull request. Fill in the template.
+1. **Branch** from `main` (`feature/…`, `fix/…`) and open a pull request. Fill in the template. Keep it to **one
+   change**: each fix or feature gets its own PR, so CI and review look at one thing at a time. App changes bump the
+   version in `Resources/Info.plist` and add a `## X.Y.Z: Title` section to `CHANGELOG.md`.
 2. **CI** runs automatically ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
    - **App:** debug build, unit tests, release build.
    - **Website:** lint, type check, production build, size budgets and Lighthouse (desktop and mobile).
 3. **CodeRabbit** reviews the PR ([`.coderabbit.yaml`](.coderabbit.yaml)). Reply to its comments or push fixes;
    you can talk to it in the PR (`@coderabbitai` followed by your question).
 4. A maintainer approves and merges once CI is green and review threads are resolved.
-5. **Deploys:** merging website changes to `main` publishes the site to GitHub Pages
-   ([`pages.yml`](.github/workflows/pages.yml)). App releases are cut by a maintainer (README → *Releasing*); the
-   in-app updater picks them up.
+5. **Deploys happen on merge:** website changes publish to GitHub Pages
+   ([`pages.yml`](.github/workflows/pages.yml)), and a new app version is tested, built, signed and published as a
+   GitHub release ([`release.yml`](.github/workflows/release.yml)). The in-app updater picks it up.
 
 ## What reviewers look for
 

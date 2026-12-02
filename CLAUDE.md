@@ -144,12 +144,30 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 
 ## Pull requests & releases
 
+- **One change per PR.** Every fix or feature gets its own branch, PR and (for app changes) its own version, so CI
+  and CodeRabbit check each change on its own and a bug traces back to one PR. Don't bundle unrelated work, even
+  small fixes you notice along the way: open a separate PR for them.
+- **Versions:** an app change bumps `CFBundleShortVersionString` (patch for fixes, minor for features) and
+  `CFBundleVersion` (+1) in `Resources/Info.plist`, and adds a `## X.Y.Z: Title` section at the top of
+  `CHANGELOG.md` (user-facing notes). Website-, docs- and CI-only PRs don't bump the app version.
 - Branch from `main`, open a PR using the template. CI (app build/tests, website lint/build/budgets/Lighthouse) and
-  CodeRabbit must pass; resolve review threads; a maintainer merges.
-- Merging website changes deploys GitHub Pages. App releases: bump `CFBundleShortVersionString`/`CFBundleVersion`
-  in `Resources/Info.plist`, `./build.sh dmg`, zip with `ditto -c -k --keepParent build/Notchy.app build/Notchy.zip`,
-  publish both on a GitHub release (the in-app updater downloads `Notchy.zip`). Releases are signed with the same
-  certificate every time, or updates are refused.
+  CodeRabbit must pass; resolve review threads.
+- **Approving and merging is deploying.** Nobody runs releases by hand. When a PR merges to `main`:
+  - website changes publish to GitHub Pages (`pages.yml`);
+  - `release.yml` runs only on pushes to `main` that touch `Resources/Info.plist` or the workflow itself. If that
+    version has no published GitHub release yet, it runs the tests, builds, signs with the `Notch Island Dev`
+    certificate, checks the signature, and publishes `Notchy.dmg` + `Notchy.zip` with the CHANGELOG section as
+    notes. The in-app updater then offers it. A leftover draft from a failed run is deleted and recreated, and an
+    older version never replaces a newer one as "latest".
+- **If a release run fails,** fix the cause, then run it by hand on `main` (Actions → Release app → Run workflow).
+  Later merges that don't touch `Info.plist` won't retry it. Manual runs from other branches are skipped.
+- Releases must be signed with the same certificate every time, or updates are refused. GitHub has it as the
+  `NOTCHY_SIGNING_P12` / `NOTCHY_SIGNING_PASSWORD` secrets in the `release` environment, which only `main` can use
+  (set once with `scripts/setup-release-signing.sh`). `scripts/verify-release-signature.sh` checks a build against
+  the pinned certificate fingerprint.
+- Manual fallback (only if Actions is unavailable): on a Mac with the original `Notch Island Dev` certificate in
+  the keychain, `./build.sh dmg`, then `./scripts/verify-release-signature.sh` (must pass; never upload an ad-hoc
+  or differently signed build), then `ditto -c -k --keepParent build/Notchy.app build/Notchy.zip` and upload both.
 
 ## Gotchas
 
