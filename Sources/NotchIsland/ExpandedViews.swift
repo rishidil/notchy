@@ -439,8 +439,9 @@ struct AppShelfRow: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+        // Wraps onto more rows when the shelf is full; scrolls up and down if they don't fit.
+        ScrollView(.vertical, showsIndicators: false) {
+            WrapStack(spacing: 6, lineSpacing: 4) {
                 ForEach(shelf.apps) { app in
                     Button {
                         shelf.open(app)
@@ -794,8 +795,8 @@ struct ShelfTab: View {
             if files.items.isEmpty {
                 dropZone
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 10, alignment: .top)], spacing: 8) {
                         ForEach(files.items) { FileTile(item: $0, files: files) }
                     }
                     .padding(6)
