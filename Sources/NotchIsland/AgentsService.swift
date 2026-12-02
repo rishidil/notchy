@@ -260,7 +260,7 @@ final class AgentsService: ObservableObject {
         queue.async { [weak self] in
             let fast = Self.fastStatus()
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.isRunning else { return } // stopped meanwhile: drop this tick
                 guard let fast else {
                     // Database layout unknown (T3 Code changed it): fall back to the CLI, less often.
                     if sinceCLI >= (self.visible ? 15 : 60) { self.refresh(force: false) }
@@ -410,7 +410,7 @@ final class AgentsService: ObservableObject {
                 // The CLI said "running" but the run had already stopped: it may have finished or gone on to wait in
                 // the background. Only call it finished if the next CLI read still says "running" (checked in a few
                 // seconds), so a brief mismatch never announces "Agent finished" early.
-                let current = generation == self.generation
+                let current = generation == self.generation && self.isRunning
                 let (list, seen, newlySeen) = Self.confirmStops(merged, fast: fast, seen: current ? self.stopsSeen : [])
                 self.stopsSeen = current ? seen : []
                 self.publish(list)
