@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1560, height=620" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <link rel="stylesheet" href="shared.css" />
+    <style>html, body { height: 620px; }</style>
+    <title>Notchy: ask the AI</title>
+  </head>
+  <body>
+    <!-- The AI works in the notch while you keep working, pops up when the answer is ready, and opens it with a click. -->
+    <div id="root" data-composition-id="ai" data-start="0" data-duration="8" data-width="1560" data-height="620">
+      <div class="wallpaper clip" data-start="0" data-duration="8"></div>
+      <div class="menubar clip" data-start="0" data-duration="8"></div>
+      <img id="working" class="frame clip" data-start="0" data-duration="8" src="frames/claude-live.webp" alt="" />
+      <img id="done" class="frame clip" data-start="0" data-duration="8" src="frames/claude-done.webp" alt="" />
+      <img id="answer" class="frame clip" data-start="0" data-duration="8" src="frames/claude.webp" alt="" />
+      <svg id="cursor" class="clip" data-start="0" data-duration="8" viewBox="0 0 28 40" aria-hidden="true">
+        <path d="M2 2 L2 31 L9 24.5 L13.6 35.5 L18.4 33.4 L13.8 22.6 L23.5 22.6 Z" fill="#000" stroke="#fff" stroke-width="2.2" stroke-linejoin="round" />
+      </svg>
+      <div id="ring" class="clip" data-start="0" data-duration="8"></div>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      const show = (id, at, d = 0.35) => tl.fromTo(id, { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: d, ease: "back.out(1.4)" }, at);
+      const hide = (id, at, d = 0.25) => tl.to(id, { opacity: 0, scale: 0.97, duration: d, ease: "power2.in" }, at);
+      const move = (x, y, at, d = 0.7) => tl.to("#cursor", { x, y, duration: d, ease: "power2.inOut" }, at);
+      const click = (at) => {
+        tl.to("#cursor", { scale: 0.86, duration: 0.08, yoyo: true, repeat: 1 }, at);
+        tl.fromTo("#ring", { opacity: 0.55, scale: 0.4 }, { opacity: 0, scale: 1.4, duration: 0.45, ease: "power2.out" }, at);
+      };
+
+      tl.set(["#done", "#answer"], { opacity: 0 }, 0);
+      tl.set("#cursor", { x: 300, y: 560 }, 0);
+      tl.set("#ring", { x: 780, y: 92, opacity: 0 }, 0);
+      move(420, 600, 0.2, 1.4);            // keeps working elsewhere
+      show("#done", 2.0, 0.45);
+      hide("#working", 2.0, 0.2);
+      move(780, 96, 2.8, 0.8);
+      click(3.75);
+      show("#answer", 3.9, 0.45);
+      hide("#done", 3.9, 0.2);
+      move(900, 300, 4.6, 0.9);
+      move(300, 600, 6.4, 0.8);
+      hide("#answer", 6.8, 0.3);
+      tl.to("#working", { opacity: 1, scale: 1, duration: 0.3 }, 6.85);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines["ai"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

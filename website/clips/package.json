@@ -1,0 +1,8 @@
+{
+  "name": "clips",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "render": "npx --yes hyperframes@0.10.10 render"
+  }
+}

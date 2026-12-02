@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1560, height=460" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <link rel="stylesheet" href="shared.css" />
+    <style>html, body { height: 460px; }</style>
+    <title>Notchy: hover to open</title>
+  </head>
+  <body>
+    <!-- Hover the notch: the live activity grows into the Home tab, then closes again. Loops seamlessly. -->
+    <div id="root" data-composition-id="open" data-start="0" data-duration="7" data-width="1560" data-height="460">
+      <div class="wallpaper clip" data-start="0" data-duration="7"></div>
+      <div class="menubar clip" data-start="0" data-duration="7"></div>
+      <img id="music" class="frame clip" data-start="0" data-duration="7" src="frames/music-live.webp" alt="" />
+      <img id="home" class="frame clip" data-start="0" data-duration="7" src="frames/home.webp" alt="" />
+      <svg id="cursor" class="clip" data-start="0" data-duration="7" viewBox="0 0 28 40" aria-hidden="true">
+        <path d="M2 2 L2 31 L9 24.5 L13.6 35.5 L18.4 33.4 L13.8 22.6 L23.5 22.6 Z" fill="#000" stroke="#fff" stroke-width="2.2" stroke-linejoin="round" />
+      </svg>
+      <div id="ring" class="clip" data-start="0" data-duration="7"></div>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      const show = (id, at, d = 0.35) => tl.fromTo(id, { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: d, ease: "back.out(1.4)" }, at);
+      const hide = (id, at, d = 0.25) => tl.to(id, { opacity: 0, scale: 0.97, duration: d, ease: "power2.in" }, at);
+      const move = (x, y, at, d = 0.7) => tl.to("#cursor", { x, y, duration: d, ease: "power2.inOut" }, at);
+      const click = (at) => {
+        tl.to("#cursor", { scale: 0.86, duration: 0.08, yoyo: true, repeat: 1 }, at);
+        tl.fromTo("#ring", { opacity: 0.55, scale: 0.4 }, { opacity: 0, scale: 1.4, duration: 0.45, ease: "power2.out" }, at);
+      };
+
+      tl.set("#home", { opacity: 0 }, 0);
+      tl.set("#cursor", { x: 1180, y: 400 }, 0);
+      tl.set("#ring", { x: 780, y: 30, opacity: 0 }, 0);
+      move(800, 34, 0.3, 1.0);
+      show("#home", 1.35, 0.45);
+      hide("#music", 1.35, 0.2);
+      move(446, 262, 2.1, 0.9);             // glides over the music controls…
+      move(1060, 232, 3.3, 0.9);            // …and the quick toggles
+      move(1180, 440, 4.6, 0.8);           // away from the island: it closes
+      hide("#home", 5.4, 0.3);
+      tl.to("#music", { opacity: 1, scale: 1, duration: 0.3 }, 5.45);
+      move(1180, 400, 6.3, 0.6);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines["open"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

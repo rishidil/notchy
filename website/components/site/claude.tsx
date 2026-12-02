@@ -1,4 +1,5 @@
 import { Cpu, FileText, Radio, Sparkle } from "lucide-react";
+import { Clip } from "@/components/site/clip";
 import { Screenshot } from "@/components/site/screenshot";
 import { SectionHeading } from "@/components/site/section-heading";
 import { asset } from "@/lib/site";
@@ -56,31 +57,22 @@ export function Claude() {
           }
           description="No browser tab, no app switching. Quick questions are answered free on your Mac; files and harder questions go to Claude. You pick, or let Notchy decide."
         />
-        <div className="reveal mt-12 grid gap-4 lg:grid-cols-5">
+        <div className="reveal mt-12 grid items-center gap-4 lg:grid-cols-5">
+          <Clip
+            name="ai"
+            alt="Claude works on a question while the notch is closed, pops up when it's done, and opens to the answer"
+            width={1560}
+            height={620}
+            className="lg:col-span-3"
+          />
           <Screenshot
-            file="claude.webp"
-            alt="The AI tab answering a question about an attached PDF with Claude"
+            file="ai-quick.webp"
+            alt="A quick question answered by Apple's on-device model"
             width={1560}
             height={708}
             aspect="aspect-[1560/708]"
-            className="lg:col-span-3"
+            className="lg:col-span-2"
           />
-          <div className="grid gap-4 lg:col-span-2">
-            <Screenshot
-              file="ai-quick.webp"
-              alt="A quick question answered by Apple's on-device model"
-              width={1560}
-              height={708}
-              aspect="aspect-[1560/708]"
-            />
-            <Screenshot
-              file="claude-live.webp"
-              alt="A live activity showing Claude searching the web"
-              width={1560}
-              height={520}
-              aspect="aspect-[3/1]"
-            />
-          </div>
         </div>
         <ul className="mt-12 grid gap-4 lg:grid-cols-3">
           {engines.map((e) => (
