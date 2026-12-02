@@ -154,6 +154,24 @@ struct PendingRequestTests {
         #expect(T(thread("waiting"), thread("waiting_for_approval")) == .needsInput)
     }
 
+    @Test func aStoppedRunAsksTheCLIInsteadOfGuessingFinished() {
+        func thread(_ status: String) -> AgentsService.AgentThread {
+            AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: status,
+                                      model: "", updatedAt: Date(), settled: false)
+        }
+        let stopped = ["1": AgentsService.FastStatus(running: false, pending: 0, questions: 0)]
+        let going = ["1": AgentsService.FastStatus(running: true, pending: 0, questions: 0)]
+        // The database says the run stopped while the list still says running: check with the CLI, don't announce.
+        #expect(AgentsService.runStopped(stopped, in: [thread("running")]))
+        #expect(!AgentsService.runStopped(going, in: [thread("running")]))
+        #expect(!AgentsService.runStopped(stopped, in: [thread("waiting")]))
+        // The CLI then says what really happened.
+        let watching = AgentsService.overlay(stopped, on: [thread("waiting")])[0]
+        #expect(AgentsService.transition(from: thread("running"), to: watching) == nil)
+        let done = AgentsService.overlay(stopped, on: [thread("completed")])[0]
+        #expect(AgentsService.transition(from: thread("running"), to: done) == .finished)
+    }
+
     @Test func waitingOnQuestionNeedsOnlyQuestions() {
         var t = AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: "running",
                                           model: "", updatedAt: Date(), settled: false)

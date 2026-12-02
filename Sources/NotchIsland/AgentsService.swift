@@ -252,7 +252,10 @@ final class AgentsService: ObservableObject {
                 }
                 let known = Set(self.threads.map(\.id))
                 let hasNew = fast.keys.contains { !known.contains($0) }
-                if hasNew || sinceCLI > (self.visible ? 60 : 180) {
+                // A run just stopped: ask the CLI whether it finished or is now waiting in the background
+                // (watching a PR or a long command) instead of guessing, so "Agent finished" isn't announced early.
+                let stopped = Self.runStopped(fast, in: self.threads)
+                if hasNew || stopped || sinceCLI > (self.visible ? 60 : 180) {
                     self.refresh(force: false)
                 } else {
                     self.publish(Self.overlay(fast, on: self.threads))
@@ -263,7 +266,7 @@ final class AgentsService: ObservableObject {
         }
     }
 
-    private struct FastStatus { var running: Bool; var pending: Int; var questions: Int }
+    struct FastStatus { var running: Bool; var pending: Int; var questions: Int }
 
     /// Thread status from T3 Code's database: is the latest run going, and are requests waiting on the user?
     private static func fastStatus() -> [String: FastStatus]? {
@@ -292,8 +295,15 @@ final class AgentsService: ObservableObject {
         return result
     }
 
+    /// True when the database says a thread's run stopped but the list still shows it running. Only the CLI knows
+    /// whether that means finished or waiting in the background.
+    static func runStopped(_ fast: [String: FastStatus], in list: [AgentThread]) -> Bool {
+        list.contains { $0.status == "running" && fast[$0.id].map { !$0.running } == true }
+    }
+
     /// Applies database status on top of the CLI's thread list (the CLI reports "running" even while blocked on an approval).
-    private static func overlay(_ fast: [String: FastStatus]?, on list: [AgentThread]) -> [AgentThread] {
+    /// Used right after a CLI read, so a "running" CLI status the database contradicts means it has just finished.
+    static func overlay(_ fast: [String: FastStatus]?, on list: [AgentThread]) -> [AgentThread] {
         guard let fast else { return list }
         return list.map { t in
             guard let f = fast[t.id] else { return t }
