@@ -32,11 +32,13 @@ final class AgentsService: ObservableObject {
         var isRunning: Bool { pendingRequests == 0 && ["running", "starting", "queued", "in_progress"].contains(status) }
         var isDone: Bool { status == "completed" }
         var isFailed: Bool { ["failed", "error", "errored", "interrupted", "cancelled", "canceled"].contains(status) }
-        /// Waiting on the user (an answer or an approval).
+        /// Waiting on the user (an answer or an approval). A plain "waiting" status isn't that: T3 Code uses it while
+        /// an agent is idle but watching something in the background (a pull request, a long command), and counts it
+        /// as still running. Those stay quiet in the notch.
         var needsAttention: Bool {
             if pendingRequests > 0 { return true }
             let s = status.lowercased()
-            return ["waiting", "awaiting", "input", "approval", "blocked", "pending", "requires"].contains { s.contains($0) }
+            return ["approval", "input", "requires_action"].contains { s.contains($0) }
         }
         /// Finished but not yet reviewed in T3 Code.
         var isUnreadDone: Bool { isDone && !settled }

@@ -127,6 +127,20 @@ struct PendingRequestTests {
         #expect(P.parse(["type": "user_input_request", "requestId": "x", "questions": [Any]()], threadID: "t") == nil)
     }
 
+    @Test func backgroundWaitingIsNotAnApproval() {
+        // T3 Code reports "waiting" while an idle agent watches a PR or a background command: nothing for the user.
+        var t = AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: "waiting",
+                                          model: "", updatedAt: Date(), settled: false)
+        #expect(!t.needsAttention)
+        #expect(!t.isRunning)
+        for s in ["waiting_for_approval", "awaiting_approval", "waiting_for_input", "requires_action"] {
+            t.status = s
+            #expect(t.needsAttention, "\(s)")
+        }
+        t.status = "waiting"; t.pendingRequests = 1
+        #expect(t.needsAttention)
+    }
+
     @Test func waitingOnQuestionNeedsOnlyQuestions() {
         var t = AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: "running",
                                           model: "", updatedAt: Date(), settled: false)
