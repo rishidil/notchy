@@ -255,10 +255,12 @@ final class AgentsService: ObservableObject {
                 // A run just stopped: ask the CLI whether it finished or is now waiting in the background
                 // (watching a PR or a long command) instead of guessing, so "Agent finished" isn't announced early.
                 let stopped = Self.runStopped(fast, in: self.threads)
-                if hasNew || stopped || sinceCLI > (self.visible ? 60 : 180) {
+                if hasNew || sinceCLI > (self.visible ? 60 : 180) {
                     self.refresh(force: false)
                 } else {
-                    self.publish(Self.overlay(fast, on: self.threads))
+                    // Always publish fresh approval/question counts; a stopped run keeps "running" until the CLI says more.
+                    self.publish(Self.overlay(fast, on: self.threads, guessFinished: false))
+                    if stopped { self.refresh(force: false) }
                 }
                 if self.visible { self.loadMessagesIfChanged() }
                 if self.selected?.pendingRequests ?? 0 > 0 || !self.pending.isEmpty { self.loadPending() }
@@ -303,7 +305,8 @@ final class AgentsService: ObservableObject {
 
     /// Applies database status on top of the CLI's thread list (the CLI reports "running" even while blocked on an approval).
     /// Used right after a CLI read, so a "running" CLI status the database contradicts means it has just finished.
-    static func overlay(_ fast: [String: FastStatus]?, on list: [AgentThread]) -> [AgentThread] {
+    /// `guessFinished: false` (between CLI reads) leaves a stopped run as "running" instead of guessing "completed".
+    static func overlay(_ fast: [String: FastStatus]?, on list: [AgentThread], guessFinished: Bool = true) -> [AgentThread] {
         guard let fast else { return list }
         return list.map { t in
             guard let f = fast[t.id] else { return t }
@@ -311,7 +314,7 @@ final class AgentsService: ObservableObject {
             t.pendingRequests = f.pending
             t.pendingQuestions = f.questions
             if f.running { t.status = "running" }
-            else if t.status == "running" { t.status = "completed"; t.settled = false } // just finished
+            else if guessFinished && t.status == "running" { t.status = "completed"; t.settled = false } // just finished
             return t
         }
     }

@@ -165,6 +165,10 @@ struct PendingRequestTests {
         #expect(AgentsService.runStopped(stopped, in: [thread("running")]))
         #expect(!AgentsService.runStopped(going, in: [thread("running")]))
         #expect(!AgentsService.runStopped(stopped, in: [thread("waiting")]))
+        // Meanwhile the database's counts still publish, without guessing that it finished.
+        let between = AgentsService.overlay(stopped, on: [thread("running")], guessFinished: false)[0]
+        #expect(between.status == "running")
+        #expect(AgentsService.transition(from: thread("running"), to: between) == nil)
         // The CLI then says what really happened.
         let watching = AgentsService.overlay(stopped, on: [thread("waiting")])[0]
         #expect(AgentsService.transition(from: thread("running"), to: watching) == nil)
