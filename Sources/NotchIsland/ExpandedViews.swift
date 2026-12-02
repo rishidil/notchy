@@ -8,7 +8,13 @@ struct ExpandedView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HeaderBar().frame(height: vm.notchSize.height)
+            if vm.hasDynamicIsland {
+                // Apple's island sits in the top band; Notchy's tabs get their own row underneath it.
+                IslandTopBand().frame(height: vm.notchSize.height)
+                HeaderBar().frame(height: NotchViewModel.islandTabRowHeight)
+            } else {
+                HeaderBar().frame(height: vm.notchSize.height)
+            }
             Group {
                 if vm.showsDropActions {
                     DropActionsView()
@@ -55,25 +61,23 @@ struct HeaderBar: View {
         // With many tabs, slim them down and drop the battery readout (it's also in the System tab).
         let tabs = vm.tabs
         let w = vm.headerTabWidth
-        let side = (vm.expandedSize.width - vm.notchSize.width) / 2 - 34
-        let rightCapacity = max(0, Int((side - NotchViewModel.headerTrailingReserve) / (w + 2)))
-        let leftCount = min(tabs.count, max(1, max(Int(side / (w + 2)), tabs.count - rightCapacity)))
-        HStack(spacing: 8) {
-            tabGroup(Array(tabs.prefix(leftCount)), width: w)
-            Spacer(minLength: vm.notchSize.width + 24)
-            if tabs.count > leftCount { tabGroup(Array(tabs.dropFirst(leftCount)), width: w) }
-            BatteryBadge(battery: vm.battery).fixedSize()
-            Button { vm.openSettings() } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 13))
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
+        if vm.hasDynamicIsland {
+            // One centered row under Apple's island; the battery and the gear are in the band above.
+            tabGroup(tabs, width: w)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 22)
+        } else {
+            let side = (vm.expandedSize.width - vm.notchSize.width) / 2 - 34
+            let rightCapacity = max(0, Int((side - NotchViewModel.headerTrailingReserve) / (w + 2)))
+            let leftCount = min(tabs.count, max(1, max(Int(side / (w + 2)), tabs.count - rightCapacity)))
+            HStack(spacing: 8) {
+                tabGroup(Array(tabs.prefix(leftCount)), width: w)
+                Spacer(minLength: vm.notchSize.width + 24)
+                if tabs.count > leftCount { tabGroup(Array(tabs.dropFirst(leftCount)), width: w) }
+                HeaderTrailing()
             }
-            .buttonStyle(PressableStyle())
-            .opacity(0.6)
-            .help("Settings")
+            .padding(.horizontal, 22)
         }
-        .padding(.horizontal, 22)
     }
 
     private func tabGroup(_ tabs: [NotchTab], width: CGFloat) -> some View {
@@ -109,6 +113,44 @@ struct HeaderBar: View {
         if let color {
             Circle().fill(color).frame(width: 5, height: 5).offset(x: -4, y: 3)
         }
+    }
+}
+
+/// The battery readout and the Settings gear, at the right end of the header.
+struct HeaderTrailing: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            BatteryBadge(battery: vm.battery).fixedSize()
+            Button { vm.openSettings() } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 13))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
+            .opacity(0.6)
+            .help("Settings")
+        }
+    }
+}
+
+/// With a Dynamic Island: the top band of the open island. Its middle is left clear for Apple's island.
+struct IslandTopBand: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: Self.gap(centerGap: vm.centerGap, width: vm.expandedWidth))
+            HeaderTrailing()
+        }
+        .padding(.horizontal, 22)
+    }
+
+    /// The clear space on the left of the band, never so wide that it pushes the battery or the gear out of the island.
+    static func gap(centerGap: CGFloat, width: CGFloat) -> CGFloat {
+        max(0, min(centerGap, width - 2 * 22 - NotchViewModel.headerTrailingReserve))
     }
 }
 

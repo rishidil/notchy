@@ -25,7 +25,7 @@ notification previews.
 | ☀️ **Daily brief** | The first time you open the notch each morning: meetings, weather, to-dos and timers, what your agents did overnight and the notifications you missed |
 | ✨ **Agents (T3 Code)** | See, prompt and start your [T3 Code](https://t3.codes) agents, and **approve actions or answer their questions right in the notch**. Live activity while they work, alerts when one finishes or needs you |
 | 🎵 **Now Playing** | Spotify & Apple Music: artwork, equalizer tinted to the album art, play/pause/skip, seekable progress |
-| 🔊 **Volume & brightness HUD** | Bars pop out of the notch. Optionally replaces the system HUD entirely |
+| 🔊 **Volume & brightness HUD** | Bars pop out of the notch. Optionally replaces the system HUD entirely (on Macs with a Dynamic Island, Apple's island shows these instead) |
 | 🔔 **Notification previews** | New notifications appear in the notch (right-click to mute an app) |
 | 📅 **Calendar** | Next event + today/tomorrow agenda, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** |
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
@@ -45,6 +45,20 @@ notification previews.
 
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
 order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**.
+
+### MacBook Pro with a Dynamic Island
+
+On the MacBook Pro with a PROLED XDR display, Notchy works alongside Apple's Dynamic Island:
+
+- Push the pointer to the top center of the screen to open Notchy. Its tabs sit in a row under Apple's island.
+- Notchy's live activities (timers, agents, AI, pop-ups) appear on either side of Apple's island and make room
+  when it grows (for example while music plays).
+- Apple's island keeps showing music, volume and brightness, so Notchy doesn't show them a second time.
+
+If a newer Mac with a Dynamic Island isn't recognized yet, run
+`defaults write dev.notchisland.app dynamicIsland -string on` and restart Notchy (`-string off` turns it off again).
+**Copy Diagnostics** (right-click the island) includes the positions and sizes of the windows at the top of the
+screen (no app names or titles), which helps us support new models.
 
 ## Download (no Terminal needed)
 

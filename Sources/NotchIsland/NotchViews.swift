@@ -93,9 +93,30 @@ struct NotchRootView: View {
             SettingsMenuItems()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlay(alignment: .top) {
+            // Development only (`simulateDynamicIsland`): a stand-in for Apple's island, drawn where macOS would draw it.
+            if DynamicIsland.isSimulated && vm.hasDynamicIsland {
+                SimulatedSystemIsland(width: max(vm.islandGap - 2 * DynamicIsland.margin, 60), height: vm.notchSize.height - 6)
+                    .padding(.top, 3)
+                    .allowsHitTesting(false)
+            }
+        }
         .animation(NotchViewModel.spring, value: vm.activity)
         .environmentObject(vm)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+struct SimulatedSystemIsland: View {
+    var width: CGFloat
+    var height: CGFloat
+
+    var body: some View {
+        Capsule().fill(Color(white: 0.02))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+            .overlay(Text("Apple's island").font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.35)))
+            .frame(width: width, height: height)
+            .animation(NotchViewModel.spring, value: width)
     }
 }
 
@@ -115,12 +136,16 @@ struct SettingsMenuItems: View {
         } else {
             Button("Enable Notification Previews (Full Disk Access)…") { vm.notifications.openFullDiskAccessSettings() }
         }
-        Toggle("Replace System Volume & Brightness HUD", isOn: Binding(get: { vm.replaceSystemHUD },
-                                                                       set: { vm.setReplaceSystemHUD($0) }))
-        if vm.replaceSystemHUD && !vm.keyTapActive {
-            Button("⚠︎ Allow Accessibility to Hide Apple’s HUD…") { vm.openAccessibilitySettings() }
+        if !vm.hasDynamicIsland {
+            Toggle("Replace System Volume & Brightness HUD", isOn: Binding(get: { vm.replaceSystemHUD },
+                                                                           set: { vm.setReplaceSystemHUD($0) }))
+            if vm.replaceSystemHUD && !vm.keyTapActive {
+                Button("⚠︎ Allow Accessibility to Hide Apple’s HUD…") { vm.openAccessibilitySettings() }
+            }
         }
-        if vm.hasNotch {
+        if vm.hasDynamicIsland {
+            // Apple's island is the idle state; nothing to toggle.
+        } else if vm.hasNotch {
             Toggle("Show Logo When Idle", isOn: Binding(get: { vm.showIdleBadge }, set: { vm.setShowIdleBadge($0) }))
         } else {
             Toggle("Always Show Small Logo", isOn: Binding(get: { vm.showIdleLogoNoNotch }, set: { vm.setShowIdleLogoNoNotch($0) }))
@@ -150,7 +175,7 @@ struct CollapsedView: View {
                 NotchLogo(size: 14).frame(maxWidth: .infinity).frame(height: vm.notchSize.height)
             } else if vm.activity == .none {
                 HStack(spacing: 0) {
-                    if vm.showIdleBadge && vm.hasNotch {
+                    if vm.showIdleBadge && vm.hasNotch && !vm.hasDynamicIsland {
                         NotchLogo(size: 15).frame(width: vm.idleBadgeWidth)
                     }
                     Spacer(minLength: 0)
@@ -173,7 +198,8 @@ struct CollapsedView: View {
     @ViewBuilder private var leading: some View {
         switch vm.activity {
         case .music:
-            ArtworkView(image: vm.music.artwork, size: 22, radius: 6)
+            // With a Dynamic Island, Apple's island already shows the artwork; Notchy only adds the lyric.
+            if !vm.hasDynamicIsland { ArtworkView(image: vm.music.artwork, size: 22, radius: 6) }
         case .battery(_, let onAC):
             Image(systemName: onAC ? "bolt.fill" : "bolt.slash.fill")
                 .font(.system(size: 13, weight: .bold))
@@ -221,7 +247,7 @@ struct CollapsedView: View {
     @ViewBuilder private var trailing: some View {
         switch vm.activity {
         case .music:
-            EqualizerView(color: vm.music.accent).frame(width: 18, height: 14)
+            if !vm.hasDynamicIsland { EqualizerView(color: vm.music.accent).frame(width: 18, height: 14) }
         case .battery(let level, let onAC):
             Text("\(level)%")
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
