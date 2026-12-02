@@ -50,6 +50,20 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var showIdleBadge = UserDefaults.standard.object(forKey: "showIdleBadge") as? Bool ?? true
     /// False on Macs/displays without a camera notch: the island then hides until it has something to show.
     @Published var hasNotch = true
+    /// True on MacBook Pros with Apple's own Dynamic Island (PROLED XDR) when Notchy is on the built-in screen.
+    /// Notchy then builds around Apple's island (see `DynamicIsland`).
+    @Published var hasDynamicIsland = DynamicIsland.isPresent() {
+        didSet {
+            guard hasDynamicIsland != oldValue else { return }
+            // Apple's island shows volume and brightness itself; intercepting the keys would only show them twice.
+            if hasDynamicIsland { stopKeyTap() } else if replaceSystemHUD { enableKeyTap() }
+            updateIslandGap()
+        }
+    }
+    /// The gap Notchy leaves for Apple's island (its current width plus a margin).
+    @Published private(set) var islandGap: CGFloat = 0
+    /// Reads the current width of Apple's island (set by the window controller; nil if it can't be found).
+    var measureIsland: (() -> CGFloat?)?
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
     /// Macs without a notch: keep a tiny Notchy logo at the top of the screen to click (off by default, to save space).
     @Published private(set) var showIdleLogoNoNotch = UserDefaults.standard.bool(forKey: "showIdleLogoNoNotch")
@@ -207,7 +221,7 @@ final class NotchViewModel: ObservableObject {
         keyTap.handler = { [weak self] key, fine, isDown, isRepeat in
             self?.handleMediaKey(key, fine: fine, isDown: isDown, isRepeat: isRepeat) ?? false
         }
-        if replaceSystemHUD { enableKeyTap() }
+        if usesHUDReplacement { enableKeyTap() }
 
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
@@ -381,7 +395,8 @@ final class NotchViewModel: ObservableObject {
         if isTabEnabled(.agents) && agents.runningCount > 0 {
             return .agents(running: agents.runningCount, waiting: 0)
         }
-        if music.isPlaying && music.hasTrack { return .music }
+        // With a Dynamic Island, Apple's island already shows Now Playing.
+        if music.isPlaying && music.hasTrack && !hasDynamicIsland { return .music }
         if let e = calendar.nextEvent {
             let minutes = Int(ceil(e.start.timeIntervalSinceNow / 60))
             if (0...10).contains(minutes) { return .event(minutes: minutes) }
@@ -395,8 +410,13 @@ final class NotchViewModel: ObservableObject {
     /// The Claude tab is taller, so answers have room to breathe.
     var expandedSize: CGSize {
         let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .home && brief.isVisible ? 262 : 162))
-        return CGSize(width: expandedWidth, height: notchSize.height + extra)
+        return CGSize(width: expandedWidth, height: notchSize.height + (hasDynamicIsland ? Self.islandTabRowHeight : 0) + extra)
     }
+
+    /// With a Dynamic Island the tabs sit in their own row under Apple's island, so they're never covered by it.
+    static let islandTabRowHeight: CGFloat = 30
+    /// The space in the middle of the top band that Notchy keeps clear: the notch, or Apple's island.
+    var centerGap: CGFloat { hasDynamicIsland ? max(islandGap, notchSize.width) : notchSize.width }
 
     // MARK: Header layout (tabs either side of the notch, battery + ⚙︎ always visible on the right)
 
@@ -407,25 +427,35 @@ final class NotchViewModel: ObservableObject {
     var expandedWidth: CGFloat {
         let slot = headerTabWidth + 2
         let side = ceil((CGFloat(tabs.count) * slot + Self.headerTrailingReserve) / 2) + slot // room for both groups
+        if hasDynamicIsland {
+            // One row of tabs under the island; the top band only holds the battery and the gear beside it.
+            let row = CGFloat(tabs.count) * slot + 2 * 22
+            return min(740, max(640, row, centerGap + 2 * (Self.headerTrailingReserve + 40)))
+        }
         return min(740, max(640, notchSize.width + 2 * (side + 34)))
     }
     var sideWidth: CGFloat { notchSize.height + 14 }
 
     /// Small always-visible box to the left of the notch, so there's something to aim for when idle.
     var idleBadgeWidth: CGFloat { notchSize.height + 8 }
-    private var showsIdleBadge: Bool { hasNotch && !isExpanded && showIdleBadge && activity == .none }
-    /// No notch and nothing to show: draw nothing at all, so no screen space is used.
-    var isHiddenIdle: Bool { !hasNotch && !isExpanded && activity == .none && !showIdleLogoNoNotch }
+    private var showsIdleBadge: Bool { hasNotch && !hasDynamicIsland && !isExpanded && showIdleBadge && activity == .none }
+    /// No notch and nothing to show: draw nothing at all, so no screen space is used. With a Dynamic Island, Apple's
+    /// island is what you see when idle, so Notchy draws nothing either.
+    var isHiddenIdle: Bool {
+        guard !isExpanded && activity == .none else { return false }
+        return hasDynamicIsland || (!hasNotch && !showIdleLogoNoNotch)
+    }
     /// No notch, idle, but the user wants the small logo to click.
-    var showsNoNotchLogo: Bool { !hasNotch && !isExpanded && activity == .none && showIdleLogoNoNotch }
+    var showsNoNotchLogo: Bool { !hasNotch && !hasDynamicIsland && !isExpanded && activity == .none && showIdleLogoNoNotch }
     /// Shifts the island left when only the left-hand idle badge is showing.
     var bodyOffsetX: CGFloat { showsIdleBadge ? -idleBadgeWidth / 2 : 0 }
 
     var collapsedSize: CGSize {
         let n = notchSize
-        let wide = n.width + 2 * sideWidth
+        let wide = centerGap + 2 * sideWidth
         switch activity {
         case .none:
+            if hasDynamicIsland { return n }
             if hasNotch { return showIdleBadge ? CGSize(width: n.width + idleBadgeWidth, height: n.height) : n }
             return showIdleLogoNoNotch ? CGSize(width: n.height + 16, height: n.height) : n
         case .hud: return CGSize(width: hasNotch ? wide : max(wide, 240), height: n.height + 26)
@@ -497,6 +527,7 @@ final class NotchViewModel: ObservableObject {
 
     func expand() {
         guard !isExpanded else { return }
+        updateIslandGap()
         withAnimation(Self.spring) { isExpanded = true }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         guard !isDemoMode else { return }
@@ -558,6 +589,7 @@ final class NotchViewModel: ObservableObject {
     // MARK: Transients
 
     func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, action: (() -> Void)? = nil) {
+        if case .hud = t, hasDynamicIsland { return } // Apple's island shows volume and brightness
         Self.log.info("show transient: \(String(describing: t), privacy: .private)")
         tabForTransient = tab
         actionForTransient = action
@@ -567,6 +599,8 @@ final class NotchViewModel: ObservableObject {
 
     /// Volume/brightness feedback: brief pop-up when closed; when open, the level line lingers a little longer.
     func showHUD(_ kind: HUDKind, up: Bool? = nil) {
+        // Apple's Dynamic Island shows volume and brightness; showing them here too would double up.
+        guard !hasDynamicIsland else { return }
         let level = hudLevel(kind)
         if let up {
             hudUp = up
@@ -740,12 +774,30 @@ final class NotchViewModel: ObservableObject {
     func setReplaceSystemHUD(_ on: Bool) {
         replaceSystemHUD = on
         UserDefaults.standard.set(on, forKey: "replaceSystemHUD")
-        if on { enableKeyTap() } else {
-            trustTimer?.invalidate()
-            trustTimer = nil
-            keyTap.stop()
-            keyTapActive = false
+        if usesHUDReplacement { enableKeyTap() } else { stopKeyTap() }
+    }
+
+    /// Notchy draws volume and brightness itself only where Apple's Dynamic Island doesn't.
+    var usesHUDReplacement: Bool { replaceSystemHUD && !hasDynamicIsland }
+
+    private func stopKeyTap() {
+        trustTimer?.invalidate()
+        trustTimer = nil
+        keyTap.stop()
+        keyTapActive = false
+    }
+
+    /// Re-reads how wide Apple's island is right now. Called when Notchy opens or something changes what Apple's island
+    /// shows (music starting or stopping, a pop-up), never on a timer while idle.
+    func updateIslandGap() {
+        guard hasDynamicIsland else {
+            if islandGap != 0 { islandGap = 0 }
+            return
         }
+        let measured = isDemoMode ? nil : measureIsland?()
+        let gap = DynamicIsland.reservedWidth(cutout: notchSize.width, measured: measured,
+                                              musicPlaying: music.isPlaying && music.hasTrack)
+        if gap != islandGap { withAnimation(Self.spring) { islandGap = gap } }
     }
 
     /// Starts intercepting volume/brightness keys. Needs Accessibility permission: if it's missing,

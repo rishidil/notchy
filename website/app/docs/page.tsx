@@ -136,6 +136,12 @@ export default function DocsPage() {
             <UL>
               <li>Requires Apple silicon and macOS 14+. The on-device AI engine needs macOS 26 with Apple Intelligence.</li>
               <li>Each feature only starts the services it needs, and only asks for permissions when you turn it on.</li>
+              <li>
+                On MacBook Pros with Apple&apos;s Dynamic Island (PROLED XDR, <C>Mac17,10</C>–<C>Mac17,13</C>), Notchy builds
+                around it: tabs move to a row under Apple&apos;s island, live activities sit on either side of it, and music,
+                volume and brightness are left to Apple. There&apos;s no public API for the island, so its current width is
+                read from the window list, only while Notchy is open or showing something (<Src file="DynamicIsland.swift" />).
+              </li>
               <li>Background work is coalesced and pauses while the display sleeps; an efficiency mode halves it if CPU use climbs.</li>
             </UL>
 

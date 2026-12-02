@@ -55,6 +55,17 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    q: "Does it work on a MacBook Pro with a Dynamic Island?",
+    a: (
+      <p>
+        Yes. On the MacBook Pro with a PROLED XDR display, Notchy works alongside Apple&apos;s Dynamic Island instead
+        of covering it. Push your cursor to the top center of the screen to open Notchy: its tabs sit in a row under
+        Apple&apos;s island, and Notchy&apos;s live activities (timers, agents, AI) appear on either side of it. Apple&apos;s
+        island keeps showing music, volume and brightness, so you never see them twice.
+      </p>
+    ),
+  },
+  {
     q: "Which music apps are supported?",
     a: (
       <p>

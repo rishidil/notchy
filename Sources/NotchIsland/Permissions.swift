@@ -111,7 +111,7 @@ enum Permissions {
                 DispatchQueue.main.async(execute: done)
             }
         }
-        let needsAccessibility = (vm.replaceSystemHUD || needsVoice) && accessibility != .granted
+        let needsAccessibility = (vm.usesHUDReplacement || needsVoice) && accessibility != .granted
         if needsAccessibility { steps.append { done in MediaKeyTap.requestTrust(); done() } }
 
         func run(_ i: Int) {
