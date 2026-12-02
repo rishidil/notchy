@@ -151,6 +151,8 @@ final class AgentsService: ObservableObject {
     var waitingThreads: [AgentThread] { threads.filter(\.needsAttention) }
     /// When each thread was first seen running (for "Working · 3m").
     private(set) var runningSince: [String: Date] = [:]
+    /// Threads the CLI called running after their run had stopped, waiting for a second CLI read to confirm.
+    private var stopsSeen: Set<String> = []
     var attentionCount: Int { threads.filter(\.needsAttention).count }
     var selected: AgentThread? { threads.first { $0.id == selectedID } }
     var isInstalled: Bool { cliPath != nil }
@@ -303,6 +305,22 @@ final class AgentsService: ObservableObject {
         list.contains { $0.status == "running" && fast[$0.id].map { !$0.running } == true }
     }
 
+    /// Threads still "running" in the list while the database says their run stopped: the first time, keep them
+    /// running and remember them (`unconfirmed`); if a later CLI read still says so, they really finished.
+    static func confirmStops(_ list: [AgentThread], fast: [String: FastStatus]?, seen: Set<String>)
+        -> (list: [AgentThread], unconfirmed: Set<String>) {
+        guard let fast else { return (list, []) }
+        var unconfirmed: Set<String> = []
+        let out = list.map { t -> AgentThread in
+            guard t.status == "running", fast[t.id].map({ !$0.running }) == true else { return t }
+            guard seen.contains(t.id) else { unconfirmed.insert(t.id); return t }
+            var t = t
+            t.status = "completed"; t.settled = false
+            return t
+        }
+        return (out, unconfirmed)
+    }
+
     /// Applies database status on top of the CLI's thread list (the CLI reports "running" even while blocked on an approval).
     /// Used right after a CLI read, so a "running" CLI status the database contradicts means it has just finished.
     /// `guessFinished: false` (between CLI reads) leaves a stopped run as "running" instead of guessing "completed".
@@ -366,12 +384,21 @@ final class AgentsService: ObservableObject {
                                            settled: t["settled"] as? Bool ?? true))
                 }
             }
-            let merged = Self.overlay(Self.fastStatus(), on: all)
+            let fast = Self.fastStatus()
+            let merged = Self.overlay(fast, on: all, guessFinished: false)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.refreshing = false
                 if self.projects != projects { self.projects = projects }
-                self.publish(merged)
+                // The CLI said "running" but the run had already stopped: it may have finished or gone on to wait in
+                // the background. Only call it finished if the next CLI read still says "running" (checked in a few
+                // seconds), so a brief mismatch never announces "Agent finished" early.
+                let (list, unconfirmed) = Self.confirmStops(merged, fast: fast, seen: self.stopsSeen)
+                self.stopsSeen = unconfirmed
+                self.publish(list)
+                if !unconfirmed.isEmpty {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.refresh(force: false) }
+                }
             }
         }
     }
