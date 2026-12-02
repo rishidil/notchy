@@ -13,21 +13,41 @@ final class NotchPanel: NSPanel {
     var allowsKey = false
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
+
+    /// Two-finger sideways swipes over the open island switch tabs. Scroll events reach the window under the pointer
+    /// whether or not it's key, and the panel only gets mouse events while the pointer is over the island.
+    var onTabSwipe: ((TabSwipe.Direction) -> Void)?
+    var tabSwipeEnabled: () -> Bool = { false }
+    private var tabSwipe = TabSwipe()
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel, tabSwipeEnabled(),
+           let direction = tabSwipe.update(phase: event.phase, momentumPhase: event.momentumPhase,
+                                           precise: event.hasPreciseScrollingDeltas,
+                                           deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
+                                           inverted: event.isDirectionInvertedFromDevice,
+                                           blocked: event.phase.contains(.began) && scrollsSideways(at: event)) {
+            onTabSwipe?(direction)
+        }
+        super.sendEvent(event) // always passed on, so the tab's own scrolling keeps working
+    }
+
+    /// True over a row that scrolls sideways itself (chips, cards): swipes there scroll the row, not the tabs.
+    private func scrollsSideways(at event: NSEvent) -> Bool {
+        guard let root = contentView else { return false }
+        var view = root.hitTest(root.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+        while let v = view {
+            if let scroll = v as? NSScrollView, let doc = scroll.documentView,
+               doc.frame.width > scroll.contentView.bounds.width + 1 { return true }
+            view = v.superview
+        }
+        return false
+    }
 }
 
 /// Lets clicks register even though our app is never the active app.
 final class NotchHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    required init(rootView: Content) {
-        super.init(rootView: rootView)
-        // Ask for trackpad touches so three-finger swipes reach Notchy (read by `TrackpadSwipeMonitor`, which doesn't
-        // need the panel to be key). Two-finger scrolling still arrives as scroll events.
-        allowedTouchTypes = [.indirect]
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not used") }
 }
 
 final class NotchWindowController {
@@ -38,7 +58,6 @@ final class NotchWindowController {
     private var pollTimer: Timer?
     private var screenObserver: NSObjectProtocol?
     private var bag = Set<AnyCancellable>()
-    private let swipes = TrackpadSwipeMonitor()
     var viewModel: NotchViewModel { vm }
 
     /// Fixed canvas size; SwiftUI draws the island at its top-center.
@@ -91,15 +110,9 @@ final class NotchWindowController {
             }
             .store(in: &bag)
 
-        // Three-finger swipes switch tabs. Listen only while the island is open, and only to swipes over it.
-        swipes.onSwipe = { [weak vm] in vm?.swipeTabs($0) }
-        swipes.isOverIsland = { [weak self] in self.map { !$0.panel.ignoresMouseEvents } ?? false }
-        vm.$isExpanded.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] expanded in
-                if expanded { self?.swipes.start() } else { self?.swipes.stop() }
-            }
-            .store(in: &bag)
+        // Two-finger sideways swipes over the open island switch tabs.
+        panel.onTabSwipe = { [weak vm] in vm?.swipeTabs($0) }
+        panel.tabSwipeEnabled = { [weak vm] in vm?.isExpanded ?? false }
 
         // Files dropped on "Ask Claude" (or notchy://ask): give the panel keyboard focus so you can type right away.
         vm.assistant.$focusRequest.dropFirst()

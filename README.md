@@ -37,7 +37,7 @@ notification previews.
 | ⏳ **Screen Time** | Today's usage and top apps, tracked privately on your Mac |
 | 🔔 **Notification history** | Recent notifications in their own tab |
 | ⬆️ **Automatic updates** | Notchy checks for new versions and updates itself in a few seconds |
-| 👆 **Three-finger swipe** | Swipe sideways with three fingers on the open island to switch tabs; two fingers scroll inside a tab |
+| 👆 **Swipe between tabs** | Swipe sideways with two fingers over the open island to switch tabs |
 | 🪄 **Drop actions** | Drag files onto the notch from any tab: ask AI, keep on shelf, AirDrop, compress, copy path or email |
 | 📥 **File shelf** | Hold dropped files, drag them out anywhere later, or AirDrop them |
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
