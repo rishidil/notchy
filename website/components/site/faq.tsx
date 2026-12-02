@@ -130,6 +130,15 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    q: "How do I switch tabs quickly?",
+    a: (
+      <p>
+        Swipe sideways with two fingers over the open island to switch tabs. Scrolling up and down still scrolls inside
+        the tab.
+      </p>
+    ),
+  },
+  {
     q: "How do I quit or change settings?",
     a: (
       <p>

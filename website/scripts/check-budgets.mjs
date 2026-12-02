@@ -13,6 +13,8 @@ const BUDGETS = {
   imageEach: 120 * KB, // any single image
   imagesTotal: 1500 * KB, // every image together (lazy-loaded below the fold)
   htmlGzip: 60 * KB, // each page's HTML, gzipped
+  videoEach: 600 * KB, // any single clip (website/clips, loaded only when scrolled into view)
+  videosTotal: 1500 * KB, // every clip together
 };
 
 function walk(dir) {
@@ -36,6 +38,7 @@ const check = (name, value, limit) => {
 const js = files.filter((f) => extname(f) === ".js");
 const css = files.filter((f) => extname(f) === ".css");
 const images = files.filter((f) => [".webp", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".avif"].includes(extname(f)));
+const videos = files.filter((f) => [".mp4", ".webm"].includes(extname(f)));
 const html = files.filter((f) => extname(f) === ".html");
 
 check("JavaScript (gzipped, total)", sum(js.map(gz)), BUDGETS.jsGzipTotal);
@@ -51,6 +54,8 @@ for (const f of images) {
     failures.push(f);
   }
 }
+check("Videos (total)", sum(videos.map((f) => statSync(f).size)), BUDGETS.videosTotal);
+for (const f of videos) check(`Video ${f.replace(OUT, "")}`, statSync(f).size, BUDGETS.videoEach);
 for (const f of html) check(`HTML ${f.replace(OUT, "")} (gzipped)`, gz(f), BUDGETS.htmlGzip);
 
 if (failures.length) {

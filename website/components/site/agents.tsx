@@ -1,5 +1,5 @@
 import { Bell, Download, Hand, ToggleRight } from "lucide-react";
-import { Screenshot } from "@/components/site/screenshot";
+import { Clip } from "@/components/site/clip";
 import { SectionHeading } from "@/components/site/section-heading";
 
 const steps = [
@@ -54,10 +54,13 @@ export function Agents() {
           }
           description="Connect T3 Code to see, prompt and start your coding agents, and approve their actions or answer their questions without leaving what you're doing. Everything stays on your Mac."
         />
-        <div className="reveal mt-12 grid gap-4 lg:grid-cols-2">
-          <Screenshot file="approval.webp" alt="Approving an agent's command from the notch" width={1560} height={528} aspect="aspect-[3/1]" />
-          <Screenshot file="agents-live.webp" alt="A live activity showing an agent at work" width={1560} height={520} aspect="aspect-[3/1]" />
-        </div>
+        <Clip
+          name="agents"
+          alt="An agent asks for approval in the notch; it's opened and approved, and the agents keep working"
+          width={1560}
+          height={460}
+          className="reveal mx-auto mt-12 max-w-4xl"
+        />
         <ol className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {steps.map((s, i) => (
             <li key={s.title} className="reveal rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">

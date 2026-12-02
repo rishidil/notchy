@@ -13,6 +13,38 @@ final class NotchPanel: NSPanel {
     var allowsKey = false
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
+
+    /// Two-finger sideways swipes over the open island switch tabs. Scroll events reach the window under the pointer
+    /// whether or not it's key, and the panel only gets mouse events while the pointer is over the island.
+    var onTabSwipe: ((TabSwipe.Direction) -> Void)?
+    var tabSwipeEnabled: () -> Bool = { false }
+    private var tabSwipe = TabSwipe()
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel, !tabSwipeEnabled() {
+            tabSwipe.reset() // collapsed: forget any half-finished swipe so it can't carry over
+        } else if event.type == .scrollWheel,
+           let direction = tabSwipe.update(phase: event.phase, momentumPhase: event.momentumPhase,
+                                           precise: event.hasPreciseScrollingDeltas,
+                                           deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
+                                           inverted: event.isDirectionInvertedFromDevice,
+                                           blocked: event.phase.contains(.began) && scrollsSideways(at: event)) {
+            onTabSwipe?(direction)
+        }
+        super.sendEvent(event) // always passed on, so the tab's own scrolling keeps working
+    }
+
+    /// True over a row that scrolls sideways itself (chips, cards): swipes there scroll the row, not the tabs.
+    private func scrollsSideways(at event: NSEvent) -> Bool {
+        guard let root = contentView else { return false }
+        var view = root.hitTest(root.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+        while let v = view {
+            if let scroll = v as? NSScrollView, let doc = scroll.documentView,
+               doc.frame.width > scroll.contentView.bounds.width + 1 { return true }
+            view = v.superview
+        }
+        return false
+    }
 }
 
 /// Lets clicks register even though our app is never the active app.
@@ -80,6 +112,10 @@ final class NotchWindowController {
             }
             .store(in: &bag)
 
+        // Two-finger sideways swipes over the open island switch tabs.
+        panel.onTabSwipe = { [weak vm] in vm?.swipeTabs($0) }
+        panel.tabSwipeEnabled = { [weak vm] in vm?.isExpanded ?? false }
+
         // Apple's island changes width when it shows something (Now Playing especially). Re-measure when that's
         // likely, and once more after its animation settles. Nothing runs while idle.
         vm.music.$isPlaying.removeDuplicates().map { _ in () }
@@ -113,6 +149,13 @@ final class NotchWindowController {
     func snapshot(to path: String) {
         guard isDemoMode, let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
+        // `--transparent`: the whole panel on a clear background at a fixed size, for the website's video clips
+        // (website/clips), which draw their own wallpaper and menu bar so every frame lines up.
+        if CommandLine.arguments.contains("--transparent") {
+            rep.size = view.bounds.size
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            return
+        }
         let island = vm.shapeSize
         let size = CGSize(width: view.bounds.width, height: max(260, min(view.bounds.height, island.height + 70)))
         let out = NSImage(size: size, flipped: false) { rect in

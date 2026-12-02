@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.1: no false "waiting for your approval"
+## 1.9.1: no false "waiting for your approval"
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
 Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
@@ -9,6 +9,15 @@ Privacy & Security the first time. On 1.3 or later? Notchy offers this update it
 - The notch no longer says **T3 is waiting for your approval** when a T3 Code agent is only watching something in
   the background (a pull request or a long-running command). It now speaks up only when an agent really needs an
   approval or an answer from you.
+
+## 1.9.0: swipe between tabs
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Swipe between tabs:** swipe sideways with two fingers over the open island to switch tabs. Fingers moving left
+  show the next tab. Scrolling up and down still scrolls inside the tab, and rows that scroll sideways keep scrolling.
 
 ## 1.8.0: made for the MacBook Pro with a Dynamic Island
 
