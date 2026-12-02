@@ -153,6 +153,7 @@ final class AgentsService: ObservableObject {
     private(set) var runningSince: [String: Date] = [:]
     /// Threads the CLI called running after their run had stopped, waiting for a second CLI read to confirm.
     private var stopsSeen: Set<String> = []
+    private var confirmCheck: DispatchWorkItem?
     var attentionCount: Int { threads.filter(\.needsAttention).count }
     var selected: AgentThread? { threads.first { $0.id == selectedID } }
     var isInstalled: Bool { cliPath != nil }
@@ -188,6 +189,8 @@ final class AgentsService: ObservableObject {
         isRunning = false
         timer?.invalidate()
         timer = nil
+        confirmCheck?.cancel()
+        confirmCheck = nil
     }
 
     /// Faster updates while the Agents tab is on screen.
@@ -396,8 +399,16 @@ final class AgentsService: ObservableObject {
                 let (list, unconfirmed) = Self.confirmStops(merged, fast: fast, seen: self.stopsSeen)
                 self.stopsSeen = unconfirmed
                 self.publish(list)
+                self.confirmCheck?.cancel()
                 if !unconfirmed.isEmpty {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.refresh(force: false) }
+                    // One-off re-check; skipped if the tab was turned off or the display went to sleep meanwhile
+                    // (the next tick after waking picks it up).
+                    let check = DispatchWorkItem { [weak self] in
+                        guard let self, self.isRunning, Efficiency.shared.isAwake else { return }
+                        self.refresh(force: false)
+                    }
+                    self.confirmCheck = check
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: check)
                 }
             }
         }
