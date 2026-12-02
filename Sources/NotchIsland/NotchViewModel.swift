@@ -416,7 +416,8 @@ final class NotchViewModel: ObservableObject {
 
     /// The Claude tab is taller, so answers have room to breathe.
     var expandedSize: CGSize {
-        let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .home && brief.isVisible ? 262 : 162))
+        // The brief card's chips wrap onto up to two lines (then scroll), so Home makes room for both.
+        let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .home && brief.isVisible ? 290 : 162))
         return CGSize(width: expandedWidth, height: notchSize.height + (hasDynamicIsland ? Self.islandTabRowHeight : 0) + extra)
     }
 

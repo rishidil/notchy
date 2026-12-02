@@ -225,8 +225,8 @@ struct BriefCard: View {
                     .help("Dismiss today's brief")
                 }
                 Text(b.summary).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                ScrollsWhenTall(maxHeight: 50) { // two lines, then it scrolls
+                    WrapStack(spacing: 6, lineSpacing: 6) {
                         ForEach(b.items) { item in
                             HStack(spacing: 4) {
                                 Image(systemName: item.symbol).font(.system(size: 9.5)).symbolRenderingMode(.multicolor)

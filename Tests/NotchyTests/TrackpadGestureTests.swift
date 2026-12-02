@@ -6,11 +6,11 @@ import Testing
 struct TrackpadGestureTests {
     /// Feeds one trackpad gesture (began, changed…, ended); returns what fired along the way.
     private func swipe(_ s: inout TabSwipe, _ steps: [(CGFloat, CGFloat)], inverted: Bool = true,
-                       blocked: Bool = false, end: Bool = true) -> [TabSwipe.Direction] {
+                       end: Bool = true) -> [TabSwipe.Direction] {
         var fired: [TabSwipe.Direction] = []
         for (i, (dx, dy)) in steps.enumerated() {
             if let d = s.update(phase: i == 0 ? .began : .changed, momentumPhase: [], precise: true,
-                                deltaX: dx, deltaY: dy, inverted: inverted, blocked: blocked) { fired.append(d) }
+                                deltaX: dx, deltaY: dy, inverted: inverted) { fired.append(d) }
         }
         if end, let d = s.update(phase: .ended, momentumPhase: [], precise: true, deltaX: 0, deltaY: 0, inverted: inverted) {
             fired.append(d)
@@ -75,9 +75,11 @@ struct TrackpadGestureTests {
         #expect(s.update(phase: .changed, momentumPhase: [], precise: false, deltaX: -100, deltaY: 0, inverted: true) == nil)
     }
 
-    @Test func rowsThatScrollSidewaysKeepTheSwipe() {
+    @Test func everySidewaysSwipeSwitchesTabs() {
+        // Nothing inside a tab scrolls sideways, so back-to-back swipes each switch a tab, wherever they start.
         var s = TabSwipe()
-        #expect(swipe(&s, left, blocked: true).isEmpty)
         #expect(swipe(&s, left) == [.left])
+        #expect(swipe(&s, left) == [.left])
+        #expect(swipe(&s, right) == [.right])
     }
 }

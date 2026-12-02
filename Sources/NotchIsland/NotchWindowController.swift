@@ -27,23 +27,10 @@ final class NotchPanel: NSPanel {
            let direction = tabSwipe.update(phase: event.phase, momentumPhase: event.momentumPhase,
                                            precise: event.hasPreciseScrollingDeltas,
                                            deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
-                                           inverted: event.isDirectionInvertedFromDevice,
-                                           blocked: event.phase.contains(.began) && scrollsSideways(at: event)) {
+                                           inverted: event.isDirectionInvertedFromDevice) {
             onTabSwipe?(direction)
         }
         super.sendEvent(event) // always passed on, so the tab's own scrolling keeps working
-    }
-
-    /// True over a row that scrolls sideways itself (chips, cards): swipes there scroll the row, not the tabs.
-    private func scrollsSideways(at event: NSEvent) -> Bool {
-        guard let root = contentView else { return false }
-        var view = root.hitTest(root.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
-        while let v = view {
-            if let scroll = v as? NSScrollView, let doc = scroll.documentView,
-               doc.frame.width > scroll.contentView.bounds.width + 1 { return true }
-            view = v.superview
-        }
-        return false
     }
 }
 

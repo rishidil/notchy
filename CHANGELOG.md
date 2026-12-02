@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.2: tabs scroll up and down
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- Swiping sideways with two fingers now switches tabs everywhere on the island, including Bluetooth. Everything
+  inside a tab scrolls up and down: device cards, files, apps, chips and answer buttons wrap onto new rows instead
+  of scrolling sideways.
+
 ## 1.9.0: swipe between tabs
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

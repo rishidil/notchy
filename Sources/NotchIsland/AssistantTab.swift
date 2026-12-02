@@ -193,8 +193,8 @@ struct AssistantTab: View {
     // MARK: Attachments
 
     private var attachmentRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+        ScrollsWhenTall(maxHeight: 50) { // two lines, then it scrolls
+            WrapStack(spacing: 6, lineSpacing: 6) {
                 ForEach(claude.attachments) { a in
                     HStack(spacing: 4) {
                         Image(systemName: a.symbol).font(.system(size: 9.5))
@@ -211,7 +211,6 @@ struct AssistantTab: View {
                 }
             }
         }
-        .frame(height: 22)
     }
 
     private func helpText(_ a: ClaudeAttachment) -> String {
@@ -348,21 +347,19 @@ private struct MessageRow: View {
     }
 
     private var sources: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(message.sources.prefix(6)) { s in
-                    Button { if Markdown.isSafeLink(s.url) { NSWorkspace.shared.open(s.url) } } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "globe").font(.system(size: 8))
-                            Text(s.host).font(.system(size: 9.5, weight: .medium)).lineLimit(1)
-                        }
-                        .foregroundStyle(.white.opacity(0.6))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(.white.opacity(0.07)))
+        WrapStack(spacing: 4, lineSpacing: 4) { // inside the chat, which scrolls up and down
+            ForEach(message.sources.prefix(6)) { s in
+                Button { if Markdown.isSafeLink(s.url) { NSWorkspace.shared.open(s.url) } } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "globe").font(.system(size: 8))
+                        Text(s.host).font(.system(size: 9.5, weight: .medium)).lineLimit(1)
                     }
-                    .buttonStyle(PressableStyle())
-                    .help(s.title)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(.white.opacity(0.07)))
                 }
+                .buttonStyle(PressableStyle())
+                .help(s.title)
             }
         }
     }
@@ -473,17 +470,15 @@ private struct PendingCard: View {
             case .questions(let qs):
                 if let q = qs.first {
                     Text(q.question).font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange).lineLimit(2)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
-                            ForEach(q.options, id: \.self) { o in
-                                PillButton(title: o.label) {
-                                    var answers: [String: Any] = [:]
-                                    for other in qs { answers[other.id] = other.id == q.id ? (o.value ?? o.label) : (other.options.first?.label ?? "") }
-                                    agents.respond(to: request, answers: answers)
-                                }
-                                .help(o.description)
-                                .disabled(agents.responding == request.id)
+                    WrapStack(spacing: 5, lineSpacing: 5) { // inside the chat, which scrolls up and down
+                        ForEach(q.options, id: \.self) { o in
+                            PillButton(title: o.label) {
+                                var answers: [String: Any] = [:]
+                                for other in qs { answers[other.id] = other.id == q.id ? (o.value ?? o.label) : (other.options.first?.label ?? "") }
+                                agents.respond(to: request, answers: answers)
                             }
+                            .help(o.description)
+                            .disabled(agents.responding == request.id)
                         }
                     }
                 }
