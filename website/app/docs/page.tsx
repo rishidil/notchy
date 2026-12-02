@@ -382,9 +382,10 @@ NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh --filter Liv
                 <Src file="Features.swift" />, a service if it needs one (start/stop it in{" "}
                 <C>applyFeatureState</C>), and a view in the tab switch in <Src file="ExpandedViews.swift" />. Tab
                 content only scrolls up and down, because two-finger sideways swipes over the island switch tabs (see{" "}
-                <C>TabSwipe</C> in <Src file="TrackpadGestures.swift" />), so never use a horizontal <C>ScrollView</C>.
-                Let chips and pills wrap with <C>WrapStack</C> and cap content that can grow with <C>ScrollsWhenTall</C>{" "}
-                (both in <Src file="WrapStack.swift" />).
+                <C>TabSwipe</C> in <Src file="TrackpadGestures.swift" />): content never scrolls sideways with a sideways
+                swipe. For a row of cards use <C>SideScroller</C> (<Src file="SideScroller.swift" />), which moves with
+                up/down scrolling. Let chips and pills wrap with <C>WrapStack</C> and cap content that can grow with{" "}
+                <C>ScrollsWhenTall</C> (both in <Src file="WrapStack.swift" />).
               </li>
               <li>
                 <strong className="text-foreground">A new AI engine</strong> (Ollama, another provider…): implement{" "}

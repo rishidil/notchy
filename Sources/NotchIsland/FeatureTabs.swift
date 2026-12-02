@@ -323,11 +323,9 @@ struct BluetoothTab: View {
                 bluetooth.openSettings()
             }
         } else {
-            // Cards fill the width and continue on the next row; the tab scrolls up and down.
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
-                    ForEach(bluetooth.devices) { DeviceCard(device: $0, bluetooth: bluetooth) }
-                }
+            // One row of cards, moved by scrolling up and down; sideways swipes keep switching tabs.
+            SideScroller(spacing: 10) {
+                ForEach(bluetooth.devices) { DeviceCard(device: $0, bluetooth: bluetooth) }
             }
         }
     }
@@ -363,7 +361,7 @@ struct DeviceCard: View {
             batteryRow
         }
         .padding(10)
-        .frame(minWidth: 140, maxWidth: .infinity, minHeight: 122, maxHeight: 122)
+        .frame(width: 140, height: 122)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(device.isConnected ? 0.1 : 0.04)))
     }
 

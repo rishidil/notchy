@@ -7,8 +7,8 @@ Privacy & Security the first time. On 1.3 or later? Notchy offers this update it
 
 **Fixed**
 - Swiping sideways with two fingers now switches tabs everywhere on the island, including Bluetooth. Everything
-  inside a tab scrolls up and down: device cards, files, apps, chips and answer buttons wrap onto new rows instead
-  of scrolling sideways.
+  inside a tab scrolls up and down: files, apps, chips and answer buttons wrap onto new rows instead of scrolling
+  sideways. Bluetooth devices stay in one row that you move by scrolling up and down.
 
 ## 1.9.0: swipe between tabs
 

@@ -134,7 +134,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: (
       <p>
         Swipe sideways with two fingers anywhere over the open island to switch tabs. Everything inside a tab scrolls
-        up and down, so sideways swipes are always for switching tabs.
+        up and down, so sideways swipes are always for switching tabs. On Bluetooth, scroll up and down to move through
+        your devices.
       </p>
     ),
   },
