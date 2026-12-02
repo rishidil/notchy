@@ -70,8 +70,13 @@ galleries like Mobbin and Refero), without the generic "AI template" look.
 - **Show the real product.** Screenshots beat illustrations and icons. Feature tiles show screenshots **at the size
   the notch really appears on a Mac** (1560 px images at 2x → 780 CSS px), cropped around each feature's `focus` so
   the text is readable, and open full size on click (`components/site/feature-bento.tsx`).
+- **Features are shown once:** the feature explorer (`feature-bento.tsx`) is the only per-feature presentation.
+  Category chips filter it; clicking a tile opens the showcase (full screenshot, description, points), with arrows
+  and ← → to flip through the current category. Add a feature to `lib/features.ts` with a `category`; don't add a
+  second list, tab strip or card for it elsewhere.
 - **Tiles:** quiet neutral surface (white 4%), 24 px radius, centered title + one-line tagline, image running off
-  the bottom edge. No colored icon badges, glows or checkmark lists on overview tiles.
+  the bottom edge. The feature's colour appears only on its small icon and a hairline on hover. No colored icon
+  badges, glows or checkmark lists on tiles; those belong in the showcase.
 - **Bento & grids:** headline features get bigger tiles. Every grid must fill its rows; if a row can be partial, it
   sits **centered** (`flex flex-wrap justify-center`), never hanging to the left.
 - **No redundancy:** each idea appears once on a page. If a feature has a tile, don't repeat it as a card elsewhere.
