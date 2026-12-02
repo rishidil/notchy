@@ -12,6 +12,16 @@ Privacy & Security the first time. On 1.3 or later? Notchy offers this update it
   question ready to answer. To get the full line under the notch back, turn off
   **Settings → Features → Keep agents small while they work**.
 
+## 1.9.1: no false "waiting for your approval"
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- The notch no longer says **T3 is waiting for your approval** when a T3 Code agent is only watching something in
+  the background (a pull request or a long-running command). It now speaks up only when an agent really needs an
+  approval or an answer from you.
+
 ## 1.9.0: swipe between tabs
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
