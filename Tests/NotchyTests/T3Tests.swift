@@ -184,9 +184,11 @@ struct PendingRequestTests {
         let stopped = ["1": AgentsService.FastStatus(running: false, pending: 0, questions: 0)]
         // The CLI read "running", then the run stopped (and started watching in the background) before the database read.
         let first = AgentsService.confirmStops(AgentsService.overlay(stopped, on: [thread("running")], guessFinished: false),
-                                               fast: stopped, seen: [])
+                                               fast: stopped, seen: [:])
         #expect(first.list[0].status == "running")
         #expect(first.newlySeen == ["1"])
+        let soon = AgentsService.confirmStops([thread("running")], fast: stopped, seen: first.seen, now: Date() + 1)
+        #expect(soon.list[0].status == "running") // an early read (the database changed) waits for the full delay
         #expect(AgentsService.transition(from: thread("running"), to: first.list[0]) == nil)
         // The next CLI read reports the truth: waiting in the background, so nothing is announced.
         let watching = AgentsService.confirmStops(AgentsService.overlay(stopped, on: [thread("waiting")], guessFinished: false),
@@ -194,12 +196,12 @@ struct PendingRequestTests {
         #expect(watching.seen.isEmpty)
         #expect(AgentsService.transition(from: first.list[0], to: watching.list[0]) == nil)
         // If the CLI still says "running" a second time, the run really finished.
-        let again = AgentsService.confirmStops([thread("running")], fast: stopped, seen: first.seen)
+        let again = AgentsService.confirmStops([thread("running")], fast: stopped, seen: first.seen, now: Date() + 4)
         #expect(again.list[0].status == "completed")
         #expect(again.newlySeen.isEmpty) // no more re-checks
         #expect(AgentsService.transition(from: first.list[0], to: again.list[0]) == .finished)
         // While the mismatch lasts it stays finished: announced once, never flips back to running.
-        let later = AgentsService.confirmStops([thread("running")], fast: stopped, seen: again.seen)
+        let later = AgentsService.confirmStops([thread("running")], fast: stopped, seen: again.seen, now: Date() + 8)
         #expect(later.list[0].status == "completed")
         #expect(AgentsService.transition(from: again.list[0], to: later.list[0]) == nil)
     }

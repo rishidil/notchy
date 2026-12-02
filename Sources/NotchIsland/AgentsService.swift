@@ -152,7 +152,7 @@ final class AgentsService: ObservableObject {
     /// When each thread was first seen running (for "Working · 3m").
     private(set) var runningSince: [String: Date] = [:]
     /// Threads the CLI called running after their run had stopped, waiting for a second CLI read to confirm.
-    private var stopsSeen: Set<String> = []
+    private var stopsSeen: [String: Date] = [:]
     private var confirmCheck: DispatchWorkItem?
     /// The re-check came due while the display slept; do it on the first awake tick.
     private var checkSkippedAsleep = false
@@ -196,7 +196,7 @@ final class AgentsService: ObservableObject {
         confirmCheck?.cancel()
         confirmCheck = nil
         checkSkippedAsleep = false
-        stopsSeen = [] // a stale first sighting must not count as the confirming one after restarting
+        stopsSeen = [:] // a stale first sighting must not count as the confirming one after restarting
         generation += 1
     }
 
@@ -323,17 +323,22 @@ final class AgentsService: ObservableObject {
         list.contains { $0.status == "running" && fast[$0.id].map { !$0.running } == true }
     }
 
+    /// How long a stop must be seen before it counts as finished.
+    static let confirmDelay: TimeInterval = 3
+
     /// Threads still "running" in the list while the database says their run stopped: the first time, keep them
-    /// running and ask for a re-check (`newlySeen`); if a later CLI read still says so, they really finished, and
-    /// stay finished for as long as the mismatch lasts (`seen` keeps them), so it's announced once.
-    static func confirmStops(_ list: [AgentThread], fast: [String: FastStatus]?, seen: Set<String>)
-        -> (list: [AgentThread], seen: Set<String>, newlySeen: Set<String>) {
-        guard let fast else { return (list, [], []) }
-        var nowSeen: Set<String> = [], newlySeen: Set<String> = []
+    /// running and ask for a re-check (`newlySeen`); if a CLI read at least `confirmDelay` later still says so, they
+    /// really finished, and stay finished for as long as the mismatch lasts (`seen` keeps them), so it's announced
+    /// once. An earlier read (the database changed meanwhile) waits.
+    static func confirmStops(_ list: [AgentThread], fast: [String: FastStatus]?, seen: [String: Date], now: Date = Date())
+        -> (list: [AgentThread], seen: [String: Date], newlySeen: Set<String>) {
+        guard let fast else { return (list, [:], []) }
+        var nowSeen: [String: Date] = [:], newlySeen: Set<String> = []
         let out = list.map { t -> AgentThread in
             guard t.status == "running", fast[t.id].map({ !$0.running }) == true else { return t }
-            nowSeen.insert(t.id)
-            guard seen.contains(t.id) else { newlySeen.insert(t.id); return t }
+            guard let since = seen[t.id] else { nowSeen[t.id] = now; newlySeen.insert(t.id); return t }
+            nowSeen[t.id] = since
+            guard now.timeIntervalSince(since) >= confirmDelay - 0.25 else { return t } // too soon: keep waiting
             var t = t
             t.status = "completed"; t.settled = false
             return t
@@ -435,7 +440,7 @@ final class AgentsService: ObservableObject {
                         self.refresh(force: false)
                     }
                     self.confirmCheck = check
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: check)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Self.confirmDelay, execute: check)
                 }
             }
         }
