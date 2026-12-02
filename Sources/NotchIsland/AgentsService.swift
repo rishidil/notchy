@@ -191,6 +191,7 @@ final class AgentsService: ObservableObject {
         timer = nil
         confirmCheck?.cancel()
         confirmCheck = nil
+        stopsSeen = [] // a stale first sighting must not count as the confirming one after restarting
     }
 
     /// Faster updates while the Agents tab is on screen.
