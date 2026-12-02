@@ -262,10 +262,21 @@ final class SystemToggles: ObservableObject {
             return
         }
         keepAwake = true
-        let options = minutes.map { " with options {duration:\($0), interval:minutes, displaySleepAllowed:false}" } ?? ""
-        AppleScript.run("tell application id \"\(Self.amphetamineID)\" to start new session\(options)") { [weak self] _ in
+        AppleScript.run(Self.amphetamineStartScript(minutes: minutes)) { [weak self] _ in
             self?.refreshKeepAwake()
         }
+    }
+
+    /// The AppleScript that starts an Amphetamine session. Amphetamine's dictionary wants `duration:0, interval:0` for an
+    /// indefinite session; `interval:minutes` with a 0 duration makes it show a "could not understand" alert.
+    static func amphetamineStartScript(minutes: Int?) -> String {
+        let options: String
+        switch minutes {
+        case nil: options = "" // Amphetamine's default duration
+        case let m? where m <= 0: options = " with options {duration:0, interval:0, displaySleepAllowed:false}"
+        case let m?: options = " with options {duration:\(m), interval:minutes, displaySleepAllowed:false}"
+        }
+        return "tell application id \"\(amphetamineID)\" to start new session\(options)"
     }
 
     func stopKeepAwake() {

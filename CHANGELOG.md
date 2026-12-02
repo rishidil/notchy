@@ -11,6 +11,14 @@ Privacy & Security the first time. On 1.3 or later? Notchy offers this update it
 - If your Mac already uses three fingers to switch desktops, **Settings → Features → Trackpad** says so and opens
   Trackpad settings, where you can set **Swipe between full-screen applications** to four fingers.
 
+## 1.7.2: Keep Awake fix
+
+**Fixed**
+- **Keep Awake Indefinitely** with Amphetamine no longer shows "Amphetamine could not understand the message received
+  from AppleScript". It now starts a session with no end time.
+- Asking the AI to keep your Mac awake without saying how long now keeps it awake until you stop it, instead of using
+  Amphetamine's default length.
+
 ## 1.7: a new website, docs and a safer way to build Notchy
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
