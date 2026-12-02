@@ -154,6 +154,8 @@ final class AgentsService: ObservableObject {
     /// Threads the CLI called running after their run had stopped, waiting for a second CLI read to confirm.
     private var stopsSeen: Set<String> = []
     private var confirmCheck: DispatchWorkItem?
+    /// Bumped by `stop()`, so a refresh still in flight from before can't bring back old half-checked stops.
+    private var generation = 0
     var attentionCount: Int { threads.filter(\.needsAttention).count }
     var selected: AgentThread? { threads.first { $0.id == selectedID } }
     var isInstalled: Bool { cliPath != nil }
@@ -192,6 +194,7 @@ final class AgentsService: ObservableObject {
         confirmCheck?.cancel()
         confirmCheck = nil
         stopsSeen = [] // a stale first sighting must not count as the confirming one after restarting
+        generation += 1
     }
 
     /// Faster updates while the Agents tab is on screen.
@@ -382,6 +385,7 @@ final class AgentsService: ObservableObject {
         refreshing = true
         lastRefresh = Date()
         let extras = extraFolders
+        let generation = self.generation
         queue.async { [weak self] in
             let projects = Self.discoverProjects(extraFolders: extras)
             var all: [AgentThread] = []
@@ -406,10 +410,11 @@ final class AgentsService: ObservableObject {
                 // The CLI said "running" but the run had already stopped: it may have finished or gone on to wait in
                 // the background. Only call it finished if the next CLI read still says "running" (checked in a few
                 // seconds), so a brief mismatch never announces "Agent finished" early.
-                let (list, seen, newlySeen) = Self.confirmStops(merged, fast: fast, seen: self.stopsSeen)
-                self.stopsSeen = seen
+                let current = generation == self.generation
+                let (list, seen, newlySeen) = Self.confirmStops(merged, fast: fast, seen: current ? self.stopsSeen : [])
+                self.stopsSeen = current ? seen : []
                 self.publish(list)
-                if !newlySeen.isEmpty {
+                if current, !newlySeen.isEmpty {
                     self.confirmCheck?.cancel()
                     // One-off re-check; skipped if the tab was turned off or the display went to sleep meanwhile
                     // (the next tick after waking picks it up).
