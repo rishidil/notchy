@@ -44,6 +44,10 @@ enum DynamicIsland {
     /// Used when the island's window can't be found and Apple is likely showing Now Playing (a wider island).
     static let estimatedNowPlayingWidth: CGFloat = 236
 
+    /// Apple's island is pill-sized, even with Now Playing or a call in it. Anything wider at the top center is some
+    /// other window (a centered overlay, say), not the island.
+    static let maxIslandWidth: CGFloat = 480
+
     /// How wide a gap Notchy leaves for Apple's island.
     static func reservedWidth(cutout: CGFloat, measured: CGFloat?, musicPlaying: Bool) -> CGFloat {
         let island = measured ?? (musicPlaying ? max(cutout, estimatedNowPlayingWidth) : cutout)
@@ -68,7 +72,7 @@ enum DynamicIsland {
                 && w.layer > Int(CGWindowLevelForKey(.mainMenuWindow))
                 && abs(w.bounds.midX - screenMidX) <= 6
                 && w.bounds.minY - screenTopCG >= -1 && w.bounds.minY - screenTopCG <= 14
-                && w.bounds.width >= 40 && w.bounds.width <= screenWidth * 0.6
+                && w.bounds.width >= 40 && w.bounds.width <= min(screenWidth * 0.6, maxIslandWidth)
                 && w.bounds.height >= 14 && w.bounds.height <= 160
         }
     }

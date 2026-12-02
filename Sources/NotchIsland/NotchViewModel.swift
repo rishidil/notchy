@@ -395,8 +395,8 @@ final class NotchViewModel: ObservableObject {
         if isTabEnabled(.agents) && agents.runningCount > 0 {
             return .agents(running: agents.runningCount, waiting: 0)
         }
-        // With a Dynamic Island, Apple's island already shows Now Playing.
-        if music.isPlaying && music.hasTrack && !hasDynamicIsland { return .music }
+        if Self.showsMusicActivity(playing: music.isPlaying && music.hasTrack, dynamicIsland: hasDynamicIsland,
+                                   lyricsInNotch: lyricsInNotch, lyricSynced: lyrics.state == .synced) { return .music }
         if let e = calendar.nextEvent {
             let minutes = Int(ceil(e.start.timeIntervalSinceNow / 60))
             if (0...10).contains(minutes) { return .event(minutes: minutes) }
@@ -407,6 +407,13 @@ final class NotchViewModel: ObservableObject {
     /// Show the current lyric line under the notch while music plays.
     var showsLyricLine: Bool { lyricsInNotch && activity == .music && lyrics.state == .synced }
 
+    /// Whether music is a live activity. With a Dynamic Island, Apple's island already shows Now Playing, so music only
+    /// shows to put the current lyric under it (without Notchy's own artwork and equalizer).
+    static func showsMusicActivity(playing: Bool, dynamicIsland: Bool, lyricsInNotch: Bool, lyricSynced: Bool) -> Bool {
+        guard playing else { return false }
+        return !dynamicIsland || (lyricsInNotch && lyricSynced)
+    }
+
     /// The Claude tab is taller, so answers have room to breathe.
     var expandedSize: CGSize {
         let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .home && brief.isVisible ? 262 : 162))
@@ -416,7 +423,18 @@ final class NotchViewModel: ObservableObject {
     /// With a Dynamic Island the tabs sit in their own row under Apple's island, so they're never covered by it.
     static let islandTabRowHeight: CGFloat = 30
     /// The space in the middle of the top band that Notchy keeps clear: the notch, or Apple's island.
-    var centerGap: CGFloat { hasDynamicIsland ? max(islandGap, notchSize.width) : notchSize.width }
+    var centerGap: CGFloat { Self.centerGap(islandGap: islandGap, notchWidth: notchSize.width, dynamicIsland: hasDynamicIsland) }
+
+    /// The open island's widest size.
+    static let maxExpandedWidth: CGFloat = 740
+    /// The widest gap kept for Apple's island, so the battery and the gear (and their padding) always fit beside it in
+    /// the open island.
+    static let maxCenterGap: CGFloat = maxExpandedWidth - 2 * (headerTrailingReserve + 22)
+
+    static func centerGap(islandGap: CGFloat, notchWidth: CGFloat, dynamicIsland: Bool) -> CGFloat {
+        guard dynamicIsland else { return notchWidth }
+        return max(notchWidth, min(max(islandGap, notchWidth), maxCenterGap))
+    }
 
     // MARK: Header layout (tabs either side of the notch, battery + ⚙︎ always visible on the right)
 
@@ -430,9 +448,9 @@ final class NotchViewModel: ObservableObject {
         if hasDynamicIsland {
             // One row of tabs under the island; the top band only holds the battery and the gear beside it.
             let row = CGFloat(tabs.count) * slot + 2 * 22
-            return min(740, max(640, row, centerGap + 2 * (Self.headerTrailingReserve + 40)))
+            return min(Self.maxExpandedWidth, max(640, row, centerGap + 2 * (Self.headerTrailingReserve + 40)))
         }
-        return min(740, max(640, notchSize.width + 2 * (side + 34)))
+        return min(Self.maxExpandedWidth, max(640, notchSize.width + 2 * (side + 34)))
     }
     var sideWidth: CGFloat { notchSize.height + 14 }
 

@@ -64,6 +64,43 @@ struct DynamicIslandTests {
         #expect(found == [island])
     }
 
+    @Test func ignoresCenteredWindowsTooWideToBeTheIsland() {
+        let mid: CGFloat = 756, width: CGFloat = 1512
+        let wide = DynamicIsland.WindowInfo(pid: 7, owner: "Overlay", layer: 1000,
+                                            bounds: CGRect(x: mid - 400, y: 0, width: 800, height: 40), alpha: 1)
+        let call = DynamicIsland.WindowInfo(pid: 7, owner: "System", layer: 1000,
+                                            bounds: CGRect(x: mid - 180, y: 4, width: 360, height: 40), alpha: 1)
+        let found = DynamicIsland.islandCandidates([wide, call], screenTopCG: 0, screenMidX: mid, screenWidth: width, ownPID: 1)
+        #expect(found == [call])
+        // The widest island Notchy accepts still leaves room for the battery and the gear.
+        #expect(DynamicIsland.maxIslandWidth + 2 * DynamicIsland.margin <= NotchViewModel.maxCenterGap)
+    }
+
+    @Test func gearAlwaysFitsBesideTheIsland() {
+        // However wide the measured gap, it's capped so the battery and the gear stay inside the open island.
+        for gap: CGFloat in [0, 200, 504, 700, 1200] {
+            let center = NotchViewModel.centerGap(islandGap: gap, notchWidth: 180, dynamicIsland: true)
+            #expect(center >= 180 && center <= NotchViewModel.maxCenterGap)
+            let band = IslandTopBand.gap(centerGap: center, width: NotchViewModel.maxExpandedWidth)
+            #expect(band + 2 * 22 + NotchViewModel.headerTrailingReserve <= NotchViewModel.maxExpandedWidth)
+        }
+        // Even a gap wider than the band can't push the controls out.
+        #expect(IslandTopBand.gap(centerGap: 900, width: 640) == 640 - 44 - NotchViewModel.headerTrailingReserve)
+        // Without a Dynamic Island, the notch is the gap.
+        #expect(NotchViewModel.centerGap(islandGap: 400, notchWidth: 180, dynamicIsland: false) == 180)
+    }
+
+    @Test func musicOnlyShowsForTheLyricWithADynamicIsland() {
+        // Other Macs: music is a live activity whenever it plays.
+        #expect(NotchViewModel.showsMusicActivity(playing: true, dynamicIsland: false, lyricsInNotch: false, lyricSynced: false))
+        // Dynamic Island: Apple's island shows Now Playing, so not a second time...
+        #expect(!NotchViewModel.showsMusicActivity(playing: true, dynamicIsland: true, lyricsInNotch: false, lyricSynced: true))
+        #expect(!NotchViewModel.showsMusicActivity(playing: true, dynamicIsland: true, lyricsInNotch: true, lyricSynced: false))
+        // ...unless the lyric is turned on and there's a synced line to show.
+        #expect(NotchViewModel.showsMusicActivity(playing: true, dynamicIsland: true, lyricsInNotch: true, lyricSynced: true))
+        #expect(!NotchViewModel.showsMusicActivity(playing: false, dynamicIsland: true, lyricsInNotch: true, lyricSynced: true))
+    }
+
     @Test func worksOnASecondScreenBelowThePrimary() {
         // The built-in screen's top edge is at y = 1080 in CoreGraphics coordinates.
         let island = DynamicIsland.WindowInfo(pid: 7, owner: "System", layer: 1000,

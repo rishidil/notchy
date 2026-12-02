@@ -12,6 +12,7 @@ Privacy & Security the first time. On 1.3 or later? Notchy offers this update it
   - Timers, agents, the AI and pop-ups appear on either side of Apple's island, and make room when it grows (for
     example while music plays).
   - Apple's island shows music, volume and brightness, so Notchy doesn't show them a second time.
+    If **Show the current lyric under the notch** is on, the lyric still appears under Apple's island.
   - When nothing's happening, Notchy stays out of the way. Push the pointer to the top center of the screen to open it.
 
 **Other Macs** work exactly as before.

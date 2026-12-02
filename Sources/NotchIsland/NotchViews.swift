@@ -198,7 +198,8 @@ struct CollapsedView: View {
     @ViewBuilder private var leading: some View {
         switch vm.activity {
         case .music:
-            ArtworkView(image: vm.music.artwork, size: 22, radius: 6)
+            // With a Dynamic Island, Apple's island already shows the artwork; Notchy only adds the lyric.
+            if !vm.hasDynamicIsland { ArtworkView(image: vm.music.artwork, size: 22, radius: 6) }
         case .battery(_, let onAC):
             Image(systemName: onAC ? "bolt.fill" : "bolt.slash.fill")
                 .font(.system(size: 13, weight: .bold))
@@ -246,7 +247,7 @@ struct CollapsedView: View {
     @ViewBuilder private var trailing: some View {
         switch vm.activity {
         case .music:
-            EqualizerView(color: vm.music.accent).frame(width: 18, height: 14)
+            if !vm.hasDynamicIsland { EqualizerView(color: vm.music.accent).frame(width: 18, height: 14) }
         case .battery(let level, let onAC):
             Text("\(level)%")
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())

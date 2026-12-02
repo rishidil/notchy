@@ -142,10 +142,15 @@ struct IslandTopBand: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Spacer(minLength: vm.centerGap)
+            Spacer(minLength: Self.gap(centerGap: vm.centerGap, width: vm.expandedWidth))
             HeaderTrailing()
         }
         .padding(.horizontal, 22)
+    }
+
+    /// The clear space on the left of the band, never so wide that it pushes the battery or the gear out of the island.
+    static func gap(centerGap: CGFloat, width: CGFloat) -> CGFloat {
+        max(0, min(centerGap, width - 2 * 22 - NotchViewModel.headerTrailingReserve))
     }
 }
 
