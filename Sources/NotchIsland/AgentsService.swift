@@ -244,7 +244,9 @@ final class AgentsService: ObservableObject {
         let stamp = Self.dataStamp()
         let changed = stamp != lastStamp
         let sinceCLI = Date().timeIntervalSince(lastRefresh)
-        guard changed || sinceCLI > 90 else { return }
+        // A stop still waiting for its re-check (skipped while the display slept) is picked up on the first awake tick.
+        let pendingCheck = !stopsSeen.isEmpty && Efficiency.shared.isAwake
+        guard changed || pendingCheck || sinceCLI > 90 else { return }
         lastStamp = stamp
         queue.async { [weak self] in
             let fast = Self.fastStatus()
