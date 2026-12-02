@@ -186,17 +186,22 @@ struct PendingRequestTests {
         let first = AgentsService.confirmStops(AgentsService.overlay(stopped, on: [thread("running")], guessFinished: false),
                                                fast: stopped, seen: [])
         #expect(first.list[0].status == "running")
-        #expect(first.unconfirmed == ["1"])
+        #expect(first.newlySeen == ["1"])
         #expect(AgentsService.transition(from: thread("running"), to: first.list[0]) == nil)
         // The next CLI read reports the truth: waiting in the background, so nothing is announced.
         let watching = AgentsService.confirmStops(AgentsService.overlay(stopped, on: [thread("waiting")], guessFinished: false),
-                                                  fast: stopped, seen: first.unconfirmed)
-        #expect(watching.unconfirmed.isEmpty)
+                                                  fast: stopped, seen: first.seen)
+        #expect(watching.seen.isEmpty)
         #expect(AgentsService.transition(from: first.list[0], to: watching.list[0]) == nil)
         // If the CLI still says "running" a second time, the run really finished.
-        let again = AgentsService.confirmStops([thread("running")], fast: stopped, seen: first.unconfirmed)
+        let again = AgentsService.confirmStops([thread("running")], fast: stopped, seen: first.seen)
         #expect(again.list[0].status == "completed")
+        #expect(again.newlySeen.isEmpty) // no more re-checks
         #expect(AgentsService.transition(from: first.list[0], to: again.list[0]) == .finished)
+        // While the mismatch lasts it stays finished: announced once, never flips back to running.
+        let later = AgentsService.confirmStops([thread("running")], fast: stopped, seen: again.seen)
+        #expect(later.list[0].status == "completed")
+        #expect(AgentsService.transition(from: again.list[0], to: later.list[0]) == nil)
     }
 
     @Test func waitingOnQuestionNeedsOnlyQuestions() {

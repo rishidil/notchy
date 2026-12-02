@@ -245,9 +245,14 @@ final class AgentsService: ObservableObject {
         let stamp = Self.dataStamp()
         let changed = stamp != lastStamp
         let sinceCLI = Date().timeIntervalSince(lastRefresh)
-        // A stop still waiting for its re-check (skipped while the display slept) is picked up on the first awake tick.
-        let pendingCheck = !stopsSeen.isEmpty && Efficiency.shared.isAwake
-        guard changed || pendingCheck || sinceCLI > 90 else { return }
+        // A re-check skipped while the display slept is done on the first awake tick (once).
+        if confirmCheck != nil, Efficiency.shared.isAwake {
+            confirmCheck?.cancel()
+            confirmCheck = nil
+            refresh(force: false)
+            return
+        }
+        guard changed || sinceCLI > 90 else { return }
         lastStamp = stamp
         queue.async { [weak self] in
             let fast = Self.fastStatus()
@@ -312,19 +317,21 @@ final class AgentsService: ObservableObject {
     }
 
     /// Threads still "running" in the list while the database says their run stopped: the first time, keep them
-    /// running and remember them (`unconfirmed`); if a later CLI read still says so, they really finished.
+    /// running and ask for a re-check (`newlySeen`); if a later CLI read still says so, they really finished, and
+    /// stay finished for as long as the mismatch lasts (`seen` keeps them), so it's announced once.
     static func confirmStops(_ list: [AgentThread], fast: [String: FastStatus]?, seen: Set<String>)
-        -> (list: [AgentThread], unconfirmed: Set<String>) {
-        guard let fast else { return (list, []) }
-        var unconfirmed: Set<String> = []
+        -> (list: [AgentThread], seen: Set<String>, newlySeen: Set<String>) {
+        guard let fast else { return (list, [], []) }
+        var nowSeen: Set<String> = [], newlySeen: Set<String> = []
         let out = list.map { t -> AgentThread in
             guard t.status == "running", fast[t.id].map({ !$0.running }) == true else { return t }
-            guard seen.contains(t.id) else { unconfirmed.insert(t.id); return t }
+            nowSeen.insert(t.id)
+            guard seen.contains(t.id) else { newlySeen.insert(t.id); return t }
             var t = t
             t.status = "completed"; t.settled = false
             return t
         }
-        return (out, unconfirmed)
+        return (out, nowSeen, newlySeen)
     }
 
     /// Applies database status on top of the CLI's thread list (the CLI reports "running" even while blocked on an approval).
@@ -399,15 +406,16 @@ final class AgentsService: ObservableObject {
                 // The CLI said "running" but the run had already stopped: it may have finished or gone on to wait in
                 // the background. Only call it finished if the next CLI read still says "running" (checked in a few
                 // seconds), so a brief mismatch never announces "Agent finished" early.
-                let (list, unconfirmed) = Self.confirmStops(merged, fast: fast, seen: self.stopsSeen)
-                self.stopsSeen = unconfirmed
+                let (list, seen, newlySeen) = Self.confirmStops(merged, fast: fast, seen: self.stopsSeen)
+                self.stopsSeen = seen
                 self.publish(list)
-                self.confirmCheck?.cancel()
-                if !unconfirmed.isEmpty {
+                if !newlySeen.isEmpty {
+                    self.confirmCheck?.cancel()
                     // One-off re-check; skipped if the tab was turned off or the display went to sleep meanwhile
                     // (the next tick after waking picks it up).
                     let check = DispatchWorkItem { [weak self] in
-                        guard let self, self.isRunning, Efficiency.shared.isAwake else { return }
+                        guard let self, self.isRunning, Efficiency.shared.isAwake else { return } // stays pending
+                        self.confirmCheck = nil
                         self.refresh(force: false)
                     }
                     self.confirmCheck = check
