@@ -127,6 +127,83 @@ struct PendingRequestTests {
         #expect(P.parse(["type": "user_input_request", "requestId": "x", "questions": [Any]()], threadID: "t") == nil)
     }
 
+    @Test func backgroundWaitingIsNotAnApproval() {
+        // T3 Code reports "waiting" while an idle agent watches a PR or a background command: nothing for the user.
+        var t = AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: "waiting",
+                                          model: "", updatedAt: Date(), settled: false)
+        #expect(!t.needsAttention)
+        #expect(!t.isRunning)
+        for s in ["waiting_for_approval", "awaiting_approval", "waiting_for_input", "requires_action"] {
+            t.status = s
+            #expect(t.needsAttention, "\(s)")
+        }
+        t.status = "waiting"; t.pendingRequests = 1
+        #expect(t.needsAttention)
+    }
+
+    @Test func backgroundWatchingIsNotFinished() {
+        func thread(_ status: String) -> AgentsService.AgentThread {
+            AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: status,
+                                      model: "", updatedAt: Date(), settled: false)
+        }
+        let T = AgentsService.transition
+        #expect(thread("waiting").isWatching)
+        #expect(T(thread("running"), thread("waiting")) == nil)          // went idle, still watching a PR
+        #expect(T(thread("waiting"), thread("completed")) == .finished)  // the watching ended
+        #expect(T(thread("running"), thread("completed")) == .finished)
+        #expect(T(thread("waiting"), thread("waiting_for_approval")) == .needsInput)
+    }
+
+    @Test func aStoppedRunAsksTheCLIInsteadOfGuessingFinished() {
+        func thread(_ status: String) -> AgentsService.AgentThread {
+            AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: status,
+                                      model: "", updatedAt: Date(), settled: false)
+        }
+        let stopped = ["1": AgentsService.FastStatus(running: false, pending: 0, questions: 0)]
+        let going = ["1": AgentsService.FastStatus(running: true, pending: 0, questions: 0)]
+        // The database says the run stopped while the list still says running: check with the CLI, don't announce.
+        #expect(AgentsService.runStopped(stopped, in: [thread("running")]))
+        #expect(!AgentsService.runStopped(going, in: [thread("running")]))
+        #expect(!AgentsService.runStopped(stopped, in: [thread("waiting")]))
+        // Meanwhile the database's counts still publish, without guessing that it finished.
+        let between = AgentsService.overlay(stopped, on: [thread("running")], guessFinished: false)[0]
+        #expect(between.status == "running")
+        #expect(AgentsService.transition(from: thread("running"), to: between) == nil)
+        // The CLI then says what really happened.
+        let watching = AgentsService.overlay(stopped, on: [thread("waiting")])[0]
+        #expect(AgentsService.transition(from: thread("running"), to: watching) == nil)
+        let done = AgentsService.overlay(stopped, on: [thread("completed")])[0]
+        #expect(AgentsService.transition(from: thread("running"), to: done) == .finished)
+    }
+
+    @Test func aStaleRunningFromTheCLIIsConfirmedBeforeFinishing() {
+        func thread(_ status: String) -> AgentsService.AgentThread {
+            AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: status,
+                                      model: "", updatedAt: Date(), settled: false)
+        }
+        let stopped = ["1": AgentsService.FastStatus(running: false, pending: 0, questions: 0)]
+        // The CLI read "running", then the run stopped (and started watching in the background) before the database read.
+        let first = AgentsService.confirmStops(AgentsService.overlay(stopped, on: [thread("running")], guessFinished: false),
+                                               fast: stopped, seen: [])
+        #expect(first.list[0].status == "running")
+        #expect(first.newlySeen == ["1"])
+        #expect(AgentsService.transition(from: thread("running"), to: first.list[0]) == nil)
+        // The next CLI read reports the truth: waiting in the background, so nothing is announced.
+        let watching = AgentsService.confirmStops(AgentsService.overlay(stopped, on: [thread("waiting")], guessFinished: false),
+                                                  fast: stopped, seen: first.seen)
+        #expect(watching.seen.isEmpty)
+        #expect(AgentsService.transition(from: first.list[0], to: watching.list[0]) == nil)
+        // If the CLI still says "running" a second time, the run really finished.
+        let again = AgentsService.confirmStops([thread("running")], fast: stopped, seen: first.seen)
+        #expect(again.list[0].status == "completed")
+        #expect(again.newlySeen.isEmpty) // no more re-checks
+        #expect(AgentsService.transition(from: first.list[0], to: again.list[0]) == .finished)
+        // While the mismatch lasts it stays finished: announced once, never flips back to running.
+        let later = AgentsService.confirmStops([thread("running")], fast: stopped, seen: again.seen)
+        #expect(later.list[0].status == "completed")
+        #expect(AgentsService.transition(from: again.list[0], to: later.list[0]) == nil)
+    }
+
     @Test func waitingOnQuestionNeedsOnlyQuestions() {
         var t = AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: "running",
                                           model: "", updatedAt: Date(), settled: false)

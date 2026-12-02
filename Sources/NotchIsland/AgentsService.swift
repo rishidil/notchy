@@ -31,12 +31,17 @@ final class AgentsService: ObservableObject {
         /// Working, and not blocked on the user.
         var isRunning: Bool { pendingRequests == 0 && ["running", "starting", "queued", "in_progress"].contains(status) }
         var isDone: Bool { status == "completed" }
+        /// Idle but still watching something in the background (a pull request, a long command): not finished yet,
+        /// and nothing for the user to do.
+        var isWatching: Bool { pendingRequests == 0 && status.lowercased() == "waiting" }
         var isFailed: Bool { ["failed", "error", "errored", "interrupted", "cancelled", "canceled"].contains(status) }
-        /// Waiting on the user (an answer or an approval).
+        /// Waiting on the user (an answer or an approval). A plain "waiting" status isn't that: T3 Code uses it while
+        /// an agent is idle but watching something in the background (a pull request, a long command), and counts it
+        /// as still running. Those stay quiet in the notch.
         var needsAttention: Bool {
             if pendingRequests > 0 { return true }
             let s = status.lowercased()
-            return ["waiting", "awaiting", "input", "approval", "blocked", "pending", "requires"].contains { s.contains($0) }
+            return ["approval", "input", "requires_action"].contains { s.contains($0) }
         }
         /// Finished but not yet reviewed in T3 Code.
         var isUnreadDone: Bool { isDone && !settled }
@@ -146,6 +151,11 @@ final class AgentsService: ObservableObject {
     var waitingThreads: [AgentThread] { threads.filter(\.needsAttention) }
     /// When each thread was first seen running (for "Working · 3m").
     private(set) var runningSince: [String: Date] = [:]
+    /// Threads the CLI called running after their run had stopped, waiting for a second CLI read to confirm.
+    private var stopsSeen: Set<String> = []
+    private var confirmCheck: DispatchWorkItem?
+    /// Bumped by `stop()`, so a refresh still in flight from before can't bring back old half-checked stops.
+    private var generation = 0
     var attentionCount: Int { threads.filter(\.needsAttention).count }
     var selected: AgentThread? { threads.first { $0.id == selectedID } }
     var isInstalled: Bool { cliPath != nil }
@@ -181,6 +191,10 @@ final class AgentsService: ObservableObject {
         isRunning = false
         timer?.invalidate()
         timer = nil
+        confirmCheck?.cancel()
+        confirmCheck = nil
+        stopsSeen = [] // a stale first sighting must not count as the confirming one after restarting
+        generation += 1
     }
 
     /// Faster updates while the Agents tab is on screen.
@@ -234,12 +248,21 @@ final class AgentsService: ObservableObject {
         let stamp = Self.dataStamp()
         let changed = stamp != lastStamp
         let sinceCLI = Date().timeIntervalSince(lastRefresh)
+        // A re-check skipped while the display slept is done on the first awake tick (once).
+        if confirmCheck != nil, Efficiency.shared.isAwake {
+            confirmCheck?.cancel()
+            confirmCheck = nil
+            refresh(force: false)
+            return
+        }
         guard changed || sinceCLI > 90 else { return }
         lastStamp = stamp
+        let generation = self.generation
         queue.async { [weak self] in
             let fast = Self.fastStatus()
             DispatchQueue.main.async {
-                guard let self else { return }
+                // Stopped (or stopped and restarted) meanwhile: drop this tick.
+                guard let self, self.isRunning, generation == self.generation else { return }
                 guard let fast else {
                     // Database layout unknown (T3 Code changed it): fall back to the CLI, less often.
                     if sinceCLI >= (self.visible ? 15 : 60) { self.refresh(force: false) }
@@ -247,10 +270,15 @@ final class AgentsService: ObservableObject {
                 }
                 let known = Set(self.threads.map(\.id))
                 let hasNew = fast.keys.contains { !known.contains($0) }
+                // A run just stopped: ask the CLI whether it finished or is now waiting in the background
+                // (watching a PR or a long command) instead of guessing, so "Agent finished" isn't announced early.
+                let stopped = Self.runStopped(fast, in: self.threads)
                 if hasNew || sinceCLI > (self.visible ? 60 : 180) {
                     self.refresh(force: false)
                 } else {
-                    self.publish(Self.overlay(fast, on: self.threads))
+                    // Always publish fresh approval/question counts; a stopped run keeps "running" until the CLI says more.
+                    self.publish(Self.overlay(fast, on: self.threads, guessFinished: false))
+                    if stopped { self.refresh(force: false) }
                 }
                 if self.visible { self.loadMessagesIfChanged() }
                 if self.selected?.pendingRequests ?? 0 > 0 || !self.pending.isEmpty { self.loadPending() }
@@ -258,7 +286,7 @@ final class AgentsService: ObservableObject {
         }
     }
 
-    private struct FastStatus { var running: Bool; var pending: Int; var questions: Int }
+    struct FastStatus { var running: Bool; var pending: Int; var questions: Int }
 
     /// Thread status from T3 Code's database: is the latest run going, and are requests waiting on the user?
     private static func fastStatus() -> [String: FastStatus]? {
@@ -287,8 +315,34 @@ final class AgentsService: ObservableObject {
         return result
     }
 
+    /// True when the database says a thread's run stopped but the list still shows it running. Only the CLI knows
+    /// whether that means finished or waiting in the background.
+    static func runStopped(_ fast: [String: FastStatus], in list: [AgentThread]) -> Bool {
+        list.contains { $0.status == "running" && fast[$0.id].map { !$0.running } == true }
+    }
+
+    /// Threads still "running" in the list while the database says their run stopped: the first time, keep them
+    /// running and ask for a re-check (`newlySeen`); if a later CLI read still says so, they really finished, and
+    /// stay finished for as long as the mismatch lasts (`seen` keeps them), so it's announced once.
+    static func confirmStops(_ list: [AgentThread], fast: [String: FastStatus]?, seen: Set<String>)
+        -> (list: [AgentThread], seen: Set<String>, newlySeen: Set<String>) {
+        guard let fast else { return (list, [], []) }
+        var nowSeen: Set<String> = [], newlySeen: Set<String> = []
+        let out = list.map { t -> AgentThread in
+            guard t.status == "running", fast[t.id].map({ !$0.running }) == true else { return t }
+            nowSeen.insert(t.id)
+            guard seen.contains(t.id) else { newlySeen.insert(t.id); return t }
+            var t = t
+            t.status = "completed"; t.settled = false
+            return t
+        }
+        return (out, nowSeen, newlySeen)
+    }
+
     /// Applies database status on top of the CLI's thread list (the CLI reports "running" even while blocked on an approval).
-    private static func overlay(_ fast: [String: FastStatus]?, on list: [AgentThread]) -> [AgentThread] {
+    /// Used right after a CLI read, so a "running" CLI status the database contradicts means it has just finished.
+    /// `guessFinished: false` (between CLI reads) leaves a stopped run as "running" instead of guessing "completed".
+    static func overlay(_ fast: [String: FastStatus]?, on list: [AgentThread], guessFinished: Bool = true) -> [AgentThread] {
         guard let fast else { return list }
         return list.map { t in
             guard let f = fast[t.id] else { return t }
@@ -296,7 +350,7 @@ final class AgentsService: ObservableObject {
             t.pendingRequests = f.pending
             t.pendingQuestions = f.questions
             if f.running { t.status = "running" }
-            else if t.status == "running" { t.status = "completed"; t.settled = false } // just finished
+            else if guessFinished && t.status == "running" { t.status = "completed"; t.settled = false } // just finished
             return t
         }
     }
@@ -333,6 +387,7 @@ final class AgentsService: ObservableObject {
         refreshing = true
         lastRefresh = Date()
         let extras = extraFolders
+        let generation = self.generation
         queue.async { [weak self] in
             let projects = Self.discoverProjects(extraFolders: extras)
             var all: [AgentThread] = []
@@ -348,12 +403,36 @@ final class AgentsService: ObservableObject {
                                            settled: t["settled"] as? Bool ?? true))
                 }
             }
-            let merged = Self.overlay(Self.fastStatus(), on: all)
+            let fast = Self.fastStatus()
+            let merged = Self.overlay(fast, on: all, guessFinished: false)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.refreshing = false
+                // Started before the Agents tab was turned off: drop it (it may hold old counts), and if the tab is
+                // back on, read again now (its own refresh was skipped while this one was running).
+                guard generation == self.generation, self.isRunning else {
+                    if self.isRunning { self.refresh(force: true) }
+                    return
+                }
                 if self.projects != projects { self.projects = projects }
-                self.publish(merged)
+                // The CLI said "running" but the run had already stopped: it may have finished or gone on to wait in
+                // the background. Only call it finished if the next CLI read still says "running" (checked in a few
+                // seconds), so a brief mismatch never announces "Agent finished" early.
+                let (list, seen, newlySeen) = Self.confirmStops(merged, fast: fast, seen: self.stopsSeen)
+                self.stopsSeen = seen
+                self.publish(list)
+                if !newlySeen.isEmpty {
+                    self.confirmCheck?.cancel()
+                    // One-off re-check; skipped if the tab was turned off or the display went to sleep meanwhile
+                    // (the next tick after waking picks it up).
+                    let check = DispatchWorkItem { [weak self] in
+                        guard let self, self.isRunning, Efficiency.shared.isAwake else { return } // stays pending
+                        self.confirmCheck = nil
+                        self.refresh(force: false)
+                    }
+                    self.confirmCheck = check
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: check)
+                }
             }
         }
     }
@@ -363,9 +442,22 @@ final class AgentsService: ObservableObject {
         let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for t in new {
             guard let prev = before[t.id] else { continue }
-            if t.needsAttention && !prev.needsAttention { onNeedsInput?(t) }
-            else if prev.isRunning && !t.isRunning && !t.needsAttention { onFinished?(t) }
+            switch Self.transition(from: prev, to: t) {
+            case .needsInput: onNeedsInput?(t)
+            case .finished: onFinished?(t)
+            case nil: break
+            }
         }
+    }
+
+    enum Transition: Equatable { case needsInput, finished }
+
+    /// What to announce when a thread changes. Going idle while still watching in the background isn't finishing;
+    /// "finished" comes once that background work ends too.
+    static func transition(from prev: AgentThread, to t: AgentThread) -> Transition? {
+        if t.needsAttention && !prev.needsAttention { return .needsInput }
+        if (prev.isRunning || prev.isWatching) && !t.isRunning && !t.isWatching && !t.needsAttention { return .finished }
+        return nil
     }
 
     func loadMessages() {
