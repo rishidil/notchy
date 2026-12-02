@@ -387,7 +387,8 @@ final class ActionCenter {
             let minutes = args["minutes"].flatMap(ActionTools.intArg)
             let length = minutes.map { " for \($0) minutes" } ?? ""
             return Plan(summary: on ? "Keep your Mac awake\(length)" : "Stop keeping your Mac awake") {
-                if on { toggles.startKeepAwake(minutes: minutes) } else { toggles.stopKeepAwake() }
+                // No minutes means indefinitely (0), as the tool description promises, not Amphetamine's default length.
+                if on { toggles.startKeepAwake(minutes: minutes ?? 0) } else { toggles.stopKeepAwake() }
                 return .done(on ? "Keeping your Mac awake\(length)" : "Stopped keeping your Mac awake",
                              undo: on ? { toggles.stopKeepAwake(); return nil } : nil)
             }

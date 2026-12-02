@@ -20,9 +20,21 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+export type FeatureCategory = "ai" | "everyday" | "music" | "mac";
+
+/** Filter chips above the feature tiles, in order. */
+export const CATEGORIES: { id: FeatureCategory; name: string }[] = [
+  { id: "ai", name: "AI" },
+  { id: "everyday", name: "Everyday" },
+  { id: "music", name: "Music" },
+  { id: "mac", name: "Your Mac" },
+];
+
 export type Feature = {
   id: string;
   name: string;
+  /** Group used by the category filter on the landing page. */
+  category: FeatureCategory;
   /** File name inside /public/screenshots */
   screenshot: string;
   /** Screenshot height in pixels (all are 1560 wide, 2x). */
@@ -49,6 +61,7 @@ const orange = "#ffa84d";
 export const FEATURES: Feature[] = [
   {
     id: "claude",
+    category: "ai",
     name: "AI",
     screenshot: "claude.webp",
     shotHeight: 708,
@@ -67,6 +80,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "actions",
+    category: "ai",
     name: "AI Actions",
     screenshot: "action.webp",
     shotHeight: 708,
@@ -84,6 +98,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "voice",
+    category: "ai",
     name: "Voice",
     screenshot: "voice.webp",
     shotHeight: 520,
@@ -97,6 +112,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "brief",
+    category: "ai",
     name: "Daily Brief",
     screenshot: "brief.webp",
     shotHeight: 728,
@@ -110,6 +126,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "home",
+    category: "everyday",
     name: "Home",
     screenshot: "home.webp",
     shotHeight: 528,
@@ -128,6 +145,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "agents",
+    category: "ai",
     name: "Agents",
     screenshot: "agents.webp",
     shotHeight: 528,
@@ -141,6 +159,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "music-live",
+    category: "music",
     name: "Live Activity",
     screenshot: "music-live.webp",
     shotHeight: 520,
@@ -158,6 +177,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "calendar",
+    category: "everyday",
     name: "Calendar",
     screenshot: "calendar.webp",
     shotHeight: 528,
@@ -175,6 +195,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "timer",
+    category: "everyday",
     name: "Timer & Pomodoro",
     screenshot: "timer.webp",
     shotHeight: 528,
@@ -192,6 +213,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "weather",
+    category: "everyday",
     name: "Weather",
     screenshot: "weather.webp",
     shotHeight: 528,
@@ -209,6 +231,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "todo",
+    category: "everyday",
     name: "To-Do",
     screenshot: "todo.webp",
     shotHeight: 528,
@@ -222,6 +245,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "lyrics",
+    category: "music",
     name: "Live Lyrics",
     screenshot: "lyrics.webp",
     shotHeight: 528,
@@ -235,6 +259,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "bluetooth",
+    category: "mac",
     name: "Bluetooth",
     screenshot: "bluetooth.webp",
     shotHeight: 528,
@@ -248,6 +273,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "system",
+    category: "mac",
     name: "System Monitor",
     screenshot: "system.webp",
     shotHeight: 528,
@@ -260,6 +286,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "screentime",
+    category: "mac",
     name: "Screen Time",
     screenshot: "screentime.webp",
     shotHeight: 528,
@@ -273,6 +300,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "notifications",
+    category: "everyday",
     name: "Notifications",
     screenshot: "notifications.webp",
     shotHeight: 528,
@@ -286,6 +314,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "drop",
+    category: "mac",
     name: "Drop Actions",
     screenshot: "drop.webp",
     shotHeight: 528,
@@ -299,6 +328,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: "hud",
+    category: "mac",
     name: "Volume & Brightness",
     screenshot: "hud.webp",
     shotHeight: 520,
