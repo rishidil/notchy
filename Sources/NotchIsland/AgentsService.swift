@@ -252,7 +252,7 @@ final class AgentsService: ObservableObject {
         let changed = stamp != lastStamp
         let sinceCLI = Date().timeIntervalSince(lastRefresh)
         // A re-check skipped while the display slept is done on the first awake tick (once).
-        if checkSkippedAsleep, Efficiency.shared.isAwake {
+        if checkSkippedAsleep, Efficiency.shared.isAwake, !refreshing { // busy: try again next tick
             checkSkippedAsleep = false
             refresh(force: false)
             return
@@ -425,6 +425,7 @@ final class AgentsService: ObservableObject {
                 self.publish(list)
                 if !newlySeen.isEmpty {
                     self.confirmCheck?.cancel()
+                    self.checkSkippedAsleep = false // a new stop gets its own full 3 s wait
                     // One-off re-check; skipped if the tab was turned off or the display went to sleep meanwhile
                     // (the next tick after waking picks it up).
                     let check = DispatchWorkItem { [weak self] in
