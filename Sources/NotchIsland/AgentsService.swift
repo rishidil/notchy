@@ -257,10 +257,12 @@ final class AgentsService: ObservableObject {
         }
         guard changed || sinceCLI > 90 else { return }
         lastStamp = stamp
+        let generation = self.generation
         queue.async { [weak self] in
             let fast = Self.fastStatus()
             DispatchQueue.main.async {
-                guard let self, self.isRunning else { return } // stopped meanwhile: drop this tick
+                // Stopped (or stopped and restarted) meanwhile: drop this tick.
+                guard let self, self.isRunning, generation == self.generation else { return }
                 guard let fast else {
                     // Database layout unknown (T3 Code changed it): fall back to the CLI, less often.
                     if sinceCLI >= (self.visible ? 15 : 60) { self.refresh(force: false) }
