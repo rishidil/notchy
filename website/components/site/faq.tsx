@@ -119,6 +119,16 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    q: "How do I switch tabs quickly?",
+    a: (
+      <p>
+        With the island open, swipe sideways with three fingers on your trackpad to go to the next or previous tab. Two
+        fingers scroll inside the tab. If three fingers switch desktops on your Mac, set <strong>Swipe between full-screen
+        applications</strong> to four fingers in System Settings → Trackpad → More Gestures.
+      </p>
+    ),
+  },
+  {
     q: "How do I quit or change settings?",
     a: (
       <p>

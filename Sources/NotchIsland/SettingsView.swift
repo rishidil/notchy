@@ -285,6 +285,17 @@ private struct FeaturesPage: View {
                     Toggle("Launch at login", isOn: Binding(get: { vm.launchAtLogin }, set: { _ in vm.toggleLaunchAtLogin() }))
                 }
                 Section {
+                    Text("Swipe sideways with three fingers on the open island to switch tabs. Two fingers scroll inside the tab.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                    if TrackpadSettings.systemUsesThreeFingerSwipe {
+                        Label {
+                            Text("Your Mac uses three fingers to switch desktops. To use them in Notchy, set Swipe between full-screen applications to four fingers.")
+                        } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                            .font(.system(size: 12))
+                        Button("Open Trackpad Settings…") { TrackpadSettings.open() }
+                    }
+                } header: { Text("Trackpad") }
+                Section {
                     Toggle("Replace Apple's volume & brightness pop-up", isOn: Binding(get: { vm.replaceSystemHUD }, set: { vm.setReplaceSystemHUD($0) }))
                     if vm.replaceSystemHUD && !vm.keyTapActive {
                         Label { Text("Needs Accessibility permission") } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }

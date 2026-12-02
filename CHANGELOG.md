@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.0: switch tabs with three fingers
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Three-finger swipe between tabs:** with the island open, swipe sideways with three fingers to go to the next or
+  previous tab. Two fingers keep scrolling inside the tab you're on.
+- If your Mac already uses three fingers to switch desktops, **Settings → Features → Trackpad** says so and opens
+  Trackpad settings, where you can set **Swipe between full-screen applications** to four fingers.
+
 ## 1.7: a new website, docs and a safer way to build Notchy
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

@@ -15,9 +15,35 @@ final class NotchPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Lets clicks register even though our app is never the active app.
+/// Lets clicks register even though our app is never the active app, and turns three-finger swipes into tab changes.
 final class NotchHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    var onSwipe: ((ThreeFingerSwipe.Direction) -> Void)?
+    private var tracker = ThreeFingerSwipe()
+
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        allowedTouchTypes = [.indirect] // trackpad touches; two-finger scrolling still arrives as scroll events
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func touchesBegan(with event: NSEvent) { track(event) }
+    override func touchesMoved(with event: NSEvent) { track(event) }
+    override func touchesEnded(with event: NSEvent) { track(event) }
+    override func touchesCancelled(with event: NSEvent) { tracker = ThreeFingerSwipe() }
+
+    private func track(_ event: NSEvent) {
+        let touches = event.touches(matching: .touching, in: self).map(\.normalizedPosition)
+        if let direction = tracker.update(touches) { onSwipe?(direction) }
+    }
+
+    /// macOS sends this instead when Trackpad → "Swipe between pages" is set to three fingers.
+    override func swipe(with event: NSEvent) {
+        if event.deltaX > 0 { onSwipe?(.right) } else if event.deltaX < 0 { onSwipe?(.left) }
+    }
 }
 
 final class NotchWindowController {
@@ -49,6 +75,7 @@ final class NotchWindowController {
 
         let host = NotchHostingView(rootView: NotchRootView(vm: vm))
         host.sizingOptions = []
+        host.onSwipe = { [weak vm] in vm?.swipeTabs($0) }
         panel.contentView = host
 
         layout()
