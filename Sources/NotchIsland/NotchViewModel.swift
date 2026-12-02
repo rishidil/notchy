@@ -569,7 +569,7 @@ final class NotchViewModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             if hovering {
-                if !self.transientIsInteractive { self.expand() }
+                if !self.transientIsInteractive { self.expand(jumpToWaitingAgent: true) }
             } else if self.menuOpen || NSEvent.pressedMouseButtons & 1 != 0 || self.dropPreview
                         || (self.composerActive && self.panelIsKey) {
                 self.scheduleHover(false) // a menu is open or a drag is in progress: check again shortly
@@ -583,9 +583,11 @@ final class NotchViewModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    func expand() {
+    /// `jumpToWaitingAgent`: opened by hovering, so show a waiting agent's request (compact mode). Opens that pick a
+    /// tab themselves (links, shortcuts, drops) leave it false and keep their tab.
+    func expand(jumpToWaitingAgent: Bool = false) {
         guard !isExpanded else { return }
-        if Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity,
+        if jumpToWaitingAgent, Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity,
                                   transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount) {
             showWaitingAgent()
         }
