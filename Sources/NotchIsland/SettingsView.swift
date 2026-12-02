@@ -288,11 +288,15 @@ private struct FeaturesPage: View {
                     Toggle("Launch at login", isOn: Binding(get: { vm.launchAtLogin }, set: { _ in vm.toggleLaunchAtLogin() }))
                 }
                 Section {
+                    Text("Swipe sideways with two fingers over the open island to switch tabs. Scrolling up and down still scrolls inside the tab.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                } header: { Text("Trackpad") }
+                Section {
                     if vm.hasDynamicIsland {
                         Text("Your Mac's Dynamic Island shows volume and brightness, so Notchy leaves them to it.")
                             .font(.system(size: 12)).foregroundStyle(.secondary)
                     } else {
-                    Toggle("Replace Apple's volume & brightness pop-up", isOn: Binding(get: { vm.replaceSystemHUD }, set: { vm.setReplaceSystemHUD($0) }))
+                        Toggle("Replace Apple's volume & brightness pop-up", isOn: Binding(get: { vm.replaceSystemHUD }, set: { vm.setReplaceSystemHUD($0) }))
                     }
                     if vm.usesHUDReplacement && !vm.keyTapActive {
                         Label { Text("Needs Accessibility permission") } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }

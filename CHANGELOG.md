@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.0: swipe between tabs
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Swipe between tabs:** swipe sideways with two fingers over the open island to switch tabs. Fingers moving left
+  show the next tab. Scrolling up and down still scrolls inside the tab, and rows that scroll sideways keep scrolling.
+
 ## 1.8.0: made for the MacBook Pro with a Dynamic Island
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
