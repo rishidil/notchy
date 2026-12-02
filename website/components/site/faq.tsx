@@ -133,8 +133,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     q: "How do I switch tabs quickly?",
     a: (
       <p>
-        Swipe sideways with two fingers over the open island to switch tabs. Scrolling up and down still scrolls inside
-        the tab.
+        Swipe sideways with two fingers anywhere over the open island to switch tabs. Everything inside a tab scrolls
+        up and down, so sideways swipes are always for switching tabs.
       </p>
     ),
   },
