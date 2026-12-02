@@ -274,7 +274,10 @@ private struct FeaturesPage: View {
             PageHeader(title: "Features", subtitle: "Fine-tune how the island behaves.")
             Form {
                 Section("Notch") {
-                    if vm.hasNotch {
+                    if vm.hasDynamicIsland {
+                        Text("Your Mac has a Dynamic Island. Notchy works around it: push the pointer to the top of the screen to open Notchy, and its live activities appear beside Apple's island.")
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                    } else if vm.hasNotch {
                         Toggle("Show logo next to the notch when idle", isOn: Binding(get: { vm.showIdleBadge }, set: { vm.setShowIdleBadge($0) }))
                     } else {
                         Toggle("Always show a small Notchy logo to click", isOn: Binding(get: { vm.showIdleLogoNoNotch }, set: { vm.setShowIdleLogoNoNotch($0) }))
@@ -289,8 +292,13 @@ private struct FeaturesPage: View {
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 } header: { Text("Trackpad") }
                 Section {
-                    Toggle("Replace Apple's volume & brightness pop-up", isOn: Binding(get: { vm.replaceSystemHUD }, set: { vm.setReplaceSystemHUD($0) }))
-                    if vm.replaceSystemHUD && !vm.keyTapActive {
+                    if vm.hasDynamicIsland {
+                        Text("Your Mac's Dynamic Island shows volume and brightness, so Notchy leaves them to it.")
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                    } else {
+                        Toggle("Replace Apple's volume & brightness pop-up", isOn: Binding(get: { vm.replaceSystemHUD }, set: { vm.setReplaceSystemHUD($0) }))
+                    }
+                    if vm.usesHUDReplacement && !vm.keyTapActive {
                         Label { Text("Needs Accessibility permission") } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
                             .font(.system(size: 12))
                         Button("Allow Accessibility…") { vm.openAccessibilitySettings() }
@@ -760,7 +768,7 @@ private struct PermissionsPage: View {
                         purpose: "Lists your devices and their battery levels", state: bluetoothState) {
                         if CBManager.authorization == .notDetermined { vm.bluetooth.start() } else { open("Privacy_Bluetooth") }
                     }
-                    row("Accessibility", symbol: "accessibility", tint: .purple, needed: vm.replaceSystemHUD || voiceOn,
+                    row("Accessibility", symbol: "accessibility", tint: .purple, needed: vm.usesHUDReplacement || voiceOn,
                         purpose: "The hold-to-talk key, and replacing Apple's volume & brightness pop-up", state: AXIsProcessTrusted() ? .granted : .missing) {
                         vm.openAccessibilitySettings()
                     }

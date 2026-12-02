@@ -9,6 +9,23 @@ Privacy & Security the first time. On 1.3 or later? Notchy offers this update it
 - **Swipe between tabs:** swipe sideways with two fingers over the open island to switch tabs. Fingers moving left
   show the next tab. Scrolling up and down still scrolls inside the tab, and rows that scroll sideways keep scrolling.
 
+## 1.8.0: made for the MacBook Pro with a Dynamic Island
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Works with Apple's Dynamic Island** on the MacBook Pro with a PROLED XDR display. Notchy no longer covers
+  Apple's island:
+  - When open, Notchy's tabs sit in their own row under Apple's island, so none of them are hidden behind it.
+  - Timers, agents, the AI and pop-ups appear on either side of Apple's island, and make room when it grows (for
+    example while music plays).
+  - Apple's island shows music, volume and brightness, so Notchy doesn't show them a second time.
+    If **Show the current lyric under the notch** is on, the lyric still appears under Apple's island.
+  - When nothing's happening, Notchy stays out of the way. Push the pointer to the top center of the screen to open it.
+
+**Other Macs** work exactly as before.
+
 ## 1.7.2: Keep Awake fix
 
 **Fixed**

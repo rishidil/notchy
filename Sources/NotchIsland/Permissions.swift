@@ -111,8 +111,15 @@ enum Permissions {
                 DispatchQueue.main.async(execute: done)
             }
         }
-        let needsAccessibility = (vm.replaceSystemHUD || needsVoice) && accessibility != .granted
-        if needsAccessibility { steps.append { done in MediaKeyTap.requestTrust(); done() } }
+        let needsAccessibility = (vm.usesHUDReplacement || needsVoice) && accessibility != .granted
+        if needsAccessibility {
+            steps.append { done in
+                // Checked again: while earlier prompts were up, a switch to a Dynamic Island display may have turned off
+                // the volume and brightness replacement, so Accessibility may no longer be needed.
+                if (vm.usesHUDReplacement || needsVoice) && accessibility != .granted { MediaKeyTap.requestTrust() }
+                done()
+            }
+        }
 
         func run(_ i: Int) {
             guard i < steps.count else { completion(); return }
