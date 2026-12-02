@@ -141,6 +141,19 @@ struct PendingRequestTests {
         #expect(t.needsAttention)
     }
 
+    @Test func backgroundWatchingIsNotFinished() {
+        func thread(_ status: String) -> AgentsService.AgentThread {
+            AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: status,
+                                      model: "", updatedAt: Date(), settled: false)
+        }
+        let T = AgentsService.transition
+        #expect(thread("waiting").isWatching)
+        #expect(T(thread("running"), thread("waiting")) == nil)          // went idle, still watching a PR
+        #expect(T(thread("waiting"), thread("completed")) == .finished)  // the watching ended
+        #expect(T(thread("running"), thread("completed")) == .finished)
+        #expect(T(thread("waiting"), thread("waiting_for_approval")) == .needsInput)
+    }
+
     @Test func waitingOnQuestionNeedsOnlyQuestions() {
         var t = AgentsService.AgentThread(id: "1", projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: "running",
                                           model: "", updatedAt: Date(), settled: false)

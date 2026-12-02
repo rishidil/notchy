@@ -734,6 +734,7 @@ struct AgentsTab: View {
         if t.pendingRequests > 0 { return t.isWaitingOnQuestion ? "Has a question for you" : "Waiting for your approval" }
         if t.isRunning { return "Working" }
         if t.needsAttention { return "Needs you" }
+        if t.isWatching { return "Waiting in the background" }
         let when = t.updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated))
         if t.isFailed { return "Failed · \(when)" }
         if t.isDone { return "Done · \(when)" }

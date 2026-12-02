@@ -31,6 +31,9 @@ final class AgentsService: ObservableObject {
         /// Working, and not blocked on the user.
         var isRunning: Bool { pendingRequests == 0 && ["running", "starting", "queued", "in_progress"].contains(status) }
         var isDone: Bool { status == "completed" }
+        /// Idle but still watching something in the background (a pull request, a long command): not finished yet,
+        /// and nothing for the user to do.
+        var isWatching: Bool { pendingRequests == 0 && status.lowercased() == "waiting" }
         var isFailed: Bool { ["failed", "error", "errored", "interrupted", "cancelled", "canceled"].contains(status) }
         /// Waiting on the user (an answer or an approval). A plain "waiting" status isn't that: T3 Code uses it while
         /// an agent is idle but watching something in the background (a pull request, a long command), and counts it
@@ -365,9 +368,22 @@ final class AgentsService: ObservableObject {
         let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for t in new {
             guard let prev = before[t.id] else { continue }
-            if t.needsAttention && !prev.needsAttention { onNeedsInput?(t) }
-            else if prev.isRunning && !t.isRunning && !t.needsAttention { onFinished?(t) }
+            switch Self.transition(from: prev, to: t) {
+            case .needsInput: onNeedsInput?(t)
+            case .finished: onFinished?(t)
+            case nil: break
+            }
         }
+    }
+
+    enum Transition: Equatable { case needsInput, finished }
+
+    /// What to announce when a thread changes. Going idle while still watching in the background isn't finishing;
+    /// "finished" comes once that background work ends too.
+    static func transition(from prev: AgentThread, to t: AgentThread) -> Transition? {
+        if t.needsAttention && !prev.needsAttention { return .needsInput }
+        if (prev.isRunning || prev.isWatching) && !t.isRunning && !t.isWatching && !t.needsAttention { return .finished }
+        return nil
     }
 
     func loadMessages() {
