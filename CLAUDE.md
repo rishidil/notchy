@@ -141,6 +141,9 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
   `website/lib/features.ts` + landing sections + FAQ, and the developer docs (`website/app/docs/page.tsx`).
 - New permission? Add it to `Permissions.swift`, the Permissions page, the README table and the docs.
 - New screenshot? Regenerate with `--demo --snapshots`, convert with `cwebp -q 84`, add `shotHeight` and `focus`.
+- Changed a screen shown in a clip? Re-render the website clips (`website/clips`, HyperFrames) with
+  `./website/scripts/make-clips.sh`. Clips are muted, loop, load only when scrolled into view, have a pause button,
+  and stay under 600 KB each (CI budget).
 
 ## Pull requests & releases
 

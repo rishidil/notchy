@@ -101,6 +101,13 @@ final class NotchWindowController {
     func snapshot(to path: String) {
         guard isDemoMode, let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
+        // `--transparent`: the whole panel on a clear background at a fixed size, for the website's video clips
+        // (website/clips), which draw their own wallpaper and menu bar so every frame lines up.
+        if CommandLine.arguments.contains("--transparent") {
+            rep.size = view.bounds.size
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            return
+        }
         let island = vm.shapeSize
         let size = CGSize(width: view.bounds.width, height: max(260, min(view.bounds.height, island.height + 70)))
         let out = NSImage(size: size, flipped: false) { rect in
