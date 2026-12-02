@@ -197,8 +197,11 @@ What you get:
 - **Approve and answer in the notch:** when an agent asks to run a command or change files, its request appears with
   **Approve**, **Approve for Session** and **Decline**. When it asks you a question, pick an option (or type your own
   answer) and it carries on.
-- **Live activity:** while agents run, the closed notch shows *"Fix the login bug · Working · 3m"* (or
-  *"2 agents working"*). When an agent needs you it turns orange: *"T3 is waiting for your approval"*.
+- **Live activity:** while agents run, a small green dot sits beside the notch (with a count if several are working),
+  so the notch doesn't drop down. When an agent needs you, the notch drops down for a moment (*"T3 has a question for
+  you · Migrate the users table"*), then the dot turns orange. Click it to open that thread with its request ready to
+  answer. Prefer the full line under the notch (*"Fix the login bug · Working · 3m"*)? Turn off
+  **Settings → Features → Keep agents small while they work**.
 - **Pop-ups** when an agent finishes, needs an approval or has a question. Click one to open that thread.
 
 Good to know:

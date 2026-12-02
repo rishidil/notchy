@@ -75,6 +75,8 @@ final class NotchViewModel: ObservableObject {
         didSet { brightness.setPollInterval(keyTapActive ? 2 : 0.5) }
     }
     @Published private(set) var lyricsInNotch = UserDefaults.standard.bool(forKey: "lyricsInNotch")
+    /// Agents at work show as a small dot beside the notch instead of a line under it (on by default).
+    @Published private(set) var agentsCompact = UserDefaults.standard.object(forKey: "agentsCompact") as? Bool ?? true
     @Published private(set) var dropActionsEnabled = UserDefaults.standard.object(forKey: "dropActions") as? Bool ?? true
     /// All tabs in the user's order, and which of them are switched on.
     @Published private(set) var tabOrder: [NotchTab]
@@ -199,9 +201,8 @@ final class NotchViewModel: ObservableObject {
         agents.onNeedsInput = { [weak self] t in
             guard let self else { return }
             self.agents.selectedID = t.id // so clicking the pop-up opens the thread that needs you
-            let text = t.isWaitingOnQuestion ? "T3 has a question for you · \(t.title)" : "T3 is waiting for your approval · \(t.title)"
-            self.show(.toast(symbol: t.isWaitingOnQuestion ? "questionmark.bubble.fill" : "hand.raised.fill", text: text, tint: .orange),
-                      for: 8, tab: .agents)
+            let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
+            self.show(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents)
             NSSound(named: "Tink")?.play()
         }
         voice.onTranscript = { [weak self] text in
@@ -364,6 +365,20 @@ final class NotchViewModel: ObservableObject {
         applyFeatureState()
     }
 
+    func setAgentsCompact(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "agentsCompact")
+        withAnimation(Self.spring) { agentsCompact = on }
+    }
+
+    /// Demo screenshots: switch the agents look without saving it.
+    func demoSetAgentsCompact(_ on: Bool) { agentsCompact = on }
+
+    /// The pop-up when a T3 Code agent starts waiting on you (one short line; the title is truncated on screen).
+    static func needsInputToast(question: Bool, title: String) -> (symbol: String, text: String) {
+        question ? ("questionmark.bubble.fill", "T3 has a question for you · \(title)")
+                 : ("hand.raised.fill", "T3 is waiting for your approval · \(title)")
+    }
+
     func setDropActions(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: "dropActions")
         dropActionsEnabled = on
@@ -482,11 +497,35 @@ final class NotchViewModel: ObservableObject {
         case .toast(_, let text, _): return CGSize(width: max(wide, text.count > 44 ? 480 : 360), height: n.height + 34)
         case .device: return CGSize(width: max(wide, 300), height: n.height + 30)
         case .music where showsLyricLine: return CGSize(width: max(wide, 380), height: n.height + 26)
-        case .agents: return CGSize(width: max(wide, 340), height: n.height + 26)
+        case .agents: return Self.agentsCollapsedSize(compact: agentsCompact, notch: n, wide: wide)
         case .claude: return CGSize(width: max(wide, 400), height: n.height + 26)
         case .listening: return CGSize(width: max(wide, 420), height: n.height + 26)
         default: return CGSize(width: wide, height: n.height)
         }
+    }
+
+    /// The agents live activity. Compact (the default): a dot beside the notch at its normal height (green while
+    /// working, orange when one needs you; the needs-you moment itself is a pop-up). Otherwise a line under the notch.
+    static func agentsCollapsedSize(compact: Bool, notch: CGSize, wide: CGFloat) -> CGSize {
+        compact ? CGSize(width: wide, height: notch.height) : CGSize(width: max(wide, 340), height: notch.height + 26)
+    }
+
+    /// Opening the island while an agent needs you (and the notch shows only a dot, or its pop-up) goes straight to
+    /// the Agents tab, so the request is right there.
+    static func opensAgentsOnOpen(compact: Bool, activity: LiveActivity, transientTab: NotchTab?, attention: Int) -> Bool {
+        guard compact, attention > 0 else { return false }
+        switch activity {
+        case .agents(_, let waiting): return waiting > 0
+        case .toast: return transientTab == .agents
+        default: return false
+        }
+    }
+
+    /// Switches to the Agents tab with a thread that needs you selected.
+    private func showWaitingAgent() {
+        guard isTabEnabled(.agents), let first = agents.waitingThreads.first else { return }
+        if agents.selected?.needsAttention != true { agents.selectedID = first.id }
+        tab = .agents
     }
 
     var bodySize: CGSize { isExpanded ? expandedSize : collapsedSize }
@@ -545,6 +584,10 @@ final class NotchViewModel: ObservableObject {
 
     func expand() {
         guard !isExpanded else { return }
+        if Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity,
+                                  transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount) {
+            showWaitingAgent()
+        }
         updateIslandGap()
         withAnimation(Self.spring) { isExpanded = true }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
@@ -596,7 +639,10 @@ final class NotchViewModel: ObservableObject {
                 action()
                 return
             }
-            if let t = tabForTransient, isTabEnabled(t) {
+            if transient == nil, !isExpanded,
+               Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity, transientTab: nil, attention: agents.attentionCount) {
+                showWaitingAgent() // the orange "needs you" dot opens the request
+            } else if let t = tabForTransient, isTabEnabled(t) {
                 tab = t
                 dismissTransient()
             }

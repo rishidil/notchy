@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.3: agents stay small while they work
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Agents stay small while they work:** while your T3 Code agents run, the notch no longer drops down. A small green
+  dot sits beside it instead (with a count if several are working). When an agent needs you, the notch drops down for
+  a moment to say so, then the dot turns orange. Click it to open the Agents tab on that thread, with its approval or
+  question ready to answer. To get the full line under the notch back, turn off
+  **Settings → Features → Keep agents small while they work**.
+
 ## 1.9.0: swipe between tabs
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

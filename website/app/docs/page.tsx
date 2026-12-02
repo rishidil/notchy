@@ -160,7 +160,10 @@ export default function DocsPage() {
               <strong className="text-foreground">Live activities</strong> are picked by priority in{" "}
               <C>NotchViewModel.activity</C>: short-lived pop-ups (HUD, notifications, toasts) first, then a running timer,
               an agent waiting for you, the AI working on an answer you aren&apos;t looking at, running agents, music, and an
-              upcoming meeting.
+              upcoming meeting. Agents are compact by default (<C>agentsCompact</C>, Settings → Features → Keep agents
+              small while they work): a dot beside the notch at its normal height, green while working and orange when
+              one needs you, with the needs-you moment shown as a pop-up. Opening the island while one needs you goes
+              straight to its request on the Agents tab. With the setting off, agents show a line under the notch.
             </P>
 
             <H2 id="ai">AI engines</H2>
