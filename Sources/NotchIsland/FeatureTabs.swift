@@ -323,10 +323,9 @@ struct BluetoothTab: View {
                 bluetooth.openSettings()
             }
         } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(bluetooth.devices) { DeviceCard(device: $0, bluetooth: bluetooth) }
-                }
+            // One row of cards, moved by scrolling up and down; sideways swipes keep switching tabs.
+            SideScroller(spacing: 10) {
+                ForEach(bluetooth.devices) { DeviceCard(device: $0, bluetooth: bluetooth) }
             }
         }
     }
@@ -780,37 +779,51 @@ struct AgentsTab: View {
     private func messageList(_ t: AgentsService.AgentThread) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Spacer(minLength: 0)
-            if agents.messages.isEmpty {
-                Text(t.isRunning ? "Working…" : "No messages yet.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
-            }
-            ForEach(agents.messages.suffix(request == nil ? 2 : 1)) { m in
-                let isLast = m.id == agents.messages.last?.id
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: m.isUser ? "person.fill" : "sparkles")
-                        .font(.system(size: 9)).foregroundStyle(m.isUser ? .white.opacity(0.5) : .purple)
-                        .frame(width: 12).padding(.top, 2)
-                    Text(m.text)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(m.isUser ? 0.6 : 0.9))
-                        .lineLimit(request != nil ? 1 : (isLast ? 3 : 1))
-                        .truncationMode(isLast && request == nil ? .head : .tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
             if let r = request {
-                requestCard(r, thread: t)
-            } else if t.pendingRequests > 0 || agents.pendingRequests > 0 {
-                HStack(spacing: 8) {
-                    Label(t.isWaitingOnQuestion ? "Waiting for your answer" : "Waiting for your approval", systemImage: "hand.raised.fill")
-                        .font(.system(size: 10.5, weight: .medium)).foregroundStyle(.orange)
-                    PillButton(title: "Review in T3", tint: .orange.opacity(0.9), foreground: .black) { agents.openInT3(t) }
+                // The request matters most: the latest message shows above it only when both fit.
+                ViewThatFits(in: .vertical) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        messageRows(t)
+                        requestCard(r, thread: t)
+                    }
+                    requestCard(r, thread: t)
                 }
-            } else if t.isRunning && !agents.messages.isEmpty {
-                Label("Working…", systemImage: "ellipsis").font(.system(size: 10.5)).foregroundStyle(.green)
+            } else {
+                messageRows(t)
+                if t.pendingRequests > 0 || agents.pendingRequests > 0 {
+                    HStack(spacing: 8) {
+                        Label(t.isWaitingOnQuestion ? "Waiting for your answer" : "Waiting for your approval", systemImage: "hand.raised.fill")
+                            .font(.system(size: 10.5, weight: .medium)).foregroundStyle(.orange)
+                        PillButton(title: "Review in T3", tint: .orange.opacity(0.9), foreground: .black) { agents.openInT3(t) }
+                    }
+                } else if t.isRunning && !agents.messages.isEmpty {
+                    Label("Working…", systemImage: "ellipsis").font(.system(size: 10.5)).foregroundStyle(.green)
+                }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        // minHeight 0: never taller than the space left, so a long request can't push the island's tabs off the top.
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottomLeading)
         .clipped()
+    }
+
+    @ViewBuilder private func messageRows(_ t: AgentsService.AgentThread) -> some View {
+        if agents.messages.isEmpty {
+            Text(t.isRunning ? "Working…" : "No messages yet.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+        }
+        ForEach(agents.messages.suffix(request == nil ? 2 : 1)) { m in
+            let isLast = m.id == agents.messages.last?.id
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: m.isUser ? "person.fill" : "sparkles")
+                    .font(.system(size: 9)).foregroundStyle(m.isUser ? .white.opacity(0.5) : .purple)
+                    .frame(width: 12).padding(.top, 2)
+                Text(m.text)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(m.isUser ? 0.6 : 0.9))
+                    .lineLimit(request != nil ? 1 : (isLast ? 3 : 1))
+                    .truncationMode(isLast && request == nil ? .head : .tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 
     private var composer: some View {
@@ -905,8 +918,8 @@ struct AgentsTab: View {
                         if busy { ProgressView().controlSize(.mini) }
                     }
                     Text(q.question).font(.system(size: 11.5, weight: .semibold)).lineLimit(2).help(q.question)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
+                    ScrollsWhenTall(maxHeight: 52) {
+                        WrapStack(spacing: 5, lineSpacing: 5) {
                             ForEach(q.options, id: \.self) { o in
                                 let picked = multiPick.contains(o.label)
                                 PillButton(title: o.label, symbol: q.multiSelect ? (picked ? "checkmark.square.fill" : "square") : nil,
@@ -929,6 +942,7 @@ struct AgentsTab: View {
                             }
                         }
                     }
+                    .layoutPriority(1) // the question gives up its second line before the answers get squeezed
                 }
             }
         }

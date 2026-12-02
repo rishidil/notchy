@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// A two-finger sideways swipe over the open island switches tabs. Vertical scrolling is left alone, so it keeps
-/// scrolling inside the current tab.
+/// A two-finger sideways swipe anywhere over the open island switches tabs. Vertical scrolling is left alone, so it
+/// keeps scrolling inside the current tab (nothing inside a tab scrolls sideways).
 ///
 /// Fed with trackpad scroll events. Fires once per gesture, after the fingers have travelled far enough, mostly
 /// sideways. Mouse wheels (no precise deltas) and momentum (the glide after the fingers lift) are ignored.
@@ -22,11 +22,10 @@ struct TabSwipe {
     /// - Parameters:
     ///   - inverted: `NSEvent.isDirectionInvertedFromDevice`, true with natural scrolling (the deltas then follow the
     ///     fingers: positive x means the fingers moved right).
-    ///   - blocked: the gesture started over something that scrolls sideways itself; leave it alone.
     mutating func update(phase: NSEvent.Phase, momentumPhase: NSEvent.Phase, precise: Bool,
-                         deltaX: CGFloat, deltaY: CGFloat, inverted: Bool, blocked: Bool = false) -> Direction? {
+                         deltaX: CGFloat, deltaY: CGFloat, inverted: Bool) -> Direction? {
         guard precise, momentumPhase.isEmpty else { return nil }
-        if phase.contains(.began) { dx = 0; dy = 0; active = !blocked }
+        if phase.contains(.began) { dx = 0; dy = 0; active = true }
         if phase.contains(.ended) || phase.contains(.cancelled) { active = false; return nil }
         guard active, phase.contains(.began) || phase.contains(.changed) else { return nil }
         dx += inverted ? deltaX : -deltaX
