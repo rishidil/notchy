@@ -7,8 +7,9 @@
 # 2. Run: ./scripts/setup-release-signing.sh ~/Desktop/Notch\ Island\ Dev.p12
 # 3. Delete the .p12 file.
 #
-# The certificate and password are stored as encrypted GitHub Actions secrets (NOTCHY_SIGNING_P12 and
-# NOTCHY_SIGNING_PASSWORD). They're only available to the release job on main, never to pull requests from forks.
+# The certificate and password are stored as encrypted secrets (NOTCHY_SIGNING_P12 and NOTCHY_SIGNING_PASSWORD) in a
+# "release" environment that only the main branch can use, so other branches, other workflows and pull requests
+# can't read them. Safe to run again: it updates the environment and secrets, and removes old repository-wide copies.
 set -euo pipefail
 
 P12="${1:?Usage: $0 path/to/certificate.p12}"
@@ -30,6 +31,21 @@ if ! security find-identity -p codesigning "$CHECK" | grep -q '"Notch Island Dev
   exit 1
 fi
 
-base64 -i "$P12" | gh secret set NOTCHY_SIGNING_P12
-printf %s "$PASS" | gh secret set NOTCHY_SIGNING_PASSWORD
-echo "Done. GitHub can now sign releases. Delete $P12."
+# A "release" environment that only the main branch can deploy to.
+gh api -X PUT "repos/{owner}/{repo}/environments/release" --input - >/dev/null <<'JSON'
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+JSON
+if ! gh api "repos/{owner}/{repo}/environments/release/deployment-branch-policies" \
+    --jq '.branch_policies[] | select(.type == "branch") | .name' | grep -qx main; then
+  gh api -X POST "repos/{owner}/{repo}/environments/release/deployment-branch-policies" \
+    -f name=main -f type=branch >/dev/null
+fi
+
+base64 -i "$P12" | gh secret set NOTCHY_SIGNING_P12 --env release
+printf %s "$PASS" | gh secret set NOTCHY_SIGNING_PASSWORD --env release
+
+# Remove repository-wide copies from earlier versions of this script; any workflow could read those.
+gh secret delete NOTCHY_SIGNING_P12 >/dev/null 2>&1 || true
+gh secret delete NOTCHY_SIGNING_PASSWORD >/dev/null 2>&1 || true
+
+echo "Done. GitHub can now sign releases (only from main). Delete $P12."

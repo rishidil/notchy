@@ -297,8 +297,10 @@ After the first build signed this way, grant permissions one last time; they'll 
 
 Releases happen when a pull request merges: if `Resources/Info.plist` has a new version, GitHub Actions
 ([`release.yml`](.github/workflows/release.yml)) tests, builds, signs and publishes it with the notes from
-`CHANGELOG.md`. One-time setup: export the **Notch Island Dev** certificate from Keychain Access as a `.p12` and run
-`./scripts/setup-release-signing.sh path/to/file.p12`.
+`CHANGELOG.md`. If a release run fails, fix the cause and run **Release app** by hand on `main` from the Actions
+tab. One-time setup: export the **Notch Island Dev** certificate from Keychain Access as a `.p12` and run
+`./scripts/setup-release-signing.sh path/to/file.p12` (it stores the certificate in a `release` environment only
+`main` can use). Every release is checked against the pinned certificate with `./scripts/verify-release-signature.sh`.
 
 ### Signed & notarized (optional)
 

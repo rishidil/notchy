@@ -154,12 +154,20 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
   CodeRabbit must pass; resolve review threads.
 - **Approving and merging is deploying.** Nobody runs releases by hand. When a PR merges to `main`:
   - website changes publish to GitHub Pages (`pages.yml`);
-  - if `Info.plist` has a version with no GitHub release yet, `release.yml` runs the tests, builds, signs with the
-    `Notch Island Dev` certificate, and publishes `Notchy.dmg` + `Notchy.zip` with the CHANGELOG section as notes.
-    The in-app updater then offers it.
+  - `release.yml` runs only on pushes to `main` that touch `Resources/Info.plist` or the workflow itself. If that
+    version has no published GitHub release yet, it runs the tests, builds, signs with the `Notch Island Dev`
+    certificate, checks the signature, and publishes `Notchy.dmg` + `Notchy.zip` with the CHANGELOG section as
+    notes. The in-app updater then offers it. A leftover draft from a failed run is deleted and recreated, and an
+    older version never replaces a newer one as "latest".
+- **If a release run fails,** fix the cause, then run it by hand on `main` (Actions → Release app → Run workflow).
+  Later merges that don't touch `Info.plist` won't retry it. Manual runs from other branches are skipped.
 - Releases must be signed with the same certificate every time, or updates are refused. GitHub has it as the
-  `NOTCHY_SIGNING_P12` / `NOTCHY_SIGNING_PASSWORD` secrets (set once with `scripts/setup-release-signing.sh`).
-  Manual fallback: `./build.sh dmg`, `ditto -c -k --keepParent build/Notchy.app build/Notchy.zip`, upload both.
+  `NOTCHY_SIGNING_P12` / `NOTCHY_SIGNING_PASSWORD` secrets in the `release` environment, which only `main` can use
+  (set once with `scripts/setup-release-signing.sh`). `scripts/verify-release-signature.sh` checks a build against
+  the pinned certificate fingerprint.
+- Manual fallback (only if Actions is unavailable): on a Mac with the original `Notch Island Dev` certificate in
+  the keychain, `./build.sh dmg`, then `./scripts/verify-release-signature.sh` (must pass; never upload an ad-hoc
+  or differently signed build), then `ditto -c -k --keepParent build/Notchy.app build/Notchy.zip` and upload both.
 
 ## Gotchas
 
