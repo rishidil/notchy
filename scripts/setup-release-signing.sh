@@ -35,17 +35,36 @@ fi
 gh api -X PUT "repos/{owner}/{repo}/environments/release" --input - >/dev/null <<'JSON'
 {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
 JSON
-if ! gh api "repos/{owner}/{repo}/environments/release/deployment-branch-policies" \
-    --jq '.branch_policies[] | select(.type == "branch") | .name' | grep -qx main; then
-  gh api -X POST "repos/{owner}/{repo}/environments/release/deployment-branch-policies" \
-    -f name=main -f type=branch >/dev/null
+POLICIES_URL="repos/{owner}/{repo}/environments/release/deployment-branch-policies"
+# Remove any other branch or tag rule (say, "preview"), so only main can ever read the signing secrets.
+POLICIES=$(gh api --paginate "$POLICIES_URL?per_page=100" --jq '.branch_policies[] | "\(.id)\t\(.type)\t\(.name)"')
+HAS_MAIN=false
+while IFS=$'\t' read -r ID TYPE NAME; do
+  [ -n "$ID" ] || continue
+  if [ "$TYPE" = "branch" ] && [ "$NAME" = "main" ]; then
+    HAS_MAIN=true
+  else
+    echo "Removing the release environment's \"$NAME\" ($TYPE) rule, so only main can use it."
+    gh api -X DELETE "$POLICIES_URL/$ID" >/dev/null
+  fi
+done <<< "$POLICIES"
+if [ "$HAS_MAIN" = false ]; then
+  gh api -X POST "$POLICIES_URL" -f name=main -f type=branch >/dev/null
 fi
 
 base64 -i "$P12" | gh secret set NOTCHY_SIGNING_P12 --env release
 printf %s "$PASS" | gh secret set NOTCHY_SIGNING_PASSWORD --env release
 
 # Remove repository-wide copies from earlier versions of this script; any workflow could read those.
-gh secret delete NOTCHY_SIGNING_P12 >/dev/null 2>&1 || true
-gh secret delete NOTCHY_SIGNING_PASSWORD >/dev/null 2>&1 || true
+REPO_SECRETS=$(gh secret list --json name --jq '.[].name')
+for NAME in NOTCHY_SIGNING_P12 NOTCHY_SIGNING_PASSWORD; do
+  if grep -qx "$NAME" <<< "$REPO_SECRETS"; then
+    if ! gh secret delete "$NAME"; then
+      echo "Couldn't remove the old repository-wide $NAME secret, so other branches could still read it." >&2
+      echo "Delete it in GitHub → Settings → Secrets and variables → Actions, or run this script again." >&2
+      exit 1
+    fi
+  fi
+done
 
 echo "Done. GitHub can now sign releases (only from main). Delete $P12."

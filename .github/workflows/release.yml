@@ -17,6 +17,8 @@ permissions:
 
 concurrency:
   group: release
+  # Keep every waiting run (by default a newer one would cancel an older pending one, skipping that version).
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -128,8 +130,16 @@ jobs:
           fi
           # Only move "latest" forward. The in-app updater reads it, so re-running an older version mustn't hide a
           # newer one.
-          LATEST=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
-          LATEST="${LATEST#v}"
+          # "release not found" means there's no release yet; any other failure stops here rather than guessing.
+          if LATEST=$(gh release view --json tagName --jq .tagName 2>"$RUNNER_TEMP/latest.err"); then
+            LATEST="${LATEST#v}"
+          elif grep -q "release not found" "$RUNNER_TEMP/latest.err"; then
+            LATEST=""
+          else
+            cat "$RUNNER_TEMP/latest.err" >&2
+            echo "::error::Couldn't look up the latest release, so nothing was published. Re-run this workflow."
+            exit 1
+          fi
           NEWEST=$(printf '%s\n%s\n' "$LATEST" "$V" | sort -V | tail -1)
           if [ -z "$LATEST" ] || { [ "$LATEST" != "$V" ] && [ "$NEWEST" = "$V" ]; }; then
             LATEST_FLAG="--latest"
