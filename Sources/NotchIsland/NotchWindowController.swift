@@ -15,35 +15,19 @@ final class NotchPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Lets clicks register even though our app is never the active app, and turns three-finger swipes into tab changes.
+/// Lets clicks register even though our app is never the active app.
 final class NotchHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    var onSwipe: ((ThreeFingerSwipe.Direction) -> Void)?
-    private var tracker = ThreeFingerSwipe()
-
     required init(rootView: Content) {
         super.init(rootView: rootView)
-        allowedTouchTypes = [.indirect] // trackpad touches; two-finger scrolling still arrives as scroll events
+        // Ask for trackpad touches so three-finger swipes reach Notchy (read by `TrackpadSwipeMonitor`, which doesn't
+        // need the panel to be key). Two-finger scrolling still arrives as scroll events.
+        allowedTouchTypes = [.indirect]
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
-
-    override func touchesBegan(with event: NSEvent) { track(event) }
-    override func touchesMoved(with event: NSEvent) { track(event) }
-    override func touchesEnded(with event: NSEvent) { track(event) }
-    override func touchesCancelled(with event: NSEvent) { tracker = ThreeFingerSwipe() }
-
-    private func track(_ event: NSEvent) {
-        let touches = event.touches(matching: .touching, in: self).map(\.normalizedPosition)
-        if let direction = tracker.update(touches) { onSwipe?(direction) }
-    }
-
-    /// macOS sends this instead when Trackpad → "Swipe between pages" is set to three fingers.
-    override func swipe(with event: NSEvent) {
-        if event.deltaX > 0 { onSwipe?(.right) } else if event.deltaX < 0 { onSwipe?(.left) }
-    }
 }
 
 final class NotchWindowController {
@@ -54,6 +38,7 @@ final class NotchWindowController {
     private var pollTimer: Timer?
     private var screenObserver: NSObjectProtocol?
     private var bag = Set<AnyCancellable>()
+    private let swipes = TrackpadSwipeMonitor()
     var viewModel: NotchViewModel { vm }
 
     /// Fixed canvas size; SwiftUI draws the island at its top-center.
@@ -75,7 +60,6 @@ final class NotchWindowController {
 
         let host = NotchHostingView(rootView: NotchRootView(vm: vm))
         host.sizingOptions = []
-        host.onSwipe = { [weak vm] in vm?.swipeTabs($0) }
         panel.contentView = host
 
         layout()
@@ -104,6 +88,16 @@ final class NotchWindowController {
                     self.panel.resignKey()
                     NSWorkspace.shared.frontmostApplication?.activate()
                 }
+            }
+            .store(in: &bag)
+
+        // Three-finger swipes switch tabs. Listen only while the island is open, and only to swipes over it.
+        swipes.onSwipe = { [weak vm] in vm?.swipeTabs($0) }
+        swipes.isOverIsland = { [weak self] in self.map { !$0.panel.ignoresMouseEvents } ?? false }
+        vm.$isExpanded.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] expanded in
+                if expanded { self?.swipes.start() } else { self?.swipes.stop() }
             }
             .store(in: &bag)
 

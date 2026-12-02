@@ -37,6 +37,45 @@ struct TrackpadGestureTests {
         #expect(s.update(fingers(0.35)) == .left)        // a fresh gesture works again
     }
 
+    @Test func liftingAndReplacingAFingerIsNotASwipe() {
+        // Three still fingers; one lifts and comes back down far to the side. The center jumps, but nothing moved.
+        var s = ThreeFingerSwipe()
+        #expect(s.update([CGPoint(x: 0.2, y: 0.5), CGPoint(x: 0.4, y: 0.5), CGPoint(x: 0.6, y: 0.5)]) == nil)
+        #expect(s.update([CGPoint(x: 0.4, y: 0.5), CGPoint(x: 0.6, y: 0.5)]) == nil)
+        #expect(s.update([CGPoint(x: 0.4, y: 0.5), CGPoint(x: 0.6, y: 0.5), CGPoint(x: 0.9, y: 0.5)]) == nil)
+        // A real swipe from the new position still counts.
+        #expect(s.update([CGPoint(x: 0.25, y: 0.5), CGPoint(x: 0.45, y: 0.5), CGPoint(x: 0.75, y: 0.5)]) == .left)
+    }
+
+    @Test func aHandledSwipeDoesNotFireAgainAfterAFingerLifts() {
+        var s = ThreeFingerSwipe()
+        #expect(s.update(fingers(0.5)) == nil)
+        #expect(s.update(fingers(0.35)) == .left)
+        #expect(s.update(fingers(0.35, count: 2)) == nil) // one finger lifts…
+        #expect(s.update(fingers(0.35)) == nil)           // …and comes back
+        #expect(s.update(fingers(0.1)) == nil)            // same gesture: no second tab change
+        #expect(s.update([]) == nil)
+        #expect(s.update(fingers(0.5)) == nil)
+        #expect(s.update(fingers(0.65)) == .right)
+    }
+
+    @Test func nativeSwipeDirectionMatchesFingers() {
+        // AppKit: deltaX is +1 for a swipe to the left, -1 to the right; same meaning as the touch path.
+        #expect(ThreeFingerSwipe.direction(swipeDeltaX: 1) == .left)
+        #expect(ThreeFingerSwipe.direction(swipeDeltaX: -1) == .right)
+        #expect(ThreeFingerSwipe.direction(swipeDeltaX: 0) == nil)
+    }
+
+    @Test func oneSwipeSeenTwiceMovesOnce() {
+        var gate = SwipeGate()
+        #expect(gate.allow(.touches, at: 10) == true)
+        #expect(gate.allow(.system, at: 10.2) == false)  // the same swipe, reported again by macOS
+        #expect(gate.allow(.touches, at: 10.3) == true)  // a new touch swipe is fine (touches fire once per gesture)
+        #expect(gate.allow(.system, at: 11) == true)     // later: a Mac without raw touches still works
+        #expect(gate.allow(.system, at: 11.2) == true)
+        #expect(gate.allow(.touches, at: 11.4) == false)
+    }
+
     @Test func mostlyVerticalMovesDoNothing() {
         var s = ThreeFingerSwipe()
         #expect(s.update(fingers(0.5, 0.5)) == nil)
