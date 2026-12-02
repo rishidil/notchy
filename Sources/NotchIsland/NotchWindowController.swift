@@ -21,7 +21,9 @@ final class NotchPanel: NSPanel {
     private var tabSwipe = TabSwipe()
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .scrollWheel, tabSwipeEnabled(),
+        if event.type == .scrollWheel, !tabSwipeEnabled() {
+            tabSwipe.reset() // collapsed: forget any half-finished swipe so it can't carry over
+        } else if event.type == .scrollWheel,
            let direction = tabSwipe.update(phase: event.phase, momentumPhase: event.momentumPhase,
                                            precise: event.hasPreciseScrollingDeltas,
                                            deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,

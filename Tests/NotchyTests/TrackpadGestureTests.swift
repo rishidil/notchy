@@ -34,6 +34,16 @@ struct TrackpadGestureTests {
         #expect(swipe(&s, left, inverted: false) == [.right])
     }
 
+    @Test func collapsingForgetsAHalfFinishedSwipe() {
+        var s = TabSwipe()
+        #expect(swipe(&s, Array(left.prefix(3)), end: false).isEmpty) // 45 pt: not yet a swipe
+        s.reset()                                                      // the island collapsed mid-gesture
+        for _ in 0..<3 {                                               // the rest of that gesture after reopening
+            #expect(s.update(phase: .changed, momentumPhase: [], precise: true,
+                             deltaX: -15, deltaY: 1, inverted: true) == nil)
+        }
+    }
+
     @Test func firesOncePerGesture() {
         var s = TabSwipe()
         #expect(swipe(&s, Array(repeating: (-15, 0), count: 30)) == [.left]) // keeps going: still one tab

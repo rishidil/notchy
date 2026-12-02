@@ -16,6 +16,9 @@ struct TabSwipe {
     private var dx: CGFloat = 0, dy: CGFloat = 0
     private var active = false // inside a gesture that may still switch tabs
 
+    /// Forget any gesture in progress (the island collapsed).
+    mutating func reset() { dx = 0; dy = 0; active = false }
+
     /// - Parameters:
     ///   - inverted: `NSEvent.isDirectionInvertedFromDevice`, true with natural scrolling (the deltas then follow the
     ///     fingers: positive x means the fingers moved right).
