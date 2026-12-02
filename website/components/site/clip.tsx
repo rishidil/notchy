@@ -9,7 +9,8 @@ import { cn } from "@/lib/utils";
 /**
  * A short looping clip of the real app (rendered from website/clips with HyperFrames).
  * Shows a lazy poster image first; the video only downloads once the clip scrolls into view, plays while it's
- * on screen, and pauses when it leaves. People who prefer reduced motion see the poster and can press play.
+ * on screen, and pauses when it leaves. People who prefer reduced motion (even if they turn it on later) see the
+ * poster and can press play.
  */
 export function Clip({
   name,
@@ -28,32 +29,57 @@ export function Clip({
   const video = useRef<HTMLVideoElement>(null);
   const [src, setSrc] = useState<string>();
   const [playing, setPlaying] = useState(false);
-  // Paused by the viewer (or by reduced motion): don't restart on scroll.
+  // Paused by the viewer: don't restart on scroll.
   const held = useRef(false);
+  // Reduced motion: no autoplay, but the viewer can still press play.
+  const still = useRef(false);
+  // The viewer pressed play: keep playing on screen even with reduced motion.
+  const chosen = useRef(false);
+  // Actually on screen (not just near it).
+  const visible = useRef(false);
+  const autoplay = () => {
+    const v = video.current;
+    if (v && v.src && visible.current && !held.current && (chosen.current || !still.current)) v.play().catch(() => {});
+  };
 
   useEffect(() => {
     const el = figure.current;
     if (!el) return;
-    held.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const io = new IntersectionObserver(
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    still.current = motion.matches;
+    const onMotion = (e: MediaQueryListEvent) => {
+      still.current = e.matches;
+      if (e.matches && !chosen.current) video.current?.pause();
+    };
+    motion.addEventListener("change", onMotion);
+    // Start downloading a little before the clip scrolls into view...
+    const near = new IntersectionObserver(
       ([entry]) => {
-        const v = video.current;
-        if (entry.isIntersecting) {
-          setSrc(asset(`/clips/${name}.mp4`));
-          if (v && v.src && !held.current) v.play().catch(() => {});
-        } else if (v && !v.paused) {
-          v.pause();
-        }
+        if (entry.isIntersecting) setSrc(asset(`/clips/${name}.mp4`));
       },
-      { rootMargin: "200px 0px", threshold: 0.25 }
+      { rootMargin: "200px 0px" }
     );
-    io.observe(el);
-    return () => io.disconnect();
+    // ...but only play while it's really on screen.
+    const onScreen = new IntersectionObserver(
+      ([entry]) => {
+        visible.current = entry.isIntersecting;
+        if (entry.isIntersecting) autoplay();
+        else if (video.current && !video.current.paused) video.current.pause();
+      },
+      { threshold: 0.25 }
+    );
+    near.observe(el);
+    onScreen.observe(el);
+    return () => {
+      motion.removeEventListener("change", onMotion);
+      near.disconnect();
+      onScreen.disconnect();
+    };
   }, [name]);
 
-  // First load: start once the source is attached.
+  // First load: start once the source is attached (if it's on screen).
   useEffect(() => {
-    if (src && !held.current) video.current?.play().catch(() => {});
+    if (src) autoplay();
   }, [src]);
 
   const toggle = () => {
@@ -61,10 +87,12 @@ export function Clip({
     if (!v) return;
     if (v.paused) {
       held.current = false;
+      chosen.current = true;
       if (!src) setSrc(asset(`/clips/${name}.mp4`));
       else v.play().catch(() => {});
     } else {
       held.current = true;
+      chosen.current = false;
       v.pause();
     }
   };
