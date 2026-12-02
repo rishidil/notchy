@@ -154,6 +154,8 @@ final class AgentsService: ObservableObject {
     /// Threads the CLI called running after their run had stopped, waiting for a second CLI read to confirm.
     private var stopsSeen: Set<String> = []
     private var confirmCheck: DispatchWorkItem?
+    /// The re-check came due while the display slept; do it on the first awake tick.
+    private var checkSkippedAsleep = false
     /// Bumped by `stop()`, so a refresh still in flight from before can't bring back old half-checked stops.
     private var generation = 0
     var attentionCount: Int { threads.filter(\.needsAttention).count }
@@ -193,6 +195,7 @@ final class AgentsService: ObservableObject {
         timer = nil
         confirmCheck?.cancel()
         confirmCheck = nil
+        checkSkippedAsleep = false
         stopsSeen = [] // a stale first sighting must not count as the confirming one after restarting
         generation += 1
     }
@@ -249,9 +252,8 @@ final class AgentsService: ObservableObject {
         let changed = stamp != lastStamp
         let sinceCLI = Date().timeIntervalSince(lastRefresh)
         // A re-check skipped while the display slept is done on the first awake tick (once).
-        if confirmCheck != nil, Efficiency.shared.isAwake {
-            confirmCheck?.cancel()
-            confirmCheck = nil
+        if checkSkippedAsleep, Efficiency.shared.isAwake {
+            checkSkippedAsleep = false
             refresh(force: false)
             return
         }
@@ -426,8 +428,9 @@ final class AgentsService: ObservableObject {
                     // One-off re-check; skipped if the tab was turned off or the display went to sleep meanwhile
                     // (the next tick after waking picks it up).
                     let check = DispatchWorkItem { [weak self] in
-                        guard let self, self.isRunning, Efficiency.shared.isAwake else { return } // stays pending
+                        guard let self, self.isRunning else { return }
                         self.confirmCheck = nil
+                        guard Efficiency.shared.isAwake else { self.checkSkippedAsleep = true; return } // after waking
                         self.refresh(force: false)
                     }
                     self.confirmCheck = check
