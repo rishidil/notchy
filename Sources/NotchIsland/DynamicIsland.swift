@@ -58,7 +58,6 @@ enum DynamicIsland {
     /// touching (or just under) its top edge, and pill-sized. Coordinates are CoreGraphics (top-left origin).
     struct WindowInfo: Equatable {
         var pid: pid_t
-        var owner: String
         var layer: Int
         var bounds: CGRect
         var alpha: Double
@@ -96,23 +95,36 @@ enum DynamicIsland {
                   let layer = d[kCGWindowLayer as String] as? Int,
                   let b = d[kCGWindowBounds as String] as? [String: CGFloat],
                   let x = b["X"], let y = b["Y"], let w = b["Width"], let h = b["Height"] else { return nil }
-            return WindowInfo(pid: pid, owner: d[kCGWindowOwnerName as String] as? String ?? "?", layer: layer,
+            return WindowInfo(pid: pid, layer: layer,
                               bounds: CGRect(x: x, y: y, width: w, height: h),
                               alpha: d[kCGWindowAlpha as String] as? Double ?? 1)
         }
     }
 
+    /// Windows in the top band of one screen (within its width, starting at or just under its top edge), for
+    /// diagnostics. Coordinates are CoreGraphics (top-left origin).
+    static func topBandWindows(_ windows: [WindowInfo], screenTopCG: CGFloat, screenMinX: CGFloat,
+                               screenWidth: CGFloat, ownPID: pid_t) -> [WindowInfo] {
+        windows.filter { w in
+            w.pid != ownPID
+                && w.bounds.minX >= screenMinX - 1 && w.bounds.maxX <= screenMinX + screenWidth + 1
+                && w.bounds.width < screenWidth
+                && w.bounds.minY - screenTopCG >= -1 && w.bounds.minY - screenTopCG <= 60
+        }
+    }
+
     /// For "Copy Diagnostics": what macOS reports about the top of the built-in screen, so the layout can be tuned for
-    /// new models. Owner names and sizes only; no window titles or contents.
+    /// new models. Layers, positions and sizes only: no app names, window titles or contents.
     static func diagnostics(screen: NSScreen?) -> String {
         guard let screen else { return "Dynamic Island: no screen" }
         let insets = screen.safeAreaInsets
         let left = screen.auxiliaryTopLeftArea.map { "\(Int($0.width))×\(Int($0.height))" } ?? "none"
         let right = screen.auxiliaryTopRightArea.map { "\(Int($0.width))×\(Int($0.height))" } ?? "none"
         let topCG = (NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY) - screen.frame.maxY
-        let near = windowList().filter { $0.pid != getpid() && $0.bounds.minY - topCG <= 60 && $0.bounds.width < screen.frame.width }
+        let near = topBandWindows(windowList(), screenTopCG: topCG, screenMinX: screen.frame.minX,
+                                  screenWidth: screen.frame.width, ownPID: getpid())
             .prefix(12)
-            .map { "    \($0.owner) layer \($0.layer): x \(Int($0.bounds.minX)) y \(Int($0.bounds.minY)) \(Int($0.bounds.width))×\(Int($0.bounds.height))" }
+            .map { "    layer \($0.layer): x \(Int($0.bounds.minX)) y \(Int($0.bounds.minY)) \(Int($0.bounds.width))×\(Int($0.bounds.height))" }
         return """
         Dynamic Island: \(isPresent() ? "yes" : "no")\(isSimulated ? " (simulated)" : ""), model \(modelIdentifier)
           safe area top \(Int(insets.top)), aux left \(left), aux right \(right), menu bar \(Int(screen.frame.maxY - screen.visibleFrame.maxY))

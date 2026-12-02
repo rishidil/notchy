@@ -57,8 +57,8 @@ On the MacBook Pro with a PROLED XDR display, Notchy works alongside Apple's Dyn
 
 If a newer Mac with a Dynamic Island isn't recognized yet, run
 `defaults write dev.notchisland.app dynamicIsland -string on` and restart Notchy (`-string off` turns it off again).
-**Copy Diagnostics** (right-click the island) includes what macOS reports about the top of the screen, which helps us
-support new models.
+**Copy Diagnostics** (right-click the island) includes the positions and sizes of the windows at the top of the
+screen (no app names or titles), which helps us support new models.
 
 ## Download (no Terminal needed)
 

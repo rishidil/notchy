@@ -47,7 +47,7 @@ struct DynamicIslandTests {
     @Test func findsOnlyAnIslandShapedWindowAtTheTopCenter() {
         let mid: CGFloat = 756, width: CGFloat = 1512, me: pid_t = 42
         func w(_ x: CGFloat, _ y: CGFloat, _ wd: CGFloat, _ h: CGFloat, layer: Int = 1000, pid: pid_t = 7, alpha: Double = 1) -> DynamicIsland.WindowInfo {
-            .init(pid: pid, owner: "System", layer: layer, bounds: CGRect(x: x, y: y, width: wd, height: h), alpha: alpha)
+            .init(pid: pid, layer: layer, bounds: CGRect(x: x, y: y, width: wd, height: h), alpha: alpha)
         }
         let island = w(mid - 115, 4, 230, 30)
         let windows = [
@@ -66,9 +66,9 @@ struct DynamicIslandTests {
 
     @Test func ignoresCenteredWindowsTooWideToBeTheIsland() {
         let mid: CGFloat = 756, width: CGFloat = 1512
-        let wide = DynamicIsland.WindowInfo(pid: 7, owner: "Overlay", layer: 1000,
+        let wide = DynamicIsland.WindowInfo(pid: 7, layer: 1000,
                                             bounds: CGRect(x: mid - 400, y: 0, width: 800, height: 40), alpha: 1)
-        let call = DynamicIsland.WindowInfo(pid: 7, owner: "System", layer: 1000,
+        let call = DynamicIsland.WindowInfo(pid: 7, layer: 1000,
                                             bounds: CGRect(x: mid - 180, y: 4, width: 360, height: 40), alpha: 1)
         let found = DynamicIsland.islandCandidates([wide, call], screenTopCG: 0, screenMidX: mid, screenWidth: width, ownPID: 1)
         #expect(found == [call])
@@ -101,9 +101,28 @@ struct DynamicIslandTests {
         #expect(!NotchViewModel.showsMusicActivity(playing: false, dynamicIsland: true, lyricsInNotch: true, lyricSynced: true))
     }
 
+    @Test func diagnosticsOnlyListTheTopBandOfThatScreen() {
+        // Built-in screen at x 0...1512; a second screen to its right.
+        func w(_ x: CGFloat, _ y: CGFloat, _ wd: CGFloat, _ h: CGFloat, pid: pid_t = 7) -> DynamicIsland.WindowInfo {
+            .init(pid: pid, layer: 1000, bounds: CGRect(x: x, y: y, width: wd, height: h), alpha: 1)
+        }
+        let island = w(756 - 115, 4, 230, 30)
+        let windows = [
+            island,
+            w(1600, 0, 300, 30),          // top of the other screen
+            w(1400, 0, 300, 30),          // straddles both screens
+            w(100, 300, 300, 200),        // lower down the screen
+            w(0, -900, 300, 30),          // above the screen (another display stacked on top)
+            w(0, 0, 1512, 37),            // the full-width menu bar
+            w(600, 0, 300, 30, pid: 42),  // Notchy's own window
+        ]
+        let found = DynamicIsland.topBandWindows(windows, screenTopCG: 0, screenMinX: 0, screenWidth: 1512, ownPID: 42)
+        #expect(found == [island])
+    }
+
     @Test func worksOnASecondScreenBelowThePrimary() {
         // The built-in screen's top edge is at y = 1080 in CoreGraphics coordinates.
-        let island = DynamicIsland.WindowInfo(pid: 7, owner: "System", layer: 1000,
+        let island = DynamicIsland.WindowInfo(pid: 7, layer: 1000,
                                               bounds: CGRect(x: 2000 - 100, y: 1082, width: 200, height: 30), alpha: 1)
         let found = DynamicIsland.islandCandidates([island], screenTopCG: 1080, screenMidX: 2000, screenWidth: 1512, ownPID: 1)
         #expect(found.count == 1)
