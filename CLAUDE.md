@@ -134,7 +134,10 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 - Live tests are opt-in and must clean up (tokens, keychain items, threads):
   `NOTCHY_LIVE_ONDEVICE=1`, `NOTCHY_LIVE_T3_CHAT=1`, `NOTCHY_LIVE_T3=1`, `NOTCHY_LIVE_CLAUDE=1` (+ API key).
 - Website: `cd website && npm run lint && npm run test:perf`.
-- Try UI changes in the real app (`./build.sh run`) and on the website (`npm run dev`), including mobile widths.
+- Try UI changes on the website (`npm run dev`), including mobile widths. For the notch, agents check their work with
+  `build/Notchy.app/Contents/MacOS/Notchy --demo --snapshots <folder>`: it renders invisibly in the background and
+  ignores the mouse, so it never covers the person's real notch. Only launch the app on screen (`./build.sh run`)
+  when the person asks for it.
 
 ## Docs to update with every behavior change
 

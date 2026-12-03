@@ -128,3 +128,7 @@ extension Color {
 
 /// True when launched with `--demo` (sample data for screenshots; nothing is saved).
 let isDemoMode = CommandLine.arguments.contains("--demo")
+/// `--demo --snapshots <folder>` renders the website's screenshots and clips. Snapshots draw the window's views straight
+/// into an image, so the window stays invisible and ignores the mouse and keyboard: renders can run in the background
+/// without covering the real notch or reacting to the pointer.
+let rendersHidden = isDemoMode && CommandLine.arguments.contains("--snapshots")
