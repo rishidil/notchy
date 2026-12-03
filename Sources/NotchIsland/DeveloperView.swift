@@ -234,6 +234,7 @@ private struct LeaveDeveloperSection: View {
                 }
                 Spacer()
                 Button("Leave…") { confirming = true }
+                    .disabled(!UpdateService.canStartInstall(updater.state)) // not while a version installs
             }
         }
         .confirmationDialog("Leave Developer mode?", isPresented: $confirming) {

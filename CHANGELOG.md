@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.10: Developer mode for early testers
+## 1.10.0: Developer mode for early testers
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
 Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
