@@ -144,7 +144,8 @@ reviews:
           feature appears once, as an entry in lib/features.ts shown by the showcase. Flag new sections, a second
           card/tile/screenshot for a feature, FAQ answers that repeat a feature box, decorative icon badges, glows,
           checkmark lists or emoji. Partial rows sit centered.
-        - Clips: muted, looping, loaded only when on screen, with a pause button, under 800 KB each.
+        - Clips: muted, looping, loaded only when on screen, with a pause button, in all three versions made by
+          scripts/make-clips.sh (2560 px AV1 and H.264, 1280 px H.264) plus both posters.
         - Copy: benefit first, no jargon, headlines ≤ 8 words, and every claim must be true for the shipped app.
     - path: "website/lib/features.ts"
       instructions: "Every feature claim must match the shipped app; each needs a category, a clip (website/clips/stories.mjs) and alt text."

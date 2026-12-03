@@ -4,8 +4,9 @@
 import { writeFileSync } from "node:fs";
 import { STORIES } from "./stories.mjs";
 
-const W = 1600;
-const H = 720;
+// Output size: 2560 × 1152 (sharp on Retina screens). Stories are written in a 1600 × 720 view; S scales it up.
+const W = 2560;
+const H = 1152;
 const only = process.argv.slice(2);
 
 const page = (s) => `<!doctype html>
@@ -23,7 +24,7 @@ const page = (s) => `<!doctype html>
       <div id="world" class="clip" data-start="0" data-duration="${s.duration}">
         <div class="wallpaper"></div>
         <div class="menubar"></div>
-${s.frames.map((f) => `        <img id="f-${f}" class="frame" src="frames/${f}.webp" alt="" />`).join("\n")}
+${s.frames.map((f) => `        <img id="f-${f}" class="frame" src="frames/${f}.png" alt="" />`).join("\n")}
         <div id="ring"></div>
         <div id="pointer">
           <svg id="file" viewBox="0 0 40 50" aria-hidden="true">
@@ -37,28 +38,36 @@ ${s.frames.map((f) => `        <img id="f-${f}" class="frame" src="frames/${f}.w
           </svg>
         </div>
       </div>
-      <div id="key" class="clip" data-start="0" data-duration="${s.duration}"><kbd>⌘</kbd><span>Hold Right ⌘ and talk</span></div>
+      <div id="keyspace"><div id="key" class="clip" data-start="0" data-duration="${s.duration}"><kbd>⌘</kbd><span>Hold Right ⌘ and talk</span></div></div>
     </div>
     <script>
       const story = ${JSON.stringify(s)};
-      const W = ${W}, H = ${H}, WORLD_W = 1560, WORLD_H = 1100;
+      const W = 1600, H = 720, S = ${W} / 1600, WORLD_W = 1560, WORLD_H = 1100;
       const tl = gsap.timeline({ paused: true });
 
       // Camera: centre (x, y) at the given zoom, never showing past the top edge of the screen or the wallpaper.
+      // Worked out in the 1600 × 720 view, then scaled to the output size.
       const cam = ([x, y, z]) => ({
-        x: Math.min(0, Math.max(W - WORLD_W * z, W / 2 - x * z)),
-        y: Math.min(0, Math.max(H - WORLD_H * z, H / 2 - y * z)),
-        scale: z,
+        x: S * Math.min(0, Math.max(W - WORLD_W * z, W / 2 - x * z)),
+        y: S * Math.min(0, Math.max(H - WORLD_H * z, H / 2 - y * z)),
+        scale: S * z,
       });
       let frame = "#f-" + story.frames[0];
       let pos = story.cursor;
 
-      tl.set("#world", { transformOrigin: "0 0", ...cam(story.cam) }, 0);
-      tl.set(".frame", { opacity: 0 }, 0);
-      tl.set(frame, { opacity: 1 }, 0);
-      tl.set("#pointer", { x: pos[0], y: pos[1] }, 0);
-      tl.set(["#ring", "#file"], { opacity: 0 }, 0);
-      tl.set("#key", { opacity: 0, y: 30 }, 0);
+      // The starting state, applied now (frame 0) and again at 0 on the timeline (when it loops or seeks back).
+      const start = [
+        ["#world", { transformOrigin: "0 0", ...cam(story.cam) }],
+        [".frame", { opacity: 0 }],
+        [frame, { opacity: 1 }],
+        ["#pointer", { x: pos[0], y: pos[1] }],
+        [["#ring", "#file"], { opacity: 0 }],
+        ["#key", { opacity: 0, y: 30 }],
+      ];
+      for (const [el, v] of start) {
+        gsap.set(el, v);
+        tl.set(el, v, 0);
+      }
 
       for (const s of story.steps) {
         if (s.show) {

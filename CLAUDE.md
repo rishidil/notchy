@@ -148,7 +148,8 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
   `website/lib/features.ts` + FAQ, and the developer docs (`website/app/docs/page.tsx`).
 - New permission? Add it to `Permissions.swift`, the Permissions page, the README table and the docs.
 - Changed a screen shown in a clip? Re-render it (`./website/scripts/make-clips.sh <id>`) and check it frame by
-  frame. Clips are muted, loop, load only when on screen, have a pause button, and stay under 800 KB each (CI budget).
+  frame. Clips are muted, loop, load only when on screen and have a pause button. Each comes at 2560 px (AV1 + H.264,
+  for Retina screens) and 1280 px (H.264, for phones); the browser downloads one.
 
 ## Pull requests & releases
 

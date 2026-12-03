@@ -11,10 +11,11 @@ const BUDGETS = {
   jsGzipTotal: 220 * KB, // all JavaScript, gzipped (React + the Next.js runtime are ~155 KB of this)
   cssGzipTotal: 30 * KB, // all CSS, gzipped
   imageEach: 120 * KB, // any single image
-  imagesTotal: 1500 * KB, // every image together (lazy-loaded below the fold)
+  imagesTotal: 3000 * KB, // every image together (lazy; the 2560 px clip posters load only on Retina screens)
   htmlGzip: 60 * KB, // each page's HTML, gzipped
-  videoEach: 800 * KB, // any single clip (website/clips). Only the clip on screen downloads.
-  videosTotal: 7000 * KB, // every clip together (one per feature + the hero); never downloaded all at once
+  // Clips (website/clips) come in three versions; a visitor downloads one, and only for the clip on screen.
+  videoEach: 4096 * KB, // any single clip file (the 2560 px versions are the big ones)
+  videosTotal: 80 * 1024 * KB, // every version of every clip together; never downloaded all at once
 };
 
 function walk(dir) {

@@ -1,20 +1,27 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import { Pause, Play } from "lucide-react";
 import { asset } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
-/** Every clip is rendered at this size (website/clips → public/clips). */
+/** Every clip is rendered at 2560 × 1152 (`<name>-hd.*`) and 1280 × 576 (`<name>.*`) by website/scripts/make-clips.sh. */
 export const CLIP_WIDTH = 1280;
 export const CLIP_HEIGHT = 576;
 
+// Retina screens wider than a phone get the 2560 px clip: AV1 where the browser plays it, H.264 otherwise. Phones and
+// standard-resolution screens get the 1280 px H.264 clip (sharp at their size, a quarter of the download).
+const HD = "(min-width: 640px) and (min-resolution: 1.5dppx)";
+const AV1 = 'video/mp4; codecs="av01.0.12M.08"';
+const H264_HD = 'video/mp4; codecs="avc1.640033"';
+// The box is at most 1024 px wide (max-w-5xl); on phones it's the screen width.
+const SIZES = "(min-width: 1088px) 1024px, 100vw";
+
 /**
  * A short looping clip of the real app (rendered from website/clips with HyperFrames).
- * Shows its poster first. The video downloads only when the clip is on screen and `active` (the showcase passes
- * false for the boxes you've scrolled past), plays from the start, and pauses when it leaves. With reduced motion
- * it waits for the play button.
+ * Shows its poster first (1280 or 2560 px, whichever the screen needs). The video downloads only when the clip is
+ * on screen and `active` (the showcase passes false for the boxes you've scrolled past), plays from the start, and
+ * pauses when it leaves. With reduced motion it waits for the play button.
  */
 export function Clip({
   name,
@@ -57,16 +64,16 @@ export function Clip({
   }, []);
 
   const shouldPlay = inView && active && !held;
-  // Nothing downloads until the clip should play for the first time.
-  const src = shouldPlay || played ? asset(`/clips/${name}.mp4`) : undefined;
+  // Nothing downloads until the clip should play for the first time (then the browser picks one of the sources).
+  const load = shouldPlay || played;
 
   useEffect(() => {
     const v = video.current;
     if (!v) return;
-    // play() also starts the download (preload is "none").
-    if (shouldPlay && src) v.play().catch(() => {});
+    // play() also starts the download (preload is "none"). The sources render in the same commit as shouldPlay.
+    if (shouldPlay) v.play().catch(() => {});
     else if (!v.paused) v.pause();
-  }, [shouldPlay, src]);
+  }, [shouldPlay]);
 
   // A box you come back to starts its story from the beginning.
   useEffect(() => {
@@ -87,19 +94,22 @@ export function Clip({
         className
       )}
     >
-      {/* Poster underneath: an <Image> loads lazily, a <video poster> would not. */}
-      <Image
+      {/* Poster underneath: an <img> loads lazily and picks its size, a <video poster> would not. */}
+      {/* eslint-disable-next-line @next/next/no-img-element -- static export: next/image can't make a srcset here */}
+      <img
         src={asset(`/clips/${name}.webp`)}
+        srcSet={`${asset(`/clips/${name}.webp`)} 1280w, ${asset(`/clips/${name}-hd.webp`)} 2560w`}
+        sizes={SIZES}
         alt=""
         width={CLIP_WIDTH}
         height={CLIP_HEIGHT}
         loading={eager ? "eager" : "lazy"}
+        decoding="async"
         fetchPriority={eager ? "high" : undefined}
         className="absolute inset-0 h-full w-full object-cover"
       />
       <video
         ref={video}
-        src={src}
         width={CLIP_WIDTH}
         height={CLIP_HEIGHT}
         muted
@@ -114,7 +124,15 @@ export function Clip({
         }}
         onPause={() => setPlaying(false)}
         className="absolute inset-0 h-full w-full object-cover"
-      />
+      >
+        {load ? (
+          <>
+            <source media={HD} type={AV1} src={asset(`/clips/${name}-hd.av1.mp4`)} />
+            <source media={HD} type={H264_HD} src={asset(`/clips/${name}-hd.mp4`)} />
+            <source type="video/mp4" src={asset(`/clips/${name}.mp4`)} />
+          </>
+        ) : null}
+      </video>
       <button
         type="button"
         onClick={toggle}
