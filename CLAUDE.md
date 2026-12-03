@@ -33,6 +33,7 @@ a Next.js website on GitHub Pages.
 | `Sources/NotchIsland/AgentsService.swift`, `T3Remote.swift` | T3 Code agents and answering their approvals |
 | `Tests/NotchyTests/` | Swift Testing suites (`./scripts/test.sh`) |
 | `website/` | Next.js static site (landing page + `/docs` developer docs) |
+| `server/feedback-worker/` | Developer mode feedback server: Cloudflare Worker + D1 (free plan), files reports in a private repo |
 | `website/lib/features.ts` | Feature list used by the landing page (copy + screenshot + crop focus) |
 | `.github/workflows/` | CI (`ci.yml`), website deploy (`pages.yml`) and app release (`release.yml`) |
 | `.coderabbit.yaml`, `.swiftlint.yml` | CodeRabbit review rules and the bug-only SwiftLint rules it runs (see "Code review") |
