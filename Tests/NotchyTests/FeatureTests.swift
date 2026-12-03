@@ -477,3 +477,12 @@ extension AssistantServiceTests {
         #expect(!s.chatHasLinkText)
     }
 }
+
+@Suite("Demo mode")
+struct DemoModeKeychainTests {
+    @Test func demoRunsNeverTouchTheKeychain() {
+        // Unsigned demo builds reading Notchy's keychain items made macOS ask for the login password on every rebuild.
+        #expect(!Keychain.enabled(arguments: ["Notchy", "--demo", "--snapshots", "/tmp/x"]))
+        #expect(Keychain.enabled(arguments: ["Notchy"]))
+    }
+}
