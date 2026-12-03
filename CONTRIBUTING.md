@@ -29,9 +29,11 @@ keeps permissions between builds. `--demo` launches with sample data and never s
 2. **CI** runs automatically ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
    - **App:** debug build, unit tests, release build.
    - **Website:** lint, type check, production build, size budgets and Lighthouse (desktop and mobile).
-3. **CodeRabbit** reviews the PR ([`.coderabbit.yaml`](.coderabbit.yaml)). Reply to its comments or push fixes;
-   you can talk to it in the PR (`@coderabbitai` followed by your question).
-4. A maintainer approves and merges once CI is green and review threads are resolved.
+3. **CodeRabbit** reviews the PR ([`.coderabbit.yaml`](.coderabbit.yaml)). Push fixes, or reply in the thread
+   explaining why a comment doesn't apply (it learns from that); you can talk to it in the PR (`@coderabbitai`
+   followed by your question). See CLAUDE.md → *Code review*.
+4. Once CI is green and review threads are resolved, CodeRabbit approves low- and moderate-risk PRs; the
+   maintainer approves security-sensitive ones. A maintainer merges.
 5. **Deploys happen on merge:** website changes publish to GitHub Pages
    ([`pages.yml`](.github/workflows/pages.yml)), and a new app version is tested, built, signed and published as a
    GitHub release ([`release.yml`](.github/workflows/release.yml)). The in-app updater picks it up.

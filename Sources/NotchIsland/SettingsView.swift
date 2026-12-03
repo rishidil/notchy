@@ -287,6 +287,12 @@ private struct FeaturesPage: View {
                         Toggle("Show music & timer in the menu bar", isOn: Binding(get: { vm.showMenuBarActivities }, set: { vm.setShowMenuBarActivities($0) }))
                     }
                     Toggle("Show the current lyric under the notch", isOn: Binding(get: { vm.lyricsInNotch }, set: { vm.setLyricsInNotch($0) }))
+                    if vm.isTabEnabled(.agents) {
+                        Toggle(isOn: Binding(get: { vm.agentsCompact }, set: { vm.setAgentsCompact($0) })) {
+                            Text("Keep agents small while they work")
+                            Text("Agents at work show as a small dot beside the notch. When one needs you, the notch drops down for a moment.")
+                        }
+                    }
                     Toggle("Drop actions when dragging files onto the notch", isOn: Binding(get: { vm.dropActionsEnabled }, set: { vm.setDropActions($0) }))
                     Toggle("Launch at login", isOn: Binding(get: { vm.launchAtLogin }, set: { _ in vm.toggleLaunchAtLogin() }))
                 }

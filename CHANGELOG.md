@@ -1,16 +1,16 @@
 # Changelog
 
-## 1.10: Developer mode for early testers
+## 1.9.3: agents stay small while they work
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
 Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
 
 **New**
-- **Settings → Developer**, a members area for people helping us build Notchy. Ask the Notchy team for the password.
-- Go back to any earlier version from **Settings → Developer → Versions**. Notchy reopens on that version and pauses
-  automatic updates so it stays there. Press **Resume Updates** to turn them back on.
-- Turn on **Get beta versions** to try new versions before everyone else. Betas arrive as regular updates.
-- Leaving Developer mode turns betas off and automatic updates back on.
+- **Agents stay small while they work:** while your T3 Code agents run, the notch no longer drops down. A small green
+  dot sits beside it instead (with a count if several are working). When an agent needs you, the notch drops down for
+  a moment to say so, then the dot turns orange. Click it to open the Agents tab on that thread, with its approval or
+  question ready to answer. To get the full line under the notch back, turn off
+  **Settings → Features → Keep agents small while they work**.
 
 ## 1.9.2: tabs scroll up and down
 

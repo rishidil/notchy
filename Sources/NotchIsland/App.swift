@@ -29,8 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ("tab-weather", "weather"), ("tab-todo", "todo"), ("tab-agents", "agents"), ("tab-bluetooth", "bluetooth"),
                 ("tab-system", "system"), ("tab-screenTime", "screentime"), ("tab-notifications", "notifications"),
                 ("lyrics", "lyrics"), ("hud", "hud"), ("music", "music-live"), ("agents-live", "agents-live"),
+                ("agents-compact", "agents-compact"),
                 ("claude-live", "claude-live"), ("claude-done", "claude-done"), ("pomodoro", "timer"), ("approval", "approval"),
-                ("question", "question"), ("approval-live", "approval-live"), ("voice", "voice"),
+                ("question", "question"), ("approval-live", "approval-live"),
+                ("agents-needs-you", "agents-needs-you"), ("approval-compact", "approval-compact"), ("voice", "voice"),
             ]
             for (n, shot) in shots.enumerated() {
                 let t = 8 + Double(n) * 2.5

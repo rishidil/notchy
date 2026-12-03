@@ -152,8 +152,10 @@ final class AgentsService: ObservableObject {
     /// When each thread was first seen running (for "Working · 3m").
     private(set) var runningSince: [String: Date] = [:]
     /// Threads the CLI called running after their run had stopped, waiting for a second CLI read to confirm.
-    private var stopsSeen: Set<String> = []
+    private var stopsSeen: [String: Date] = [:]
     private var confirmCheck: DispatchWorkItem?
+    /// The re-check came due while the display slept; do it on the first awake tick.
+    private var checkSkippedAsleep = false
     /// Bumped by `stop()`, so a refresh still in flight from before can't bring back old half-checked stops.
     private var generation = 0
     var attentionCount: Int { threads.filter(\.needsAttention).count }
@@ -193,7 +195,8 @@ final class AgentsService: ObservableObject {
         timer = nil
         confirmCheck?.cancel()
         confirmCheck = nil
-        stopsSeen = [] // a stale first sighting must not count as the confirming one after restarting
+        checkSkippedAsleep = false
+        stopsSeen = [:] // a stale first sighting must not count as the confirming one after restarting
         generation += 1
     }
 
@@ -249,9 +252,8 @@ final class AgentsService: ObservableObject {
         let changed = stamp != lastStamp
         let sinceCLI = Date().timeIntervalSince(lastRefresh)
         // A re-check skipped while the display slept is done on the first awake tick (once).
-        if confirmCheck != nil, Efficiency.shared.isAwake {
-            confirmCheck?.cancel()
-            confirmCheck = nil
+        if checkSkippedAsleep, Efficiency.shared.isAwake, !refreshing { // busy: try again next tick
+            checkSkippedAsleep = false
             refresh(force: false)
             return
         }
@@ -321,17 +323,22 @@ final class AgentsService: ObservableObject {
         list.contains { $0.status == "running" && fast[$0.id].map { !$0.running } == true }
     }
 
+    /// How long a stop must be seen before it counts as finished.
+    static let confirmDelay: TimeInterval = 3
+
     /// Threads still "running" in the list while the database says their run stopped: the first time, keep them
-    /// running and ask for a re-check (`newlySeen`); if a later CLI read still says so, they really finished, and
-    /// stay finished for as long as the mismatch lasts (`seen` keeps them), so it's announced once.
-    static func confirmStops(_ list: [AgentThread], fast: [String: FastStatus]?, seen: Set<String>)
-        -> (list: [AgentThread], seen: Set<String>, newlySeen: Set<String>) {
-        guard let fast else { return (list, [], []) }
-        var nowSeen: Set<String> = [], newlySeen: Set<String> = []
+    /// running and ask for a re-check (`newlySeen`); if a CLI read at least `confirmDelay` later still says so, they
+    /// really finished, and stay finished for as long as the mismatch lasts (`seen` keeps them), so it's announced
+    /// once. An earlier read (the database changed meanwhile) waits.
+    static func confirmStops(_ list: [AgentThread], fast: [String: FastStatus]?, seen: [String: Date], now: Date = Date())
+        -> (list: [AgentThread], seen: [String: Date], newlySeen: Set<String>) {
+        guard let fast else { return (list, [:], []) }
+        var nowSeen: [String: Date] = [:], newlySeen: Set<String> = []
         let out = list.map { t -> AgentThread in
             guard t.status == "running", fast[t.id].map({ !$0.running }) == true else { return t }
-            nowSeen.insert(t.id)
-            guard seen.contains(t.id) else { newlySeen.insert(t.id); return t }
+            guard let since = seen[t.id] else { nowSeen[t.id] = now; newlySeen.insert(t.id); return t }
+            nowSeen[t.id] = since
+            guard now.timeIntervalSince(since) >= confirmDelay else { return t } // too soon: keep waiting
             var t = t
             t.status = "completed"; t.settled = false
             return t
@@ -423,15 +430,17 @@ final class AgentsService: ObservableObject {
                 self.publish(list)
                 if !newlySeen.isEmpty {
                     self.confirmCheck?.cancel()
+                    self.checkSkippedAsleep = false // a new stop gets its own full 3 s wait
                     // One-off re-check; skipped if the tab was turned off or the display went to sleep meanwhile
                     // (the next tick after waking picks it up).
                     let check = DispatchWorkItem { [weak self] in
-                        guard let self, self.isRunning, Efficiency.shared.isAwake else { return } // stays pending
+                        guard let self, self.isRunning else { return }
                         self.confirmCheck = nil
+                        guard Efficiency.shared.isAwake else { self.checkSkippedAsleep = true; return } // after waking
                         self.refresh(force: false)
                     }
                     self.confirmCheck = check
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: check)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Self.confirmDelay, execute: check)
                 }
             }
         }

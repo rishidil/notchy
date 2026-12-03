@@ -34,8 +34,8 @@ a Next.js website on GitHub Pages.
 | `Tests/NotchyTests/` | Swift Testing suites (`./scripts/test.sh`) |
 | `website/` | Next.js static site (landing page + `/docs` developer docs) |
 | `website/lib/features.ts` | Feature list used by the landing page (copy + screenshot + crop focus) |
-| `.github/workflows/` | CI (`ci.yml`) and website deploy (`pages.yml`) |
-| `.coderabbit.yaml` | CodeRabbit review rules |
+| `.github/workflows/` | CI (`ci.yml`), website deploy (`pages.yml`) and app release (`release.yml`) |
+| `.coderabbit.yaml`, `.swiftlint.yml` | CodeRabbit review rules and the bug-only SwiftLint rules it runs (see "Code review") |
 
 ## Design: the notch
 
@@ -171,6 +171,32 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 - Manual fallback (only if Actions is unavailable): on a Mac with the original `Notch Island Dev` certificate in
   the keychain, `./build.sh dmg`, then `./scripts/verify-release-signature.sh` (must pass; never upload an ad-hoc
   or differently signed build), then `ditto -c -k --keepParent build/Notchy.app build/Notchy.zip` and upload both.
+
+## Code review (CodeRabbit)
+
+Notchy has one maintainer, so CodeRabbit is the second reviewer on every PR to `main`. It reads this file,
+`AGENTS.md` and `CONTRIBUTING.md` as its rulebook, plus the per-folder instructions in `.coderabbit.yaml`.
+
+- **Before opening a PR:** run the tests above and, for anything security-relevant, `/security-review`. Title: a
+  plain-language summary of the user-visible change, sentence case, under 72 characters (the title check warns
+  otherwise). Draft PRs and titles containing `WIP` or `[skip review]` aren't reviewed; mark the PR ready when it is.
+- **Pre-merge checks:** *Untrusted input can't act* and *No new dependencies* are errors and block the merge. *Idle
+  means idle*, *Docs follow behavior* and *One change, one version* are warnings: fix them, or say in the PR
+  description why they don't apply.
+- **Handling comments:** read every one. Each has a "Prompt for AI agents"; use it as a starting point, but check
+  the claim against the code first, because CodeRabbit can be wrong. Fix valid findings in new commits (every push
+  is re-reviewed). If a finding is wrong or intentional, **reply in the thread with the reason** instead of silently
+  resolving it: CodeRabbit saves the reply as a learning and stops repeating it. Resolve threads once handled.
+- **Approval:** CodeRabbit approves automatically when no major or critical findings are open and it rates merge
+  risk moderate or lower. Security-sensitive paths (`notchy://`, AI actions, T3, Keychain, `Process`, updates,
+  entitlements, release signing) rate high and need the maintainer. Merging is deploying, so never use
+  `@coderabbitai approve` or similar to get around a finding.
+- **Talking to it** (comment on the PR): `@coderabbitai review` (new commits only), `@coderabbitai full review`,
+  `@coderabbitai resolve`, `@coderabbitai pause` / `resume`, or ask a question about the change.
+- **Changing the review rules:** a rule belongs here in CLAUDE.md first. `.coderabbit.yaml` only summarizes it for
+  matching paths and custom checks, so update both together. Keep the `yaml-language-server` schema line so editors
+  validate the file. Style-only linters (markdownlint, yamllint, LanguageTool) stay off; SwiftLint
+  (`.swiftlint.yml`) keeps only rules that catch bugs.
 
 ## Gotchas
 
