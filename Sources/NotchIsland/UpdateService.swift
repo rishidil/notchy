@@ -39,8 +39,14 @@ final class UpdateService: ObservableObject {
 
     /// Developer mode: also offer betas (GitHub pre-releases) as updates.
     @Published var includeBetas = UserDefaults.standard.bool(forKey: "updateIncludeBetas") {
-        didSet { UserDefaults.standard.set(includeBetas, forKey: "updateIncludeBetas") }
+        didSet {
+            UserDefaults.standard.set(includeBetas, forKey: "updateIncludeBetas")
+            if !includeBetas { withdrawBetaOffer() }
+        }
     }
+
+    /// Betas are offered only while Developer mode is on and Get beta versions is on.
+    var betasAllowed: Bool { includeBetas && DeveloperMode.shared.isMember }
 
     /// Set after installing an older version, so automatic updates don't undo the rollback. Holds that version.
     @Published private(set) var pausedAtVersion = UserDefaults.standard.string(forKey: "updatesPausedAtVersion")
@@ -57,6 +63,7 @@ final class UpdateService: ObservableObject {
 
     init() {
         guard !isDemoMode else { return }
+        reconcilePause()
         schedule()
         // First check shortly after launch, without slowing startup.
         if autoCheck {
@@ -85,6 +92,12 @@ final class UpdateService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.lastChecked = Date()
+                // Betas were turned off (or Developer mode left) while this check ran: don't offer one.
+                if let release, !Self.offerAllowed(release, betasAllowed: self.betasAllowed) {
+                    self.installWhenFound = false // a later check mustn't install without a new request
+                    self.state = .idle
+                    return
+                }
                 guard let release else {
                     self.state = userInitiated ? .failed(error == nil ? "Couldn't read the latest release" : "You're offline") : .idle
                     return
@@ -171,12 +184,12 @@ final class UpdateService: ObservableObject {
 
     /// Whether installing `version` should pause automatic updates: true if it's older than the newest regular release,
     /// so the next automatic check doesn't replace it straight away.
-    static func shouldPause(installing version: String, newestStable: String?) -> Bool {
-        guard let newestStable else { return false }
-        return compare(version, newestStable) < 0
+    /// Without a regular release in the list, it compares with the running version instead.
+    static func shouldPause(installing version: String, newestStable: String?, current: String) -> Bool {
+        compare(version, newestStable ?? current) < 0
     }
 
-    /// Turns automatic updates back on after a rollback and checks straight away.
+    /// Turns automatic updates on (after a rollback, or when leaving Developer mode) and checks straight away.
     func resumeUpdates() {
         autoCheck = true
         setPaused(nil)
@@ -187,6 +200,40 @@ final class UpdateService: ObservableObject {
         pausedAtVersion = version
         UserDefaults.standard.set(version, forKey: "updatesPausedAtVersion")
     }
+
+    /// Drops an offered beta (Update Now in About) once betas aren't allowed any more. Regular offers stay.
+    func withdrawBetaOffer() {
+        guard latest?.prerelease == true else { return }
+        latest = nil
+        if state == .available { state = .idle }
+    }
+
+    /// The pause is saved just before Notchy swaps itself for the older version. If that swap never happened (the
+    /// helper failed, or the old app was restored), the running version isn't the paused one: undo the pause and
+    /// put automatic updates back the way they were.
+    private func reconcilePause() {
+        guard let paused = pausedAtVersion,
+              Self.pauseIsStale(paused: paused, running: currentVersion) else { return }
+        pausedAtVersion = nil
+        UserDefaults.standard.removeObject(forKey: "updatesPausedAtVersion")
+        let before = UserDefaults.standard.object(forKey: "autoCheckBeforePause") as? Bool ?? true
+        autoCheck = before
+        UserDefaults.standard.set(before, forKey: "autoCheckUpdates")
+    }
+
+    /// A beta is only offered as an update while betas are allowed; regular releases always are.
+    static func offerAllowed(_ release: Release, betasAllowed: Bool) -> Bool { !release.prerelease || betasAllowed }
+
+    /// One install at a time, and none while a check runs: its result could overwrite the download's progress and
+    /// offer a second install.
+    static func canStartInstall(_ state: State) -> Bool {
+        switch state {
+        case .downloading, .installing, .checking: false
+        default: true
+        }
+    }
+
+    static func pauseIsStale(paused: String, running: String) -> Bool { compare(paused, running) != 0 }
 
     /// Numeric version comparison ("1.10" > "1.9"). Returns >0 if a is newer.
     static func compare(_ a: String, _ b: String) -> Int {
@@ -202,13 +249,13 @@ final class UpdateService: ObservableObject {
 
     func installUpdate() {
         guard let release = latest else { return }
+        guard Self.offerAllowed(release, betasAllowed: betasAllowed) else { return withdrawBetaOffer() }
         install(release)
     }
 
     /// Downloads and installs any release, newer or older. Still installs only an app signed like this one.
     func install(_ release: Release) {
-        if case .downloading = state { return }
-        if state == .installing { return }
+        guard Self.canStartInstall(state) else { return }
         let appURL = Bundle.main.bundleURL
         guard FileManager.default.isWritableFile(atPath: appURL.deletingLastPathComponent().path) else {
             state = .failed("Can't write to \(appURL.deletingLastPathComponent().path). Download it from GitHub instead.")
@@ -262,15 +309,24 @@ final class UpdateService: ObservableObject {
             self.state = .installing
             // Going back to an older version: pause automatic updates so it stays installed. Going forward again
             // (to the newest version or a beta) turns them back on. Older versions already respect this setting.
+            // Only members pause: if they left Developer mode while this downloaded, automatic updates stay on.
             let newestStable = self.releases.first(where: { !$0.prerelease })?.version
-            if Self.shouldPause(installing: version, newestStable: newestStable) {
+            let (autoBefore, pausedBefore) = (self.autoCheck, self.pausedAtVersion)
+            if DeveloperMode.shared.isMember,
+               Self.shouldPause(installing: version, newestStable: newestStable, current: self.currentVersion) {
+                if self.pausedAtVersion == nil { UserDefaults.standard.set(self.autoCheck, forKey: "autoCheckBeforePause") }
                 self.setPaused(version)
                 self.autoCheck = false
             } else if self.pausedAtVersion != nil {
                 self.setPaused(nil)
                 self.autoCheck = true
             }
-            Self.swapAndRelaunch(newApp: newApp, replacing: appURL, cleanup: work)
+            if !Self.swapAndRelaunch(newApp: newApp, replacing: appURL, cleanup: work) {
+                // The swap never started: this version keeps running, so put the update settings back.
+                self.setPaused(pausedBefore)
+                self.autoCheck = autoBefore
+                self.state = .failed("Couldn't finish installing. The new version is open in Finder: drag it into Applications.")
+            }
         }
     }
 
@@ -287,8 +343,10 @@ final class UpdateService: ObservableObject {
         return SecStaticCodeCheckValidity(staticCode, SecCSFlags(rawValue: kSecCSCheckAllArchitectures), requirement) == errSecSuccess
     }
 
-    /// Waits for this process to quit, swaps the bundles, and opens the new version.
-    private static func swapAndRelaunch(newApp: URL, replacing appURL: URL, cleanup: URL) {
+    /// Waits for this process to quit, swaps the bundles, and opens the new version. False if the helper couldn't start
+    /// (the new app is then shown in Finder and this version keeps running).
+    @discardableResult
+    private static func swapAndRelaunch(newApp: URL, replacing appURL: URL, cleanup: URL) -> Bool {
         let script = """
         while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done
         OLD="$1.old-$$"
@@ -307,9 +365,10 @@ final class UpdateService: ObservableObject {
             try p.run()
         } catch {
             NSWorkspace.shared.activateFileViewerSelecting([newApp])
-            return
+            return false
         }
         NSApp.terminate(nil)
+        return true
     }
 
     /// Checks, and installs straight away if there's a newer version (notchy://update?install=1).

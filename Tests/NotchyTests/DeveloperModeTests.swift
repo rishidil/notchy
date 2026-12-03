@@ -77,10 +77,39 @@ struct VersionsTests {
     }
 
     @Test func goingBackPausesUpdatesGoingForwardDoesnt() {
-        #expect(UpdateService.shouldPause(installing: "1.8.0", newestStable: "1.9.2"))
-        #expect(!UpdateService.shouldPause(installing: "1.9.2", newestStable: "1.9.2"))
-        #expect(!UpdateService.shouldPause(installing: "1.10.0", newestStable: "1.9.2")) // a beta
-        #expect(!UpdateService.shouldPause(installing: "1.8.0", newestStable: nil))
+        #expect(UpdateService.shouldPause(installing: "1.8.0", newestStable: "1.9.2", current: "1.9.2"))
+        #expect(!UpdateService.shouldPause(installing: "1.9.2", newestStable: "1.9.2", current: "1.8.0"))
+        #expect(!UpdateService.shouldPause(installing: "1.10.0", newestStable: "1.9.2", current: "1.9.2")) // a beta
+    }
+
+    @Test func withoutARegularReleaseTheRunningVersionIsTheBaseline() {
+        // The list had only betas (or none): going back from what's running still pauses updates.
+        #expect(UpdateService.shouldPause(installing: "1.8.0", newestStable: nil, current: "1.9.2"))
+        #expect(!UpdateService.shouldPause(installing: "1.10.0", newestStable: nil, current: "1.9.2"))
+    }
+
+    @Test func aPauseForAVersionThatIsntRunningIsUndone() {
+        // The swap to 1.8.0 never happened, so 1.9.2 is still running: the pause is stale.
+        #expect(UpdateService.pauseIsStale(paused: "1.8.0", running: "1.9.2"))
+        #expect(!UpdateService.pauseIsStale(paused: "1.8.0", running: "1.8.0"))
+    }
+
+    @Test func betasAreOfferedOnlyWhileAllowed() {
+        let url = URL(string: "https://github.com/rishidil/notchy/releases/download/v1/Notchy.zip")!
+        let beta = UpdateService.Release(version: "1.11.0", notes: "", zipURL: url, pageURL: url, prerelease: true)
+        let regular = UpdateService.Release(version: "1.10.0", notes: "", zipURL: url, pageURL: url)
+        #expect(UpdateService.offerAllowed(beta, betasAllowed: true))
+        #expect(!UpdateService.offerAllowed(beta, betasAllowed: false)) // betas off or Developer mode left
+        #expect(UpdateService.offerAllowed(regular, betasAllowed: false))
+    }
+
+    @Test func noInstallWhileACheckOrAnotherInstallRuns() {
+        #expect(!UpdateService.canStartInstall(.checking))
+        #expect(!UpdateService.canStartInstall(.downloading(0.3)))
+        #expect(!UpdateService.canStartInstall(.installing))
+        #expect(UpdateService.canStartInstall(.available))
+        #expect(UpdateService.canStartInstall(.upToDate))
+        #expect(UpdateService.canStartInstall(.failed("x")))
     }
 
     @Test func versionsCompareNumerically() {
