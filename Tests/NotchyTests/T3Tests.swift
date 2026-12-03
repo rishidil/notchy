@@ -189,6 +189,11 @@ struct PendingRequestTests {
         #expect(first.newlySeen == ["1"])
         let soon = AgentsService.confirmStops([thread("running")], fast: stopped, seen: first.seen, now: Date() + 1)
         #expect(soon.list[0].status == "running") // an early read (the database changed) waits for the full delay
+        let start = first.seen["1"]!
+        let justBefore = AgentsService.confirmStops([thread("running")], fast: stopped, seen: first.seen, now: start + 2.99)
+        #expect(justBefore.list[0].status == "running")
+        let atThree = AgentsService.confirmStops([thread("running")], fast: stopped, seen: first.seen, now: start + 3)
+        #expect(atThree.list[0].status == "completed")
         #expect(AgentsService.transition(from: thread("running"), to: first.list[0]) == nil)
         // The next CLI read reports the truth: waiting in the background, so nothing is announced.
         let watching = AgentsService.confirmStops(AgentsService.overlay(stopped, on: [thread("waiting")], guessFinished: false),

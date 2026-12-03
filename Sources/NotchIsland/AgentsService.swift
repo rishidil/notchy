@@ -338,7 +338,7 @@ final class AgentsService: ObservableObject {
             guard t.status == "running", fast[t.id].map({ !$0.running }) == true else { return t }
             guard let since = seen[t.id] else { nowSeen[t.id] = now; newlySeen.insert(t.id); return t }
             nowSeen[t.id] = since
-            guard now.timeIntervalSince(since) >= confirmDelay - 0.25 else { return t } // too soon: keep waiting
+            guard now.timeIntervalSince(since) >= confirmDelay else { return t } // too soon: keep waiting
             var t = t
             t.status = "completed"; t.settled = false
             return t
