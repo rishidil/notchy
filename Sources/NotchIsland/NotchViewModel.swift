@@ -642,14 +642,15 @@ final class NotchViewModel: ObservableObject {
                 action()
                 return
             }
+            var toRequest = false
             if transient == nil, !isExpanded,
                Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity, transientTab: nil, attention: agents.attentionCount) {
-                showWaitingAgent() // the orange "needs you" dot opens the request
+                toRequest = true // the orange "needs you" dot opens the request (and keeps it on screen)
             } else if let t = tabForTransient, isTabEnabled(t) {
                 tab = t
                 dismissTransient()
             }
-            expand()
+            expand(jumpToWaitingAgent: toRequest)
         }
     }
 
