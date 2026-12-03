@@ -39,7 +39,35 @@ final class UpdateService: ObservableObject {
 
     /// Developer mode: also offer betas (GitHub pre-releases) as updates.
     @Published var includeBetas = UserDefaults.standard.bool(forKey: "updateIncludeBetas") {
-        didSet { UserDefaults.standard.set(includeBetas, forKey: "updateIncludeBetas") }
+        didSet {
+            UserDefaults.standard.set(includeBetas, forKey: "updateIncludeBetas")
+            if !includeBetas { withdrawBetaOffer() }
+        }
+    }
+
+    /// Betas are offered only while Developer mode and Get beta versions are both on.
+    var betasAllowed: Bool { includeBetas && DeveloperMode.shared.isMember }
+
+    /// Drops a beta that was found as an update once betas are no longer allowed, so Update Now can't install it.
+    /// A regular version on offer stays.
+    func withdrawBetaOffer() {
+        guard !Self.mayOffer(latest, betasAllowed: betasAllowed) else { return }
+        latest = nil
+        if state == .available { state = .idle }
+    }
+
+    /// A beta may be offered as an update only while betas are allowed; regular versions always may.
+    static func mayOffer(_ release: Release?, betasAllowed: Bool) -> Bool {
+        release?.prerelease != true || betasAllowed
+    }
+
+    /// An install can start only when nothing else is in flight. A check that finishes mid-download would replace
+    /// the progress and allow a second install.
+    static func canStartInstall(in state: State) -> Bool {
+        switch state {
+        case .checking, .downloading, .installing: false
+        default: true
+        }
     }
 
     /// Set after installing an older version, so automatic updates don't undo the rollback. Holds that version.
@@ -78,13 +106,20 @@ final class UpdateService: ObservableObject {
         if state == .installing || state == .checking { return }
         state = .checking
         // Betas are pre-releases, which /releases/latest never returns, so read the list instead.
-        let betas = includeBetas && DeveloperMode.shared.isMember
+        let betas = betasAllowed
         let path = betas ? "releases?per_page=15" : "releases/latest"
         URLSession.shared.dataTask(with: request(path)) { [weak self] data, _, error in
             let release = data.flatMap { betas ? Self.parseList($0).first : Self.parse($0) }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.lastChecked = Date()
+                // Betas were turned off (or Developer mode left) while this check ran: don't offer one; look for
+                // the regular version instead.
+                if !Self.mayOffer(release, betasAllowed: self.betasAllowed) {
+                    self.state = .idle
+                    self.check(userInitiated: userInitiated)
+                    return
+                }
                 guard let release else {
                     self.state = userInitiated ? .failed(error == nil ? "Couldn't read the latest release" : "You're offline") : .idle
                     return
@@ -207,8 +242,7 @@ final class UpdateService: ObservableObject {
 
     /// Downloads and installs any release, newer or older. Still installs only an app signed like this one.
     func install(_ release: Release) {
-        if case .downloading = state { return }
-        if state == .installing { return }
+        guard Self.canStartInstall(in: state) else { return }
         let appURL = Bundle.main.bundleURL
         guard FileManager.default.isWritableFile(atPath: appURL.deletingLastPathComponent().path) else {
             state = .failed("Can't write to \(appURL.deletingLastPathComponent().path). Download it from GitHub instead.")

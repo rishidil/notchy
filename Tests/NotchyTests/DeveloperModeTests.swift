@@ -83,6 +83,25 @@ struct VersionsTests {
         #expect(!UpdateService.shouldPause(installing: "1.8.0", newestStable: nil))
     }
 
+    @Test func betaOffersNeedBetasAllowed() {
+        let url = URL(string: "https://github.com/rishidil/notchy/releases/download/v1.11.0/Notchy.zip")!
+        let beta = UpdateService.Release(version: "1.11.0", notes: "", zipURL: url, pageURL: url, prerelease: true)
+        let stable = UpdateService.Release(version: "1.10.1", notes: "", zipURL: url, pageURL: url)
+        #expect(UpdateService.mayOffer(beta, betasAllowed: true))
+        #expect(!UpdateService.mayOffer(beta, betasAllowed: false)) // turned off, or left Developer mode
+        #expect(UpdateService.mayOffer(stable, betasAllowed: false))
+        #expect(UpdateService.mayOffer(nil, betasAllowed: false))
+    }
+
+    @Test func noInstallWhileACheckOrInstallIsRunning() {
+        #expect(!UpdateService.canStartInstall(in: .checking))
+        #expect(!UpdateService.canStartInstall(in: .downloading(0.4)))
+        #expect(!UpdateService.canStartInstall(in: .installing))
+        for state: UpdateService.State in [.idle, .upToDate, .available, .failed("x")] {
+            #expect(UpdateService.canStartInstall(in: state))
+        }
+    }
+
     @Test func versionsCompareNumerically() {
         #expect(UpdateService.compare("1.10", "1.9") > 0)
         #expect(UpdateService.compare("1.9.0", "1.9") == 0)

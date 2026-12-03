@@ -141,10 +141,7 @@ private struct VersionsSection: View {
         }
     }
 
-    private var busy: Bool {
-        if case .downloading = updater.state { return true }
-        return updater.state == .installing
-    }
+    private var busy: Bool { !UpdateService.canStartInstall(in: updater.state) }
 
     private var confirmShown: Binding<Bool> {
         Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })
