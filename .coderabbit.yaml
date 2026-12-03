@@ -1,55 +1,256 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# CodeRabbit reviews every pull request to main. Notchy's priorities: security, performance (low CPU at idle),
-# and keeping the design and copy consistent.
+# CodeRabbit reviews every pull request to main. Notchy is maintained solo, so CodeRabbit is the second reviewer:
+# it should catch what self-review misses (architecture trade-offs, security gaps, edge cases), not style nits
+# that linters and CI already enforce. Priorities, in order: security & privacy, idle performance, simplicity for
+# non-technical users, consistency. CLAUDE.md is the rulebook.
 language: en-US
-tone_instructions: "Be direct and specific. Prefer concrete fixes over general advice. CLAUDE.md is the project's rulebook."
+tone_instructions: >-
+  Concise, direct, constructive. Lead with the risk and a concrete fix (code if short). Cite the CLAUDE.md rule
+  when one applies. Skip praise, restating the diff, and style nits that linters catch.
 
 reviews:
+  # Assertive = more findings, including small ones. Formatting/style linters are off below so that the extra
+  # findings are about behavior, not whitespace.
   profile: assertive
-  request_changes_workflow: true
+
+  # Solo repo: CodeRabbit's approval is the second review. Only major/critical findings block it; minor ones stay
+  # advisory. Risky PRs (see merge_risk_instructions) are never auto-approved, so the maintainer looks twice.
+  auto_approvals:
+    enabled: true
+    min_blocking_severity: major
+    max_merge_risk: moderate
+  merge_risk_instructions: |
+    High risk: anything touching untrusted input or sensitive actions: notchy:// URL handling, AI actions and
+    ActionTools.validate, T3Remote/AgentsService (token, approvals), Keychain, Process launches, link opening,
+    UpdateService signature checks, Resources/Notchy.entitlements, Info.plist permissions, Permissions.swift.
+    Also high: timers/observers/polling, NotchWindowController pointer sampling, .github/workflows/release.yml,
+    scripts/setup-release-signing.sh, scripts/verify-release-signature.sh.
+    Merging is deploying: a CFBundleShortVersionString bump in Resources/Info.plist publishes the app to every user
+    on merge (release.yml), so a PR with a version bump is never rated below moderate.
+    Moderate: new features, NotchViewModel live-activity priority, ChatEngines routing, SQLite queries, website
+    layout and client components.
+    Low: copy, docs, tests only, screenshots, website styling that keeps the existing theme.
+  security_risk_instructions: |
+    Notchy is a local macOS app with no server. Attack surface: notchy:// URLs (any website can open them), model
+    output, notification/calendar text, file contents, web results and T3 Code data, all untrusted. The T3 Code
+    token is loopback only, scoped to orchestration read/operate, stored in the Keychain. Updates install only if
+    signed like the running app. The website is a static GitHub Pages export with no backend.
+
+  # Walkthrough: keep what helps a solo reviewer, drop the noise.
   high_level_summary: true
+  high_level_summary_instructions: |
+    Write user-facing release notes in the CHANGELOG.md voice: plain words for everyday Mac users, second person,
+    no jargon, one bullet per change. Then one line on any security, privacy or idle-CPU impact (or "None").
   review_status: true
   collapse_walkthrough: true
+  changed_files_summary: true
+  sequence_diagrams: false
+  estimate_code_review_effort: true
+  assess_linked_issues: true
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  suggested_reviewers: false
+  in_progress_fortune: false
   poem: false
+  enable_prompt_for_ai_agents: true # fixes are usually made with Claude Code
+  abort_on_close: true
+
   auto_review:
     enabled: true
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0 # keep reviewing every push; fix-up commits are common
     drafts: false
     base_branches:
       - main
+    ignore_title_keywords:
+      - "WIP"
+      - "[skip review]"
+
+  # Generated, binary and vendored files: nothing to review, only wasted tokens.
   path_filters:
     - "!website/public/**/*.webp"
     - "!website/public/**/*.png"
-    - "!Resources/AppIcon.icns"
+    - "!website/public/**/*.ico"
+    - "!website/public/**/*.mp4"
+    - "!website/clips/frames/**"
+    - "!**/*.icns"
     - "!website/package-lock.json"
+    - "!website/tsconfig.tsbuildinfo"
+    - "!website/next-env.d.ts"
     - "!build/**"
     - "!.build/**"
+    - "!website/out/**"
+    - "!website/.next/**"
+    - "!website/node_modules/**"
+
   path_instructions:
     - path: "Sources/**/*.swift"
       instructions: |
         Notchy is a native macOS menu-bar app (SwiftUI + AppKit, no dependencies) that must stay near 0% CPU at idle.
-        - Performance: flag timers, polling, observers or work that runs while idle or while the island is closed;
-          anything heavy on the main thread; publishing @Published values more often than needed.
-        - Security: model output, notification text, file contents, web results, URL-scheme input (notchy://) and
-          T3 Code data are untrusted. Flag any path where they can trigger actions without the user's confirmation,
-          reach a shell, or get sent to Claude via T3 Code. Process calls must use argument arrays (never shells),
-          SQLite must bind parameters, secrets belong in the Keychain and must never be logged.
-        - Concurrency: UI state changes on the main thread; check @MainActor usage and Task cancellation.
-        - Keep user-facing strings short, plain and consistent with the existing copy.
+        Security (highest priority):
+        - Model output, notification/calendar text, file contents, web results, `notchy://` URLs and T3 Code data are
+          untrusted. Trace each one to sensitive actions: running processes, opening URLs, AI actions, sending text to
+          Claude via T3 Code. Untrusted input must never act without the user's confirmation.
+        - Model output is validated before acting (`ActionTools.validate`). Links from AI answers open only http(s)/mailto.
+        - `Process` uses argument arrays, never a shell; user text goes via stdin. SQLite binds parameters; T3 and
+          Notification Center databases are opened read-only.
+        - Secrets live in the Keychain and never appear in logs, URLs or process arguments.
+        Performance:
+        - Flag timers, polling, observers or work that runs while idle, while the island is closed, or while the
+          display sleeps. Polling must use `Timer.every` and stop.
+        - SQLite, file I/O, `Process` and network must be off the main thread. Publish only real changes; throttle streams.
+        - Heavy objects (audio engine, model sessions) are created lazily and released.
+        Architecture:
+        - Keep responsibilities in their service (AssistantService, ChatEngines, AgentsService, VoiceService, ...).
+          Flag logic leaking into views or `NotchViewModel` growing new responsibilities.
+        - No third-party dependencies. Prefer extending an existing abstraction over a parallel one.
+        - T3 Code internals aren't a public API: failures must fall back gracefully, not crash or hang.
+        - Very large `@ViewBuilder` functions can stall the release optimizer; suggest splitting them.
+        Concurrency & edge cases:
+        - UI state on the main thread; check `@MainActor`, Task cancellation, retain cycles in closures, races.
+        - Consider empty/missing data, permission denied, offline, T3 not running, and macOS 14/15 (weak-linked APIs).
+        Design (island): pure black, white fills at 4–12%, SF font 9.5 pt minimum, color only with meaning
+        (`NotchTab.tint`, `Color.claude`), springs via `NotchViewModel.spring`, reuse `PillButton`/`PressableStyle`.
+        Copy: user-facing strings are short, plain, sentence case, and say what to do next. Name settings as in the UI.
+        No emoji or exclamation marks in errors.
     - path: "Tests/**/*.swift"
       instructions: |
-        Tests use Swift Testing. Live tests must stay opt-in (environment variables) and clean up after themselves
-        (tokens, keychain items, T3 threads). Suites sharing static state must be serialized.
+        Tests use Swift Testing. Live tests stay opt-in (NOTCHY_LIVE_* environment variables) and clean up after
+        themselves (tokens, keychain items, T3 threads). Suites sharing static state are `.serialized`.
+        Every security fix needs a regression test. Point out missing edge cases rather than asking for more of the same.
+    - path: "Resources/**"
+      instructions: |
+        Info.plist and Notchy.entitlements define permissions and the release version. Flag any new entitlement,
+        usage-description string or URL scheme: it must be justified, written in plain words for non-technical users,
+        and added to Permissions.swift, the README permissions table and the docs. Version bumps change both
+        CFBundleShortVersionString and CFBundleVersion and come with a CHANGELOG.md entry.
+    - path: "{build.sh,scripts/**}"
+      instructions: |
+        Build, test and release scripts. Quote variables, `set -euo pipefail`, no secrets in arguments or output.
+        Release signing must keep the same certificate (pinned fingerprint in verify-release-signature.sh), or
+        in-app updates will be refused.
     - path: "website/**/*.{ts,tsx,css}"
       instructions: |
-        Next.js static export deployed to GitHub Pages under /notchy (use asset() for public paths).
+        Next.js static export deployed to GitHub Pages under /notchy (use `asset()` for public paths).
         - Performance: keep client components and JavaScript small, lazy-load images below the fold, avoid layout
-          shift. CI enforces Lighthouse scores and size budgets (website/lighthouserc*.json, scripts/check-budgets.mjs).
-        - Accessibility: alt text, focus states, links distinguishable without color.
-        - Keep the existing dark theme, colors and design language.
+          shift. CI enforces Lighthouse and size budgets (website/lighthouserc*.json, scripts/check-budgets.mjs).
+        - Accessibility: alt text, visible focus, links distinguishable without color, native `<dialog>`, reduced motion.
+        - Keep the existing dark theme, colors, Geist font and design language; no new colors or fonts.
+        - Grids fill their rows or center the partial row; each idea appears once per page. The feature explorer
+          (`feature-bento.tsx`) is the only per-feature presentation; flag a second list, tab strip or card for it.
+        - Clips: muted, looping, loaded only when scrolled into view, with a pause button, under 600 KB each.
+        - Copy: benefit first, no jargon, headlines ≤ 8 words, and every claim must be true for the shipped app.
+    - path: "website/lib/features.ts"
+      instructions: "Every feature claim must match the shipped app; each needs a category and a screenshot with shotHeight and focus."
     - path: "**/*.md"
-      instructions: "Check that docs match the code (features, settings names, permissions, commands)."
+      instructions: "Check that docs match the code (features, setting names and paths, permissions, commands). Ignore formatting."
     - path: ".github/workflows/**"
-      instructions: "Use least-privilege permissions, pinned major versions, and no secrets in pull_request jobs."
+      instructions: |
+        Least-privilege permissions, pinned action versions, no secrets in pull_request jobs, timeouts set.
+        release.yml publishes to every user: it must only run on main, keep the `release` environment, verify the
+        signature before uploading, and never let an older version become "latest".
+    - path: "Package.swift"
+      instructions: "Notchy has no third-party dependencies. Flag any added package dependency."
+
+  # Checks that show up on every PR.
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: "Plain-language summary of the user-visible change, sentence case, under 72 characters."
+    description:
+      mode: warning
+    issue_assessment:
+      mode: warning
+    custom_checks:
+      - name: "Untrusted input can't act"
+        mode: error
+        instructions: |
+          Fail if the change lets untrusted input (model output, file contents, web results, notification or calendar
+          text, T3 Code data, notchy:// URLs) trigger an action, open a non-http(s)/mailto link, run a process, or be
+          sent to Claude via T3 Code without explicit user confirmation. Also fail if a secret is logged or placed in a
+          URL or process argument. Pass if the change doesn't touch these paths.
+      - name: "Idle means idle"
+        mode: warning
+        instructions: |
+          Warn if the change adds a timer, polling loop, observer or recurring work that keeps running while Notchy is
+          idle or the display sleeps, or adds blocking I/O, SQLite, Process or network work on the main thread.
+      - name: "Docs follow behavior"
+        mode: warning
+        instructions: |
+          If the change alters user-visible behavior, settings, or permissions, warn unless the PR also updates the
+          relevant docs: README.md, CHANGELOG.md, website/lib/features.ts, or website/app/docs/page.tsx.
+      - name: "One change, one version"
+        mode: warning
+        instructions: |
+          Warn if the PR bundles unrelated changes. If it changes the app (Sources/, Resources/), warn unless it bumps
+          CFBundleShortVersionString (patch for fixes, minor for features) and CFBundleVersion (+1) in
+          Resources/Info.plist and adds a matching "## X.Y.Z: Title" section at the top of CHANGELOG.md.
+          Website-, docs-, test- and CI-only PRs pass without a version bump.
+      - name: "No new dependencies"
+        mode: error
+        instructions: |
+          Fail if the change adds a Swift package dependency to Package.swift or vendors third-party code into
+          Sources/. Website npm dependencies pass only if the PR explains why and they don't ship to the client.
+
+  # One-click fixes from the PR page (checkboxes in the walkthrough).
+  finishing_touches:
+    unit_tests:
+      enabled: true
+    simplify:
+      enabled: true
+    autofix:
+      enabled: true
+    fix_ci:
+      enabled: true
+
+  # Linters whose findings land in the review. Bug and security finders are on; pure formatting/prose linters
+  # (markdownlint, yamllint, LanguageTool) are off because they mostly flag line length and wording, which the
+  # tone rules above already tell CodeRabbit to skip. Biome and Oxlint duplicate ESLint, which the site uses.
+  tools:
+    swiftlint:
+      enabled: true
+      config_file: ".swiftlint.yml"
+    eslint:
+      enabled: true
+    reactDoctor:
+      enabled: true
+    shellcheck:
+      enabled: true
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+    gitleaks:
+      enabled: true
+    osvScanner:
+      enabled: true
+    markdownlint:
+      enabled: false
+    yamllint:
+      enabled: false
+    languagetool:
+      enabled: false
+    biome:
+      enabled: false
+    oxc:
+      enabled: false
 
 chat:
   auto_reply: true
+  art: false
+
+knowledge_base:
+  # Learns from your replies to its comments ("we do this on purpose") so it stops repeating them.
+  learnings:
+    scope: local
+  issues:
+    scope: local
+  pull_requests:
+    scope: local
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "CLAUDE.md"
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
