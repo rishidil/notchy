@@ -71,10 +71,11 @@ final class NotchWindowController {
         panel.contentView = host
 
         layout()
+        if rendersHidden { panel.alphaValue = 0 }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.layout() }
-        installMouseMonitors()
+        if !rendersHidden { installMouseMonitors() } // hidden renders never capture the pointer
         NotificationCenter.default.addObserver(forName: .notchySnapshot, object: nil, queue: .main) { [weak self] n in
             if let path = n.object as? String { self?.snapshot(to: path) }
         }
@@ -90,7 +91,7 @@ final class NotchWindowController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] expanded, tab in
                 guard let self else { return }
-                let wantsKey = expanded && (tab == .todo || tab == .agents || tab == .claude)
+                let wantsKey = expanded && (tab == .todo || tab == .agents || tab == .claude) && !rendersHidden
                 self.panel.allowsKey = wantsKey
                 if !wantsKey && self.panel.isKeyWindow {
                     self.panel.resignKey()
