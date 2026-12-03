@@ -55,6 +55,18 @@ for (const f of images) {
     failures.push(f);
   }
 }
+// Every clip ships as a full set (scripts/make-clips.sh); the browser picks one file, so a missing one breaks it.
+const clipDir = join(OUT, "clips");
+const clipFiles = new Set(files.filter((f) => f.startsWith(clipDir)).map((f) => f.slice(clipDir.length + 1)));
+for (const f of clipFiles) {
+  if (!/^[a-z0-9-]+\.mp4$/.test(f) || f.endsWith("-hd.mp4")) continue;
+  const id = f.slice(0, -4);
+  const missing = [`${id}-hd.av1.mp4`, `${id}-hd.mp4`, `${id}.webp`, `${id}-hd.webp`].filter((x) => !clipFiles.has(x));
+  if (missing.length) {
+    console.log(`✗ clip ${id} is missing ${missing.join(", ")} (re-run scripts/make-clips.sh ${id})`);
+    failures.push(`clip ${id}`);
+  }
+}
 check("Videos (total)", sum(videos.map((f) => statSync(f).size)), BUDGETS.videosTotal);
 for (const f of videos) check(`Video ${f.replace(OUT, "")}`, statSync(f).size, BUDGETS.videoEach);
 for (const f of html) check(`HTML ${f.replace(OUT, "")} (gzipped)`, gz(f), BUDGETS.htmlGzip);
