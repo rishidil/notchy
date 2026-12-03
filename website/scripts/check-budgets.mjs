@@ -13,8 +13,8 @@ const BUDGETS = {
   imageEach: 120 * KB, // any single image
   imagesTotal: 1500 * KB, // every image together (lazy-loaded below the fold)
   htmlGzip: 60 * KB, // each page's HTML, gzipped
-  videoEach: 600 * KB, // any single clip (website/clips, loaded only when scrolled into view)
-  videosTotal: 1500 * KB, // every clip together
+  videoEach: 800 * KB, // any single clip (website/clips). Only the clip on screen downloads.
+  videosTotal: 7000 * KB, // every clip together (one per feature + the hero); never downloaded all at once
 };
 
 function walk(dir) {

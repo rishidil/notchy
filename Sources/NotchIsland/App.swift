@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let vm = controller?.viewModel {
             let dir = CommandLine.arguments[i + 1]
             // (demo state, file name). Order matters: timers and waiting agents would otherwise show up in later shots.
-            let shots: [(String, String)] = [
+            var shots: [(String, String)] = [
                 ("home", "warmup"), ("tab-home", "home"), ("claude", "claude"), ("action", "action"), ("brief", "brief"),
                 ("ai-quick", "ai-quick"), ("drop-claude", "drop-claude"), ("drop", "drop"), ("tab-calendar", "calendar"),
                 ("tab-weather", "weather"), ("tab-todo", "todo"), ("tab-agents", "agents"), ("tab-bluetooth", "bluetooth"),
@@ -34,6 +34,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ("question", "question"), ("approval-live", "approval-live"),
                 ("agents-needs-you", "agents-needs-you"), ("approval-compact", "approval-compact"), ("voice", "voice"),
             ]
+            // The website's clips (`--transparent`) also need the closed notch and its pop-ups.
+            if CommandLine.arguments.contains("--transparent") {
+                shots.insert(("timer-live", "timer-live"), at: shots.firstIndex { $0.1 == "timer" }! + 1)
+                shots += [("agent-done", "agent-done"), ("notification", "notification-pop"), ("device", "device-pop"),
+                          ("brightness", "brightness")]
+            }
             for (n, shot) in shots.enumerated() {
                 let t = 8 + Double(n) * 2.5
                 DispatchQueue.main.asyncAfter(deadline: .now() + t) { DemoData.showState(shot.0, on: vm) }

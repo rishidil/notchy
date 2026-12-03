@@ -3,7 +3,7 @@ import { ArrowRight, Download } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GitHubIcon } from "@/components/site/icons";
-import { NotchMockup } from "@/components/site/notch-mockup";
+import { Clip } from "@/components/site/clip";
 import { SITE } from "@/lib/site";
 
 export function Hero() {
@@ -19,7 +19,7 @@ export function Hero() {
 
       <div className="mx-auto flex max-w-6xl flex-col items-center px-4 text-center sm:px-6">
         <a
-          href={SITE.githubUrl}
+          href={SITE.releasesUrl}
           target="_blank"
           rel="noreferrer"
           className="rise group"
@@ -29,7 +29,7 @@ export function Hero() {
             className="h-auto min-h-7 whitespace-normal gap-2 rounded-full border-white/10 bg-white/[0.04] px-3 text-xs text-muted-foreground transition-colors group-hover:border-white/20 group-hover:text-foreground"
           >
             <span className="size-1.5 rounded-full bg-[#d97757]" />
-            New in 1.5: AI that acts, voice &amp; a daily brief · Free &amp; open source
+            New: made for MacBook Pros with a Dynamic Island · Free &amp; open source
             <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
           </Badge>
         </a>
@@ -45,7 +45,7 @@ export function Hero() {
           className="rise mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-muted-foreground sm:text-xl"
           style={{ animationDelay: "160ms" }}
         >
-          {SITE.description}
+          {SITE.tagline}
         </p>
 
         <div
@@ -91,10 +91,15 @@ export function Hero() {
       </div>
 
       <div
-        className="rise mx-auto mt-14 max-w-6xl px-3 sm:mt-20 sm:px-6"
+        className="rise mx-auto mt-14 max-w-5xl px-4 sm:mt-16 sm:px-6"
         style={{ animationDelay: "400ms" }}
       >
-        <NotchMockup />
+        <Clip
+          name="hero"
+          eager
+          alt="The notch on a Mac: music playing, hovered open to Home, then the AI tab with Claude's answer, then closed again."
+          className="shadow-[0_40px_120px_-40px_rgb(92_107_255/0.45)]"
+        />
       </div>
     </section>
   );

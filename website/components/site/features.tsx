@@ -1,28 +1,21 @@
-import { Clip } from "@/components/site/clip";
-import { FeatureBento } from "@/components/site/feature-bento";
 import { SectionHeading } from "@/components/site/section-heading";
+import { Showcase } from "@/components/site/showcase";
+import { FEATURES } from "@/lib/features";
 
 export function Features() {
   return (
-    <section id="features" className="relative py-20 sm:py-28">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+    <section id="features" className="relative scroll-mt-16 py-20 sm:py-28">
+      <div className="mx-auto max-w-5xl px-4 sm:px-6">
         <SectionHeading
           eyebrow="Features"
           title={
             <>
-              One notch. <span className="text-brand">Eighteen superpowers.</span>
+              One notch. <span className="text-brand">{FEATURES.length} superpowers.</span>
             </>
           }
-          description="Hover the notch to expand it. When something's happening, it grows a live activity, then gets out of your way. Tap any feature to see it up close."
+          description="Hover the notch to open it. When something's happening, it shows a live activity, then gets out of your way."
         />
-        <Clip
-          name="open"
-          alt="Hovering the notch: music playing becomes the Home tab with music controls, calendar and quick toggles, then closes again"
-          width={1560}
-          height={460}
-          className="reveal mx-auto mt-12 max-w-4xl"
-        />
-        <FeatureBento />
+        <Showcase />
       </div>
     </section>
   );

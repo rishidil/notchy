@@ -17,9 +17,9 @@
   },
   "renders": {
     "latest": {
-      "id": "cc097a32-e9d4-45ac-9cd4-8e920f19f555",
-      "completedAt": 1796243557121,
-      "output": "/var/folders/zm/kh1z1d5j4bv6zwpqhtzw9gf80000gn/T/tmp.govL5SRluz/agents.mp4",
+      "id": "1ff62eea-c42c-43ca-adb9-a86ffac65692",
+      "completedAt": 1796259563022,
+      "output": "/var/folders/zm/kh1z1d5j4bv6zwpqhtzw9gf80000gn/T/tmp.tORo9OE39i/home.mp4",
       "status": "completed",
       "revision": null
     },

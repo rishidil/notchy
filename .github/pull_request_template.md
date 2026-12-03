@@ -17,4 +17,4 @@
 - [ ] No new work runs at idle (timers, polling, observers): Notchy must stay near 0% CPU
 - [ ] Untrusted input (model output, files, web results, `notchy://` links, notifications) can't trigger actions without confirmation
 - [ ] Secrets stay in the Keychain and aren't logged
-- [ ] README / CHANGELOG / website docs updated if behavior changed
+- [ ] Website & docs: updated in this PR (`website/lib/features.ts`, clips, FAQ, docs, README, CHANGELOG) following `website/WEBSITE.md`, or "No website or docs change needed" because: <!-- reason -->

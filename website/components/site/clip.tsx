@@ -6,126 +6,112 @@ import { Pause, Play } from "lucide-react";
 import { asset } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
+/** Every clip is rendered at this size (website/clips → public/clips). */
+export const CLIP_WIDTH = 1280;
+export const CLIP_HEIGHT = 576;
+
 /**
  * A short looping clip of the real app (rendered from website/clips with HyperFrames).
- * Shows a lazy poster image first; the video only downloads once the clip scrolls into view, plays while it's
- * on screen, and pauses when it leaves. People who prefer reduced motion (even if they turn it on later) see the
- * poster and can press play.
+ * Shows its poster first. The video downloads only when the clip is on screen and `active` (the showcase passes
+ * false for the boxes you've scrolled past), plays from the start, and pauses when it leaves. With reduced motion
+ * it waits for the play button.
  */
 export function Clip({
   name,
   alt,
-  width,
-  height,
+  active = true,
+  eager = false,
   className,
 }: {
   name: string;
   alt: string;
-  width: number;
-  height: number;
+  active?: boolean;
+  /** Load the poster right away (the hero). */
+  eager?: boolean;
   className?: string;
 }) {
   const figure = useRef<HTMLElement>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const [src, setSrc] = useState<string>();
+  const [inView, setInView] = useState(false);
+  const [played, setPlayed] = useState(false);
   const [playing, setPlaying] = useState(false);
-  // Paused by the viewer: don't restart on scroll.
-  const held = useRef(false);
-  // Reduced motion: no autoplay, but the viewer can still press play.
-  const still = useRef(false);
-  // The viewer pressed play: keep playing on screen even with reduced motion.
-  const chosen = useRef(false);
-  // Actually on screen (not just near it).
-  const visible = useRef(false);
-  const autoplay = () => {
-    const v = video.current;
-    if (v && v.src && visible.current && !held.current && (chosen.current || !still.current)) v.play().catch(() => {});
-  };
+  // Paused by the viewer, or reduced motion is on: don't start on its own.
+  const [held, setHeld] = useState(false);
 
   useEffect(() => {
     const el = figure.current;
     if (!el) return;
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    still.current = motion.matches;
-    const onMotion = (e: MediaQueryListEvent) => {
-      still.current = e.matches;
-      if (e.matches && !chosen.current) video.current?.pause();
-    };
-    motion.addEventListener("change", onMotion);
-    // Start downloading a little before the clip scrolls into view...
-    const near = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) setSrc(asset(`/clips/${name}.mp4`));
+    let first = true;
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (first && e.isIntersecting) {
+          first = false;
+          if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setHeld(true);
+        }
+        setInView(e.isIntersecting);
       },
-      { rootMargin: "200px 0px" }
+      { threshold: 0.35 }
     );
-    // ...but only play while it's really on screen.
-    const onScreen = new IntersectionObserver(
-      ([entry]) => {
-        visible.current = entry.isIntersecting;
-        if (entry.isIntersecting) autoplay();
-        else if (video.current && !video.current.paused) video.current.pause();
-      },
-      { threshold: 0.25 }
-    );
-    near.observe(el);
-    onScreen.observe(el);
-    return () => {
-      motion.removeEventListener("change", onMotion);
-      near.disconnect();
-      onScreen.disconnect();
-    };
-  }, [name]);
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
-  // First load: start once the source is attached (if it's on screen).
+  const shouldPlay = inView && active && !held;
+  // Nothing downloads until the clip should play for the first time.
+  const src = shouldPlay || played ? asset(`/clips/${name}.mp4`) : undefined;
+
   useEffect(() => {
-    if (src) autoplay();
-  }, [src]);
-
-  const toggle = () => {
     const v = video.current;
     if (!v) return;
-    if (v.paused) {
-      held.current = false;
-      chosen.current = true;
-      if (!src) setSrc(asset(`/clips/${name}.mp4`));
-      else v.play().catch(() => {});
-    } else {
-      held.current = true;
-      chosen.current = false;
-      v.pause();
-    }
+    // play() also starts the download (preload is "none").
+    if (shouldPlay && src) v.play().catch(() => {});
+    else if (!v.paused) v.pause();
+  }, [shouldPlay, src]);
+
+  // A box you come back to starts its story from the beginning.
+  useEffect(() => {
+    if (!active && video.current) video.current.currentTime = 0;
+  }, [active]);
+
+  const toggle = () => {
+    setHeld(playing);
+    if (playing) video.current?.pause();
+    else video.current?.play().catch(() => {});
   };
 
   return (
     <figure
       ref={figure}
       className={cn(
-        "relative overflow-hidden rounded-2xl border border-white/10 bg-[#0b0b10] shadow-[0_30px_80px_-30px_rgb(0_0_0/0.9)] ring-1 ring-black/40 sm:rounded-3xl",
+        "relative aspect-[20/9] overflow-hidden rounded-2xl border border-white/10 bg-[#0b0b10] sm:rounded-3xl",
         className
       )}
-      style={{ aspectRatio: `${width} / ${height}` }}
     >
-      {/* Lazy poster underneath: a <video poster> would download right away and slow the first paint. */}
+      {/* Poster underneath: an <Image> loads lazily, a <video poster> would not. */}
       <Image
         src={asset(`/clips/${name}.webp`)}
         alt=""
-        width={width}
-        height={height}
-        loading="lazy"
+        width={CLIP_WIDTH}
+        height={CLIP_HEIGHT}
+        loading={eager ? "eager" : "lazy"}
+        fetchPriority={eager ? "high" : undefined}
         className="absolute inset-0 h-full w-full object-cover"
       />
       <video
         ref={video}
         src={src}
-        width={width}
-        height={height}
+        width={CLIP_WIDTH}
+        height={CLIP_HEIGHT}
         muted
         loop
         playsInline
         preload="none"
         aria-label={alt}
-        onPlay={() => setPlaying(true)}
+        onCanPlay={(e) => shouldPlay && e.currentTarget.play().catch(() => {})}
+        onPlay={() => {
+          setPlaying(true);
+          setPlayed(true);
+        }}
         onPause={() => setPlaying(false)}
         className="absolute inset-0 h-full w-full object-cover"
       />

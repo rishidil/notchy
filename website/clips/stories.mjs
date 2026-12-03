@@ -1,0 +1,315 @@
+// What each website clip shows. `node build.mjs` turns every story into a HyperFrames composition (<id>.html).
+//
+// Coordinates are in "world" units: the notch frames are 1560 × 740 (half a point each, the same as the website
+// screenshots) and the screen's top edge is y = 0. The output video is 1600 × 720; the camera zooms and pans over
+// the world, so a clip can show just the part of the notch that matters.
+//
+// Steps (times in seconds):
+//   { at, show: "frame" }            switch to another frame of the app (it grows out of the notch)
+//   { at, move: [x, y], d }          glide the cursor
+//   { at, click: true }              click where the cursor is
+//   { at, cam: [x, y, zoom], d }     point the camera at (x, y); zoom 1.03 shows the whole width
+//   { at, key: "down" | "up" }       the Right ⌘ keycap (hold to talk)
+//   { at, drag: true | false }       a file follows the cursor (drag and drop)
+//   poster: seconds                  the still shown before the clip plays (default: halfway)
+//
+// Zoom only into areas that fit whole (a card row, a button group, one half of a panel), so text is never cut off.
+
+export const FULL = 1.03; // whole width of the notch frame
+export const TOP = 1.9; // close-up of a collapsed notch
+
+// Common spots.
+const notch = [780, 30]; // the collapsed notch, to hover it
+const away = [1300, 640]; // somewhere off the island, so it closes
+const tab = { home: 109, ai: 162, calendar: 215, timer: 271, weather: 324, todo: 378, lyrics: 434, agents: 490,
+  bluetooth: 1104, system: 1158, screenTime: 1214, notifications: 1267 };
+
+/** Hover the collapsed notch at `at` and open it into `frame`. */
+const open = (at, frame) => [
+  { at, move: notch, d: 0.8 },
+  { at: at + 0.85, show: frame },
+];
+
+export const STORIES = [
+  // The hero: music playing, hover to open, jump to AI, read the answer, close.
+  {
+    id: "hero",
+    poster: 2.6,
+    duration: 11,
+    frames: ["music-live", "home", "claude"],
+    cursor: away,
+    cam: [780, 0, TOP],
+    steps: [
+      ...open(0.6, "home"),
+      { at: 1.45, cam: [780, 0, FULL], d: 0.8 },
+      { at: 2.4, move: [446, 262], d: 0.8 },
+      { at: 3.3, move: [tab.ai, 31], d: 0.9 },
+      { at: 4.3, click: true },
+      { at: 4.45, show: "claude" },
+      { at: 5.1, cam: [780, 260, 1.15], d: 1.0 },
+      { at: 5.3, move: [980, 330], d: 1.2 },
+      { at: 8.0, cam: [780, 0, FULL], d: 0.8 },
+      { at: 8.4, move: away, d: 0.9 },
+      { at: 9.3, show: "music-live" },
+      { at: 9.4, cam: [780, 0, TOP], d: 0.9 },
+    ],
+  },
+
+  // AI
+  {
+    id: "claude",
+    poster: 5.5,
+    duration: 8,
+    frames: ["claude-live", "claude-done", "claude"],
+    cursor: [380, 600],
+    cam: [780, 0, TOP],
+    steps: [
+      { at: 0.3, move: [300, 420], d: 1.4 },
+      { at: 1.8, show: "claude-done" },
+      { at: 2.5, move: [780, 92], d: 0.8 },
+      { at: 3.4, click: true },
+      { at: 3.55, show: "claude" },
+      { at: 3.6, cam: [780, 0, FULL], d: 0.7 },
+      { at: 4.4, cam: [780, 270, 1.15], d: 1.0 },
+      { at: 4.6, move: [960, 330], d: 1.2 },
+      { at: 6.8, move: [1080, 300], d: 0.9 },
+    ],
+  },
+  {
+    id: "actions",
+    poster: 4.4,
+    duration: 8,
+    frames: ["action"],
+    cursor: [1300, 560],
+    cam: [780, 0, FULL],
+    steps: [
+      { at: 0.6, cam: [780, 260, 1.2], d: 1.0 },
+      { at: 0.8, move: [700, 240], d: 1.0 },
+      { at: 2.2, move: [1260, 343], d: 1.1 },
+      { at: 2.4, cam: [1060, 300, 1.6], d: 1.1 },
+      { at: 3.8, click: true },
+      { at: 4.8, cam: [780, 0, FULL], d: 1.0 },
+      { at: 5.0, move: [1250, 560], d: 1.2 },
+    ],
+  },
+  {
+    id: "voice",
+    poster: 3.5,
+    duration: 8,
+    frames: ["music-live", "voice"],
+    cursor: away,
+    cam: [780, 0, TOP],
+    steps: [
+      { at: 0.8, key: "down" },
+      { at: 1.1, show: "voice" },
+      { at: 5.4, key: "up" },
+      { at: 5.8, show: "music-live" },
+    ],
+  },
+  {
+    id: "brief",
+    poster: 3.0,
+    duration: 8,
+    frames: ["music-live", "brief"],
+    cursor: away,
+    cam: [780, 0, TOP],
+    steps: [
+      ...open(0.6, "brief"),
+      { at: 1.5, cam: [780, 200, 1.12], d: 0.9 },
+      { at: 2.6, move: [400, 180], d: 0.9 },
+      { at: 3.8, move: [900, 205], d: 1.2 },
+      { at: 5.4, move: [1240, 210], d: 0.9 },
+      { at: 6.6, cam: [780, 0, FULL], d: 0.9 },
+    ],
+  },
+  {
+    id: "agents",
+    poster: 4.0,
+    duration: 8,
+    frames: ["agents-live", "approval-live", "approval"],
+    cursor: away,
+    cam: [780, 0, TOP],
+    steps: [
+      { at: 1.0, show: "approval-live" },
+      ...open(1.7, "approval"),
+      { at: 2.6, cam: [1010, 170, 1.5], d: 0.8 },
+      { at: 3.3, move: [684, 288], d: 0.8 },
+      { at: 4.3, click: true },
+      { at: 4.6, move: away, d: 0.8 },
+      { at: 4.8, show: "agents-live" },
+      { at: 4.9, cam: [780, 0, TOP], d: 0.8 },
+    ],
+  },
+
+  // Everyday
+  {
+    id: "home",
+    poster: 2.6,
+    duration: 8,
+    frames: ["music-live", "home"],
+    cursor: away,
+    cam: [780, 0, TOP],
+    steps: [
+      ...open(0.5, "home"),
+      { at: 1.4, cam: [390, 170, 1.85], d: 0.9 },
+      { at: 1.6, move: [446, 262], d: 0.9 },
+      { at: 3.4, cam: [1080, 170, 1.85], d: 1.2 },
+      { at: 3.5, move: [1060, 232], d: 1.1 },
+      { at: 5.0, move: [1200, 296], d: 0.8 },
+      { at: 6.3, cam: [780, 0, FULL], d: 0.9 },
+    ],
+  },
+  {
+    id: "music",
+    poster: 5.0,
+    duration: 8,
+    frames: ["music-live", "home", "lyrics"],
+    cursor: away,
+    cam: [780, 0, TOP],
+    steps: [
+      ...open(1.0, "home"),
+      { at: 1.9, cam: [780, 0, FULL], d: 0.7 },
+      { at: 2.4, move: [tab.lyrics, 31], d: 0.9 },
+      { at: 3.4, click: true },
+      { at: 3.55, show: "lyrics" },
+      { at: 3.8, cam: [505, 200, 1.75], d: 1.0 },
+      { at: 4.0, move: [900, 330], d: 1.2 },
+    ],
+  },
+  {
+    id: "calendar",
+    poster: 5.5,
+    duration: 8,
+    frames: ["calendar", "weather"],
+    cursor: [1100, 560],
+    cam: [780, 0, FULL],
+    steps: [
+      { at: 0.4, cam: [900, 150, 1.3], d: 1.0 },
+      { at: 0.6, move: [1392, 160], d: 1.1 },
+      { at: 2.6, cam: [780, 0, FULL], d: 0.8 },
+      { at: 2.7, move: [tab.weather, 31], d: 1.0 },
+      { at: 3.8, click: true },
+      { at: 3.95, show: "weather" },
+      { at: 4.3, cam: [780, 150, 1.1], d: 1.0 },
+      { at: 4.5, move: [1100, 250], d: 1.2 },
+    ],
+  },
+  {
+    id: "timer",
+    poster: 2.0,
+    duration: 8,
+    frames: ["timer", "timer-live"],
+    cursor: [1100, 560],
+    cam: [780, 0, FULL],
+    steps: [
+      { at: 0.4, cam: [420, 200, 1.7], d: 1.0 },
+      { at: 0.7, move: [449, 253], d: 1.1 },
+      { at: 2.6, move: [560, 253], d: 0.6 },
+      { at: 3.6, move: away, d: 0.8 },
+      { at: 3.9, show: "timer-live" },
+      { at: 4.0, cam: [780, 0, TOP], d: 0.9 },
+    ],
+  },
+  {
+    id: "todo",
+    poster: 2.0,
+    duration: 8,
+    frames: ["todo"],
+    cursor: [1100, 560],
+    cam: [780, 0, FULL],
+    steps: [
+      { at: 0.4, cam: [420, 160, 2.0], d: 1.0 },
+      { at: 0.6, move: [312, 115], d: 1.1 },
+      { at: 2.2, click: true },
+      { at: 3.2, move: [122, 250], d: 0.9 },
+      { at: 4.8, cam: [780, 0, FULL], d: 0.9 },
+      { at: 5.0, move: [1100, 560], d: 1.0 },
+    ],
+  },
+
+  // Your Mac
+  {
+    id: "notifications",
+    poster: 4.5,
+    duration: 8,
+    frames: ["music-live", "notification-pop", "notifications"],
+    cursor: away,
+    cam: [780, 0, TOP],
+    steps: [
+      { at: 0.7, show: "notification-pop" },
+      ...open(2.4, "notifications"),
+      { at: 3.4, cam: [780, 180, 1.12], d: 0.9 },
+      { at: 3.6, move: [420, 190], d: 1.0 },
+      { at: 5.0, move: [1100, 190], d: 1.2 },
+    ],
+  },
+  {
+    id: "bluetooth",
+    poster: 4.6,
+    duration: 8,
+    frames: ["music-live", "device-pop", "bluetooth"],
+    cursor: away,
+    cam: [780, 0, TOP],
+    steps: [
+      { at: 0.7, show: "device-pop" },
+      ...open(2.4, "bluetooth"),
+      { at: 3.4, cam: [500, 170, 1.7], d: 0.9 },
+      { at: 3.6, move: [140, 190], d: 1.0 },
+      { at: 5.0, move: [440, 190], d: 1.0 },
+    ],
+  },
+  {
+    id: "system",
+    poster: 5.2,
+    duration: 8,
+    frames: ["music-live", "hud", "brightness", "system"],
+    cursor: away,
+    cam: [780, 0, TOP],
+    steps: [
+      { at: 0.6, show: "hud" },
+      { at: 1.9, show: "brightness" },
+      ...open(3.2, "system"),
+      { at: 4.2, cam: [780, 180, 1.1], d: 0.9 },
+      { at: 4.4, move: [250, 212], d: 1.0 },
+      { at: 5.8, move: [1100, 212], d: 1.4 },
+    ],
+  },
+  {
+    id: "screentime",
+    poster: 4.6,
+    duration: 8,
+    frames: ["music-live", "home", "screentime"],
+    cursor: away,
+    cam: [780, 0, TOP],
+    steps: [
+      ...open(0.6, "home"),
+      { at: 1.5, cam: [780, 0, FULL], d: 0.7 },
+      { at: 2.0, move: [tab.screenTime, 31], d: 1.0 },
+      { at: 3.1, click: true },
+      { at: 3.25, show: "screentime" },
+      { at: 3.6, cam: [780, 170, 1.1], d: 1.0 },
+      { at: 3.8, move: [250, 243], d: 1.0 },
+      { at: 5.2, move: [900, 210], d: 1.2 },
+    ],
+  },
+  {
+    id: "drop",
+    poster: 2.2,
+    duration: 8,
+    frames: ["music-live", "drop-claude", "drop"],
+    cursor: [520, 640],
+    cam: [780, 200, 1.1],
+    steps: [
+      { at: 0.2, drag: true },
+      { at: 0.4, move: [470, 120], d: 1.0 },
+      { at: 1.3, show: "drop-claude" },
+      { at: 1.5, move: [193, 246], d: 0.8 },
+      { at: 2.6, move: [665, 246], d: 0.9 },
+      { at: 3.0, show: "drop" },
+      { at: 4.3, drag: false },
+      { at: 4.3, click: true },
+      { at: 5.0, move: [900, 600], d: 1.0 },
+      { at: 5.2, show: "music-live" },
+    ],
+  },
+];

@@ -10,6 +10,9 @@ export const SITE = {
   url: "https://rishidil.github.io/notchy/",
   description:
     "The AI notch for your Mac. Ask anything (free on-device answers, Claude for the hard stuff), drop files on the notch to ask about them, and answer your coding agents, alongside music, calendar, weather and more. Free and open source.",
+  /** The line under the hero headline. */
+  tagline:
+    "Ask AI, answer your coding agents and control music, your calendar and your Mac, right from the notch. Free and open source.",
   downloadUrl:
     "https://github.com/rishidil/notchy/releases/latest/download/Notchy.dmg",
   githubUrl: "https://github.com/rishidil/notchy",
