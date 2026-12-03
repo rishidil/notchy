@@ -125,7 +125,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
       <p>
         From version 1.3, Notchy checks for new versions once a day and shows a pop-up in the notch when one is
         ready. Click it and Notchy updates itself in a few seconds, keeping your settings and permissions. It only
-        installs updates signed by the same developer certificate. You can also check in Settings → About.
+        installs updates signed by the same developer certificate. You can also check in Settings → About. Early
+        testers in Settings → Developer can also go back to an earlier version or try betas.
       </p>
     ),
   },

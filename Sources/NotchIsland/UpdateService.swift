@@ -3,13 +3,19 @@ import Security
 
 /// In-app updates from GitHub Releases. Checks the latest release, downloads Notchy.zip, verifies that the new app
 /// is signed by the same certificate as this one, then swaps it in place and relaunches.
+/// Developer mode members can also list every release, install an older one (rollback) or get betas (pre-releases).
 final class UpdateService: ObservableObject {
-    struct Release: Equatable {
+    struct Release: Equatable, Identifiable {
         let version: String
         let notes: String
         let zipURL: URL
         let pageURL: URL
+        var prerelease = false
+        var published: Date?
+        var id: String { version }
     }
+
+    enum ListState: Equatable { case idle, loading, loaded, failed(String) }
 
     enum State: Equatable {
         case idle, checking, upToDate, available, downloading(Double), installing
@@ -20,8 +26,24 @@ final class UpdateService: ObservableObject {
     @Published private(set) var latest: Release?
     @Published private(set) var lastChecked: Date?
     @Published var autoCheck = UserDefaults.standard.object(forKey: "autoCheckUpdates") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(autoCheck, forKey: "autoCheckUpdates"); schedule() }
+        didSet {
+            UserDefaults.standard.set(autoCheck, forKey: "autoCheckUpdates")
+            if autoCheck && pausedAtVersion != nil { setPaused(nil) } // turned back on in About
+            schedule()
+        }
     }
+
+    /// Every published release with a Notchy.zip, newest first (Settings → Developer → Versions). Loaded on demand.
+    @Published private(set) var releases: [Release] = []
+    @Published private(set) var listState: ListState = .idle
+
+    /// Developer mode: also offer betas (GitHub pre-releases) as updates.
+    @Published var includeBetas = UserDefaults.standard.bool(forKey: "updateIncludeBetas") {
+        didSet { UserDefaults.standard.set(includeBetas, forKey: "updateIncludeBetas") }
+    }
+
+    /// Set after installing an older version, so automatic updates don't undo the rollback. Holds that version.
+    @Published private(set) var pausedAtVersion = UserDefaults.standard.string(forKey: "updatesPausedAtVersion")
 
     /// Fired once per newly found version (to show a pop-up in the notch).
     var onUpdateAvailable: ((Release) -> Void)?
@@ -55,11 +77,11 @@ final class UpdateService: ObservableObject {
         if case .downloading = state { return }
         if state == .installing || state == .checking { return }
         state = .checking
-        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!, timeoutInterval: 20)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("Notchy/\(currentVersion)", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: req) { [weak self] data, _, error in
-            let release = data.flatMap(Self.parse)
+        // Betas are pre-releases, which /releases/latest never returns, so read the list instead.
+        let betas = includeBetas && DeveloperMode.shared.isMember
+        let path = betas ? "releases?per_page=15" : "releases/latest"
+        URLSession.shared.dataTask(with: request(path)) { [weak self] data, _, error in
+            let release = data.flatMap { betas ? Self.parseList($0).first : Self.parse($0) }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.lastChecked = Date()
@@ -85,15 +107,85 @@ final class UpdateService: ObservableObject {
         }.resume()
     }
 
-    private static func parse(_ data: Data) -> Release? {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+    private func request(_ path: String) -> URLRequest {
+        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/\(path)")!, timeoutInterval: 20)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("Notchy/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        return req
+    }
+
+    static func parse(_ data: Data) -> Release? {
+        (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).flatMap(parse(object:))
+    }
+
+    /// A release list (GET /releases): drafts and releases without Notchy.zip are skipped; newest version first.
+    static func parseList(_ data: Data) -> [Release] {
+        guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        var seen = Set<String>()
+        return list.compactMap(parse(object:))
+            .filter { seen.insert($0.version).inserted }
+            .sorted { compare($0.version, $1.version) > 0 }
+    }
+
+    private static func parse(object obj: [String: Any]) -> Release? {
+        guard obj["draft"] as? Bool != true,
               let tag = obj["tag_name"] as? String,
               let page = (obj["html_url"] as? String).flatMap(URL.init(string:)),
               let assets = obj["assets"] as? [[String: Any]],
               let zip = assets.first(where: { ($0["name"] as? String) == "Notchy.zip" }),
-              let zipURL = (zip["browser_download_url"] as? String).flatMap(URL.init(string:)) else { return nil }
+              let zipURL = (zip["browser_download_url"] as? String).flatMap(URL.init(string:)),
+              isGitHub(page), isGitHub(zipURL) else { return nil }
         let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-        return Release(version: version, notes: obj["body"] as? String ?? "", zipURL: zipURL, pageURL: page)
+        guard !version.isEmpty, version.allSatisfy({ $0.isNumber || $0 == "." }) else { return nil }
+        let published = (obj["published_at"] as? String).flatMap { try? Date($0, strategy: .iso8601) }
+        return Release(version: version, notes: obj["body"] as? String ?? "", zipURL: zipURL, pageURL: page,
+                       prerelease: obj["prerelease"] as? Bool ?? false, published: published)
+    }
+
+    /// Release pages and downloads only ever come from GitHub over HTTPS.
+    static func isGitHub(_ url: URL) -> Bool {
+        guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
+        return host == "github.com" || host.hasSuffix(".github.com") || host.hasSuffix(".githubusercontent.com")
+    }
+
+    // MARK: Versions (Developer mode)
+
+    func loadReleases() {
+        guard listState != .loading else { return }
+        listState = .loading
+        URLSession.shared.dataTask(with: request("releases?per_page=40")) { [weak self] data, response, error in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+            let list = ok ? data.map(Self.parseList) ?? [] : []
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if list.isEmpty {
+                    self.listState = .failed(error == nil ? "Couldn't load the list of versions. Try again in a minute."
+                                                          : "You're offline. Connect to the internet and try again.")
+                } else {
+                    if list != self.releases { self.releases = list }
+                    self.listState = .loaded
+                }
+            }
+        }.resume()
+    }
+
+    /// Whether installing `version` should pause automatic updates: true if it's older than the newest regular release,
+    /// so the next automatic check doesn't replace it straight away.
+    static func shouldPause(installing version: String, newestStable: String?) -> Bool {
+        guard let newestStable else { return false }
+        return compare(version, newestStable) < 0
+    }
+
+    /// Turns automatic updates back on after a rollback and checks straight away.
+    func resumeUpdates() {
+        autoCheck = true
+        setPaused(nil)
+        check(userInitiated: true)
+    }
+
+    private func setPaused(_ version: String?) {
+        pausedAtVersion = version
+        UserDefaults.standard.set(version, forKey: "updatesPausedAtVersion")
     }
 
     /// Numeric version comparison ("1.10" > "1.9"). Returns >0 if a is newer.
@@ -110,6 +202,13 @@ final class UpdateService: ObservableObject {
 
     func installUpdate() {
         guard let release = latest else { return }
+        install(release)
+    }
+
+    /// Downloads and installs any release, newer or older. Still installs only an app signed like this one.
+    func install(_ release: Release) {
+        if case .downloading = state { return }
+        if state == .installing { return }
         let appURL = Bundle.main.bundleURL
         guard FileManager.default.isWritableFile(atPath: appURL.deletingLastPathComponent().path) else {
             state = .failed("Can't write to \(appURL.deletingLastPathComponent().path). Download it from GitHub instead.")
@@ -122,7 +221,7 @@ final class UpdateService: ObservableObject {
                 DispatchQueue.main.async { self.state = .failed(error == nil ? "Download failed" : "You're offline") }
                 return
             }
-            self.unpackAndInstall(zip: tmp, replacing: appURL)
+            self.unpackAndInstall(zip: tmp, replacing: appURL, version: release.version)
         }
         progressObservation = task.progress.observe(\.fractionCompleted) { [weak self] p, _ in
             DispatchQueue.main.async {
@@ -133,7 +232,7 @@ final class UpdateService: ObservableObject {
         task.resume()
     }
 
-    private func unpackAndInstall(zip tmp: URL, replacing appURL: URL) {
+    private func unpackAndInstall(zip tmp: URL, replacing appURL: URL, version: String) {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("NotchyUpdate-\(UUID().uuidString)", isDirectory: true)
         func fail(_ msg: String) {
@@ -161,6 +260,16 @@ final class UpdateService: ObservableObject {
 
         DispatchQueue.main.async {
             self.state = .installing
+            // Going back to an older version: pause automatic updates so it stays installed. Going forward again
+            // (to the newest version or a beta) turns them back on. Older versions already respect this setting.
+            let newestStable = self.releases.first(where: { !$0.prerelease })?.version
+            if Self.shouldPause(installing: version, newestStable: newestStable) {
+                self.setPaused(version)
+                self.autoCheck = false
+            } else if self.pausedAtVersion != nil {
+                self.setPaused(nil)
+                self.autoCheck = true
+            }
             Self.swapAndRelaunch(newApp: newApp, replacing: appURL, cleanup: work)
         }
     }

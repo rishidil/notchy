@@ -40,6 +40,10 @@ jobs:
         run: |
           V=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          # A beta (NotchyBeta = true in Info.plist) is published as a GitHub pre-release: only Developer mode members
+          # who turned on "Get beta versions" see it. Everyone else's updater reads /releases/latest, which skips it.
+          BETA=$(/usr/libexec/PlistBuddy -c "Print :NotchyBeta" Resources/Info.plist 2>/dev/null || echo false)
+          echo "beta=$BETA" >> "$GITHUB_OUTPUT"
           # A draft is an unfinished earlier run (it may have partial assets), not a release.
           IS_DRAFT=$(gh release view "v$V" --json isDraft --jq .isDraft 2>/dev/null || echo missing)
           if [ "$IS_DRAFT" = "false" ]; then
@@ -122,6 +126,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           V: ${{ steps.version.outputs.version }}
           TITLE: ${{ steps.notes.outputs.title }}
+          BETA: ${{ steps.version.outputs.beta }}
         run: |
           # Start clean: an unfinished draft from an earlier run may have partial assets, so never publish it.
           if [ "$(gh release view "v$V" --json isDraft --jq .isDraft 2>/dev/null || true)" = "true" ]; then
@@ -147,8 +152,14 @@ jobs:
             echo "v$LATEST is newer, so v$V won't be marked as the latest release."
             LATEST_FLAG="--latest=false"
           fi
+          BETA_FLAGS=()
+          if [ "$BETA" = "true" ]; then
+            echo "v$V is a beta: publishing it as a pre-release, never as the latest release."
+            LATEST_FLAG="--latest=false"
+            BETA_FLAGS=(--prerelease)
+          fi
           gh release create "v$V" build/Notchy.dmg build/Notchy.zip \
-            --target "$GITHUB_SHA" "$LATEST_FLAG" --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md"
+            --target "$GITHUB_SHA" "$LATEST_FLAG" ${BETA_FLAGS[@]+"${BETA_FLAGS[@]}"} --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md"
 
       - name: Remove the temporary keychain
         if: always()
