@@ -36,6 +36,9 @@ struct AgentsCompactTests {
         // Just running, another pop-up, or nothing waiting: open where you were.
         #expect(!NotchViewModel.opensAgentsOnOpen(compact: true, activity: running, transientTab: nil, attention: 0))
         #expect(!NotchViewModel.opensAgentsOnOpen(compact: true, activity: popUp, transientTab: .claude, attention: 1))
+        // A "finished" pop-up for another thread doesn't open a waiting request.
+        let finished = LiveActivity.toast(symbol: "checkmark.circle.fill", text: "Agent finished · Y", tint: .green)
+        #expect(!NotchViewModel.opensAgentsOnOpen(compact: true, activity: finished, transientTab: .agents, attention: 1))
         #expect(!NotchViewModel.opensAgentsOnOpen(compact: true, activity: .music, transientTab: nil, attention: 1))
         #expect(!NotchViewModel.opensAgentsOnOpen(compact: true, activity: popUp, transientTab: .agents, attention: 0))
         // Off: opening the island works as it always has.

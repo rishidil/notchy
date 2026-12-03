@@ -517,7 +517,7 @@ final class NotchViewModel: ObservableObject {
         guard compact, attention > 0 else { return false }
         switch activity {
         case .agents(_, let waiting): return waiting > 0
-        case .toast: return transientTab == .agents
+        case .toast(_, _, let tint): return transientTab == .agents && tint == .orange // "needs you", not "finished"
         default: return false
         }
     }
@@ -587,10 +587,9 @@ final class NotchViewModel: ObservableObject {
     /// tab themselves (links, shortcuts, drops) leave it false and keep their tab.
     func expand(jumpToWaitingAgent: Bool = false) {
         guard !isExpanded else { return }
-        if jumpToWaitingAgent, Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity,
-                                  transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount) {
-            showWaitingAgent()
-        }
+        let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity,
+                                  transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount)
+        if jumped { showWaitingAgent() }
         updateIslandGap()
         withAnimation(Self.spring) { isExpanded = true }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
@@ -603,7 +602,8 @@ final class NotchViewModel: ObservableObject {
             self.toggles.refreshKeepAwake()
             self.tabDidChange()
             // First open of the day: the daily brief (after calendar and weather have had a moment to refresh).
-            if self.brief.shouldShowAutomatically() && self.isTabEnabled(.home) && !self.showsDropActions {
+            // (Not when this open went to an agent's request: the brief waits for the next open.)
+            if !jumped && self.brief.shouldShowAutomatically() && self.isTabEnabled(.home) && !self.showsDropActions {
                 self.weather.refreshIfStale()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                     guard let self, self.isExpanded else { return }
