@@ -373,8 +373,8 @@ NOTCHY_LIVE_T3_CHAT=1 ./scripts/test.sh --filter Live      # a real chat through
 NOTCHY_LIVE_T3=1 ./scripts/test.sh --filter Live           # round trip to T3 Code's local API
 NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh --filter Live   # Claude API (a few cents)`}</Pre>
             <P>
-              <C>--demo</C> launches with sample data and never saves anything; <C>--demo --snapshots &lt;folder&gt;</C>{" "}
-              renders the website&apos;s screenshots. Releases are DMG and ZIP files on GitHub Releases; the in-app updater
+              <C>--demo</C> launches with sample data and never saves anything; <C>./website/scripts/make-clips.sh</C>{" "}
+              uses it to render the website&apos;s feature clips (see <C>website/WEBSITE.md</C>). Releases are DMG and ZIP files on GitHub Releases; the in-app updater
               downloads the ZIP and only installs it if it&apos;s signed with the same certificate as the running app.
             </P>
             <P>

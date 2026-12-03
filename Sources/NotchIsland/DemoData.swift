@@ -162,6 +162,10 @@ enum DemoData {
             vm.timer.startPomodoro()
             vm.tab = .timer
             vm.expand()
+        case "timer-live":
+            vm.dismissTransient()
+            vm.timer.startPomodoro()
+            vm.collapse()
         case "lyrics":
             vm.music.applyDemo(title: "Midnight Drive", artist: "Neon Coast", album: "Afterglow", duration: 214,
                                position: 69, artwork: nil)

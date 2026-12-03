@@ -5,22 +5,8 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { SectionHeading } from "@/components/site/section-heading";
-import { SITE } from "@/lib/site";
 
 const faqs: { q: string; a: React.ReactNode }[] = [
-  {
-    q: "Is it really free?",
-    a: (
-      <p>
-        Yes. Notchy is free and open source under the MIT license. No account, no
-        subscription, no ads. The full source is on{" "}
-        <a href={SITE.githubUrl} target="_blank" rel="noreferrer">
-          GitHub
-        </a>
-        .
-      </p>
-    ),
-  },
   {
     q: "Is my data private?",
     a: (
@@ -29,16 +15,6 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         neither needs an account. Notification content and Screen Time data never leave your Mac. Quick AI
         answers from Apple&apos;s on-device model stay on your Mac too. When a question goes to Claude, only what you
         typed and the files you dropped on Ask AI are sent to Anthropic, on your own account.
-      </p>
-    ),
-  },
-  {
-    q: "Why does macOS show a security warning?",
-    a: (
-      <p>
-        The app isn&rsquo;t notarized through Apple&rsquo;s paid developer program, so macOS
-        can&rsquo;t verify who made it. The code is open for anyone to inspect, and you only need to
-        click <b>Open Anyway</b> in System Settings → Privacy &amp; Security once.
       </p>
     ),
   },
@@ -62,14 +38,6 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         of covering it. Push your cursor to the top center of the screen to open Notchy: its tabs sit in a row under
         Apple&apos;s island, and Notchy&apos;s live activities (timers, agents, AI) appear on either side of it. Apple&apos;s
         island keeps showing music, volume and brightness, so you never see them twice.
-      </p>
-    ),
-  },
-  {
-    q: "Which music apps are supported?",
-    a: (
-      <p>
-        Spotify and Apple Music, including artwork, playback controls, seeking and live lyrics.
       </p>
     ),
   },

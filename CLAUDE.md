@@ -34,7 +34,9 @@ a Next.js website on GitHub Pages.
 | `Tests/NotchyTests/` | Swift Testing suites (`./scripts/test.sh`) |
 | `website/` | Next.js static site (landing page + `/docs` developer docs) |
 | `server/feedback-worker/` | Developer mode feedback server: Cloudflare Worker + D1 (free plan), files reports in a private repo |
-| `website/lib/features.ts` | Feature list used by the landing page (copy + screenshot + crop focus) |
+| `website/lib/features.ts` | Every feature on the landing page (copy + clip), shown by `components/site/showcase.tsx` |
+| `website/clips/` | HyperFrames stories for the feature clips (`stories.mjs`); render with `website/scripts/make-clips.sh` |
+| `website/WEBSITE.md` | How to update the website without bloating it (read before any website change) |
 | `.github/workflows/` | CI (`ci.yml`), website deploy (`pages.yml`) and app release (`release.yml`) |
 | `.coderabbit.yaml`, `.swiftlint.yml` | CodeRabbit review rules and the bug-only SwiftLint rules it runs (see "Code review") |
 
@@ -57,30 +59,28 @@ The island is the product. Keep it calm, black and glanceable.
   working, agents running, music, meeting soon). A new one must justify its place and stay one line tall.
 - **Pop-ups (toasts):** one short line, under ~45 characters, with a symbol and tint. Clicking does the obvious thing.
 - **Keyboard focus:** the panel only takes focus for tabs with a text field; it stays open while someone is typing.
-- **Screenshots:** never show personal data. Use `--demo` (sample data, nothing saved);
-  `build/Notchy.app/Contents/MacOS/Notchy --demo --snapshots <folder>` renders every website screenshot.
+- **Screenshots and clips:** never show personal data. Use `--demo` (sample data, nothing saved);
+  `--demo --snapshots <folder> --transparent` renders the frames the website clips are made from.
 
 ## Design: the website
 
-Dark, product-first, screenshot-led, in the spirit of the best AI product sites (Anthropic, Linear, Raycast, and
+Dark, product-first, led by clips of the real app, in the spirit of the best AI product sites (Anthropic, Linear, Raycast, and
 galleries like Mobbin and Refero), without the generic "AI template" look.
 
 - **Keep the theme:** background #060608, foreground white, muted gray text. `text-brand` gradient on one phrase per
   heading. Accent palette: cyan #59d9ff, indigo #5c6bff, violet #bf59ff, pink #ff619e, orange #ffa84d, Claude clay
   #d97757. Don't introduce new colors or fonts (Geist).
-- **Show the real product.** Screenshots beat illustrations and icons. Feature tiles show screenshots **at the size
-  the notch really appears on a Mac** (1560 px images at 2x → 780 CSS px), cropped around each feature's `focus` so
-  the text is readable, and open full size on click (`components/site/feature-bento.tsx`).
-- **Features are shown once:** the feature explorer (`feature-bento.tsx`) is the only per-feature presentation.
-  Category chips filter it; clicking a tile opens the showcase (full screenshot, description, points), with arrows
-  and ← → to flip through the current category. Add a feature to `lib/features.ts` with a `category`; don't add a
-  second list, tab strip or card for it elsewhere.
-- **Tiles:** quiet neutral surface (white 4%), 24 px radius, centered title + one-line tagline, image running off
-  the bottom edge. The feature's colour appears only on its small icon and a hairline on hover. No colored icon
-  badges, glows or checkmark lists on tiles; those belong in the showcase.
-- **Bento & grids:** headline features get bigger tiles. Every grid must fill its rows; if a row can be partial, it
-  sits **centered** (`flex flex-wrap justify-center`), never hanging to the left.
-- **No redundancy:** each idea appears once on a page. If a feature has a tile, don't repeat it as a card elsewhere.
+- **Show the real product, in motion.** The landing page is four sections: hero, features, download, FAQ
+  (see `website/WEBSITE.md`). Every feature is one box in the showcase (`components/site/showcase.tsx`, data in
+  `lib/features.ts`): a 20:9 clip of the real app being used, a headline and one or two sentences. Clips come from
+  demo mode via HyperFrames (`website/clips/stories.mjs`, `./website/scripts/make-clips.sh`); they zoom only into
+  areas that fit whole, so text is never cut off.
+- **Features are shown once:** the showcase is the only per-feature presentation. Category tabs and feature tabs
+  jump to a box; swiping, scrolling sideways and the arrows move between boxes. Don't add a second list, section,
+  card or screenshot for a feature.
+- **No decoration:** no colored icon badges, glows, checkmark lists or emoji. Partial rows sit **centered**
+  (`flex flex-wrap justify-center`), never hanging to the left.
+- **No redundancy:** each idea appears once on a page. If the FAQ repeats a feature box, cut one.
 - **Copy:** benefit first, short sentences, no jargon ("on your Mac", not "on-device inference"). Headlines ≤ 8
   words. Every claim must be true for the shipped version.
 - **Accessibility:** alt text on every meaningful image, visible focus, links underlined (not color alone), dialogs
@@ -141,13 +141,14 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 
 ## Docs to update with every behavior change
 
+- **Every PR checks whether the website or docs need a change, and makes it in the same PR** (or says "No website
+  or docs change needed" in the description). Follow `website/WEBSITE.md`: usually that means editing an existing
+  feature in `website/lib/features.ts`, not adding a section.
 - `README.md` (features, setup, permissions, security), `CHANGELOG.md` (user-facing release notes),
-  `website/lib/features.ts` + landing sections + FAQ, and the developer docs (`website/app/docs/page.tsx`).
+  `website/lib/features.ts` + FAQ, and the developer docs (`website/app/docs/page.tsx`).
 - New permission? Add it to `Permissions.swift`, the Permissions page, the README table and the docs.
-- New screenshot? Regenerate with `--demo --snapshots`, convert with `cwebp -q 84`, add `shotHeight` and `focus`.
-- Changed a screen shown in a clip? Re-render the website clips (`website/clips`, HyperFrames) with
-  `./website/scripts/make-clips.sh`. Clips are muted, loop, load only when scrolled into view, have a pause button,
-  and stay under 600 KB each (CI budget).
+- Changed a screen shown in a clip? Re-render it (`./website/scripts/make-clips.sh <id>`) and check it frame by
+  frame. Clips are muted, loop, load only when on screen, have a pause button, and stay under 800 KB each (CI budget).
 
 ## Pull requests & releases
 

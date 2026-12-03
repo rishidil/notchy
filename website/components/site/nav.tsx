@@ -6,9 +6,7 @@ import { SITE, asset } from "@/lib/site";
 
 // Absolute links, so they also work from /docs.
 const links = [
-  { href: asset("/#ai"), label: "AI" },
   { href: asset("/#features"), label: "Features" },
-  { href: asset("/#agents"), label: "Agents" },
   { href: asset("/#download"), label: "Download" },
   { href: asset("/#faq"), label: "FAQ" },
   { href: asset("/docs/"), label: "Docs" },

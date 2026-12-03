@@ -114,6 +114,9 @@ reviews:
         (`NotchTab.tint`, `Color.claude`), springs via `NotchViewModel.spring`, reuse `PillButton`/`PressableStyle`.
         Copy: user-facing strings are short, plain, sentence case, and say what to do next. Name settings as in the UI.
         No emoji or exclamation marks in errors.
+        Website & docs: if the change alters what users see or do, check the same PR updates
+        website/lib/features.ts (and its clip in website/clips/stories.mjs), the FAQ, website/app/docs/page.tsx,
+        README.md and CHANGELOG.md as website/WEBSITE.md describes, or that the PR says why none is needed.
     - path: "Tests/**/*.swift"
       instructions: |
         Tests use Swift Testing. Live tests stay opt-in (NOTCHY_LIVE_* environment variables) and clean up after
@@ -137,12 +140,14 @@ reviews:
           shift. CI enforces Lighthouse and size budgets (website/lighthouserc*.json, scripts/check-budgets.mjs).
         - Accessibility: alt text, visible focus, links distinguishable without color, native `<dialog>`, reduced motion.
         - Keep the existing dark theme, colors, Geist font and design language; no new colors or fonts.
-        - Grids fill their rows or center the partial row; each idea appears once per page. The feature explorer
-          (`feature-bento.tsx`) is the only per-feature presentation; flag a second list, tab strip or card for it.
-        - Clips: muted, looping, loaded only when scrolled into view, with a pause button, under 600 KB each.
+        - Follow website/WEBSITE.md: the landing page is four sections (hero, features, download, FAQ) and every
+          feature appears once, as an entry in lib/features.ts shown by the showcase. Flag new sections, a second
+          card/tile/screenshot for a feature, FAQ answers that repeat a feature box, decorative icon badges, glows,
+          checkmark lists or emoji. Partial rows sit centered.
+        - Clips: muted, looping, loaded only when on screen, with a pause button, under 800 KB each.
         - Copy: benefit first, no jargon, headlines ≤ 8 words, and every claim must be true for the shipped app.
     - path: "website/lib/features.ts"
-      instructions: "Every feature claim must match the shipped app; each needs a category and a screenshot with shotHeight and focus."
+      instructions: "Every feature claim must match the shipped app; each needs a category, a clip (website/clips/stories.mjs) and alt text."
     - path: "**/*.md"
       instructions: "Check that docs match the code (features, setting names and paths, permissions, commands). Ignore formatting."
     - path: ".github/workflows/**"

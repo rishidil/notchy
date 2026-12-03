@@ -6,8 +6,11 @@ The short version:
 
 - **Who it's for:** everyday Mac users, not engineers. Keep every screen and word simple.
 - **Priorities:** security & privacy → performance (near 0% CPU at idle) → simplicity → consistency.
-- **Design:** black, calm, glanceable notch; the website keeps its dark theme and accent palette, shows the real
-  product with readable screenshots, and never leaves a grid row hanging off-center.
+- **Design:** black, calm, glanceable notch; the website keeps its dark theme and accent palette, and shows each
+  feature once, as a clip of the real app in the features showcase.
+- **Every PR checks the website and docs:** if what Notchy does changed, update `website/lib/features.ts`, the FAQ,
+  the docs, README and CHANGELOG in the same PR, following [website/WEBSITE.md](website/WEBSITE.md), without
+  adding new sections.
 - **Untrusted input never acts on its own:** model output, files, web results, notifications, T3 data and
   `notchy://` links can't trigger actions without the user's confirmation.
 - **One change per PR** (and one app version per app change). Approving and merging a PR deploys it: the website

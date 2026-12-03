@@ -1,22 +1,23 @@
 # Website clips (HyperFrames)
 
-Short looping videos of the real app for the website, made with [HyperFrames](https://hyperframes.heygen.com)
-(HTML rendered to MP4). Each clip animates between real Notchy frames rendered by the app's demo mode, with a
-cursor on top, over the same wallpaper as the screenshots. No personal data: demo mode uses sample data.
+Every feature on the landing page has a short looping clip of the real app, made with
+[HyperFrames](https://hyperframes.heygen.com) (HTML rendered to MP4). The frames come from Notchy's demo mode (sample
+data, nothing personal), rendered at 3x on a transparent background; each clip adds the wallpaper, a cursor and a
+camera that zooms in on what's being used.
 
-| Clip | Shows |
-| --- | --- |
-| `open.html` | Hovering the notch: the music live activity grows into the Home tab |
-| `ai.html` | The AI working in the notch, the "answer ready" pop-up, and the answer |
-| `agents.html` | An agent asking for approval, approved from the notch |
+- `stories.mjs`: what each clip shows (frames, cursor path, clicks, zoom). **Edit this.**
+- `build.mjs`: turns each story into a composition (`<id>.html`, generated and not committed).
+- `shared.css`: wallpaper, menu bar, cursor and keycap styles.
+- `frames/`: demo frames (generated and not committed).
 
-Make them all (builds the app, renders frames, renders MP4s and posters into `website/public/clips/`):
+Make them all, or just some (builds the app, renders frames, writes compositions, renders MP4s and posters into
+`website/public/clips/`):
 
 ```bash
-./website/scripts/make-clips.sh
+./website/scripts/make-clips.sh            # every clip
+./website/scripts/make-clips.sh home drop  # just these
 ```
 
-Needs Node 22.19+, FFmpeg and `cwebp` (`brew install ffmpeg webp`). To check one clip while editing, render just
-that one: `cd website/clips && npx hyperframes@0.10.10 render -c open.html -o /tmp/open.mp4`. (HyperFrames'
-`preview` and `check` need a single `index.html`, and each clip here is its own file, so use `render -c`.)
-Telemetry is turned off by the script (`HYPERFRAMES_NO_TELEMETRY=1`).
+Needs Node 22.19+, FFmpeg and cwebp (`brew install ffmpeg webp`). Telemetry is turned off by the script
+(`HYPERFRAMES_NO_TELEMETRY=1`). After rendering, check each clip frame by frame: every click must land on the real
+control and no text may be cut off. See `../WEBSITE.md` for when to add or change a clip.
