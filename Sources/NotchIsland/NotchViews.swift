@@ -273,9 +273,13 @@ struct CollapsedView: View {
         case .toast:
             EmptyView()
         case .agents(let running, let waiting):
+            let count = waiting > 0 ? waiting : running
             HStack(spacing: 3) {
-                Circle().fill(waiting > 0 ? .orange : .green).frame(width: 5, height: 5)
-                Text("\(waiting > 0 ? waiting : running)").font(.system(size: 12, weight: .semibold).monospacedDigit())
+                Circle().fill(waiting > 0 ? .orange : .green).frame(width: vm.agentsCompact ? 7 : 5, height: vm.agentsCompact ? 7 : 5)
+                // Compact: just the dot for one agent, the dot and a count for several.
+                if !vm.agentsCompact || count > 1 {
+                    Text("\(count)").font(.system(size: 12, weight: .semibold).monospacedDigit())
+                }
             }
         case .claude:
             Image(systemName: vm.assistant.activity == .thinking ? "ellipsis" : (vm.assistant.activity == .writing ? "text.alignleft" : "globe"))
@@ -323,7 +327,7 @@ struct CollapsedView: View {
                 Text("Connected").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
             }
             .frame(height: 24)
-        case .agents(let running, _):
+        case .agents(let running, _) where !vm.agentsCompact:
             AgentsLiveRow(agents: vm.agents, running: running)
         case .claude:
             AssistantLiveRow(claude: vm.assistant)

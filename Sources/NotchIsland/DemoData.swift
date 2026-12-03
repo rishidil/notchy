@@ -66,7 +66,10 @@ enum DemoData {
             // Hide agents so the music live activity shows (agents at work take priority).
             vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
             vm.setDemoTabs([.home, .claude, .calendar, .timer, .weather, .todo, .lyrics, .shelf, .bluetooth, .system, .screenTime, .notifications])
-        case "agents-live": vm.demoEnableAllTabs(); vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
+        case "agents-live", "agents-compact":
+            // The full line under the notch (setting off), or the small dot beside it (Keep agents small, the default).
+            vm.demoEnableAllTabs(); vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
+            vm.demoSetAgentsCompact(state == "agents-compact")
         case "agent-done":
             vm.collapse()
             vm.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · Add rate limiting to /login", tint: .green), for: 60, tab: .agents)
@@ -141,11 +144,20 @@ enum DemoData {
             vm.agents.applyDemoWaiting(question: state == "question")
             vm.tab = .agents
             vm.expand()
-        case "approval-live":
+        case "approval-live", "approval-compact":
             vm.timer.cancel()
             vm.agents.applyDemoWaiting(question: false)
             vm.dismissTransient()
             vm.collapse()
+            vm.demoSetAgentsCompact(state == "approval-compact")
+        case "agents-needs-you":
+            // Keep agents small: the brief pop-up when an agent starts waiting on you.
+            vm.timer.cancel()
+            vm.agents.applyDemoWaiting(question: true)
+            vm.collapse()
+            vm.demoSetAgentsCompact(true)
+            let toast = NotchViewModel.needsInputToast(question: true, title: "Migrate the users table")
+            vm.show(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 60, tab: .agents)
         case "pomodoro":
             vm.timer.startPomodoro()
             vm.tab = .timer
