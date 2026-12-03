@@ -58,10 +58,11 @@ for (const f of images) {
 // Every clip ships as a full set (scripts/make-clips.sh); the browser picks one file, so a missing one breaks it.
 const clipDir = join(OUT, "clips");
 const clipFiles = new Set(files.filter((f) => f.startsWith(clipDir)).map((f) => f.slice(clipDir.length + 1)));
-for (const f of clipFiles) {
-  if (!/^[a-z0-9-]+\.mp4$/.test(f) || f.endsWith("-hd.mp4")) continue;
-  const id = f.slice(0, -4);
-  const missing = [`${id}-hd.av1.mp4`, `${id}-hd.mp4`, `${id}.webp`, `${id}-hd.webp`].filter((x) => !clipFiles.has(x));
+// A clip is any id with at least one of its files, so a set missing any file (even the base .mp4) is caught.
+const clipIds = new Set([...clipFiles].map((f) => f.replace(/(-hd)?(\.av1)?\.(mp4|webp)$/, "")));
+for (const id of clipIds) {
+  const set = [`${id}.mp4`, `${id}-hd.av1.mp4`, `${id}-hd.mp4`, `${id}.webp`, `${id}-hd.webp`];
+  const missing = set.filter((x) => !clipFiles.has(x));
   if (missing.length) {
     console.log(`✗ clip ${id} is missing ${missing.join(", ")} (re-run scripts/make-clips.sh ${id})`);
     failures.push(`clip ${id}`);
