@@ -374,6 +374,15 @@ NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh --filter Liv
               renders the website&apos;s screenshots. Releases are DMG and ZIP files on GitHub Releases; the in-app updater
               downloads the ZIP and only installs it if it&apos;s signed with the same certificate as the running app.
             </P>
+            <P>
+              <strong>Developer mode</strong> (Settings → Developer) is a password-protected members area for early
+              testers: install any earlier version (automatic updates pause so it stays) and get betas. A beta is a
+              release with <C>NotchyBeta</C> set to true in <C>Info.plist</C>; it&apos;s published as a GitHub
+              pre-release, which the regular updater (<C>/releases/latest</C>) never offers. The password is checked
+              against a salted PBKDF2 hash in <C>DeveloperMode.swift</C> (change it with{" "}
+              <C>scripts/developer-password.sh</C>). It keeps the area out of the way and isn&apos;t a security boundary:
+              every install still has to be signed like the running app.
+            </P>
 
             <H2 id="contribute">Extending Notchy</H2>
             <UL>

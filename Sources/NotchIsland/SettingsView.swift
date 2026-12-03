@@ -46,7 +46,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 // MARK: - Root
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case tabs, features, connections, permissions, about
+    case tabs, features, connections, permissions, developer, about
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -54,6 +54,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .features: "Features"
         case .connections: "Connections"
         case .permissions: "Permissions"
+        case .developer: "Developer"
         case .about: "About"
         }
     }
@@ -63,6 +64,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .features: "slider.horizontal.3"
         case .connections: "link"
         case .permissions: "lock.shield.fill"
+        case .developer: "hammer.fill"
         case .about: "info.circle.fill"
         }
     }
@@ -97,6 +99,7 @@ struct SettingsView: View {
                         case .features: FeaturesPage()
                         case .connections: ConnectionsPage()
                         case .permissions: PermissionsPage()
+                        case .developer: DeveloperPage()
                         case .about: AboutPage()
                         }
                     }
@@ -184,7 +187,7 @@ struct SettingsView: View {
     }
 }
 
-private struct PageHeader: View {
+struct PageHeader: View {
     let title: String
     let subtitle: String
     var body: some View {

@@ -248,6 +248,22 @@ permissions. Before installing, it verifies the download is signed with the same
 
 > Coming from 1.2.1 or earlier? Download 1.3 once from the website; after that, updates are automatic.
 
+### Developer mode (early testers)
+
+**Settings → Developer** is a members area for people helping us build Notchy. Ask the Notchy team for the password.
+Members can:
+
+- **Go back to any earlier version** in **Versions**. Notchy reopens on that version and pauses automatic updates so it
+  stays there; press **Resume Updates** to turn them back on.
+- **Get beta versions** before everyone else. Betas arrive as regular updates.
+
+Leave any time from the same page: betas turn off and automatic updates turn back on. Every version, old or new, is
+installed only if it's signed with the same certificate as the running app.
+
+The password keeps this area out of everyday users' way; it isn't a security boundary (Notchy is open source and
+nothing in Developer mode can harm your Mac). Only a salted hash of it is in the code. To change it, run
+`./scripts/developer-password.sh` and paste the two lines it prints into `DeveloperMode.swift`.
+
 ## Permissions
 
 Set them all up once in **⚙︎ → Settings → Permissions → Allow All** (the welcome window ends there). Anything you
@@ -317,6 +333,11 @@ tab. One-time setup: export the **Notch Island Dev** certificate from Keychain A
 `./scripts/setup-release-signing.sh path/to/file.p12` (it stores the certificate in a `release` environment only
 `main` can use). Every release is checked against the pinned certificate with `./scripts/verify-release-signature.sh`.
 
+**Betas:** add `<key>NotchyBeta</key><true/>` to `Resources/Info.plist` and the release is published as a GitHub
+pre-release. Only Developer mode members with **Get beta versions** on are offered it; everyone else's updater skips
+pre-releases. Give each beta its own version number, and remove the key for the regular release that follows (a new
+version number again).
+
 ### Signed & notarized (optional)
 
 Builds from `./build.sh dmg` aren't signed with an Apple Developer ID, so macOS shows *"Apple could not verify…"*
@@ -362,7 +383,8 @@ asked for permissions one more time.
 | `AgentsService.swift` | T3 Code agents: `t3` CLI for threads/messages, read-only status and pending requests from T3 Code's database |
 | `T3Remote.swift` | Answers T3 Code approvals/questions over T3 Code's local server API with a scoped token |
 | `Keychain.swift` | Stores the Claude API key and the T3 Code token |
-| `UpdateService.swift` | In-app updates from GitHub Releases, with signature verification |
+| `UpdateService.swift` | In-app updates from GitHub Releases, with signature verification; version list, rollback and betas |
+| `DeveloperMode.swift`, `DeveloperView.swift` | Settings → Developer: members password check, Versions, Leave |
 | `Efficiency.swift` | Low-power timers, CPU self-monitoring / efficiency mode, anonymous diagnostics |
 | `DemoData.swift` | Sample data for screenshots (`--demo`; nothing saved) |
 | `website/` | The Next.js + shadcn/ui website (deployed to GitHub Pages) |
