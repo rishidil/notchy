@@ -1,0 +1,21 @@
+# Notchy feedback server. Runs on Cloudflare's free plan (Workers + D1; no R2, no card needed).
+# First time: ./setup.sh   Later changes: npx wrangler@4 deploy
+name = "notchy-feedback"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+# The private repo reports are filed in.
+FEEDBACK_REPO = "rishidil/notchy-feedback"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "notchy-feedback"
+database_id = "REPLACE_WITH_DATABASE_ID" # setup.sh fills this in
+
+# Clears expired rate-limit rows once a day.
+[triggers]
+crons = ["17 4 * * *"]
+
+# Secrets (set by setup.sh, never in this file): GITHUB_TOKEN, ADMIN_PASSWORD, RATE_SALT

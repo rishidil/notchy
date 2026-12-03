@@ -1,0 +1,10 @@
+{
+  "name": "notchy-feedback-worker",
+  "private": true,
+  "type": "module",
+  "description": "Notchy's feedback server (Cloudflare Worker + D1). No runtime dependencies.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "deploy": "npx --yes wrangler@4 deploy"
+  }
+}
