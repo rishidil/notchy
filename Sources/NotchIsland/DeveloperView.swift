@@ -142,8 +142,7 @@ private struct VersionsSection: View {
     }
 
     private var busy: Bool {
-        if case .downloading = updater.state { return true }
-        return updater.state == .installing
+        !UpdateService.canStartInstall(updater.state)
     }
 
     private var confirmShown: Binding<Bool> {
@@ -158,7 +157,8 @@ private struct VersionsSection: View {
     private func isOlder(_ r: UpdateService.Release) -> Bool { UpdateService.compare(r.version, updater.currentVersion) < 0 }
 
     private func confirmMessage(_ r: UpdateService.Release) -> String {
-        if UpdateService.shouldPause(installing: r.version, newestStable: updater.releases.first(where: { !$0.prerelease })?.version) {
+        if UpdateService.shouldPause(installing: r.version, newestStable: updater.releases.first(where: { !$0.prerelease })?.version,
+                                   current: updater.currentVersion) {
             return "Notchy will reopen on \(r.version). Automatic updates pause so it stays on this version. To turn them back on, use Settings → About → Check for updates automatically."
         }
         return "Notchy will reopen on \(r.version). Your settings and permissions stay."

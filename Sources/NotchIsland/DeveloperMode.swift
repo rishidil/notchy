@@ -60,9 +60,9 @@ final class DeveloperMode: ObservableObject {
 
     /// Leaves Developer mode: back to regular versions and automatic updates. Joining again needs the password.
     func leave(updater: UpdateService) {
-        updater.includeBetas = false
-        if updater.pausedAtVersion != nil { updater.resumeUpdates() }
         setMember(false)
+        updater.includeBetas = false   // also withdraws an offered beta
+        updater.resumeUpdates()        // automatic updates back on, even if they were turned off in About
     }
 
     private func setMember(_ value: Bool) {
