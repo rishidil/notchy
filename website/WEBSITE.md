@@ -49,13 +49,14 @@ Each PR that changes what Notchy does must answer this in its description and ma
    never cut off. Frames come from the app's demo mode; if a screen you need isn't there, add a demo state in
    `Sources/NotchIsland/DemoData.swift` and to the `--transparent` shot list in `App.swift`.
 2. **Render it:** `./website/scripts/make-clips.sh <id>` (all clips without an id). It builds the app, renders demo
-   frames with sample data, then the MP4 and poster into `public/clips/`. Needs Node 22.19+, FFmpeg and cwebp. Check
-   the result frame by frame: every click must land on the real control.
+   frames with sample data, then the videos (2560 px AV1 and H.264, 1280 px H.264) and posters into `public/clips/`.
+   Needs Node 22.19+, FFmpeg (with libsvtav1) and cwebp. Check the result frame by frame: every click must land on
+   the real control.
 3. **Add or edit the entry** in `lib/features.ts`: `name` (tab label), `category`, `tagline`, `description`, optional
    `note`, `clip`, and an `alt` that says what the clip shows.
 4. **Check it:** `npm run dev`, then look at it at desktop and phone widths. Run `npm run lint && npm run test:perf`.
 
 ## Removing a feature
 
-Delete its entry in `lib/features.ts`, its story in `clips/stories.mjs` and its files in `public/clips/`, and
-remove any FAQ answer or docs section that only existed for it.
+Delete its entry in `lib/features.ts`, its story in `clips/stories.mjs` and all its files in `public/clips/`
+(`<id>.*` and `<id>-hd.*`), and remove any FAQ answer or docs section that only existed for it.

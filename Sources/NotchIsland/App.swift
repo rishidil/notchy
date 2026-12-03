@@ -40,12 +40,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 shots += [("agent-done", "agent-done"), ("notification", "notification-pop"), ("device", "device-pop"),
                           ("brightness", "brightness")]
             }
-            for (n, shot) in shots.enumerated() {
-                let t = 8 + Double(n) * 2.5
-                DispatchQueue.main.asyncAfter(deadline: .now() + t) { DemoData.showState(shot.0, on: vm) }
-                DispatchQueue.main.asyncAfter(deadline: .now() + t + 1.8) { [weak self] in self?.controller?.snapshot(to: "\(dir)/\(shot.1).png") }
+            // One shot at a time: each state starts only after the previous snapshot is written, and gets 1.8 s to settle.
+            // (Fixed start times drifted when a big `--transparent` snapshot held the main thread, so a state and its
+            // snapshot ran back to back and caught the previous screen.)
+            func shoot(_ n: Int) {
+                guard n < shots.count else { NSApp.terminate(nil); return }
+                DemoData.showState(shots[n].0, on: vm)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
+                    self?.controller?.snapshot(to: "\(dir)/\(shots[n].1).png")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { shoot(n + 1) }
+                }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 8 + Double(shots.count) * 2.5 + 0.5) { NSApp.terminate(nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { shoot(0) }
         }
         // First launch: let people choose what their notch shows.
         if !isDemoMode && !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") {

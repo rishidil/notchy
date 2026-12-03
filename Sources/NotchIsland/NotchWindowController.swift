@@ -139,10 +139,10 @@ final class NotchWindowController {
         view.cacheDisplay(in: view.bounds, to: rep)
         // `--transparent`: the whole panel on a clear background at a fixed size, for the website's video clips
         // (website/clips), which draw their own wallpaper and menu bar so every frame lines up.
-        // Rendered at 3x so the clips can zoom in and stay sharp.
+        // Rendered at 7x the point size: the clips are 2560 px wide and zoom in up to 2x, which needs ~6.4 px per point.
         if CommandLine.arguments.contains("--transparent") {
             let b = view.bounds
-            guard let hi = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width * 3), pixelsHigh: Int(b.height * 3),
+            guard let hi = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width * 7), pixelsHigh: Int(b.height * 7),
                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
             hi.size = b.size
