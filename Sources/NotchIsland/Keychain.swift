@@ -5,7 +5,14 @@ import Security
 enum Keychain {
     static let service = "dev.notchisland.app"
 
+    /// Demo mode (`--demo`, used for website screenshots and clips) never touches the keychain. Those runs are
+    /// usually unsigned debug builds, so reading Notchy's items made macOS ask for the login password on every
+    /// rebuild. Demo mode shows sample data and doesn't need your keys.
+    static let isEnabled = enabled(arguments: CommandLine.arguments)
+    static func enabled(arguments: [String]) -> Bool { !arguments.contains("--demo") }
+
     static func read(_ account: String) -> String? {
+        guard isEnabled else { return nil }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -21,6 +28,7 @@ enum Keychain {
 
     @discardableResult
     static func write(_ value: String, for account: String) -> Bool {
+        guard isEnabled else { return false }
         let base: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -36,6 +44,7 @@ enum Keychain {
     }
 
     static func delete(_ account: String) {
+        guard isEnabled else { return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
