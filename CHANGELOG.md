@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: to-do priorities
+
+**New**
+- **Priorities for your to-dos.** Hover over a to-do in the To-Do tab and click its flag to mark it Low, Medium or
+  High (or right-click it to pick). Important to-dos rise to the top, and the flag gets brighter the more important it is.
+  To-dos you don't flag work as before.
+- Ask the AI to set it: "add pay rent, high priority". When you ask what's on your list, it mentions priorities too.
+
+**Good to know**
+- Your existing to-dos load exactly as they were, with no priority.
+
 ## 1.10.0: Developer mode for early testers
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

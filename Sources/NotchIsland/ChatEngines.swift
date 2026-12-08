@@ -235,7 +235,12 @@ struct OnDeviceActionTool: Tool {
         let props = spec.params.map { p -> DynamicGenerationSchema.Property in
             let schema = switch p.kind {
             case .integer: DynamicGenerationSchema(type: Int.self)
-            case .string: DynamicGenerationSchema(type: String.self)
+            case .string:
+                if let choices = p.choices {
+                    DynamicGenerationSchema(name: p.name, description: p.description, anyOf: choices)
+                } else {
+                    DynamicGenerationSchema(type: String.self)
+                }
             case .boolean: DynamicGenerationSchema(type: Bool.self)
             }
             return .init(name: p.name, description: p.description, schema: schema, isOptional: p.optional)

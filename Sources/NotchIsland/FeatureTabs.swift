@@ -200,6 +200,17 @@ struct TodoTab: View {
     }
 
     private func row(_ item: TodoStore.Item) -> some View {
+        TodoRow(item: item, todos: todos)
+    }
+}
+
+/// One to-do. The flag shows its priority; hover (or right-click) to change it.
+private struct TodoRow: View {
+    let item: TodoStore.Item
+    @ObservedObject var todos: TodoStore
+    @State private var hovering = false
+
+    var body: some View {
         HStack(spacing: 8) {
             Button { withAnimation(.easeInOut(duration: 0.2)) { todos.toggle(item) } } label: {
                 Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
@@ -213,10 +224,46 @@ struct TodoTab: View {
                 .foregroundStyle(.white.opacity(item.done ? 0.4 : 0.92))
                 .lineLimit(1)
             Spacer(minLength: 0)
+            if item.priority != .none || (hovering && !item.done) { flag }
         }
         .padding(.horizontal, 8).frame(height: 26)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.04)))
-        .contextMenu { Button("Delete") { todos.delete(item) } }
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Menu("Priority") { priorityButtons }
+            Button("Delete") { todos.delete(item) }
+        }
+    }
+
+    /// A plain button (not a native menu, which ignores the dimming): each click moves to the next level.
+    private var flag: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { todos.setPriority(item.priority.next, for: item) }
+        } label: {
+            Image(systemName: item.priority == .none ? "flag" : "flag.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.white.opacity(item.done ? 0.25 : Self.flagOpacity(item.priority)))
+                .frame(width: 18, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .help("Priority: \(item.priority.title). Click to change, or right-click for more.")
+        .accessibilityLabel("Priority: \(item.priority.title)")
+    }
+
+    @ViewBuilder private var priorityButtons: some View {
+        ForEach([TodoStore.Priority.high, .medium, .low, .none], id: \.self) { p in
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { todos.setPriority(p, for: item) }
+            } label: {
+                if item.priority == p { Label(p.title, systemImage: "checkmark") } else { Text(p.title) }
+            }
+        }
+    }
+
+    /// Brighter flag = more important. White only (green already means done), so just the opacity changes.
+    static func flagOpacity(_ p: TodoStore.Priority) -> Double {
+        switch p { case .high: 1; case .medium: 0.65; case .low: 0.4; case .none: 0.3 }
     }
 }
 

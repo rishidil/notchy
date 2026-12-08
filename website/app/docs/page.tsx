@@ -222,7 +222,7 @@ export default function DocsPage() {
             <H2 id="actions">AI actions</H2>
             <P>
               <Src file="AssistantActions.swift" /> defines one list of tools that every engine shares: actions (start_timer,
-              start_pomodoro, stop_timer, add_todo, complete_todo, create_event, set_dark_mode, set_keep_awake) and
+              start_pomodoro, stop_timer, add_todo (with an optional priority: high, medium or low), complete_todo, create_event, set_dark_mode, set_keep_awake) and
               read-only look-ups (get_agenda, get_todos, get_weather, get_daily_brief). Each engine receives them in its
               own format:
             </P>

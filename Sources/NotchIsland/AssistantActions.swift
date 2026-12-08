@@ -14,6 +14,8 @@ struct ActionParam {
     let kind: Kind
     let description: String
     var optional = false
+    /// For text that must be one of a fixed set of words (an enum). Checked again in `ActionTools.validate`.
+    var choices: [String]?
 }
 
 struct ActionSpec {
@@ -27,7 +29,9 @@ struct ActionSpec {
         var props: [String: Any] = [:]
         for p in params {
             let type = switch p.kind { case .integer: "integer"; case .string: "string"; case .boolean: "boolean" }
-            props[p.name] = ["type": type, "description": p.description]
+            var prop: [String: Any] = ["type": type, "description": p.description]
+            if let choices = p.choices { prop["enum"] = choices }
+            props[p.name] = prop
         }
         return ["type": "object", "properties": props, "required": params.filter { !$0.optional }.map(\.name),
                 "additionalProperties": false]
@@ -54,6 +58,8 @@ enum ActionTools {
         ActionSpec(name: "stop_timer", description: "Stop the running timer or Pomodoro.", params: []),
         ActionSpec(name: "add_todo", description: "Add an item to the user's to-do list.", params: [
             ActionParam(name: "text", kind: .string, description: "The to-do, e.g. Buy milk"),
+            ActionParam(name: "priority", kind: .string, description: "How important it is. Leave out unless the user said so.",
+                        optional: true, choices: TodoStore.Priority.aiChoices),
         ]),
         ActionSpec(name: "complete_todo", description: "Mark a to-do as done.", params: [
             ActionParam(name: "text", kind: .string, description: "Words from the to-do to complete"),
@@ -117,7 +123,11 @@ enum ActionTools {
             switch p.kind {
             case .integer: if intArg(value) == nil { return "\(p.name) must be a whole number." }
             case .boolean: if boolArg(value) == nil { return "\(p.name) must be true or false." }
-            case .string: if !(value is String) { return "\(p.name) must be text." }
+            case .string:
+                guard let text = value as? String else { return "\(p.name) must be text." }
+                if let choices = p.choices, !choices.contains(text.trimmingCharacters(in: .whitespaces).lowercased()) {
+                    return "\(p.name) must be one of: \(choices.joined(separator: ", "))."
+                }
             }
         }
         switch name {
@@ -335,10 +345,11 @@ final class ActionCenter {
             }
         case "add_todo":
             let text = (args["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return Plan(summary: "Add “\(text)” to your to-dos") {
-                s.todos.add(text)
-                guard let added = s.todos.items.first(where: { $0.title == text }) else { return .failed("Couldn't add the to-do.") }
-                return .done("Added “\(text)” to your to-dos", undo: {
+            let priority = TodoStore.Priority(ai: args["priority"]) ?? .none
+            let suffix = priority == .none ? "" : " (\(priority.title.lowercased()) priority)"
+            return Plan(summary: "Add “\(text)” to your to-dos\(suffix)") {
+                guard let added = s.todos.add(text, priority: priority) else { return .failed("Couldn't add the to-do.") }
+                return .done("Added “\(text)” to your to-dos\(suffix)", undo: {
                     guard let current = s.todos.items.first(where: { $0.id == added.id }) else { return "it was already removed" }
                     s.todos.delete(current)
                     return nil
@@ -416,7 +427,7 @@ final class ActionCenter {
             }.joined(separator: "\n")
         case "get_todos":
             let open = s.todos.items.filter { !$0.done }
-            return open.isEmpty ? "No open to-dos." : open.prefix(20).map { "- \($0.title)" }.joined(separator: "\n")
+            return open.isEmpty ? "No open to-dos." : open.prefix(20).map { "- \($0.title)" + ($0.priority == .none ? "" : " (\($0.priority.rawValue) priority)") }.joined(separator: "\n")
         case "get_weather":
             guard let w = s.weather, let c = w.current else { return "Weather isn't available (is the Weather tab on?)." }
             var text = "\(Int(c.temperature.rounded()))°, \(WeatherService.describe(code: c.code))"

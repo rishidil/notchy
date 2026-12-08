@@ -30,7 +30,7 @@ notification previews.
 | 📅 **Calendar** | Next event + today/tomorrow agenda, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** |
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
 | 🌤 **Weather** | Current conditions, hourly and daily forecast ([Open-Meteo](https://open-meteo.com), no account) |
-| ✅ **To-Do** | A quick task list in the notch |
+| ✅ **To-Do** | A quick task list in the notch. Flag a to-do as High, Medium or Low and the important ones rise to the top |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
 | 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect |
 | 📊 **System monitor** | CPU, memory, network and disk with live graphs |
@@ -127,7 +127,7 @@ Using it:
 Ask the AI to do things and it does them:
 
 - **Timers & focus:** "set a timer for 12 minutes", "start a Pomodoro", "stop the timer"
-- **To-dos:** "add call the bank to my list", "check off the bank"
+- **To-dos:** "add call the bank to my list", "add pay rent, high priority", "check off the bank"
 - **Calendar:** "put dentist on Friday at 3pm for an hour" (adds it to your default calendar)
 - **Mac:** "turn on Dark Mode", "keep my Mac awake for 2 hours"
 - **Look-ups:** "what's on my calendar tomorrow?", "what's left on my list?", "will it rain?", "brief me"

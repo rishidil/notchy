@@ -127,9 +127,9 @@ export const FEATURES: Feature[] = [
     name: "To-do",
     category: "everyday",
     tagline: "Capture it before it slips away.",
-    description: "A small task list in the notch. Jot something down and check it off without switching apps.",
+    description: "A small task list in the notch. Jot something down, flag what matters most and check it off without switching apps.",
     clip: "todo",
-    alt: "The to-do list: adding a task and checking one off.",
+    alt: "The to-do list: tasks with priority flags, high priority first, and one being checked off.",
   },
 
   // Your Mac
