@@ -174,6 +174,7 @@ final class CalendarService: ObservableObject {
         guard authorized else {
             nextEvent = nil; agenda = []
             if visible != VisibleEvents() { visible = VisibleEvents() }
+            if !rangeCache.isEmpty || !pending.isEmpty { rangeEpoch += 1; rangeCache = [:] } // nothing read before survives
             return
         }
 
