@@ -290,7 +290,7 @@ struct ClaudeCodeTests {
         #expect(p.text.count == 60_000)
         // A second complete message can't push the total past the limit: it is cut off at what's left.
         p.feed(line(#"{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"\#(big)"}]}}"#))
-        #expect(p.text.replacingOccurrences(of: "\n\n", with: "").count == max)
+        #expect(p.text.count == max) // as displayed, with the blank line between the two messages counted
         // A third has no room at all.
         p.feed(line(#"{"type":"assistant","message":{"id":"m3","content":[{"type":"text","text":"zzz"}]}}"#))
         #expect(!p.text.contains("zzz"))
@@ -676,10 +676,10 @@ struct ClaudeCodeTests {
         env | grep -E '^ANTHROPIC_' > "$D/env.txt"; cat > /dev/null
         echo '{"type":"result","is_error":false,"result":"ok"}'
         """, to: "claude")
-        setenv("ANTHROPIC_API_KEY", "sk-ant-leak-test", 1)
-        setenv("ANTHROPIC_AUTH_TOKEN", "token-leak-test", 1)
-        defer { unsetenv("ANTHROPIC_API_KEY"); unsetenv("ANTHROPIC_AUTH_TOKEN") }
-        let result = await engine(fake).ask("Hi", files: [], context: nil) { _ in }
+        // A parent environment of the test's own, so the real one (and any live-test key in it) is never touched.
+        let e = engine(fake)
+        e.baseEnvironment = ["PATH": "/usr/bin:/bin", "ANTHROPIC_API_KEY": "sk-ant-leak-test", "ANTHROPIC_AUTH_TOKEN": "token-leak-test"]
+        let result = await e.ask("Hi", files: [], context: nil) { _ in }
         #expect(result == .answer(text: "ok", sources: [], note: nil))
         #expect((fake.read("env.txt") ?? "").isEmpty)
     }
@@ -793,6 +793,58 @@ struct ClaudeCodeTests {
         #expect(s.messages.last?.isError == true)
         #expect(s.messages.last?.engine != .claudeT3)
         #expect(s.messages.last?.text.contains("text from a link") == true)
+    }
+
+    @MainActor @Test func askClaudeInsteadForAFileTurnCountsOnlyEnginesThisChatMayUse() async throws {
+        let fake = try FakeClaude(); defer { fake.cleanUp() }
+        let file = fake.dir.appendingPathComponent("notes.txt")
+        try "hello".write(to: file, atomically: true, encoding: .utf8)
+        let s = claudeCodeService(fake, available: [.claudeCode, .claudeT3])
+        s.attach([file])
+        s.send("LINK: summarize", untrusted: true) // pinned to Claude Code with a file: refused, chat now holds link text
+        #expect(s.chatHasLinkText)
+        #expect(!s.canAskClaudeInstead) // T3 Code is out of this chat, and Claude Code can't open the file
+        s.clear()
+        s.attach([file])
+        s.send("Summarize")
+        #expect(s.canAskClaudeInstead) // a chat without link text may use T3 Code
+    }
+
+    @MainActor @Test func switchingItOffStopsItAtOnceEvenBeforeTheListCatchesUp() async throws {
+        let fake = try FakeClaude(); defer { fake.cleanUp() }
+        try fake.answer(["should not run"])
+        let defaults = UserDefaults.standard
+        let old = defaults.object(forKey: "claudeCodeEnabled")
+        defer { defaults.set(old, forKey: "claudeCodeEnabled") }
+        let s = claudeCodeService(fake)
+        s.claudeCodeEnabled = false
+        s.overrideAvailability([.claudeCode]) // as if the background refresh hadn't finished yet
+        s.send("Hello")
+        #expect(s.messages.last?.isError == true)
+        #expect(fake.read("argv.txt") == nil) // never launched
+        s.claudeCodeEnabled = true
+    }
+
+    @MainActor @Test func aStoppedTurnCannotAddAProposalToAnotherChat() async throws {
+        let fake = try FakeClaude(); defer { fake.cleanUp() }
+        let s = claudeCodeService(fake)
+        let todos = TodoStore(defaults: throwawayDefaults())
+        s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil, toggles: nil, weather: nil, brief: { "" })
+        s.actions.defaults = actionSettings()
+        let handler = try #require(s.claudeCodeEngine.actionHandler)
+        let data = Data(#"{"text":"Old chat to-do"}"#.utf8)
+        let stopped = Task { () -> String in
+            while !Task.isCancelled { await Task.yield() }
+            return await handler("add_todo", data) // arrives after New Chat / Stop
+        }
+        stopped.cancel()
+        let reply = await stopped.value
+        #expect(reply.hasPrefix("Error"))
+        #expect(s.messages.isEmpty)
+        // A live turn still gets its proposal.
+        s.send("placeholder")
+        let live = await Task { await handler("add_todo", data) }.value
+        #expect(live.contains("Proposed"))
     }
 }
 

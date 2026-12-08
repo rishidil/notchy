@@ -90,25 +90,24 @@ enum ClaudeCodeCLI {
         do { try p.run() } catch { return nil }
 
         let box = DataBox()
+        let stopReading = DataFlag()
         let drained = DispatchGroup()
         drained.enter()
-        DispatchQueue.global(qos: .utility).async {
-            // A plain read returns what has arrived (FileHandle.read(upToCount:) would wait for a full block).
+        runOnNewThread {
+            // Stops when the probe is over, and closes its own end: nothing is left behind if a child keeps the pipe open.
             let fd = out.fileHandleForReading.fileDescriptor
-            var buffer = [UInt8](repeating: 0, count: 4_096)
-            while true {
-                let n = read(fd, &buffer, buffer.count)
-                if n > 0 { box.append(Data(buffer[0..<n]), limit: 2_000) } else if n < 0 && errno == EINTR { continue } else { break }
-            }
+            while let chunk = readPipeChunk(fd, stop: { stopReading.isSet }) { box.append(chunk, limit: 2_000) }
+            try? out.fileHandleForReading.close()
             drained.leave()
         }
+        defer { stopReading.set() }
         guard exited.wait(timeout: .now() + timeout) == .success else {
             // Stuck: kill it and move on. The reader is abandoned and ends by itself once the pipe closes.
             kill(p.processIdentifier, SIGKILL)
             return nil
         }
         // The process is done; something it started could still hold the pipe open, so don't wait long for the rest.
-        _ = drained.wait(timeout: .now() + 1)
+        _ = drained.wait(timeout: .now() + 3)
         guard p.terminationStatus == 0 else { return nil }
         return String(decoding: box.value, as: UTF8.self)
     }
@@ -131,6 +130,40 @@ enum ClaudeCodeCLI {
         env["PATH"] = (extra + existing).filter { seen.insert($0).inserted }.joined(separator: ":")
         return env
     }
+}
+
+/// Reads what's available from a pipe, waiting in short steps so a stop request (cancel, timeout, the probe being over)
+/// is noticed even when nothing arrives or something the program started keeps the pipe open. Nil means the end, or
+/// stopped.
+func readPipeChunk(_ fd: Int32, stop: () -> Bool) -> Data? {
+    var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+    var buffer = [UInt8](repeating: 0, count: 65_536)
+    while !stop() {
+        let ready = poll(&pfd, 1, 250)
+        if ready < 0 { if errno == EINTR { continue }; return nil }
+        if ready == 0 { continue }
+        let n = read(fd, &buffer, buffer.count)
+        if n > 0 { return Data(buffer[0..<n]) }
+        if n < 0 && (errno == EINTR || errno == EAGAIN) { continue }
+        return nil
+    }
+    return nil
+}
+
+/// Starts a thread right away. Pipe readers must not wait in line behind other queued work: on a busy Mac that could
+/// make them miss the deadline that decides the outcome.
+func runOnNewThread(_ body: @escaping @Sendable () -> Void) {
+    let t = Thread(block: body)
+    t.qualityOfService = .userInitiated
+    t.start()
+}
+
+/// A yes/no signal between threads.
+final class DataFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return flag }
+    func set() { lock.lock(); flag = true; lock.unlock() }
 }
 
 /// Bytes collected on one thread and read on another.
@@ -236,7 +269,11 @@ struct ClaudeCodeStreamParser {
     private(set) var strayText = ""
 
     /// Everything the assistant has written so far.
-    var text: String { order.compactMap { texts[$0] }.filter { !$0.isEmpty }.joined(separator: "\n\n") }
+    /// (The blank lines between messages count against the limit too.)
+    var text: String {
+        let joined = order.compactMap { texts[$0] }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return joined.count > Self.maxCharacters ? String(joined.prefix(Self.maxCharacters)) : joined
+    }
 
     /// The answer to show: the `result` text when present, otherwise what was streamed.
     var answer: String {
@@ -478,23 +515,6 @@ final class ClaudeCodeRun: @unchecked Sendable {
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { kill(pid, SIGKILL) } }
     }
 
-    /// Reads what's available from a pipe, waiting in short steps so a stop request (cancel, timeout) is noticed even
-    /// when nothing arrives or something the program started keeps the pipe open. Nil means the end, or stopped.
-    private static func readChunk(_ fd: Int32, stop: () -> Bool) -> Data? {
-        var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-        var buffer = [UInt8](repeating: 0, count: 65_536)
-        while !stop() {
-            let ready = poll(&pfd, 1, 250)
-            if ready < 0 { if errno == EINTR { continue }; return nil }
-            if ready == 0 { continue }
-            let n = read(fd, &buffer, buffer.count)
-            if n > 0 { return Data(buffer[0..<n]) }
-            if n < 0 && (errno == EINTR || errno == EAGAIN) { continue }
-            return nil
-        }
-        return nil
-    }
-
     /// How long the pipes may stay open after `claude` itself has exited.
     private static let drainGrace: TimeInterval = 2
 
@@ -539,12 +559,12 @@ final class ClaudeCodeRun: @unchecked Sendable {
         let errGroup = DispatchGroup()
         let errBox = Box<String>("")
         errGroup.enter()
-        // Same priority as the stdout reader: on a busy Mac a lower one could miss the deadline and lose the
+        // Its own thread, started right away: waiting in a queue on a busy Mac could miss the deadline and lose the
         // "unknown option" / sign-in text the outcome depends on.
         let errFD = errPipe.fileHandleForReading.fileDescriptor
-        DispatchQueue.global(qos: .userInitiated).async {
+        runOnNewThread {
             var tail = Data()
-            while let chunk = Self.readChunk(errFD, stop: shouldStop) {
+            while let chunk = readPipeChunk(errFD, stop: shouldStop) {
                 tail.append(chunk)
                 if tail.count > 8_192 { tail = tail.suffix(8_192) }
             }
@@ -557,7 +577,7 @@ final class ClaudeCodeRun: @unchecked Sendable {
         var lastText = "", lastActivity = parser.activity
         var lastEmit = Date.distantPast
         let outFD = outPipe.fileHandleForReading.fileDescriptor
-        while let chunk = Self.readChunk(outFD, stop: shouldStop) {
+        while let chunk = readPipeChunk(outFD, stop: shouldStop) {
             for line in splitter.feed(chunk) { parser.feed(line) }
             if parser.hasForbiddenTools { Self.terminate(p); break }
             let text = parser.text
@@ -632,6 +652,8 @@ final class ClaudeCodeEngine: ChatEngine {
     static let defaultFolder = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/Notchy/ClaudeCode", isDirectory: true)
     static let defaultTimeout: TimeInterval = 180
 
+    /// The environment `claude` starts from (the app's own); tests replace it.
+    var baseEnvironment = ProcessInfo.processInfo.environment
     var folder = ClaudeCodeEngine.defaultFolder
     var timeout = ClaudeCodeEngine.defaultTimeout
 
@@ -659,7 +681,7 @@ final class ClaudeCodeEngine: ChatEngine {
         if let context { history = []; inherited = context } // the router handed over the recent chat, which replaces older turns
         let stdin = Data(ClaudeCodeCommand.stdinText(question: question, inherited: inherited, history: history).utf8)
         let hasActions = actionHandler != nil
-        let environment = ClaudeCodeCLI.environment(for: executable)
+        let environment = ClaudeCodeCLI.environment(for: executable, base: baseEnvironment)
         update(EngineUpdate(activity: .thinking))
 
         for attempt in 0..<2 {

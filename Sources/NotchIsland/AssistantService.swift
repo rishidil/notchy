@@ -49,7 +49,12 @@ final class AssistantService: ObservableObject {
     @Published var claudeCodeEnabled: Bool = UserDefaults.standard.object(forKey: "claudeCodeEnabled") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(claudeCodeEnabled, forKey: "claudeCodeEnabled")
-            if claudeCodeEnabled != oldValue { claudeCodeProblem = nil; refreshAvailability() }
+            if claudeCodeEnabled != oldValue {
+                claudeCodeProblem = nil
+                // Off means off right away, not after the next refresh finishes.
+                if !claudeCodeEnabled { available.remove(.claudeCode); MainActor.assumeIsolated { claudeCodeEngine.executable = nil } }
+                refreshAvailability()
+            }
         }
     }
     /// Where `claude` was found on this Mac (checked once, then again only when Settings opens or after a failure).
@@ -78,11 +83,16 @@ final class AssistantService: ObservableObject {
 
     var isConfigured: Bool { !available.isEmpty }
     var hasClaude: Bool { claudeCodeCanAnswer || canReadFiles }
-    private var claudeCodeCanAnswer: Bool { available.contains(.claudeCode) && (claudeCodeProblem == nil || choice == .claudeCode) }
-    /// Whether "Ask Claude instead" can work for the last question: one that had files needs T3 Code or the API.
+    private var claudeCodeCanAnswer: Bool {
+        available.contains(.claudeCode) && claudeCodeEnabled && (claudeCodeProblem == nil || choice == .claudeCode)
+    }
+    /// Whether "Ask Claude instead" can work for the last question. One that had files needs an engine that can open
+    /// them (T3 Code or the API) and that this chat may use: text from a link keeps T3 Code out of the chat.
     var canAskClaudeInstead: Bool {
         guard let last = messages.last(where: { $0.role == .user }) else { return false }
-        return last.attachmentNames.isEmpty ? hasClaude : canReadFiles
+        let usable = chatHasLinkText ? available.subtracting([.claudeT3]) : available
+        let filesOK = usable.contains(.claudeT3) || usable.contains(.claudeAPI)
+        return last.attachmentNames.isEmpty ? (claudeCodeCanAnswer || filesOK) : filesOK
     }
     /// Claude Code can't open files, so asking about files needs T3 Code or the API.
     var canReadFiles: Bool { available.contains(.claudeT3) || available.contains(.claudeAPI) }
@@ -131,6 +141,8 @@ final class AssistantService: ObservableObject {
             let args = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
             return await MainActor.run {
                 guard let self else { return "Error: Notchy isn't ready." }
+                // A turn that was stopped (New Chat, Stop) must not put a proposal into whatever chat replaced it.
+                guard !Task.isCancelled else { return "Error: that question was stopped." }
                 let before = self.actions.forceConfirm
                 self.actions.forceConfirm = true
                 defer { self.actions.forceConfirm = before }
@@ -191,7 +203,7 @@ final class AssistantService: ObservableObject {
                 if code.isUsable && self.claudeCodeEnabled { set.insert(.claudeCode) }
                 if t3.available { set.insert(.claudeT3) }
                 if source != nil { set.insert(.claudeAPI) }
-                self.claudeCodeEngine.executable = code.isUsable ? code.path : nil
+                self.claudeCodeEngine.executable = code.isUsable && self.claudeCodeEnabled ? code.path : nil
                 self.available = set
                 self.statusNotes = [.onDevice: device.note, .claudeT3: t3.note, .claudeCode: self.claudeCodeNote,
                                     .claudeAPI: source.map { "Connected · \($0.title)" } ?? "Not connected"]
@@ -367,6 +379,8 @@ final class AssistantService: ObservableObject {
         var usable = linkInChat ? available.subtracting([.claudeT3]) : available
         // A Claude Code that can't answer (signed out...) must not block Automatic; pinning it still shows its error.
         if claudeCodeProblem != nil && choice == .auto { usable.remove(.claudeCode) }
+        // Switched off in Settings: it isn't started, even if the list of engines hasn't caught up yet.
+        if !claudeCodeEnabled { usable.remove(.claudeCode) }
         guard let kind = EngineRouter.pick(choice: choice, available: usable, hasFiles: !files.isEmpty,
                                            questionLength: question.count, current: chatEngine, preferClaude: preferClaude) else {
             messages.append(ChatMessage(role: .user, text: question, attachmentNames: files.map(\.name)))

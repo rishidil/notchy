@@ -188,6 +188,9 @@ struct AssistantTab: View {
                 : "Quick questions are answered on your Mac for free. Bigger questions go to Claude. Files need T3 Code or an API key."
         }
         if quick && !claude.hasClaude { return "Answered on your Mac by Apple's model: free and private. Connect Claude for files and harder questions." }
+        if !claude.canReadFiles && claude.available.contains(.claudeCode) {
+            return "Ask anything. Claude Code answers questions only: for files, connect T3 Code or an API key."
+        }
         return "Drop files on the notch and pick Ask AI to ask about them."
     }
 
