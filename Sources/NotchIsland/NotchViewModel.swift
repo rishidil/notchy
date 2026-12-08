@@ -47,6 +47,8 @@ final class NotchViewModel: ObservableObject {
     /// Forces the drop-actions view on screen (used for screenshots).
     @Published var dropPreview = false
     @Published private(set) var replaceSystemHUD = UserDefaults.standard.bool(forKey: "replaceSystemHUD")
+    /// What the Home tab's shortcut button does (Settings → Features → Home).
+    @Published private(set) var homeShortcut = HomeShortcut.load()
     @Published private(set) var showIdleBadge = UserDefaults.standard.object(forKey: "showIdleBadge") as? Bool ?? true
     /// False on Macs/displays without a camera notch: the island then hides until it has something to show.
     @Published var hasNotch = true
@@ -931,6 +933,11 @@ final class NotchViewModel: ObservableObject {
     func setShowIdleLogoNoNotch(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: "showIdleLogoNoNotch")
         withAnimation(Self.spring) { showIdleLogoNoNotch = on }
+    }
+
+    func setHomeShortcut(_ s: HomeShortcut) {
+        UserDefaults.standard.set(s.rawValue, forKey: HomeShortcut.defaultsKey)
+        withAnimation(Self.spring) { homeShortcut = s }
     }
 
     func setShowIdleBadge(_ on: Bool) {

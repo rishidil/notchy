@@ -1,0 +1,133 @@
+import SwiftUI
+
+/// The one-click button on the Home tab, beside the quick toggles. You pick what it does in
+/// Settings → Features → Home → Shortcut button (Ask AI by default).
+enum HomeShortcut: String, CaseIterable, Identifiable {
+    case askAI, talk, focusTimer, newTodo, brief, off
+
+    static let defaultsKey = "homeShortcut"
+    static let fallback: HomeShortcut = .askAI
+
+    var id: String { rawValue }
+
+    /// The saved choice; unknown or missing values mean the default.
+    static func load(_ defaults: UserDefaults = .standard) -> HomeShortcut {
+        defaults.string(forKey: defaultsKey).flatMap(HomeShortcut.init(rawValue:)) ?? fallback
+    }
+
+    /// The button's label.
+    var title: String {
+        switch self {
+        case .askAI: "Ask AI"
+        case .talk: "Talk to AI"
+        case .focusTimer: "Focus"
+        case .newTodo: "New To-Do"
+        case .brief: "Brief Me"
+        case .off: "None"
+        }
+    }
+
+    /// The name in the Settings menu.
+    var menuTitle: String {
+        switch self {
+        case .askAI: "Ask AI (type a question)"
+        case .talk: "Talk to AI (start listening)"
+        case .focusTimer: "Start a focus timer"
+        case .newTodo: "Add a to-do"
+        case .brief: "Show today's brief"
+        case .off: "None"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .askAI: "sparkle"
+        case .talk: "mic.fill"
+        case .focusTimer: "timer"
+        case .newTodo: "plus.circle.fill"
+        case .brief: "sun.max.fill"
+        case .off: "circle.slash"
+        }
+    }
+
+    /// The tab whose feature this uses; it needs to be turned on for the button to show. (Each tab's tint colors it.)
+    var tab: NotchTab? {
+        switch self {
+        case .askAI, .talk: .claude
+        case .focusTimer: .timer
+        case .newTodo: .todo
+        case .brief: .home
+        case .off: nil
+        }
+    }
+
+    var tint: Color { tab?.tint ?? .white }
+
+    /// Whether the button shows, given which tabs are turned on.
+    func isAvailable(enabledTabs: Set<NotchTab>) -> Bool {
+        guard self != .off, let tab else { return false }
+        return enabledTabs.contains(tab)
+    }
+}
+
+extension NotchViewModel {
+    /// Does what the Home shortcut button is set to.
+    func runHomeShortcut(_ shortcut: HomeShortcut) {
+        guard shortcut.isAvailable(enabledTabs: enabledTabs) else { return }
+        switch shortcut {
+        case .askAI:
+            withAnimation(Self.spring) { tab = .claude }
+            assistant.focusRequest &+= 1
+        case .talk:
+            withAnimation(Self.spring) { tab = .claude }
+            // Tap again (or the mic in the AI tab) to stop and send what you said.
+            if voice.isListening { voice.finish() } else { voice.start() }
+        case .focusTimer:
+            timer.startPomodoro()
+            withAnimation(Self.spring) { tab = .timer }
+        case .newTodo:
+            withAnimation(Self.spring) { tab = .todo }
+            todos.focusRequest &+= 1
+        case .brief:
+            withAnimation(Self.spring) { showBrief() }
+        case .off:
+            break
+        }
+    }
+}
+
+/// The Home tab's shortcut button.
+struct HomeShortcutButton: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        let s = vm.homeShortcut
+        if s.isAvailable(enabledTabs: vm.enabledTabs) {
+            // With few tabs the island is narrower: fall back to just the symbol rather than squeezing the toggles.
+            ViewThatFits(in: .horizontal) {
+                PillButton(title: s.title, symbol: s.symbol, tint: s.tint.opacity(0.85)) { vm.runHomeShortcut(s) }
+                IconPill(symbol: s.symbol, tint: s.tint.opacity(0.85)) { vm.runHomeShortcut(s) }
+            }
+            .help("\(s.menuTitle). Change it in Settings → Features → Home.")
+            .accessibilityLabel(s.title)
+        }
+    }
+}
+
+/// A round, symbol-only version of `PillButton`.
+private struct IconPill: View {
+    let symbol: String
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(tint))
+        }
+        .buttonStyle(PressableStyle())
+    }
+}

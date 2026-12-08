@@ -2,6 +2,8 @@ import Foundation
 
 /// A small local to-do list, saved in UserDefaults.
 final class TodoStore: ObservableObject {
+    /// Bumped to put the cursor in the "Add a to-do" field (the Home shortcut button).
+    @Published var focusRequest = 0
     struct Item: Identifiable, Codable, Equatable {
         var id = UUID()
         var title: String
