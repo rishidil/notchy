@@ -105,7 +105,8 @@ final class VoiceService: ObservableObject {
         keyIsDown = true
         holdWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.keyIsDown, Self.onlyHotkeyHeld(self.hotkey) else { return }
+            // Already listening (the mic or Home button started it): this hold doesn't take that recording over.
+            guard let self, self.keyIsDown, !self.isListening, Self.onlyHotkeyHeld(self.hotkey) else { return }
             self.startedByHotkey = true
             self.start()
         }
