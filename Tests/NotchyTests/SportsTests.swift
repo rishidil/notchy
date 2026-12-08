@@ -76,6 +76,7 @@ struct SportsParsingTests {
             Fixture.event(id: "2", state: "post", short: "Final/OT", away: ("3", "TOR", "Maple Leafs", "4"), home: ("4", "MTL", "Canadiens", "5")))
         let games = try #require(SportsParser.games(from: data, league: Fixture.nhl))
         #expect(games.map(\.state) == [.upcoming, .final])
+        try #require(games.count == 2)
         #expect(games[0].detail.isEmpty) // an upcoming game shows its start time, not ESPN's text
         #expect(games[1].detail == "Final/OT")
     }
@@ -119,6 +120,7 @@ struct SportsParsingTests {
         """
         let games = try #require(SportsParser.games(from: Data(json.utf8), league: Fixture.f1))
         #expect(games.count == 2)
+        try #require(games.count == 2)
         #expect(games[0].kind == .session && games[0].title == "Abu Dhabi GP · Practice 1")
         #expect(games[1].state == .live && games[1].title == "Abu Dhabi GP · Race")
         #expect(games[1].detail == "Lap 23/58 · L. Norris leads")
@@ -168,6 +170,7 @@ struct SportsParsingTests {
         """
         let teams = try #require(SportsParser.teams(from: Data(json.utf8), league: Fixture.nba))
         #expect(teams.map(\.name) == ["Atlanta Hawks", "Boston Celtics"])
+        try #require(teams.count == 2)
         #expect(teams[0].leagueID == "basketball/nba" && teams[0].teamID == "1" && teams[0].abbreviation == "ATL")
         #expect(SportsParser.teams(from: Data("{}".utf8), league: Fixture.nba) == nil)
     }
@@ -375,6 +378,7 @@ struct SportsListTests {
         ]
         let loaded = SportsService.decodeFollowed(try JSONEncoder().encode(saved))
         #expect(loaded.map(\.teamID) == ["1", "*"])
+        try #require(loaded.count == 2)
         #expect(loaded[1].name.count <= SportsText.nameLimit + 8)
         #expect(!loaded[1].abbreviation.contains("\u{202E}"))
         #expect(SportsService.decodeFollowed(Data("garbage".utf8)).isEmpty)
@@ -468,8 +472,9 @@ struct SportsLiveTests {
         sports.applyDemo(followed: [FollowedTeam(leagueID: "basketball/nba", teamID: "*", name: "NBA", abbreviation: "")], games: [])
         sports.start()
         defer { sports.stop() }
-        for _ in 0..<60 where sports.games.isEmpty { try await Task.sleep(nanoseconds: 500_000_000) }
-        #expect(!sports.games.isEmpty, "no NBA games in a three-day window")
+        // The schedule request finished (a slow day may legitimately have no games, so that's not required).
+        for _ in 0..<60 where sports.lastRefresh == nil { try await Task.sleep(nanoseconds: 500_000_000) }
+        #expect(sports.lastRefresh != nil, "the schedule never loaded")
         #expect(sports.games.allSatisfy { $0.leagueID == "basketball/nba" })
         #expect(sports.todaysGames().count <= sports.games.count)
     }

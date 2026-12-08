@@ -158,6 +158,7 @@ struct SportsPicker: View {
     @State private var loading = false
     @State private var failed = false
     @State private var query = ""
+    @State private var loadToken = 0
 
     private var league: SportsLeague { SportsLeague.find(leagueID) ?? SportsLeague.all[0] }
 
@@ -240,8 +241,10 @@ struct SportsPicker: View {
         let current = league
         loading = true
         failed = false
+        loadToken += 1
+        let token = loadToken // only the latest request may answer (switching leagues back and forth starts several)
         sports.loadTeams(for: current) { result in
-            guard current.id == leagueID else { return }
+            guard token == loadToken, current.id == leagueID else { return }
             loading = false
             if let result { teams = result } else { teams = []; failed = true }
         }

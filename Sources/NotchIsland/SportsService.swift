@@ -29,11 +29,13 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     var onScore: ((String) -> Void)?
 
     private(set) var isRunning = false
-    private var lastRefresh: Date?
+    private(set) var lastRefresh: Date?
     private var lastPoll = Date.distantPast
     private var lastAttemptFailed = false
     /// The followed teams changed and no full schedule request has covered them yet.
     private var needsFull = false
+    /// Live games already checked against the full schedule after the current scoreboard stopped listing them.
+    private var reconciled = Set<String>()
     private var wake: Timer?
     private var fetchTask: Task<Void, Never>?
     private var generation = 0
@@ -323,14 +325,18 @@ final class SportsService: ObservableObject, @unchecked Sendable {
                 lastRefresh = now
                 if incomplete.isEmpty { needsFull = false }
             }
-            status = .ready
+            if status != .ready { status = .ready } // (no republish on an unchanged poll)
             // A game we had as live that the current scoreboard no longer lists (ESPN's day rolled over): ask for the
             // whole schedule once, so its real state is found and we don't keep polling a game that's over.
-            let vanished = scope != .all && games.contains { g in
-                g.state == .live && fetched[g.leagueID].map { list in !list.contains { $0.id == g.id } } == true
+            // Each game gets this once: if the dated schedule still says it's live, it's left to the stale-age limit.
+            let missing = scope == .all ? [] : games.filter { g in
+                g.state == .live && !reconciled.contains(g.id) && fetched[g.leagueID].map { list in !list.contains { $0.id == g.id } } == true
             }
+            reconciled.formUnion(missing.map(\.id))
+            let vanished = !missing.isEmpty
             merge(fetched: fetched, replaceLeagues: scope == .all, keepOld: incomplete, followed: map)
-            if vanished, queued == nil, lastRefresh.map({ now.timeIntervalSince($0) > 300 }) ?? true { queued = .all }
+            reconciled.formIntersection(games.filter { $0.state == .live }.map(\.id))
+            if vanished, queued == nil { queued = .all }
         }
         if let next = queued {
             queued = nil
