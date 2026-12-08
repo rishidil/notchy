@@ -173,19 +173,57 @@ final class BriefService: ObservableObject {
         summarizing = true
         let facts = Self.text(b)
         summaryTask = Task { @MainActor [weak self] in
-            let session = LanguageModelSession(instructions: """
-            Write a warm, one or two sentence morning summary for the user from these facts. Mention what matters most \
-            first (a meeting soon, an agent waiting, rain). No greeting, no lists, under 35 words.
-            """)
+            // No examples in the instructions: the small model tends to repeat them as if they were facts.
+            let session = LanguageModelSession(instructions: Self.summaryInstructions)
             let text = try? await session.respond(to: facts).content
             guard let self, !Task.isCancelled else { return }
             self.summarizing = false
-            if let text, !text.isEmpty, self.brief?.date == b.date {
-                self.brief?.summary = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let summary = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            // Model output is untrusted: keep the plain summary unless every topic it mentions is in the facts.
+            if !summary.isEmpty, Self.isGrounded(summary, in: b.items), self.brief?.date == b.date {
+                self.brief?.summary = summary
                 self.brief?.summaryIsAI = true
             }
         }
         #endif
+    }
+
+    static let summaryInstructions = """
+    Write a warm one or two sentence summary of the user's day using only the facts given. Lead with what matters \
+    most. Never mention anything the facts don't say: no meetings, agents, to-dos, timers, notifications or weather \
+    that aren't listed. No greeting, no lists, under 35 words.
+    """
+
+    /// Whether a written summary only talks about things the brief actually has (the on-device model sometimes
+    /// invents a meeting, an agent or rain). Topics are matched by keyword; anything unmatched is allowed.
+    static func isGrounded(_ summary: String, in items: [Item]) -> Bool {
+        let said = summary.lowercased()
+        // Word starts only, so "between" isn't "wet" and "prevent" isn't "event".
+        func mentions(_ words: [String]) -> Bool {
+            words.contains { said.range(of: "\\b" + NSRegularExpression.escapedPattern(for: $0), options: .regularExpression) != nil }
+        }
+        func text(_ kind: Item.Kind) -> String? { items.first { $0.kind == kind }?.text.lowercased() }
+
+        let meetings = text(.meetings).flatMap { $0 == "no meetings today" ? nil : $0 }
+        if meetings == nil {
+            // "No meetings" is fine, but each mention is checked on its own: "no meetings, but a call at 3" isn't.
+            var rest = said
+            for phrase in ["no meetings", "no meeting", "free of meetings", "meeting-free", "clear calendar"] {
+                rest = rest.replacingOccurrences(of: phrase, with: " ")
+            }
+            let meetingWords = ["meeting", "call", "event", "appointment", "standup", "stand-up"]
+            if meetingWords.contains(where: { rest.range(of: "\\b" + NSRegularExpression.escapedPattern(for: $0),
+                                                       options: .regularExpression) != nil }) { return false }
+        }
+        if text(.agents) == nil, mentions(["agent"]) { return false }
+        if text(.todos) == nil, mentions(["to-do", "todo", "task"]) { return false }
+        if text(.timer) == nil, mentions(["timer"]) { return false }
+        if text(.notifications) == nil, mentions(["notification", "message"]) { return false }
+        let weather = text(.weather) ?? ""
+        let wet = ["rain", "drizzle", "shower", "storm", "thunder"].contains { weather.contains($0) }
+        if !wet, mentions(["rain", "drizzle", "shower", "storm", "thunder", "umbrella"]) { return false }
+        if !weather.contains("snow"), mentions(["snow"]) { return false }
+        return true
     }
 
     // MARK: Demo

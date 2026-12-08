@@ -12,14 +12,14 @@ approvals and questions without switching apps.
 Native SwiftUI + AppKit, no dependencies, ~0% CPU at idle.
 
 Hover the notch to expand it. When something's happening, the notch grows a **live activity**: the AI thinking or
-searching the web, agents at work, now playing, timers, charging, volume/brightness, upcoming meetings and
-notification previews.
+searching the web, agents at work, a live game of a team you follow, now playing, timers, charging,
+volume/brightness, upcoming meetings and notification previews.
 
 ## Features
 
 | | |
 | --- | --- |
-| ✳️ **AI** | Ask anything from the notch. Quick questions are answered free on your Mac by Apple's model; files and harder questions go to Claude, through [T3 Code](https://t3.codes) on your own plan or with an API key. Drop files on **Ask AI** to ask about them. Live activity while it works, a pop-up when the answer's ready |
+| ✳️ **AI** | Ask anything from the notch. Quick questions are answered free on your Mac by Apple's model; harder questions go to Claude, through the Claude Code you already have, [T3 Code](https://t3.codes) or an API key. Files go to T3 Code or an API key (Claude Code can't open them): drop them on **Ask AI** to ask about them. Live activity while it works, a pop-up when the answer's ready |
 | 🪄 **AI actions** | "Start a 25-minute focus session", "add milk to my list", "put lunch with Sam on Tuesday at 12:30": the AI sets timers, manages to-dos, adds calendar events and switches Dark Mode or Keep Awake, with Undo |
 | 🎙️ **Voice** | Hold **Right ⌘** anywhere, speak, let go. Speech is turned into text on your Mac |
 | ☀️ **Daily brief** | The first time you open the notch each morning: meetings, weather, to-dos and timers, what your agents did overnight and the notifications you missed |
@@ -29,6 +29,7 @@ notification previews.
 | 🔔 **Notification previews** | New notifications appear in the notch, once each, even if an app re-sends them (right-click to mute an app). Move past one into the notch to open it right away |
 | 📅 **Calendar** | Browse your **Day, Week or Month** with previous/next buttons and **Today**, tap a day to open it, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** |
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
+| 🏟 **Sports** | Live scores for the teams you follow: NFL, NBA, MLB, NHL, WNBA, college football and basketball, soccer (Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League), Formula 1 and cricket. A one-line live activity while your team plays ("BOS 3 – 2 NYR · 2nd 12:41"), an optional pop-up when they score, and today's games in their own tab. Scores come from ESPN's public scoreboard, no account |
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
 | ✅ **To-Do** | A quick task list in the notch. Flag a to-do as High, Medium or Low and the important ones rise to the top |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
@@ -101,17 +102,18 @@ Other commands: `./build.sh` (just build into `build/`), `./build.sh run` (build
 
 ## AI in the notch
 
-The **✳️ AI** tab answers questions from the top of your screen with three engines. Use whichever you have; you don't
+The **✳️ AI** tab answers questions from the top of your screen with four engines. Use whichever you have; you don't
 need all of them.
 
 | Engine | Cost | Best for | Setup |
 | --- | --- | --- | --- |
 | **On-device** (Apple's built-in model) | Free | Quick questions, rewording, short text files. Private and works offline | macOS 26 with Apple Intelligence turned on. Nothing else |
+| **Claude Code** (your own `claude` app) | Whatever you signed in to Claude Code with: usually your Claude plan, or a Console (pay-as-you-go) account | Quick questions without T3 Code. Answers questions only: no files, no web | [Claude Code](https://claude.com/product/claude-code) installed and signed in (run `claude` in Terminal once). Notchy finds it by itself |
 | **Claude via T3 Code** | Your Claude plan (no API credits) | Files, harder questions, web lookups | [T3 Code](https://t3.codes) installed, with Claude signed in |
 | **Claude API** | Pay per use, billed by Anthropic | The same, plus web search with sources | An API key from [platform.claude.com](https://platform.claude.com/settings/keys) (or an `ant auth login` sign-in) |
 
 **Automatic** (the default) sends short questions to the on-device model and files or bigger questions to Claude
-(T3 Code first, then the API). Under an on-device answer, **Ask Claude instead** re-asks it with Claude. To always use
+(Claude Code first, then T3 Code, then the API; files go to T3 Code or the API, because Claude Code can't open them). Under an on-device answer, **Ask Claude instead** re-asks it with Claude. To always use
 one engine, pick it in **Settings → Connections → AI** or in the menu next to the tab title.
 
 Using it:
@@ -154,9 +156,34 @@ after you click the mic or a Talk to AI Home button, until you click again or 60
 
 The first time you open the notch each morning (after 5am), the Home tab shows a short brief: today's meetings with a
 **Join** button, the weather, open to-dos and timers, which T3 Code agents finished, failed or are waiting since last
-night, and a count of the notifications you missed. Apple's on-device model writes the one-line summary (a plain one is
-used without Apple Intelligence). Dismiss it with ✕, bring it back with **Brief me** in the AI tab, or turn it off in
+night, and a count of the notifications you missed. Apple's on-device model writes the one-line summary, and Notchy drops it if it brings
+up a meeting, agent, to-do, timer, notification, rain or snow that your brief doesn't have. Then, and without Apple
+Intelligence, a plain one is used. Dismiss it with ✕, bring it back with **Brief me** in the AI tab, or turn it off in
 Settings. It's put together entirely on your Mac.
+
+### Claude Code
+
+If the `claude` command is installed on your Mac (`~/.local/bin`, `~/.claude/local`, Homebrew or anywhere on your PATH),
+**Settings → Connections → AI** shows *Claude Code: Found* with the switch **Use Claude Code for Claude questions** (on by
+default). Notchy then uses it for Claude questions instead of T3 Code, on the account you already signed into it
+with (usually your Claude plan). Not signed in? Open Terminal and run `claude` once. Notchy can't tell that you're signed
+out until a question fails, so the first question after signing out is passed on to the next engine (T3 Code or your API
+key, or Apple's model) with a note saying how to fix Claude Code, if one of them is set up. Until you sign in, Automatic
+skips Claude Code, and **Refresh** in Settings tries it again. If nothing else is set up, you see the error instead.
+
+It's built to be safe for quick questions: Notchy runs it with every tool turned off (no commands, files, web or MCP
+servers), in an empty folder, with your question sent through standard input rather than the command line, and nothing
+saved to Claude Code's history. Your own Claude Code settings and hooks aren't loaded for these questions (a hook your
+company manages for everyone still applies, because only your IT admin can change that). Notchy also removes
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and the switches for Amazon Bedrock, Google Vertex AI and Microsoft Foundry
+(`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`) from the environment it hands to
+`claude`, so an inherited key or cloud setting can't redirect a question: Claude Code uses its own sign-in. That sign-in
+decides who pays: a Claude plan, or an Anthropic Console (pay-as-you-go) account. If you only ever used Claude Code
+through a cloud provider, it will report that it isn't signed in. Notchy doesn't touch its sign-in and never offers a
+login of its own. Actions work the
+same way as with T3 Code (the reply asks Notchy to do something) and always wait for your **Confirm**. It looks for
+`claude` once, again when you open Settings → Connections, and after an error, never in the background, and not at
+all while the switch is off.
 
 ### Claude via T3 Code
 
@@ -167,8 +194,8 @@ The chats project is kept out of Notchy's Agents tab. Files you drop on **Ask AI
 shows up right in the chat.
 
 Why not just "Sign in with Claude"? Anthropic doesn't allow other apps to offer Claude.ai login or use subscription
-credentials on your behalf. Running chats through the Claude Code that you signed into yourself inside T3 Code, or using
-your own API key, are the supported routes.
+credentials on your behalf. Running chats through the Claude Code that you signed into yourself (directly, or inside T3
+Code), or using your own API key, are the supported routes.
 
 ### Claude API
 
@@ -226,6 +253,9 @@ Good to know:
   from a link never goes to Claude via T3 Code, and any action it leads to needs confirming.
 - **Outside content can't either.** When files you dropped, web pages Claude read, or a T3 Code reply are involved,
   actions become proposals you confirm.
+- **Claude Code can only talk.** Notchy starts your `claude` with all tools off, no MCP servers, nothing saved and an
+  empty working folder, sends your question through standard input, and stops the run if it reports a tool that could act. It
+  never reads or stores its sign-in.
 - **Claude via T3 Code asks first.** Notchy's T3 Code chats run in T3 Code's *approval-required* mode, so Claude asks
   before running a command or changing a file (the request shows up right in the chat). If that mode isn't available,
   Notchy won't start the chat rather than fall back to full access.
@@ -281,7 +311,7 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | Feature | Permission | How |
 | --- | --- | --- |
 | AI (on-device) | Apple Intelligence turned on (macOS 26+) | System Settings → Apple Intelligence & Siri |
-| AI (Claude) | T3 Code signed in to Claude, or an Anthropic API key | Settings → Connections → AI |
+| AI (Claude) | Claude Code or T3 Code signed in to Claude, or an Anthropic API key | Settings → Connections → AI |
 | Voice | Microphone, Speech Recognition, and Accessibility for the hold-to-talk key | Settings → Permissions → Allow All |
 | AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
 | Calendar | Calendars | Prompted on first launch |
@@ -388,10 +418,12 @@ asked for permissions one more time.
 | `BatteryReminders.swift` | Low-battery reminder rules (pure, tested) and turning on Low Power Mode |
 | `TimerService.swift`, `FileShelf.swift` | Timer/Pomodoro, file shelf and drop-action helpers |
 | `FeatureTabs.swift` | Weather, To-Do, Lyrics, Bluetooth, System, Screen Time, Notifications tabs and drop actions |
+| `SportsModels.swift`, `SportsService.swift`, `SportsTab.swift` | Live scores: ESPN parsing and scheduling (pure, tested), the service that fetches only when a followed game matters, the tab and the team picker |
 | `WeatherService.swift`, `LyricsService.swift`, `BluetoothService.swift`, `SystemMonitor.swift`, `ScreenTimeTracker.swift`, `TodoStore.swift` | The services behind those tabs |
 | `SettingsView.swift` | Settings / first-launch window |
 | `AssistantService.swift`, `AssistantTab.swift` | The AI tab: conversation, engine choice, attachments, live activity |
-| `ChatEngines.swift` | The three AI engines (on-device, Claude via T3 Code, Claude API) and the router that picks one |
+| `ChatEngines.swift` | The AI engines (on-device, Claude via T3 Code, Claude API) and the router that picks one |
+| `ClaudeCodeEngine.swift` | The Claude Code engine: finds the user's `claude`, runs it with no tools, reads its stream |
 | `AssistantActions.swift` | AI actions and look-ups as tools for every engine, validation, Confirm/Undo |
 | `VoiceService.swift`, `BriefService.swift` | Hold-to-talk voice input; the daily brief |
 | `ClaudeAPI.swift` | Messages API requests, SSE stream parsing, web search, attachments, credentials |
@@ -415,11 +447,12 @@ NOTCHY_LIVE_ONDEVICE=1 ./scripts/test.sh                       # + Apple's on-de
 NOTCHY_LIVE_T3_CHAT=1 ./scripts/test.sh                        # + a real chat through T3 Code (your Claude plan)
 NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh   # + real Claude API calls (a few cents)
 NOTCHY_LIVE_T3=1 ./scripts/test.sh                             # + a round trip to the running T3 Code server
+NOTCHY_LIVE_CLAUDE_CLI=1 ./scripts/test.sh                     # + your real `claude` app (a few tokens of your plan)
 ```
 
 The suite covers request building, the streaming parser (text, thinking, web search, citations, paused turns,
 refusals and fallbacks), attachments, credentials, engine routing, the on-device prompt, the API conversation against
-a mocked server, the T3 Code chat engine end to end against a fake `t3` command and database, and T3 Code's
+a mocked server, the Claude Code engine against a fake `claude` command, the T3 Code chat engine end to end against a fake `t3` command and database, and T3 Code's
 request/response format. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
 
 ### Limitations
@@ -434,8 +467,14 @@ request/response format. More in the [developer docs](https://rishidil.github.io
   in Menu Bar* to show only pop-ups.
 - **Screen Time** is tallied by Notchy itself from the moment you turn the tab on (macOS has no public Screen Time API).
 - **AI:** the on-device model needs macOS 26 with Apple Intelligence, and it's small (about 4,000 tokens of context, no
-  web search). Claude via T3 Code needs T3 Code running; its chats are saved as T3 Code threads. On-device and API
+  web search). Claude Code answers questions only (no files or web). Claude via T3 Code needs T3 Code running; its chats are saved as T3 Code threads. On-device and API
   chats are kept for the current chat only (nothing is saved after you quit).
 - **Privacy:** notification content, screen time and your files never leave your Mac, except what you choose to send
   to Claude. Weather requests send only
   approximate coordinates to Open-Meteo; lyrics lookups send the song title and artist to LRCLIB.
+- **Sports** asks ESPN's public scoreboard (`site.api.espn.com`) for the leagues of the teams you follow, and nothing else
+  (no account, and nothing about you is sent). Notchy asks only for the schedule every few hours, once at each start
+  time, and every 45 seconds or so while a team you follow is playing; it stops when the game ends and while your Mac
+  sleeps. With no teams followed it never checks scores; opening **Settings → Features → Sports → Choose Teams…**
+  downloads that league's team list, once. Pick teams in **Settings → Features → Sports**; the Sports tab turns
+  on when you follow your first team.

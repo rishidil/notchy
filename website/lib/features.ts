@@ -36,7 +36,7 @@ export const FEATURES: Feature[] = [
     tagline: "Ask anything, from the top of your screen.",
     description:
       "Quick questions are answered free on your Mac. Files and harder ones go to Claude. Close the notch and it pops up when the answer is ready.",
-    note: "Free answers need macOS 26 with Apple Intelligence. Claude works through T3 Code or your own API key.",
+    note: "Free answers need macOS 26 with Apple Intelligence. Claude works through the Claude Code you already have (switch it on in Settings → Connections → AI), T3 Code or your own API key.",
     clip: "claude",
     alt: "Claude works on a question while the notch is closed, pops up when it's done, and opens to the answer.",
   },
@@ -123,6 +123,17 @@ export const FEATURES: Feature[] = [
     description: "Start a timer or a Pomodoro focus session. Close the notch and it keeps counting down beside it.",
     clip: "timer",
     alt: "A focus session counting down; the notch closes and the time stays visible beside it.",
+  },
+  {
+    id: "sports",
+    name: "Sports",
+    category: "everyday",
+    tagline: "Your team's score, always in sight.",
+    description:
+      "Follow your teams and the score sits on one line in the notch while they play, with a short pop-up when they score. Open it for today's games. No account needed.",
+    note: "Choose teams in Settings → Features → Sports. NFL, NBA, MLB, NHL, college sports, soccer, Formula 1 and cricket.",
+    clip: "sports",
+    alt: "The notch shows a live hockey score on one line, then opens to today's games: one live, one coming up, two finished.",
   },
   {
     id: "todo",

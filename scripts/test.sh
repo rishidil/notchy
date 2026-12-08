@@ -4,6 +4,7 @@
 # Live tests are opt-in:
 #   NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh   # real Claude API calls (costs a few cents)
 #   NOTCHY_LIVE_T3=1 ./scripts/test.sh                                    # talks to the running T3 Code server
+#   NOTCHY_LIVE_CLAUDE_CLI=1 ./scripts/test.sh                            # runs your real `claude` (a few tokens of your plan)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DEV="$(xcode-select -p)"
