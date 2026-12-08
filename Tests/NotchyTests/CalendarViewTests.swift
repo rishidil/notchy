@@ -234,6 +234,19 @@ struct CalendarViewTests {
         #expect(days.filter { byDay[$0] != nil }.count == 1) // the grid's own days find it
     }
 
+    @Test func rangesEndAtMidnightWhereDaylightSavingStartsAtMidnight() {
+        let havana = calendar("America/Havana", firstWeekday: 1)
+        let sunday = date(2026, 3, 8, in: havana) // starts at 1 AM
+        let day = CalendarRange.visibleRange(.day, anchor: sunday, calendar: havana)
+        #expect(day.end == date(2026, 3, 9, in: havana))
+        let week = CalendarRange.visibleRange(.week, anchor: sunday, calendar: havana)
+        #expect(week.end == date(2026, 3, 15, in: havana))
+        #expect(CalendarRange.days(in: week, calendar: havana).count == 7)
+        let early = event("Early", date(2026, 3, 9, 0, 30, in: havana), date(2026, 3, 9, 1, 30, in: havana))
+        #expect(!CalendarRange.event(early, overlaps: sunday, calendar: havana))
+        #expect(CalendarRange.event(early, overlaps: date(2026, 3, 9, in: havana), calendar: havana))
+    }
+
     @Test func timeLabels() {
         let cal = calendar()
         let meeting = event("Sync", date(2026, 12, 8, 14, 30, in: cal), date(2026, 12, 9, 9, in: cal))

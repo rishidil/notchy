@@ -37,19 +37,26 @@ enum CalendarRange {
         let day = calendar.startOfDay(for: anchor)
         switch mode {
         case .day:
-            return DateInterval(start: day, end: calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86400))
+            return DateInterval(start: day, end: dayStart(byAdding: 1, to: day, calendar: calendar))
         case .week:
             let start = startOfWeek(containing: day, calendar: calendar)
-            return DateInterval(start: start, end: calendar.date(byAdding: .day, value: 7, to: start) ?? start.addingTimeInterval(7 * 86400))
+            return DateInterval(start: start, end: dayStart(byAdding: 7, to: start, calendar: calendar))
         case .month:
             let first = monthStart(of: day, calendar: calendar)
             let nextMonth = calendar.date(byAdding: .month, value: 1, to: first) ?? first.addingTimeInterval(31 * 86400)
             let lastDay = calendar.date(byAdding: .day, value: -1, to: nextMonth) ?? nextMonth
             let start = startOfWeek(containing: first, calendar: calendar)
             let lastWeek = startOfWeek(containing: lastDay, calendar: calendar)
-            let end = calendar.date(byAdding: .day, value: 7, to: lastWeek) ?? lastWeek.addingTimeInterval(7 * 86400)
+            let end = dayStart(byAdding: 7, to: lastWeek, calendar: calendar)
             return DateInterval(start: start, end: end)
         }
+    }
+
+    /// The first moment of the day `days` away. (Plain `date(byAdding:)` from a day that starts at 1 AM, where DST
+    /// begins at midnight, would land at 1 AM and run an hour into the next day.)
+    private static func dayStart(byAdding days: Int, to day: Date, calendar: Calendar) -> Date {
+        let moved = calendar.date(byAdding: .day, value: days, to: day) ?? day.addingTimeInterval(Double(days) * 86400)
+        return calendar.startOfDay(for: moved)
     }
 
     static func monthStart(of date: Date, calendar: Calendar = .current) -> Date {
@@ -103,7 +110,7 @@ enum CalendarRange {
     /// day before), and an event with no length counts on the day it starts.
     static func event(_ event: CalendarService.EventInfo, overlaps day: Date, calendar: Calendar = .current) -> Bool {
         let start = calendar.startOfDay(for: day)
-        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
+        let end = dayStart(byAdding: 1, to: start, calendar: calendar)
         if event.end <= event.start { return event.start >= start && event.start < end }
         return event.start < end && event.end > start
     }
