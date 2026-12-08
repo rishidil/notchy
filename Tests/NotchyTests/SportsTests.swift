@@ -332,6 +332,21 @@ struct SportsListTests {
         #expect(today.map { String($0.id.split(separator: ":").last!) } == ["live", "sooner", "later", "done2", "done1"])
     }
 
+    @Test func aFailedDayWithOnlyTomorrowsGameStillOffersTryAgain() {
+        let cal = Calendar(identifier: .gregorian)
+        let noon = cal.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 12))!
+        let tomorrow = Fixture.game("tomorrow", state: .upcoming, start: noon.addingTimeInterval(26 * 3600))
+        let tonight = Fixture.game("tonight", state: .upcoming, start: noon.addingTimeInterval(6 * 3600))
+        func today(_ games: [SportsGame]) -> [SportsGame] { games.filter { SportsPlan.isToday($0, now: noon, calendar: cal) } }
+        // Today's request failed but tomorrow's answered: today is still unknown.
+        #expect(SportsPlan.scheduleUnknown(todaysGames: today([tomorrow]), anyDayFailed: true))
+        // Nothing at all and a failure: unknown. A complete empty schedule is just "No games today".
+        #expect(SportsPlan.scheduleUnknown(todaysGames: [], anyDayFailed: true))
+        #expect(!SportsPlan.scheduleUnknown(todaysGames: today([tomorrow]), anyDayFailed: false))
+        // A game known for today means there's something to show, even if another day failed.
+        #expect(!SportsPlan.scheduleUnknown(todaysGames: today([tonight, tomorrow]), anyDayFailed: true))
+    }
+
     @Test func aFollowedTeamScoringMakesAShortPopUp() throws {
         let before = Fixture.game(state: .live, start: now, away: ("bos", "2"), home: ("nyr", "2"), detail: "2nd 14:00")
         let after = Fixture.game(state: .live, start: now, away: ("bos", "3"), home: ("nyr", "2"), detail: "2nd 12:41")

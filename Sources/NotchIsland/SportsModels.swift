@@ -409,6 +409,12 @@ enum SportsPlan: Equatable {
         return game.state == .final && game.start <= now && now.timeIntervalSince(game.start) < 12 * 3600
     }
 
+    /// Whether the Sports tab should offer "Try Again" instead of "No games today": today's schedule is unknown when a
+    /// day failed to load (or nothing loaded at all) and no game from today is known. Games from other days don't count.
+    static func scheduleUnknown(todaysGames: [SportsGame], anyDayFailed: Bool) -> Bool {
+        anyDayFailed && todaysGames.isEmpty
+    }
+
     /// Live first, then what's coming up (soonest first), then what's over (latest first).
     static func ordered(_ games: [SportsGame]) -> [SportsGame] {
         func rank(_ s: SportsGame.State) -> Int { s == .live ? 0 : (s == .upcoming ? 1 : 2) }

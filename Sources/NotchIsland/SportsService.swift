@@ -322,7 +322,8 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         // A day that failed to load is asked for again soon (and its league keeps the games we already had).
         lastAttemptFailed = nothingCame || !incomplete.isEmpty
         if nothingCame {
-            if games.isEmpty { status = .unavailable }
+            // Games from other days don't answer "what's on today": with none today, the tab offers Try Again.
+            if SportsPlan.scheduleUnknown(todaysGames: todaysGames(now: now), anyDayFailed: true) { status = .unavailable }
         } else {
             if scope == .all {
                 lastRefresh = now
@@ -340,7 +341,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
             merge(fetched: fetched, replaceLeagues: scope == .all, keepOld: incomplete, followed: map)
             reconciled.formIntersection(games.filter { $0.state == .live }.map(\.id))
             // A schedule with no games because a day failed to load isn't "no games today".
-            let newStatus: Status = games.isEmpty && !incomplete.isEmpty ? .unavailable : .ready
+            let newStatus: Status = SportsPlan.scheduleUnknown(todaysGames: todaysGames(now: now), anyDayFailed: !incomplete.isEmpty) ? .unavailable : .ready
             if status != newStatus { status = newStatus } // (no republish on an unchanged poll)
             if vanished, queued == nil { queued = .all }
         }
