@@ -55,7 +55,11 @@ final class AssistantService: ObservableObject {
             if claudeCodeEnabled != oldValue {
                 claudeCodeProblem = nil
                 // Off means off right away, not after the next refresh finishes.
-                if !claudeCodeEnabled { available.remove(.claudeCode); MainActor.assumeIsolated { claudeCodeEngine.executable = nil } }
+                if !claudeCodeEnabled {
+                    claudeCodeDetectGeneration &+= 1 // a detection that's running was cut short: its result doesn't count
+                    available.remove(.claudeCode)
+                    MainActor.assumeIsolated { claudeCodeEngine.executable = nil }
+                }
                 refreshAvailability()
             }
         }
@@ -236,6 +240,8 @@ final class AssistantService: ObservableObject {
     }
 
     private var claudeCodeDetecting = false
+    /// Bumped when Claude Code is switched off, so a detection aborted by that is never taken as "not installed".
+    private var claudeCodeDetectGeneration = 0
 
     /// Looks for `claude` on a background queue (the deadline inside `detect` keeps this bounded), then publishes.
     private func detectClaudeCodeNow() {
@@ -243,11 +249,14 @@ final class AssistantService: ObservableObject {
         claudeCodeDetecting = true
         let detect = detectClaudeCode
         let optedOut = claudeCodeOptedOut
+        let generation = claudeCodeDetectGeneration
         Task.detached(priority: .utility) {
             let found = detect { !optedOut.isSet }
             await MainActor.run {
                 self.claudeCodeDetecting = false
                 guard self.claudeCodeEnabled else { return } // switched off meanwhile: the result is moot
+                // Switched off and on again while it ran: that run may have been aborted, so look again.
+                guard generation == self.claudeCodeDetectGeneration else { self.detectClaudeCodeNow(); return }
                 guard !self.availabilityOverridden else { return }
                 self.claudeCodeStatus = found
                 self.claudeCodeChecked = true

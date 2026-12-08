@@ -792,6 +792,33 @@ struct ClaudeCodeTests {
         #expect(calls.value == 1 && s.available.contains(.claudeCode))
     }
 
+    @MainActor @Test func switchingOffAndOnDuringALookDoesntLoseClaudeCode() async throws {
+        // Off while a look is running (so that look is cut short), then on again before it finishes.
+        let defaults = throwawayDefaults()
+        let fake = try FakeClaude(); defer { fake.cleanUp() }
+        let calls = Counter()
+        let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
+        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { keepGoing in
+            calls.bump()
+            if calls.value == 2 { // the recheck: wait to be cut short, then report what an aborted look reports
+                for _ in 0..<200 where keepGoing() { usleep(5_000) }
+                usleep(300_000) // still finishing when Claude Code is switched back on
+                return .notInstalled
+            }
+            return found
+        }, defaults: defaults)
+        for _ in 0..<200 { if s.available.contains(.claudeCode) { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(calls.value == 1)
+        s.refreshAvailability(recheckClaudeCode: true)
+        for _ in 0..<100 { if calls.value == 2 { break }; try await Task.sleep(nanoseconds: 10_000_000) }
+        s.claudeCodeEnabled = false
+        try await Task.sleep(nanoseconds: 80_000_000) // the look sees it's switched off
+        s.claudeCodeEnabled = true
+        for _ in 0..<300 { if calls.value >= 3 && s.available.contains(.claudeCode) { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(s.available.contains(.claudeCode)) // the aborted look didn't count; Notchy looked again
+        #expect(calls.value >= 3)
+    }
+
     @MainActor @Test func askClaudeInsteadIsOnlyOfferedWhenSomethingCanAnswerThatQuestion() async throws {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         try fake.answer(["Because of scattering."])
