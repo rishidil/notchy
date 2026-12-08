@@ -79,7 +79,7 @@ struct WeatherTab: View {
         case .needsLocation where weather.current == nil:
             EmptyTabMessage(symbol: "location.slash.fill", title: "Where are you?",
                             subtitle: "Allow location access, or pick a city in Settings.", button: "Choose a City") {
-                vm.openSettings()
+                vm.openSettings(page: .features)
             }
         case .failed(let msg) where weather.current == nil:
             EmptyTabMessage(symbol: "cloud.fill", title: msg, button: "Try Again") { weather.refresh() }

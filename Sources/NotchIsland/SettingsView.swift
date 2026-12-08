@@ -268,10 +268,8 @@ private struct TabsPage: View {
 
 private struct FeaturesPage: View {
     @EnvironmentObject var vm: NotchViewModel
-    @State private var cityQuery = ""
-    @State private var results: [WeatherService.Place] = []
-    @State private var searching = false
-
+    /// Rows the weather location settings add (city, search results); the form below doesn't scroll on its own.
+    @State private var weatherRows = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Features", subtitle: "Fine-tune how the island behaves.")
@@ -328,35 +326,7 @@ private struct FeaturesPage: View {
                         Text("°C").tag(false)
                     }
                     .pickerStyle(.segmented)
-                    LabeledContent("Location") {
-                        if let p = vm.weather.manualPlace {
-                            HStack {
-                                Text(p.name)
-                                Button("Use My Location") { vm.weather.setPlace(nil) }
-                            }
-                        } else {
-                            Text("Automatic").foregroundStyle(.secondary)
-                        }
-                    }
-                    HStack {
-                        TextField("Search for a city", text: $cityQuery).onSubmit(search)
-                        Button(searching ? "Searching…" : "Search", action: search).disabled(cityQuery.isEmpty)
-                    }
-                    ForEach(results) { place in
-                        Button {
-                            vm.weather.setPlace(place)
-                            results = []
-                            cityQuery = ""
-                        } label: {
-                            HStack {
-                                Text(place.name)
-                                Text(place.detail).foregroundStyle(.secondary)
-                                Spacer()
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    WeatherLocationSettings(weather: vm.weather, rows: $weatherRows)
                 }
                 Section("Pomodoro") {
                     Stepper("Focus: \(vm.timer.focusMinutes) min", value: Binding(get: { vm.timer.focusMinutes }, set: { vm.timer.focusMinutes = $0 }), in: 5...120, step: 5)
@@ -371,18 +341,138 @@ private struct FeaturesPage: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(minHeight: 1180)
+            .frame(minHeight: 1140 + CGFloat(weatherRows) * 38)
             .padding(.horizontal, -20)
         }
     }
 
-    private func search() {
-        guard !cityQuery.isEmpty else { return }
-        searching = true
-        vm.weather.search(cityQuery) { places in
-            results = places
-            searching = false
+}
+
+/// Settings → Features → Weather: where the forecast is for. "Automatic" uses the Mac's location; "Choose a city" shows
+/// a search box (results come from Open-Meteo's free geocoding service; only the typed city name is sent).
+struct WeatherLocationSettings: View {
+    @ObservedObject var weather: WeatherService
+    @Binding var rows: Int
+    @State private var choosing = false
+    @State private var query = ""
+    @State private var search = CitySearch()
+
+    /// What the segmented control shows: a chosen city, or the user just switched to "Choose a city".
+    private var usesCity: Bool { weather.manualPlace != nil || choosing }
+
+    var body: some View {
+        Group { content }
+            .onAppear { rows = extraRows }
+            .onChange(of: extraRows) { _, n in rows = n }
+    }
+
+    @ViewBuilder private var content: some View {
+        Picker("Location", selection: Binding(get: { usesCity }, set: setUsesCity)) {
+            Text("Automatic").tag(false)
+            Text("Choose a city").tag(true)
         }
+        .pickerStyle(.segmented)
+        if usesCity {
+            if let p = weather.manualPlace {
+                LabeledContent("City") { Text(p.detail.isEmpty ? p.name : "\(p.name), \(p.detail)").lineLimit(1) }
+            }
+            LabeledContent(weather.manualPlace == nil ? "Find a city" : "Change city") {
+                HStack(spacing: 6) {
+                    TextField("City", text: $query, prompt: Text("City name"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .frame(width: 180)
+                        .onSubmit(runSearch)
+                    Button(search.searching ? "Searching…" : "Search", action: runSearch)
+                        .disabled(Self.trimmed(query).isEmpty)
+                }
+            }
+            ForEach(search.results) { place in
+                Button {
+                    weather.setPlace(place)
+                    search.clear()
+                    query = ""
+                } label: {
+                    HStack {
+                        Text(place.name)
+                        Text(place.detail).foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            if search.noResults {
+                Text("No cities found. Check the spelling, or try a nearby larger city.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else if weather.locationStatus == .denied || weather.locationStatus == .restricted {
+            Text("Notchy can't see your location. Turn it on in System Settings → Privacy & Security → Location Services, or choose a city.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    /// Rows shown below the Location picker.
+    static func extraRows(usesCity: Bool, hasCity: Bool, results: Int, noResults: Bool, locationDenied: Bool) -> Int {
+        guard usesCity else { return locationDenied ? 1 : 0 }
+        return (hasCity ? 2 : 1) + results + (noResults ? 1 : 0)
+    }
+
+    private var extraRows: Int {
+        Self.extraRows(usesCity: usesCity, hasCity: weather.manualPlace != nil, results: search.results.count, noResults: search.noResults,
+                       locationDenied: weather.locationStatus == .denied || weather.locationStatus == .restricted)
+    }
+
+    private func setUsesCity(_ city: Bool) {
+        choosing = city
+        if !city {
+            query = ""
+            search.clear() // a search still on its way is ignored when it lands
+            if weather.manualPlace != nil { weather.setPlace(nil) } // back to the Mac's location
+        }
+    }
+
+    static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func runSearch() {
+        guard let (id, q) = search.submit(query) else { return }
+        weather.search(q) { places in search.finish(id, places: places) }
+    }
+}
+
+/// The city search's state: only the latest search may show its results, and clearing (choosing a city, switching to
+/// Automatic) drops any search still on its way.
+struct CitySearch {
+    private(set) var results: [WeatherService.Place] = []
+    private(set) var searching = false
+    private(set) var noResults = false
+    private var latest = 0
+
+    /// Starts a search for `query` (trimmed, at most 100 characters). Returns its id and the text to look up, or nil for
+    /// a blank query. A newer search always replaces one in progress.
+    mutating func submit(_ query: String) -> (Int, String)? {
+        let q = WeatherLocationSettings.trimmed(query)
+        guard !q.isEmpty else { return nil }
+        latest += 1
+        searching = true
+        noResults = false
+        return (latest, String(q.prefix(100)))
+    }
+
+    /// A search came back. Ignored unless it's the latest one.
+    mutating func finish(_ id: Int, places: [WeatherService.Place]) {
+        guard id == latest else { return }
+        results = places
+        noResults = places.isEmpty
+        searching = false
+    }
+
+    mutating func clear() {
+        latest += 1
+        results = []
+        noResults = false
+        searching = false
     }
 }
 

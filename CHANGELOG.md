@@ -23,11 +23,23 @@
 **New**
 - **Priorities for your to-dos.** Hover over a to-do in the To-Do tab and click its flag to mark it Low, Medium or
   High (or right-click it to pick). Important to-dos rise to the top, and the flag gets brighter the more important it is.
-  To-dos you don't flag work as before.
+  A new to-do you don't flag goes below the flagged ones, at the top of the unflagged group.
 - Ask the AI to set it: "add pay rent, high priority". When you ask what's on your list, it mentions priorities too.
 
 **Good to know**
 - Your existing to-dos load exactly as they were, with no priority.
+
+## 1.10.3: choose your weather city
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- **Settings → Features → Weather → Location** is now a switch between **Automatic** (your Mac's location) and
+  **Choose a city**. The city search box used to be invisible, so it looked like you couldn't search.
+- Searching tells you when no city matches, and a newer search always wins over a slower earlier one.
+- If Notchy can't see your location, Settings says how to turn it on or to choose a city instead. **Choose a City** in
+  the Weather tab opens the right Settings page.
 
 ## 1.10.2: notifications don't get in the way
 
