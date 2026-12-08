@@ -54,10 +54,14 @@ enum ClaudeCodeCLI {
     /// so call it off the main thread.
     static func detect(systemPaths: [String] = ClaudeCodeCLI.systemPaths(),
                        pathEnv: String? = ProcessInfo.processInfo.environment["PATH"],
-                       home: String = NSHomeDirectory(), versionTimeout: TimeInterval = 5) -> ClaudeCodeStatus {
+                       home: String = NSHomeDirectory(), versionTimeout: TimeInterval = 5,
+                       shouldContinue: @Sendable () -> Bool = { true }) -> ClaudeCodeStatus {
         var firstProblem: ClaudeCodeStatus?
         for path in candidates(systemPaths: systemPaths, pathEnv: pathEnv) where isExecutable(path) {
-            if let output = versionOutput(of: path, home: home, timeout: versionTimeout), output.contains("Claude Code") {
+            // Switched off (or otherwise no longer wanted) while looking: no further candidate is launched.
+            guard shouldContinue() else { break }
+            if let output = versionOutput(of: path, home: home, timeout: versionTimeout, shouldContinue: shouldContinue),
+               output.contains("Claude Code") {
                 return ClaudeCodeStatus(path: path, version: parseVersion(output), problem: nil)
             }
             firstProblem = firstProblem ?? ClaudeCodeStatus(path: path, version: nil,
@@ -75,7 +79,8 @@ enum ClaudeCodeCLI {
     /// Runs `claude --version` with a real time limit (5 seconds by default): the output is read on its own queue, so a
     /// program that never answers (or whose child keeps the pipe open) can't hold the caller up. Nothing from the user
     /// is involved.
-    static func versionOutput(of path: String, home: String = NSHomeDirectory(), timeout: TimeInterval = 5) -> String? {
+    static func versionOutput(of path: String, home: String = NSHomeDirectory(), timeout: TimeInterval = 5,
+                              shouldContinue: @Sendable () -> Bool = { true }) -> String? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = ["--version"]
@@ -101,8 +106,15 @@ enum ClaudeCodeCLI {
             drained.leave()
         }
         defer { stopReading.set() }
-        guard exited.wait(timeout: .now() + timeout) == .success else {
-            // Stuck: kill it and move on. The reader is abandoned and ends by itself once the pipe closes.
+        // Waits in short steps so a stop request (Claude Code switched off) ends the probe too.
+        let deadline = DispatchTime.now() + timeout
+        var done = false
+        while !done {
+            if exited.wait(timeout: min(.now() + 0.25, deadline)) == .success { done = true; break }
+            if DispatchTime.now() >= deadline || !shouldContinue() { break }
+        }
+        guard done else {
+            // Stuck (or no longer wanted): kill it and move on. The reader is abandoned and ends by itself once the pipe closes.
             kill(p.processIdentifier, SIGKILL)
             return nil
         }
@@ -153,6 +165,30 @@ func readPipeChunk(_ fd: Int32, stop: () -> Bool) -> Data? {
     return nil
 }
 
+/// Writes everything to a pipe without ever blocking for long: it waits in short steps, so `stop` (the run is over, the
+/// program has exited) is noticed even if the other end never reads. The pipe is closed at the end, which is the EOF the
+/// program waits for.
+func writeAll(_ data: Data, to handle: FileHandle, stop: () -> Bool) {
+    let fd = handle.fileDescriptor
+    _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+    data.withUnsafeBytes { raw in
+        guard let base = raw.baseAddress else { return }
+        var offset = 0
+        while offset < raw.count && !stop() {
+            let n = write(fd, base + offset, raw.count - offset)
+            if n > 0 { offset += n; continue }
+            if n < 0 && errno == EINTR { continue }
+            if n < 0 && errno == EAGAIN {
+                var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                _ = poll(&pfd, 1, 250)
+                continue
+            }
+            return // the program closed its end, or something else went wrong
+        }
+    }
+    try? handle.close()
+}
+
 /// Starts a thread right away. Pipe readers must not wait in line behind other queued work: on a busy Mac that could
 /// make them miss the deadline that decides the outcome.
 func runOnNewThread(_ body: @escaping @Sendable () -> Void) {
@@ -166,7 +202,7 @@ final class DataFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var flag = false
     var isSet: Bool { lock.lock(); defer { lock.unlock() }; return flag }
-    func set() { lock.lock(); flag = true; lock.unlock() }
+    func set(to value: Bool = true) { lock.lock(); flag = value; lock.unlock() }
 }
 
 /// Bytes collected on one thread and read on another.
@@ -542,13 +578,13 @@ final class ClaudeCodeRun: @unchecked Sendable {
         lock.lock(); process = p; let stop = cancelled || finished; lock.unlock()
         if stop { Self.terminate(p) }
 
-        // The question goes in through stdin. A process that exits early must not kill Notchy with SIGPIPE.
+        // The question goes in through stdin. A process that exits early must not kill Notchy with SIGPIPE, and a helper
+        // that holds stdin open without reading must not keep the writer (and the question) alive after the run is over.
         let inHandle = inPipe.fileHandleForWriting
         _ = fcntl(inHandle.fileDescriptor, F_SETNOSIGPIPE, 1)
         let input = stdin
-        DispatchQueue.global(qos: .userInitiated).async {
-            try? inHandle.write(contentsOf: input)
-            try? inHandle.close()
+        runOnNewThread { [self] in
+            writeAll(input, to: inHandle) { isOver || exitedAt.value != nil }
         }
 
         // Reading stops when the run is over, or shortly after `claude` has exited (a program it started could
@@ -645,7 +681,8 @@ final class ClaudeCodeRun: @unchecked Sendable {
     /// the flag would leave MCP servers on, so this is an answer, not something to work around.
     static func looksLikeManagedPolicyBlock(_ text: String) -> Bool {
         let t = text.lowercased()
-        return t.contains("managed-mcp") || (t.contains("strict-mcp-config") && t.contains("managed"))
+        return t.contains("managed-mcp") || t.contains("enterprise mcp config")
+            || (t.contains("strict-mcp-config") && t.contains("managed"))
     }
 
     static func looksLikeSignInProblem(_ text: String) -> Bool {

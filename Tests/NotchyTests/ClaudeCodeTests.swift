@@ -529,7 +529,7 @@ struct ClaudeCodeTests {
 
         let calls = Counter()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
-        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { calls.bump(); return found }, defaults: defaults)
+        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in calls.bump(); return found }, defaults: defaults)
         // Waits for what the next assertions read (detection runs on its own task), up to four seconds.
         func settle(until ready: () -> Bool) async {
             try? await Task.sleep(nanoseconds: 30_000_000)
@@ -645,12 +645,21 @@ struct ClaudeCodeTests {
         try fake.answer(["Done.\n", #"NOTCHY_ACTION: {"name":"add_todo","text":"x"}"#])
         let e = engine(fake)
         let started = DispatchSemaphore(value: 0)
-        e.actionHandler = { _, _ in started.signal(); try? await Task.sleep(nanoseconds: 400_000_000); return "ok" }
+        let release = DispatchSemaphore(value: 0)
+        // The handler stays suspended until the test lets it go, so the turn can't finish before New Chat happens.
+        e.actionHandler = { _, _ in
+            started.signal()
+            await Task.detached { _ = release.wait(timeout: .now() + 10) }.value
+            return "ok"
+        }
         let task = Task { await e.ask("Old chat question", files: [], context: nil) { _ in } }
-        await Task.detached { _ = started.wait(timeout: .now() + 5) }.value
+        let reached = await Task.detached { started.wait(timeout: .now() + 5) == .success }.value
+        #expect(reached)
         task.cancel() // New Chat while the handler was still running
         e.reset()
-        _ = await task.value
+        release.signal()
+        let result = await task.value
+        #expect(result == .failure("Stopped"))
         #expect(e.history.isEmpty)
         try fake.answer(["fresh"])
         _ = await e.ask("New chat question", files: [], context: nil) { _ in }
@@ -771,7 +780,7 @@ struct ClaudeCodeTests {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         let calls = Counter()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
-        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { calls.bump(); return found }, defaults: defaults)
+        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in calls.bump(); return found }, defaults: defaults)
         for _ in 0..<100 { if !s.checking { break }; try await Task.sleep(nanoseconds: 20_000_000) }
         try await Task.sleep(nanoseconds: 100_000_000)
         s.refreshAvailability(recheckClaudeCode: true)
@@ -812,8 +821,39 @@ struct ClaudeCodeTests {
         let outcome = ClaudeCodeRun.outcome(parser: ClaudeCodeStreamParser(), status: 1,
                                             stderr: "error: --strict-mcp-config can't be used because managed-mcp.json is in effect")
         #expect(outcome == .failure(.blockedByPolicy))
+        // What Claude Code actually prints.
+        #expect(ClaudeCodeRun.outcome(parser: ClaudeCodeStreamParser(), status: 1,
+                                      stderr: "You cannot use --strict-mcp-config when an enterprise MCP config is present") == .failure(.blockedByPolicy))
         #expect(ClaudeCodeRun.Failure.blockedByPolicy.message.contains("Settings → Connections → AI"))
         #expect(!ClaudeCodeRun.Failure.blockedByPolicy.message.contains("run claude"))
+    }
+
+    @Test func lookingForClaudeStopsOnceItIsNoLongerWanted() throws {
+        let hung = try FakeClaude(), good = try FakeClaude(); defer { hung.cleanUp(); good.cleanUp() }
+        try hung.flag("versionHang")
+        let asked = Counter()
+        // Wanted for the first candidate only: the second one (which would work) is never launched.
+        let status = ClaudeCodeCLI.detect(systemPaths: [hung.path, good.path], pathEnv: "", versionTimeout: 0.4,
+                                          shouldContinue: { asked.bump(); return asked.value <= 2 })
+        #expect(status.path != good.path)
+        #expect(!status.isUsable)
+        // Dropping out while a probe is still waiting kills that probe at once instead of waiting out its deadline.
+        let started = Date()
+        let stopped = ClaudeCodeCLI.detect(systemPaths: [hung.path], pathEnv: "", versionTimeout: 20, shouldContinue: { Date().timeIntervalSince(started) < 0.5 })
+        #expect(!stopped.isUsable)
+        #expect(Date().timeIntervalSince(started) < 5)
+    }
+
+    @Test func aHelperHoldingStdinOpenDoesNotKeepTheWriterAlive() throws {
+        let pipe = Pipe()
+        let stop = DataFlag()
+        let finished = DispatchSemaphore(value: 0)
+        // Nobody reads the other end, and the data is bigger than the pipe's buffer.
+        runOnNewThread { writeAll(Data(repeating: 0x61, count: 2_000_000), to: pipe.fileHandleForWriting) { stop.isSet }; finished.signal() }
+        Thread.sleep(forTimeInterval: 0.4)
+        stop.set()
+        #expect(finished.wait(timeout: .now() + 3) == .success) // it ended on the stop request, not when the pipe drained
+        try? pipe.fileHandleForReading.close()
     }
 
     @MainActor @Test func aTurnCancelledBeforeItStartsLeavesNothingBehind() async throws {

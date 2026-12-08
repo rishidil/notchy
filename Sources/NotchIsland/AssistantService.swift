@@ -51,6 +51,7 @@ final class AssistantService: ObservableObject {
     @Published var claudeCodeEnabled: Bool {
         didSet {
             defaults.set(claudeCodeEnabled, forKey: "claudeCodeEnabled")
+            claudeCodeOptedOut.set(to: !claudeCodeEnabled)
             if claudeCodeEnabled != oldValue {
                 claudeCodeProblem = nil
                 // Off means off right away, not after the next refresh finishes.
@@ -173,19 +174,23 @@ final class AssistantService: ObservableObject {
     /// Whether `claude` has been looked for yet (the result is cached in `claudeCodeStatus`).
     private var claudeCodeChecked = false
     /// Finds `claude`. Replaceable in tests.
-    var detectClaudeCode: @Sendable () -> ClaudeCodeStatus
+    /// Looks for `claude`; the argument says whether to keep going (false once Claude Code is switched off).
+    var detectClaudeCode: @Sendable (@Sendable () -> Bool) -> ClaudeCodeStatus
+    /// True while Claude Code is switched off. Detection running on another thread reads it between candidates.
+    private let claudeCodeOptedOut = DataFlag()
     /// The engine this chat's history lives in.
     private var chatEngine: ChatEngineKind?
 
     /// Where the Claude Code switch is kept (tests use their own, so they can't affect each other).
     private let defaults: UserDefaults
 
-    init(agents: AgentsService, detectClaudeCode: @escaping @Sendable () -> ClaudeCodeStatus = { ClaudeCodeCLI.detect() },
+    init(agents: AgentsService, detectClaudeCode: @escaping @Sendable (@Sendable () -> Bool) -> ClaudeCodeStatus = { ClaudeCodeCLI.detect(shouldContinue: $0) },
          defaults: UserDefaults = .standard) {
         self.agents = agents
         self.defaults = defaults
         claudeCodeEnabled = defaults.object(forKey: "claudeCodeEnabled") as? Bool ?? true
         self.detectClaudeCode = detectClaudeCode
+        claudeCodeOptedOut.set(to: !claudeCodeEnabled)
         guard !isDemoMode else { return }
         refreshAvailability()
     }
@@ -237,10 +242,12 @@ final class AssistantService: ObservableObject {
         guard !claudeCodeDetecting else { return }
         claudeCodeDetecting = true
         let detect = detectClaudeCode
+        let optedOut = claudeCodeOptedOut
         Task.detached(priority: .utility) {
-            let found = detect()
+            let found = detect { !optedOut.isSet }
             await MainActor.run {
                 self.claudeCodeDetecting = false
+                guard self.claudeCodeEnabled else { return } // switched off meanwhile: the result is moot
                 guard !self.availabilityOverridden else { return }
                 self.claudeCodeStatus = found
                 self.claudeCodeChecked = true

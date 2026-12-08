@@ -191,7 +191,7 @@ struct T3ChatEngineTests {
 
         let agents = AgentsService()
         agents.overrideCLI(fake.cli)
-        let s = AssistantService(agents: agents, detectClaudeCode: { .notInstalled })
+        let s = AssistantService(agents: agents, detectClaudeCode: { _ in .notInstalled })
         s.choice = .claudeT3
         s.t3Model = .sonnet
         s.overrideAvailability([.claudeT3])
@@ -236,7 +236,7 @@ struct T3ChatEngineTests {
     @Test func noT3ShowsAHelpfulError() async {
         let agents = AgentsService()
         agents.overrideCLI(nil)
-        let s = AssistantService(agents: agents, detectClaudeCode: { .notInstalled })
+        let s = AssistantService(agents: agents, detectClaudeCode: { _ in .notInstalled })
         s.choice = .claudeT3
         s.overrideAvailability([.claudeT3])
         s.send("Hi")
