@@ -68,9 +68,10 @@ struct NotificationDedupeTests {
         d.remember(old, at: old.date)
         #expect(seen(&d, item(2, bundle: "com.apple.reminders", title: "Reminders", body: "Stretch", request: "y"),
                      now: launch.addingTimeInterval(60)))
-        // ...but a re-post of the very same request still doesn't pop up.
+        // ...but a re-post of the very same request still doesn't pop up, even once the 15-minute text rule has expired
+        // (so only the request id can be matching it).
         #expect(!seen(&d, item(3, bundle: "com.apple.reminders", title: "Reminders", body: "Stretch", request: "x"),
-                      now: launch.addingTimeInterval(120)))
+                      now: launch.addingTimeInterval(NotificationDeduper.sameTextWindow + 120)))
     }
 
     @Test func rememberNeverMovesASightingBack() {
