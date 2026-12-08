@@ -14,7 +14,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         Everything runs on your Mac. Weather comes from Open-Meteo and lyrics from LRCLIB, and
         neither needs an account. Notification content and Screen Time data never leave your Mac. Quick AI
         answers from Apple&apos;s on-device model stay on your Mac too. When a question goes to Claude, only what you
-        typed and the files you dropped on Ask AI are sent to Anthropic, on your own account.
+        typed and the files you dropped on Ask AI are sent to Anthropic, on your own account. If you connect Google
+        Tasks, your to-dos sync with your own Google account, and Disconnect removes it.
       </p>
     ),
   },

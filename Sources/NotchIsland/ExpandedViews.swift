@@ -26,7 +26,7 @@ struct ExpandedView: View {
                     case .timer: TimerTab(timer: vm.timer)
                     case .shelf: ShelfTab(files: vm.files)
                     case .weather: WeatherTab(weather: vm.weather)
-                    case .todo: TodoTab(todos: vm.todos)
+                    case .todo: TodoTab(todos: vm.todos, google: vm.google)
                     case .lyrics: LyricsTab(lyrics: vm.lyrics, music: vm.music)
                     case .agents: AgentsTab(agents: vm.agents)
                     case .bluetooth: BluetoothTab(bluetooth: vm.bluetooth)

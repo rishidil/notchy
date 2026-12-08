@@ -94,6 +94,7 @@ final class NotchViewModel: ObservableObject {
     let files = FileShelf()
     let weather = WeatherService()
     let todos = TodoStore()
+    let google: GoogleTasksSync
     let lyrics = LyricsService()
     let bluetooth = BluetoothService()
     let system = SystemMonitor()
@@ -127,6 +128,7 @@ final class NotchViewModel: ObservableObject {
     var dropTileFrames: [DropAction: CGRect] = [:]
 
     init() {
+        google = GoogleTasksSync(todos: todos)
         let defaults = UserDefaults.standard
         let savedOrder = (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
         tabOrder = savedOrder + NotchTab.allCases.filter { !savedOrder.contains($0) }
@@ -236,6 +238,7 @@ final class NotchViewModel: ObservableObject {
         })
 
         MainActor.assumeIsolated {
+            google.resume()
             assistant.actions.services = ActionCenter.Services(
                 timer: timer, todos: todos, calendar: calendar, toggles: toggles, weather: weather,
                 brief: { [weak self] in self.map { BriefService.text(BriefService.build($0.briefInputs())) } ?? "" })

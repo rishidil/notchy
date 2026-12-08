@@ -164,6 +164,7 @@ struct WeatherTab: View {
 
 struct TodoTab: View {
     @ObservedObject var todos: TodoStore
+    @ObservedObject var google: GoogleTasksSync
     @State private var draft = ""
     @FocusState private var focused: Bool
 
@@ -186,6 +187,10 @@ struct TodoTab: View {
             .padding(.horizontal, 10).frame(height: 32)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(focused ? 0.12 : 0.07)))
 
+            if google.isAvailable, let note = google.message {
+                Text(note).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+            }
+
             if todos.items.isEmpty {
                 Text("Nothing to do. Enjoy it ✨").font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -197,6 +202,7 @@ struct TodoTab: View {
                 }
             }
         }
+        .onAppear { google.tabOpened() }
     }
 
     private func row(_ item: TodoStore.Item) -> some View {
@@ -205,7 +211,7 @@ struct TodoTab: View {
 }
 
 /// One to-do. The flag shows its priority; hover (or right-click) to change it.
-private struct TodoRow: View {
+struct TodoRow: View {
     let item: TodoStore.Item
     @ObservedObject var todos: TodoStore
     @State private var hovering = false
@@ -223,7 +229,12 @@ private struct TodoRow: View {
                 .strikethrough(item.done)
                 .foregroundStyle(.white.opacity(item.done ? 0.4 : 0.92))
                 .lineLimit(1)
+                .help(item.notes ?? "")
             Spacer(minLength: 0)
+            if let due = item.due, let label = Self.dueLabel(due) {
+                Text(label).font(.system(size: 10)).foregroundStyle(.white.opacity(item.done ? 0.3 : (Self.isOverdue(due) ? 0.85 : 0.5)))
+                    .help("Due \(due)")
+            }
             if item.priority != .none || (hovering && !item.done) { flag }
         }
         .padding(.horizontal, 8).frame(height: 26)
@@ -231,6 +242,7 @@ private struct TodoRow: View {
         .onHover { hovering = $0 }
         .contextMenu {
             Menu("Priority") { priorityButtons }
+            Menu("Due date") { dueButtons }
             Button("Delete") { todos.delete(item) }
         }
     }
@@ -259,6 +271,40 @@ private struct TodoRow: View {
                 if item.priority == p { Label(p.title, systemImage: "checkmark") } else { Text(p.title) }
             }
         }
+    }
+
+    @ViewBuilder private var dueButtons: some View {
+        Button("Today") { todos.setDue(Self.dayString(daysFromNow: 0), for: item) }
+        Button("Tomorrow") { todos.setDue(Self.dayString(daysFromNow: 1), for: item) }
+        Button("Next week") { todos.setDue(Self.dayString(daysFromNow: 7), for: item) }
+        if item.due != nil { Button("No due date") { todos.setDue(nil, for: item) } }
+    }
+
+    private static let dayFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static func dayString(daysFromNow n: Int, from now: Date = Date()) -> String {
+        dayFormat.string(from: Calendar.current.date(byAdding: .day, value: n, to: now) ?? now)
+    }
+
+    static func isOverdue(_ due: String, now: Date = Date()) -> Bool { due < dayString(daysFromNow: 0, from: now) }
+
+    /// "Today", "Tomorrow", a weekday within the next week, otherwise "Dec 14". Nil if it isn't a day.
+    static func dueLabel(_ due: String, now: Date = Date()) -> String? {
+        guard let date = dayFormat.date(from: due) else { return nil }
+        let cal = Calendar.current
+        if due == dayString(daysFromNow: 0, from: now) { return "Today" }
+        if due == dayString(daysFromNow: 1, from: now) { return "Tomorrow" }
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: date).day ?? 99
+        let f = DateFormatter()
+        if days > 1 && days < 7 { f.setLocalizedDateFormatFromTemplate("EEE") }
+        else if cal.component(.year, from: date) == cal.component(.year, from: now) { f.setLocalizedDateFormatFromTemplate("MMMd") }
+        else { f.setLocalizedDateFormatFromTemplate("MMMdy") }
+        return f.string(from: date)
     }
 
     /// Brighter flag = more important. White only (green already means done), so just the opacity changes.

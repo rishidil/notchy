@@ -75,6 +75,7 @@ final class AssistantService: ObservableObject {
     @MainActor private(set) lazy var actions: ActionCenter = {
         let c = ActionCenter()
         c.onRecord = { [weak self] r in self?.record(r) }
+        c.onUntrustedText = { [weak self] in self?.chatHasSyncedText = true }
         return c
     }()
     @MainActor private(set) lazy var onDevice: OnDeviceEngine = {
@@ -125,6 +126,8 @@ final class AssistantService: ObservableObject {
     private(set) var chatHasLinkText = false
     /// This chat has contained dropped files (still in the engine's context): every action needs confirming.
     private(set) var chatHasFiles = false
+    /// The model has read to-dos synced from Google Tasks (text others may have written): every action needs confirming.
+    private(set) var chatHasSyncedText = false
     private var availabilityOverridden = false
     /// The engine this chat's history lives in.
     private var chatEngine: ChatEngineKind?
@@ -238,6 +241,7 @@ final class AssistantService: ObservableObject {
         cancel()
         chatHasLinkText = false
         chatHasFiles = false
+        chatHasSyncedText = false
         actions.reset()
         messages = []
         attachments = []
@@ -291,7 +295,7 @@ final class AssistantService: ObservableObject {
         // engine sees, so actions need confirming for the rest of the chat.
         if untrusted { chatHasLinkText = true }
         if !files.isEmpty { chatHasFiles = true }
-        MainActor.assumeIsolated { actions.forceConfirm = chatHasLinkText || chatHasFiles }
+        MainActor.assumeIsolated { actions.forceConfirm = chatHasLinkText || chatHasFiles || chatHasSyncedText }
         // An engine joining mid-chat hasn't seen the earlier turns: give it the transcript.
         let context = (chatEngine != nil && chatEngine != kind) ? EngineRouter.transcript(messages) : nil
         chatEngine = kind

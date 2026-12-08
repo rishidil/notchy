@@ -110,6 +110,11 @@ jobs:
 
       - name: Build and sign
         if: steps.version.outputs.publish == 'true'
+        env:
+          # Turns on Google Tasks sync in the release. Empty (or missing) secrets leave the feature hidden.
+          # Google treats a Desktop app's client ID and "secret" as public; they end up inside the app anyway.
+          NOTCHY_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          NOTCHY_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           ./build.sh dmg
           # Updates are only installed if they're signed like the running app, so never publish another signature.

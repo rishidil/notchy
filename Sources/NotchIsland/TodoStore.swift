@@ -38,16 +38,35 @@ final class TodoStore: ObservableObject {
         var done = false
         var created = Date()
         var priority: Priority = .none
+        /// Due day as "yyyy-MM-dd" (a day, not a moment: it must not shift when the time zone changes).
+        var due: String?
+        var notes: String?
+        /// When the title, done state, due day or notes last changed (priority is local and doesn't count). Google
+        /// Tasks sync compares it with Google's own "updated" time: the later edit wins.
+        var updated = Date()
+        /// The matching task in Google Tasks, once synced.
+        var googleID: String?
+        /// The text came from Google Tasks, so it isn't something the user typed here: the AI treats it as untrusted.
+        var fromGoogle = false
+        /// The title, done state, due day and notes as of the last sync. Whichever side differs from this has changed.
+        var synced: TodoFields?
 
-        init(id: UUID = UUID(), title: String, done: Bool = false, created: Date = Date(), priority: Priority = .none) {
+        init(id: UUID = UUID(), title: String, done: Bool = false, created: Date = Date(), priority: Priority = .none,
+             due: String? = nil, notes: String? = nil, updated: Date? = nil, googleID: String? = nil, fromGoogle: Bool = false, synced: TodoFields? = nil) {
             self.id = id
             self.title = title
             self.done = done
             self.created = created
             self.priority = priority
+            self.due = due
+            self.notes = notes
+            self.updated = updated ?? created
+            self.googleID = googleID
+            self.fromGoogle = fromGoogle
+            self.synced = synced
         }
 
-        // To-dos saved before priorities existed have no "priority" key; they load as "none".
+        // To-dos saved by older versions lack the newer keys (priority, due, notes, …); they load with the defaults.
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = try c.decode(UUID.self, forKey: .id)
@@ -55,12 +74,23 @@ final class TodoStore: ObservableObject {
             done = try c.decodeIfPresent(Bool.self, forKey: .done) ?? false
             created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
             priority = (try? c.decodeIfPresent(Priority.self, forKey: .priority)) ?? .none
+            due = try? c.decodeIfPresent(String.self, forKey: .due)
+            notes = try? c.decodeIfPresent(String.self, forKey: .notes)
+            updated = (try? c.decodeIfPresent(Date.self, forKey: .updated)) ?? created
+            googleID = try? c.decodeIfPresent(String.self, forKey: .googleID)
+            fromGoogle = (try? c.decodeIfPresent(Bool.self, forKey: .fromGoogle)) ?? false
+            synced = try? c.decodeIfPresent(TodoFields.self, forKey: .synced)
         }
     }
 
     @Published private(set) var items: [Item] = []
     private let key = "todoItems"
+    private let deletesKey = "todoGoogleDeletes"
     private let defaults: UserDefaults
+    /// Google Tasks entries for to-dos deleted here, still to be deleted there.
+    private(set) var pendingGoogleDeletes: [String] = []
+    /// Called after the user changes something (not after a sync does). Google Tasks sync listens.
+    var onUserChange: (() -> Void)?
 
     var remaining: Int { items.filter { !$0.done }.count }
 
@@ -71,6 +101,7 @@ final class TodoStore: ObservableObject {
            let saved = try? JSONDecoder().decode([Item].self, from: data) {
             items = Self.ordered(saved)
         }
+        pendingGoogleDeletes = defaults.stringArray(forKey: deletesKey) ?? []
     }
 
     /// Open items first, then by priority (high to low); items that tie keep their current order.
@@ -89,16 +120,25 @@ final class TodoStore: ObservableObject {
         guard !t.isEmpty else { return nil }
         let item = Item(title: t, priority: priority)
         items = Self.ordered([item] + items)
-        save()
+        save(userChange: true)
         return item
     }
 
     func toggle(_ item: Item) {
         guard let i = items.firstIndex(where: { $0.id == item.id }) else { return }
         items[i].done.toggle()
+        items[i].updated = Date()
         // Finished items sink below open ones.
         items = Self.ordered(items)
-        save()
+        save(userChange: true)
+    }
+
+    /// Sets (or clears, with nil) the due day, "yyyy-MM-dd".
+    func setDue(_ due: String?, for item: Item) {
+        guard let i = items.firstIndex(where: { $0.id == item.id }), items[i].due != due else { return }
+        items[i].due = due
+        items[i].updated = Date()
+        save(userChange: true)
     }
 
     func setPriority(_ priority: Priority, for item: Item) {
@@ -109,19 +149,34 @@ final class TodoStore: ObservableObject {
     }
 
     func delete(_ item: Item) {
+        rememberDeletes(of: items.filter { $0.id == item.id })
         items.removeAll { $0.id == item.id }
-        save()
+        save(userChange: true)
     }
 
     func clearDone() {
+        rememberDeletes(of: items.filter(\.done))
         items.removeAll(where: \.done)
-        save()
+        save(userChange: true)
+    }
+
+    /// To-dos that exist in Google Tasks must be deleted there too, at the next sync.
+    private func rememberDeletes(of gone: [Item]) {
+        let ids = gone.compactMap(\.googleID).filter { !pendingGoogleDeletes.contains($0) }
+        guard !ids.isEmpty else { return }
+        pendingGoogleDeletes += ids
+        saveDeletes()
+    }
+
+    private func saveDeletes() {
+        guard !isDemoMode else { return }
+        defaults.set(pendingGoogleDeletes, forKey: deletesKey)
     }
 
     func applyDemo() {
         items = Self.ordered([
-            Item(title: "Send design review notes to Maya", priority: .high),
-            Item(title: "Book flights for the offsite", priority: .medium),
+            Item(title: "Send design review notes to Maya", priority: .high, due: TodoRow.dayString(daysFromNow: 0)),
+            Item(title: "Book flights for the offsite", priority: .medium, due: TodoRow.dayString(daysFromNow: 1)),
             Item(title: "Water the plants", priority: .low),
             Item(title: "Reply to Alex about the offsite"),
             Item(title: "Finish onboarding slides", done: true),
@@ -129,8 +184,77 @@ final class TodoStore: ObservableObject {
         ])
     }
 
-    private func save() {
-        guard !isDemoMode, let data = try? JSONEncoder().encode(items) else { return }
-        defaults.set(data, forKey: key)
+    private func save(userChange: Bool = false) {
+        if !isDemoMode, let data = try? JSONEncoder().encode(items) { defaults.set(data, forKey: key) }
+        if userChange { onUserChange?() }
+    }
+
+    // MARK: Google Tasks sync
+
+    /// What a sync changed. Applied in one step; anything the user edited since the sync started is left for next time.
+    struct SyncChanges {
+        /// New link: to-do → its task in Google.
+        var linked: [UUID: String] = [:]
+        /// What Google has for a to-do right now (after a push, a pull, or when both already agree).
+        var synced: [UUID: TodoFields] = [:]
+        /// Google's version of a to-do, used only if the to-do still has the `updated` time it had when the sync began.
+        var pulled: [UUID: (fields: TodoFields, remoteUpdated: Date, seen: Date)] = [:]
+        /// Deleted in Google: delete here (same condition).
+        var removed: [UUID: Date] = [:]
+        var imported: [Item] = []
+        /// Google deletions that are done (or had nothing left to delete).
+        var settledDeletes: Set<String> = []
+    }
+
+    func applySync(_ c: SyncChanges) {
+        var changed = false
+        for (id, gid) in c.linked {
+            guard let i = items.firstIndex(where: { $0.id == id }), items[i].googleID != gid else { continue }
+            items[i].googleID = gid
+            changed = true
+        }
+        for (id, f) in c.synced {
+            guard let i = items.firstIndex(where: { $0.id == id }), items[i].synced != f else { continue }
+            items[i].synced = f
+            changed = true
+        }
+        for (id, p) in c.pulled {
+            guard let i = items.firstIndex(where: { $0.id == id }), items[i].updated == p.seen else { continue }
+            items[i].title = p.fields.title
+            items[i].done = p.fields.done
+            items[i].due = p.fields.due
+            items[i].notes = p.fields.notes
+            items[i].updated = p.remoteUpdated
+            items[i].fromGoogle = true
+            items[i].synced = p.fields
+            changed = true
+        }
+        for (id, seen) in c.removed {
+            guard let i = items.firstIndex(where: { $0.id == id }), items[i].updated == seen else { continue }
+            items.remove(at: i)
+            changed = true
+        }
+        let known = Set(items.compactMap(\.googleID))
+        for item in c.imported where item.googleID.map({ !known.contains($0) }) ?? true {
+            items.append(item)
+            changed = true
+        }
+        if changed {
+            items = Self.ordered(items)
+            save()
+        }
+        if !c.settledDeletes.isEmpty {
+            pendingGoogleDeletes.removeAll { c.settledDeletes.contains($0) }
+            saveDeletes()
+        }
+    }
+
+    /// Forget every link to Google Tasks (after Disconnect, or when another list is picked). To-dos stay as they are.
+    func clearGoogleLinks() {
+        pendingGoogleDeletes = []
+        saveDeletes()
+        guard items.contains(where: { $0.googleID != nil }) else { return }
+        for i in items.indices { items[i].googleID = nil; items[i].synced = nil }
+        save()
     }
 }

@@ -18,6 +18,7 @@ const toc = [
   { id: "ai", label: "AI engines" },
   { id: "actions", label: "AI actions" },
   { id: "voice", label: "Voice & daily brief" },
+  { id: "google-tasks", label: "Google Tasks sync" },
   { id: "security", label: "Security model" },
   { id: "t3", label: "T3 Code integration" },
   { id: "connections", label: "Connections" },
@@ -267,6 +268,44 @@ export default function DocsPage() {
               skipped is still asked the first time a feature needs it.
             </P>
 
+            <H2 id="google-tasks">Google Tasks sync</H2>
+            <P>
+              Optional, and hidden until the app has a Google client ID. <Src file="GoogleAuth.swift" /> signs in
+              (OAuth 2.0 for installed apps: PKCE, a one-shot listener on <C>http://127.0.0.1:&lt;random port&gt;</C>, the
+              default browser, the <C>state</C> checked, only the <C>https://www.googleapis.com/auth/tasks</C> scope) and
+              keeps the tokens in the keychain. <Src file="GoogleTasks.swift" /> is the REST client and the merge, and{" "}
+              <Src file="GoogleTasksSync.swift" /> decides when to sync: when the To-Do tab opens, a few seconds after a
+              change, after the Mac wakes, and every 15 minutes (a coalesced <C>Timer.every</C> that skips ticks while the
+              display sleeps). None of it runs unless someone is signed in.
+            </P>
+            <UL>
+              <li><strong className="text-foreground">What syncs.</strong> Title, done, due day and notes, both ways, plus deletions. Priority stays on the Mac. The person picks one task list (the first one, &ldquo;My Tasks&rdquo;, by default).</li>
+              <li><strong className="text-foreground">Conflicts.</strong> Each to-do remembers how it looked at the last sync, so a side that didn&apos;t change simply follows the other. If both changed, the later edit wins (the to-do&apos;s <C>updated</C> against Google&apos;s). A deletion wins over an edit, except that an edit made on the Mac is added to Google again if the task was deleted there. The first time, to-dos and tasks with the same title are matched instead of duplicated.</li>
+              <li><strong className="text-foreground">Untrusted text.</strong> A task can be shared with or assigned to you, so its title isn&apos;t something the person typed. To-dos from Google are marked, and once the AI has read them (<C>get_todos</C>, the brief) every action in that chat needs confirming.</li>
+              <li><strong className="text-foreground">Errors.</strong> A 401 refreshes the token and retries once; offline, rate limits (429, <C>Retry-After</C>) and server errors show a plain message and back off (2 minutes, doubling, up to 15). A sign-in Google has revoked returns to Connect.</li>
+              <li><strong className="text-foreground">Disconnect</strong> tells Google to revoke the token (in the request body, never the address), deletes it from the keychain and unlinks the to-dos. Nothing is deleted on either side.</li>
+            </UL>
+            <H3>Setting up the Google client (maintainers)</H3>
+            <P>
+              The app ships with <C>GoogleClientID</C> and <C>GoogleClientSecret</C> empty in <C>Resources/Info.plist</C>.
+              For a Desktop app Google treats the &ldquo;secret&rdquo; as public, so both end up inside the app. Create them once:
+            </P>
+            <ol className="mt-4 list-decimal space-y-2 pl-5 leading-relaxed text-muted-foreground marker:text-white/30">
+              <li>Open <C>console.cloud.google.com</C>, click the project picker at the top, then <strong className="text-foreground">New project</strong>. Name it &ldquo;Notchy&rdquo; and create it.</li>
+              <li><strong className="text-foreground">APIs &amp; Services → Library</strong>, search &ldquo;Google Tasks API&rdquo;, open it and click <strong className="text-foreground">Enable</strong>.</li>
+              <li><strong className="text-foreground">APIs &amp; Services → OAuth consent screen</strong> (called Google Auth platform in newer consoles). Choose <strong className="text-foreground">External</strong>, enter the app name &ldquo;Notchy&rdquo;, a support email and a developer contact email. Under <strong className="text-foreground">Data Access</strong> (Scopes) add <C>https://www.googleapis.com/auth/tasks</C>. Under <strong className="text-foreground">Audience</strong> (Test users) add every Google account that should try it. Leave the publishing status on <strong className="text-foreground">Testing</strong> to start.</li>
+              <li><strong className="text-foreground">APIs &amp; Services → Credentials → Create credentials → OAuth client ID</strong>. Application type <strong className="text-foreground">Desktop app</strong>, name &ldquo;Notchy&rdquo;, <strong className="text-foreground">Create</strong>. Copy the client ID (ends in <C>.apps.googleusercontent.com</C>) and the client secret. A Desktop app needs no redirect address registered: Google allows <C>http://127.0.0.1</C> on any port.</li>
+              <li>Try it locally: <C>NOTCHY_GOOGLE_CLIENT_ID=… NOTCHY_GOOGLE_CLIENT_SECRET=… ./build.sh run</C>. <C>build.sh</C> writes them into the built app&apos;s Info.plist only (never the repository), and Settings → Connections shows <strong className="text-foreground">Google Tasks</strong>.</li>
+              <li>Releases: in GitHub, <strong className="text-foreground">Settings → Environments → release → Environment secrets</strong>, add <C>GOOGLE_CLIENT_ID</C> and <C>GOOGLE_CLIENT_SECRET</C> (or <C>gh secret set GOOGLE_CLIENT_ID --env release</C>). <C>release.yml</C> passes them to <C>build.sh</C> for the next release. Without them the release simply hides the feature.</li>
+            </ol>
+            <P>
+              While the consent screen is in <strong className="text-foreground">Testing</strong>, only the listed test users can sign in and Google
+              makes their sign-in expire after 7 days (Notchy then asks them to connect again). To lift both, click{" "}
+              <strong className="text-foreground">Publish app</strong>. The Tasks scope is a sensitive scope, so until Google verifies the app
+              people see an &ldquo;unverified app&rdquo; warning (Advanced → Go to Notchy), and unverified apps are capped at 100 users.
+              Verification needs a homepage, a privacy policy link and a short demo video.
+            </P>
+
             <H2 id="security">Security model</H2>
             <P>The rules Notchy follows so the AI can&apos;t be steered by someone other than the user:</P>
             <UL>
@@ -275,6 +314,7 @@ export default function DocsPage() {
               <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
               <li><strong className="text-foreground">Model output is data.</strong> Tool arguments are validated; links in answers only open <C>http</C>, <C>https</C> and <C>mailto</C>.</li>
               <li><strong className="text-foreground">Least privilege for secrets.</strong> The T3 Code token has only <C>orchestration:read</C> and <C>orchestration:operate</C>, expires after 30 days, is only sent to loopback addresses, and is revocable. Keys live in the keychain.</li>
+              <li><strong className="text-foreground">Google sign-in is a loopback, PKCE flow.</strong> The one-shot listener only accepts an answer with the right <C>state</C>, tokens live in the keychain and travel only in headers and request bodies, and to-dos synced from Google count as untrusted text for the AI.</li>
               <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component.</li>
             </UL>
 
@@ -328,6 +368,8 @@ export default function DocsPage() {
                 ["api.anthropic.com", "Claude API engine", "The question, the chat so far and attached files, with the user's key"],
                 ["api.open-meteo.com (and its geocoding API)", "Weather", "Your location's coordinates, or the city name you search for in Settings"],
                 ["lrclib.net", "Lyrics", "Song title, artist and duration"],
+                ["accounts.google.com (opened in the browser), oauth2.googleapis.com", "Google Tasks sign-in, refresh and Disconnect (only when connected)", "Nothing but the sign-in itself: the one-time code, your refresh token, and the token to revoke"],
+                ["tasks.googleapis.com", "Google Tasks sync (only when connected)", "To-do titles, done state, due days and notes, for the one list you picked. Never priorities"],
                 ["api.github.com / github.com", "Update checks (daily) and downloads", "Nothing personal; the app's version in the User-Agent"],
                 ["Spotify, Music, System Events, Amphetamine (AppleScript)", "Media controls, Dark Mode, Keep Awake", "Local Apple Events"],
                 ["EventKit, CoreAudio, IOKit, IOBluetooth, DisplayServices", "Calendar, volume, battery, Bluetooth, brightness", "Local system frameworks"],
@@ -341,10 +383,11 @@ export default function DocsPage() {
               rows={[
                 ["Claude API key", <>Keychain, service <C>dev.notchisland.app</C>, account <C>claude-api-key</C></>],
                 ["T3 Code access token", <>Keychain, account <C>t3-session</C> (revocable)</>],
+                ["Google Tasks sign-in", <>Keychain, account <C>google-tasks-tokens</C>; deleted by Disconnect</>],
                 ["Settings, tabs, AI engine choice, models, action/voice/brief settings", "UserDefaults (dev.notchisland.app)"],
                 ["Claude chats via T3 Code", "Threads in T3 Code's \"Notchy\" project; attachments under ~/Library/Application Support/Notchy/Chats/files"],
                 ["On-device and API chats", "In memory only, cleared on New Chat or quit"],
-                ["To-dos and the file shelf (file paths only)", "UserDefaults on the Mac"],
+                ["To-dos (with their priority, and the link to Google Tasks if connected) and the file shelf (file paths only)", "UserDefaults on the Mac"],
                 ["Screen Time tallies", "~/Library/Application Support (on the Mac only)"],
               ]}
             />

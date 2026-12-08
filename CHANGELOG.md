@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased: Google Tasks sync
+
+**New**
+- **Keep your to-dos in sync with Google Tasks.** In **Settings → Connections → Google Tasks**, click Connect, sign in
+  with Google in your browser and pick a list. New to-dos, finished ones, due dates, notes and deletions now travel
+  both ways, so your to-dos are on your phone and in Gmail too. If you change the same to-do in both places, the
+  later change wins. Priorities stay on your Mac.
+- To-dos can have a due date. It shows in the To-Do tab (right-click a to-do → **Due date**), and notes from Google
+  show when you hover a to-do.
+- It syncs when you open the To-Do tab, a few seconds after a change, when your Mac wakes and every 15 minutes, and
+  tells you in plain words if Google can't be reached.
+
+**Privacy**
+- Notchy only sees your Google Tasks, nothing else in your Google account. Your sign-in is kept in your keychain.
+  **Disconnect** tells Google to forget Notchy and deletes it. The section stays hidden in builds that don't have a
+  Google client set up.
+- To-dos that came from Google are treated like other outside text: after the AI reads them, its actions ask you first.
+
 ## Unreleased: to-do priorities
 
 **New**

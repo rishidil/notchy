@@ -52,6 +52,30 @@ keeps permissions between builds. `--demo` launches with sample data and never s
   opt-in via environment variables and clean up after themselves.
 - **Docs:** update the README, CHANGELOG and website docs when behavior changes.
 
+## Google Tasks (optional)
+
+Google Tasks sync is hidden until the app has a Google client ID. To try it, or to turn it on for releases:
+
+1. Open [console.cloud.google.com](https://console.cloud.google.com), pick the project list at the top and choose
+   **New project** (name it "Notchy").
+2. **APIs & Services → Library** → search "Google Tasks API" → **Enable**.
+3. **APIs & Services → OAuth consent screen** (Google Auth platform in newer consoles): choose **External**; app name
+   "Notchy", a support email and a developer contact email. Under **Data Access** add the scope
+   `https://www.googleapis.com/auth/tasks`. Under **Audience → Test users** add the Google accounts that should try it.
+   Leave it on **Testing** to start.
+4. **APIs & Services → Credentials → Create credentials → OAuth client ID** → Application type **Desktop app** → name
+   "Notchy" → **Create**. Copy the client ID and the client secret. (Desktop apps need no redirect address registered,
+   and Google treats the "secret" as public, so it is fine for it to end up inside the app.)
+5. Locally: `NOTCHY_GOOGLE_CLIENT_ID=… NOTCHY_GOOGLE_CLIENT_SECRET=… ./build.sh run`. The values go into the built
+   app's Info.plist only; never commit them. **Settings → Connections → Google Tasks** appears.
+6. Releases: GitHub → **Settings → Environments → release → Environment secrets** → add `GOOGLE_CLIENT_ID` and
+   `GOOGLE_CLIENT_SECRET` (or `gh secret set GOOGLE_CLIENT_ID --env release`). `release.yml` hands them to `build.sh`.
+   Without them the release hides the feature.
+
+In **Testing** only the listed test users can sign in, and their sign-in expires after 7 days. **Publish app** lifts
+that; until Google verifies the app (homepage, privacy policy and a demo video), people see an "unverified app"
+warning and it is capped at 100 users.
+
 ## Live tests (optional)
 
 ```bash
