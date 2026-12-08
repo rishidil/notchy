@@ -217,7 +217,11 @@ struct HomeTab: View {
     private var oneColumn: some View {
         VStack(alignment: .leading, spacing: 10) {
             NextEventRow(calendar: vm.calendar)
-            TogglesRow(toggles: vm.toggles, volume: vm.volume)
+            HStack(spacing: 8) {
+                TogglesRow(toggles: vm.toggles, volume: vm.volume)
+                Spacer(minLength: 0)
+                HomeShortcutButton()
+            }
             LevelSliders(volume: vm.volume, brightness: vm.brightness)
             AppShelfRow(shelf: vm.shelf)
         }
@@ -233,7 +237,11 @@ struct HomeTab: View {
             Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 132)
             VStack(alignment: .leading, spacing: 10) {
                 NextEventRow(calendar: vm.calendar)
-                TogglesRow(toggles: vm.toggles, volume: vm.volume)
+                HStack(spacing: 8) {
+                    TogglesRow(toggles: vm.toggles, volume: vm.volume)
+                    Spacer(minLength: 0)
+                    HomeShortcutButton()
+                }
                 AppShelfRow(shelf: vm.shelf)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
