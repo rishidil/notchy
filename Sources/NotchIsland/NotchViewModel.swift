@@ -398,6 +398,7 @@ final class NotchViewModel: ObservableObject {
     /// Looks at the latest battery reading. The thresholds are tracked even while the setting is off, so turning it
     /// on later doesn't pop up for a level that was crossed long ago.
     private func checkBatteryReminder() {
+        if battery.onAC { pendingBatteryReminder = nil } // a held reminder belongs to the discharge that's over
         guard !isDemoMode, // demo mode never reacts to the real battery
               let reminder = batteryReminder.update(level: battery.level, onAC: battery.onAC, hasBattery: battery.hasBattery,
                                                     lowPowerModeOn: LowPowerMode.isOn),
