@@ -53,8 +53,9 @@ enum LowPowerMode {
     /// System Settings → Battery.
     static let batterySettingsURL = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")!
 
-    /// The password prompt waits for the person, so it gets its own queue (the shared AppleScript queue
-    /// drives Music and Spotify and must not be held up).
+    /// The password prompt waits for the person, so it runs in its own `osascript` process (with the constant script as
+    /// an argument, no shell) on its own queue: Music and Spotify's AppleScript queue is never held up, and
+    /// NSAppleScript is never run on two threads at once.
     private static let queue = DispatchQueue(label: "notchisland.lowpower", qos: .userInitiated)
 
     static var isOn: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled }
@@ -63,8 +64,17 @@ enum LowPowerMode {
     /// the password prompt or it failed.
     static func enable(completion: @escaping (Bool) -> Void) {
         queue.async {
-            var error: NSDictionary?
-            let ok = NSAppleScript(source: script)?.executeAndReturnError(&error) != nil && error == nil
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            task.arguments = ["-e", script]
+            task.standardOutput = FileHandle.nullDevice
+            task.standardError = FileHandle.nullDevice
+            var ok = false
+            do {
+                try task.run()
+                task.waitUntilExit()
+                ok = task.terminationStatus == 0 // non-zero when the prompt is cancelled or pmset fails
+            } catch {}
             DispatchQueue.main.async { completion(ok) }
         }
     }

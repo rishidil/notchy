@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased: battery reminders
+## 1.12.0: low battery reminders
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
 
 **New**
 - **Low battery reminders.** When you're not plugged in, a pop-up appears in the notch at 20% (orange) and again at

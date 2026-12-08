@@ -393,6 +393,7 @@ final class NotchViewModel: ObservableObject {
     func setBatteryReminders(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: "batteryReminders")
         batteryRemindersEnabled = on
+        if !on { pendingBatteryReminder = nil } // turning it back on later doesn't bring back an old offer
     }
 
     /// Looks at the latest battery reading. The thresholds are tracked even while the setting is off, so turning it
