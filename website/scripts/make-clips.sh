@@ -24,7 +24,9 @@ ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libsvtav1 || { echo "FFmpeg 
 swift build >/dev/null
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-.build/debug/NotchIsland --demo --snapshots "$TMP" --transparent >/dev/null 2>&1
+# The website shows the notch layout, so frames are always rendered as on a Mac without a Dynamic Island
+# (on one, the open panel is taller and wouldn't fit the clips' frame).
+.build/debug/NotchIsland --demo --snapshots "$TMP" --transparent -dynamicIsland off -simulateDynamicIsland NO >/dev/null 2>&1
 rm -rf "$CLIPS/frames" && mkdir -p "$CLIPS/frames" "$OUT"
 cp "$TMP"/*.png "$CLIPS/frames/"
 
