@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.13.0: calendar days, weeks and months
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Browse your calendar:** the Calendar tab no longer stops at today and tomorrow. Use the arrows to go to the
+  previous or next day, and press **Today** to come back.
+- **Day, Week or Month:** pick a view under the date. Week lists each day with its events. Month is a grid with a dot
+  on every day that has something on. Click a day in either to open it. Notchy remembers the view you chose.
+- Past events fade. **Join** works in Day and Week; in Month, click a day first to open it, then join.
+
+**Changed**
+- When you browse the calendar, Notchy only reads the days you're looking at, and refreshes them when your calendar
+  changes. (Home still reads today and tomorrow for the next-event line.)
+- Two-finger swipes still switch tabs, even in the Calendar tab, so the arrows are how you move between days.
+
 ## 1.12.0: low battery reminders
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

@@ -480,110 +480,16 @@ struct AppShelfRow: View {
     }
 }
 
-// MARK: - Calendar
-
-struct CalendarTab: View {
-    @ObservedObject var calendar: CalendarService
-    @EnvironmentObject var vm: NotchViewModel
-
-    var body: some View {
-        if !calendar.authorized {
-            VStack(spacing: 8) {
-                Image(systemName: "calendar.badge.exclamationmark").font(.system(size: 26))
-                Text(calendar.denied ? "Calendar access was denied" : "Notchy needs calendar access")
-                    .font(.system(size: 13, weight: .semibold))
-                PillButton(title: calendar.denied ? "Open System Settings" : "Allow Access") { calendar.requestAccess() }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            HStack(alignment: .top, spacing: 18) {
-                dateBlock.frame(width: 118, alignment: .leading)
-                agendaList
-            }
-        }
-    }
-
-    private var dateBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            TimelineView(.everyMinute) { ctx in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(ctx.date.formatted(.dateTime.weekday(.wide)).uppercased())
-                        .font(.system(size: 10, weight: .bold)).foregroundStyle(.red)
-                    Text(ctx.date.formatted(.dateTime.day()))
-                        .font(.system(size: 38, weight: .semibold, design: .rounded))
-                    Text(ctx.date.formatted(.dateTime.month(.wide).year()))
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
-                }
-            }
-            Spacer(minLength: 6)
-            calendarsMenu
-            if !calendar.hasGoogle {
-                Button { calendar.openInternetAccounts() } label: {
-                    Label("Add Google", systemImage: "plus.circle.fill").font(.system(size: 10.5, weight: .medium))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.blue)
-            }
-        }
-    }
-
-    private var calendarsMenu: some View {
-        let groups = Dictionary(grouping: calendar.calendars, by: \.source)
-        return Menu {
-            ForEach(groups.keys.sorted(), id: \.self) { source in
-                Section(source) {
-                    ForEach(groups[source] ?? []) { c in
-                        Toggle(c.title, isOn: Binding(get: { !calendar.excluded.contains(c.id) },
-                                                      set: { calendar.setCalendar(c.id, included: $0) }))
-                    }
-                }
-            }
-            Divider()
-            Button("Add Google / Other Account…") { calendar.openInternetAccounts() }
-        } label: {
-            Label("Calendars", systemImage: "line.3.horizontal.decrease.circle")
-                .font(.system(size: 10.5, weight: .medium))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .opacity(0.75)
-    }
-
-    private var agendaList: some View {
-        let today = calendar.agenda.filter { $0.start < Calendar.current.startOfDay(for: Date()).addingTimeInterval(86400) }
-        let tomorrow = calendar.agenda.filter { !today.contains($0) }
-        return ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 4) {
-                if calendar.agenda.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Nothing scheduled").font(.system(size: 13, weight: .semibold))
-                        Text("No events for the rest of today or tomorrow.")
-                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
-                    }
-                    .padding(.top, 8)
-                }
-                if !today.isEmpty { section("Today", today) }
-                if !tomorrow.isEmpty { section("Tomorrow", tomorrow) }
-            }
-        }
-    }
-
-    private func section(_ title: String, _ events: [CalendarService.EventInfo]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title.uppercased()).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.white.opacity(0.4))
-                .padding(.top, 2)
-            ForEach(events) { AgendaRow(event: $0) }
-        }
-    }
-}
+// MARK: - Calendar (the tab itself is in CalendarViews.swift)
 
 struct AgendaRow: View {
     let event: CalendarService.EventInfo
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        let ongoing = event.start <= Date() && event.end > Date()
+        let now = Date()
+        let ongoing = event.start <= now && event.end > now
+        let past = event.end <= now && !event.isAllDay
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 1.5)
                 .fill(Color(nsColor: event.color ?? .systemBlue))
@@ -592,6 +498,7 @@ struct AgendaRow: View {
                 Text(event.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Text(detail).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
+            .opacity(past ? 0.55 : 1)
             Spacer(minLength: 0)
             if let url = event.meetingURL {
                 PillButton(title: "Join", symbol: "video.fill", tint: ongoing ? .green.opacity(0.85) : .white.opacity(0.14)) {

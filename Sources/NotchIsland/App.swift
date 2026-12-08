@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var shots: [(String, String)] = [
                 ("home", "warmup"), ("tab-home", "home"), ("claude", "claude"), ("action", "action"), ("brief", "brief"),
                 ("ai-quick", "ai-quick"), ("drop-claude", "drop-claude"), ("drop", "drop"), ("tab-calendar", "calendar"),
+                ("calendar-week", "calendar-week"), ("calendar-month", "calendar-month"),
                 ("tab-weather", "weather"), ("tab-todo", "todo"), ("tab-agents", "agents"), ("tab-bluetooth", "bluetooth"),
                 ("tab-system", "system"), ("tab-screenTime", "screentime"), ("tab-notifications", "notifications"),
                 ("lyrics", "lyrics"), ("hud", "hud"), ("music", "music-live"), ("agents-live", "agents-live"),

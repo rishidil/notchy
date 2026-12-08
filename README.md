@@ -27,7 +27,7 @@ notification previews.
 | 🎵 **Now Playing** | Spotify & Apple Music: artwork, equalizer tinted to the album art, play/pause/skip, seekable progress |
 | 🔊 **Volume & brightness HUD** | Bars pop out of the notch. Optionally replaces the system HUD entirely (on Macs with a Dynamic Island, Apple's island shows these instead) |
 | 🔔 **Notification previews** | New notifications appear in the notch, once each, even if an app re-sends them (right-click to mute an app). Move past one into the notch to open it right away |
-| 📅 **Calendar** | Next event + today/tomorrow agenda, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** |
+| 📅 **Calendar** | Browse your **Day, Week or Month** with previous/next buttons and **Today**, tap a day to open it, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** |
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
 | ✅ **To-Do** | A quick task list in the notch |
@@ -298,6 +298,9 @@ your Google account to the Mac:
 2. Sign in and make sure **Calendars** is turned on
 3. Choose which calendars appear from the Calendar tab → **Calendars** menu
 
+In the Calendar tab, the arrows move a day, week or month at a time, **Today** brings you back, and **Day / Week / Month**
+switches the view (Notchy remembers your choice). In Week and Month, click a day to open it.
+
 Tip: in Calendar.app → Settings → Accounts, set *Refresh Calendars* to **Push** or **Every 5 minutes** for faster updates.
 
 ### Keep permissions across rebuilds (optional, for developers)
@@ -372,7 +375,8 @@ asked for permissions one more time.
 | `NotchWindowController.swift` | Transparent panel over the notch, notch geometry, mouse pass-through, file-drag detection |
 | `NotchViewModel.swift` | Expanded/collapsed state, live-activity priority, tabs, sizes, media-key handling |
 | `NotchViews.swift` | Notch shape, collapsed live activities, settings menu, shared components |
-| `ExpandedViews.swift` | Expanded tabs: Home, Calendar, Timer, Shelf |
+| `ExpandedViews.swift` | Expanded tabs: Home, Timer, Shelf |
+| `CalendarViews.swift`, `CalendarRange.swift`, `CalendarNavigation.swift` | Calendar tab: Day / Week / Month views, date math, loading and caching the visible range |
 | `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
 | `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices), media-key event tap |
