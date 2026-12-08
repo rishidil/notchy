@@ -13,6 +13,8 @@ final class BatteryMonitor: ObservableObject {
     @Published private(set) var hasBattery = false
     /// Fired when the charger is plugged in or unplugged.
     var onPowerSourceChange: (() -> Void)?
+    /// Fired when the level or the power source really changed (IOKit reports often; most of it is the same reading).
+    var onReading: (() -> Void)?
     private var source: CFRunLoopSource?
 
     init() {
@@ -40,11 +42,17 @@ final class BatteryMonitor: ObservableObject {
             let max = desc[kIOPSMaxCapacityKey] as? Int ?? 100
             let ac = (desc[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
             let wasAC = onAC
-            hasBattery = true
-            level = max > 0 ? Int((Double(cur) / Double(max) * 100).rounded()) : cur
-            isCharging = desc[kIOPSIsChargingKey] as? Bool ?? false
-            onAC = ac
+            let newLevel = max > 0 ? Int((Double(cur) / Double(max) * 100).rounded()) : cur
+            let charging = desc[kIOPSIsChargingKey] as? Bool ?? false
+            // Publish only real changes, so a repeated reading doesn't redraw the island.
+            let changed = !hasBattery || level != newLevel || isCharging != charging || onAC != ac
+            guard changed else { return }
+            if !hasBattery { hasBattery = true }
+            if level != newLevel { level = newLevel }
+            if isCharging != charging { isCharging = charging }
+            if onAC != ac { onAC = ac }
             if !initial && wasAC != ac { onPowerSourceChange?() }
+            if !initial { onReading?() }
             return
         }
     }

@@ -41,8 +41,9 @@ notification previews.
 | 🪄 **Drop actions** | Drag files onto the notch from any tab: ask AI, keep on shelf, AirDrop, compress, copy path or email |
 | 📥 **File shelf** | Hold dropped files, drag them out anywhere later, or AirDrop them |
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
+| 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
-| 🔋 **Battery** | Charging animation when you plug in, battery level in the header |
+| 🔋 **Battery** | Charging animation when you plug in, battery level in the header. When you're not plugged in, a reminder pops up at 20% and again at 10%; click it to turn on Low Power Mode (on Macs with a battery, turn the reminders off in **Settings → Features → Battery reminders**) |
 
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
 order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**.
@@ -141,8 +142,9 @@ read, a `notchy://` link, or a reply from T3 Code), so a document or web page ca
 
 Hold **Right ⌘** anywhere (or Right ⌥, set in Settings), say your question, and let go. The closed notch shows what you
 said as you speak, and the answer arrives like any other. The AI tab also has a mic button. Speech is turned into text
-by Apple's speech recognition on your Mac. Notchy only watches for that one key (never your typing), and the
-microphone is on only while you hold it. It needs Microphone, Speech Recognition and Accessibility (for the hold-to-talk key);
+by Apple's speech recognition, on your Mac for languages that support it (otherwise Apple's speech service, as with
+dictation). Notchy only watches for that one key (never your typing). The microphone is on while you hold the key, or
+after you click the mic or a Talk to AI Home button, until you click again or 60 seconds pass. It needs Microphone, Speech Recognition and Accessibility (for the hold-to-talk key);
 **Settings → Permissions → Allow All** sets them up together with everything else.
 
 ### Daily brief
@@ -285,6 +287,7 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |
 | Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it |
+| Low Power Mode (from the battery reminder) | Your Mac password, asked each time you click the reminder to turn Low Power Mode on (not when it's already on). Not a permission, so it isn't in Allow All | Click the reminder; if you cancel, Notchy opens System Settings → Battery |
 
 ### Connect Google Calendar
 
@@ -374,10 +377,12 @@ asked for permissions one more time.
 | `NotchViews.swift` | Notch shape, collapsed live activities, settings menu, shared components |
 | `ExpandedViews.swift` | Expanded tabs: Home, Timer, Shelf |
 | `CalendarViews.swift`, `CalendarRange.swift`, `CalendarNavigation.swift` | Calendar tab: Day / Week / Month views, date math, loading and caching the visible range |
+| `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
 | `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices), media-key event tap |
 | `NotificationWatcher.swift` | Reads new entries from Notification Center's local database (read-only) |
 | `SystemServices.swift` | Battery (IOKit), Calendar (EventKit), quick toggles, app shelf |
+| `BatteryReminders.swift` | Low-battery reminder rules (pure, tested) and turning on Low Power Mode |
 | `TimerService.swift`, `FileShelf.swift` | Timer/Pomodoro, file shelf and drop-action helpers |
 | `FeatureTabs.swift` | Weather, To-Do, Lyrics, Bluetooth, System, Screen Time, Notifications tabs and drop actions |
 | `WeatherService.swift`, `LyricsService.swift`, `BluetoothService.swift`, `SystemMonitor.swift`, `ScreenTimeTracker.swift`, `TodoStore.swift` | The services behind those tabs |

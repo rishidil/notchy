@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if CommandLine.arguments.contains("--transparent") {
                 shots.insert(("timer-live", "timer-live"), at: shots.firstIndex { $0.1 == "timer" }! + 1)
                 shots += [("agent-done", "agent-done"), ("notification", "notification-pop"), ("device", "device-pop"),
-                          ("brightness", "brightness")]
+                          ("brightness", "brightness"), ("battery-low", "battery-low"), ("battery-critical", "battery-critical")]
             }
             // One shot at a time: each state starts only after the previous snapshot is written, and gets 1.8 s to settle.
             // (Fixed start times drifted when a big `--transparent` snapshot held the main thread, so a state and its

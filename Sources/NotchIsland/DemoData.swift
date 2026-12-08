@@ -96,6 +96,10 @@ enum DemoData {
         switch state {
         case "hud": vm.collapse(); vm.show(.hud(.volume), for: 60)
         case "brightness": vm.collapse(); vm.show(.hud(.brightness), for: 60)
+        case "battery-low", "battery-critical":
+            let low = state == "battery-low"
+            vm.collapse()
+            vm.showBatteryReminder(.init(severity: low ? .low : .critical, level: low ? 20 : 10, lowPowerModeOn: false))
         case "notification": vm.collapse(); vm.show(.notification(messageItem), for: 60)
         case "device":
             vm.collapse()

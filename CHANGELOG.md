@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased: calendar days and views
+## 1.13.0: calendar days, weeks and months
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
 
 **New**
 - **Browse your calendar:** the Calendar tab no longer stops at today and tomorrow. Use the arrows to go to the
@@ -13,6 +16,28 @@
 - When you browse the calendar, Notchy only reads the days you're looking at, and refreshes them when your calendar
   changes. (Home still reads today and tomorrow for the next-event line.)
 - Two-finger swipes still switch tabs, even in the Calendar tab, so the arrows are how you move between days.
+
+## 1.12.0: low battery reminders
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Low battery reminders.** When you're not plugged in, a pop-up appears in the notch at 20% (orange) and again at
+  10% (red), once each until you plug in. Click it to turn on Low Power Mode: your Mac asks for your password, the
+  same as in System Settings. If you cancel, Notchy opens **System Settings → Battery** instead.
+- If Low Power Mode is already on, the reminder just says so.
+- Turn them off in **Settings → Features → Battery reminders** (shown on Macs with a battery).
+
+## 1.11.0: a shortcut button on Home
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **A shortcut button on Home**, in the empty space next to the quick toggles. It starts as **Ask AI**: click it and
+  type your question. Choose what it does in **Settings → Features → Home → Shortcut button**: ask AI, talk to AI,
+  start a focus timer, add a to-do, show today's brief, or none.
 
 ## 1.10.3: choose your weather city
 
