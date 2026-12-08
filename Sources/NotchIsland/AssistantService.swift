@@ -88,8 +88,9 @@ final class AssistantService: ObservableObject {
     }
     /// Whether "Ask Claude instead" can work for the last question. One that had files needs an engine that can open
     /// them (T3 Code or the API) and that this chat may use: text from a link keeps T3 Code out of the chat.
+    /// Only in Automatic: a pinned engine would answer the retry itself, so the button would just repeat the question.
     var canAskClaudeInstead: Bool {
-        guard let last = messages.last(where: { $0.role == .user }) else { return false }
+        guard choice == .auto, let last = messages.last(where: { $0.role == .user }) else { return false }
         let usable = chatHasLinkText ? available.subtracting([.claudeT3]) : available
         let filesOK = usable.contains(.claudeT3) || usable.contains(.claudeAPI)
         return last.attachmentNames.isEmpty ? (claudeCodeCanAnswer || filesOK) : filesOK
@@ -257,7 +258,7 @@ final class AssistantService: ObservableObject {
     /// question. Every failure also asks for a fresh look at whether `claude` is still there.
     private func claudeCodeFailed(_ failure: ClaudeCodeRun.Failure) {
         switch failure {
-        case .notSignedIn, .launch, .unsupportedFlag, .unsafeTools, .exited: claudeCodeProblem = failure.message
+        case .notSignedIn, .launch, .unsupportedFlag, .unsafeTools, .blockedByPolicy, .exited: claudeCodeProblem = failure.message
         case .timedOut, .cli, .empty: break // may be a one-off
         }
         refreshAvailability(recheckClaudeCode: true)

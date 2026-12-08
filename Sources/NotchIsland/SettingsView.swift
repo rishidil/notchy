@@ -716,7 +716,7 @@ private struct ConnectionsContent: View {
             ForEach(EngineChoice.allCases) { Text($0.title).tag($0) }
         }
         .frame(maxWidth: 360)
-        Text("Automatic answers quick questions on your Mac for free, and sends bigger questions to Claude (Claude Code first, then T3 Code, then the API). Files go to T3 Code or the API.")
+        Text("Automatic answers quick questions on your Mac for free, and sends bigger questions to Claude (Claude Code first, then T3 Code, then the API). Files go to T3 Code or the API when you have one; otherwise Apple's model can read short text files. Claude Code can't open files.")
             .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
         Divider()

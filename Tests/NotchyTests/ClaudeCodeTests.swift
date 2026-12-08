@@ -530,30 +530,30 @@ struct ClaudeCodeTests {
         let calls = Counter()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
         let s = AssistantService(agents: AgentsService(), detectClaudeCode: { calls.bump(); return found }, defaults: defaults)
-        func settle() async {
+        // Waits for what the next assertions read (detection runs on its own task), up to four seconds.
+        func settle(until ready: () -> Bool) async {
             try? await Task.sleep(nanoseconds: 30_000_000)
-            for _ in 0..<200 { if !s.checking { break }; try? await Task.sleep(nanoseconds: 20_000_000) }
-            try? await Task.sleep(nanoseconds: 30_000_000)
+            for _ in 0..<200 { if !s.checking && ready() { break }; try? await Task.sleep(nanoseconds: 20_000_000) }
         }
-        await settle()
+        await settle { s.available.contains(.claudeCode) && s.claudeCodeEngine.executable == fake.path && calls.value == 1 }
         #expect(s.available.contains(.claudeCode))
         #expect(s.statusNotes[.claudeCode] == "Found · version 9.9.9")
         #expect(s.claudeCodeEngine.executable == fake.path)
         #expect(calls.value == 1)
 
         s.claudeCodeEnabled = false // the toggle: nothing is run again
-        await settle()
+        await settle { !s.available.contains(.claudeCode) && s.statusNotes[.claudeCode] == "Found · turned off" }
         #expect(!s.available.contains(.claudeCode))
         #expect(s.statusNotes[.claudeCode] == "Found · turned off")
         s.claudeCodeEnabled = true
-        await settle()
+        await settle { s.available.contains(.claudeCode) }
         #expect(s.available.contains(.claudeCode))
         s.refreshAvailability()
-        await settle()
+        await settle { true }
         #expect(calls.value == 1) // cached: no polling, no re-run for each refresh
 
         s.refreshAvailability(recheckClaudeCode: true) // Settings opening or a failure
-        await settle()
+        await settle { calls.value == 2 }
         #expect(calls.value == 2)
     }
 
@@ -789,6 +789,7 @@ struct ClaudeCodeTests {
         let file = fake.dir.appendingPathComponent("notes.txt")
         try "hello".write(to: file, atomically: true, encoding: .utf8)
         let s = claudeCodeService(fake) // only Claude Code, which can't open files
+        s.choice = .auto
         s.attach([file])
         s.send("Summarize") // refused, but it's the last question asked
         let count = s.messages.count
@@ -803,6 +804,31 @@ struct ClaudeCodeTests {
         s.send("Summarize again")
         s.overrideAvailability([.claudeCode, .claudeT3])
         #expect(s.canAskClaudeInstead) // T3 Code can open files
+        s.choice = .onDevice
+        #expect(!s.canAskClaudeInstead) // pinned: the retry would go to the pinned engine again, so it isn't offered
+    }
+
+    @Test func anAdminManagedMcpSetupIsExplainedNotWorkedAround() {
+        let outcome = ClaudeCodeRun.outcome(parser: ClaudeCodeStreamParser(), status: 1,
+                                            stderr: "error: --strict-mcp-config can't be used because managed-mcp.json is in effect")
+        #expect(outcome == .failure(.blockedByPolicy))
+        #expect(ClaudeCodeRun.Failure.blockedByPolicy.message.contains("Settings → Connections → AI"))
+        #expect(!ClaudeCodeRun.Failure.blockedByPolicy.message.contains("run claude"))
+    }
+
+    @MainActor @Test func aTurnCancelledBeforeItStartsLeavesNothingBehind() async throws {
+        let fake = try FakeClaude(); defer { fake.cleanUp() }
+        try fake.answer(["Hi"])
+        let s = claudeCodeService(fake)
+        let engine = s.claudeCodeEngine
+        let task = Task { @MainActor in
+            while !Task.isCancelled { await Task.yield() }
+            return await engine.ask("Old chat", files: [], context: "Earlier in this chat:\nUser: secret") { _ in }
+        }
+        task.cancel()
+        #expect(await task.value == .failure("Stopped"))
+        #expect(engine.inherited == nil && engine.history.isEmpty)
+        #expect(fake.read("argv.txt") == nil) // and `claude` was never started
     }
 
     @MainActor @Test func aRefusedLinkQuestionStillKeepsT3CodeOutOfTheChat() async throws {
@@ -834,7 +860,8 @@ struct ClaudeCodeTests {
         #expect(!s.canAskClaudeInstead) // T3 Code is out of this chat, and Claude Code can't open the file
         s.clear()
         s.attach([file])
-        s.send("Summarize")
+        s.send("Summarize") // pinned to Claude Code: refused, but a retry in Automatic could use T3 Code
+        s.choice = .auto
         #expect(s.canAskClaudeInstead) // a chat without link text may use T3 Code
     }
 

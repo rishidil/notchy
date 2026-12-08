@@ -420,7 +420,7 @@ struct ClaudeCodeLineSplitter {
 /// reports throttled progress (about 20 updates a second) through `events`. Cancel (or the timeout) terminates it.
 final class ClaudeCodeRun: @unchecked Sendable {
     enum Failure: Equatable, Sendable {
-        case launch, notSignedIn, timedOut, unsupportedFlag, unsafeTools, cli(String), exited(Int32), empty
+        case launch, notSignedIn, timedOut, unsupportedFlag, unsafeTools, blockedByPolicy, cli(String), exited(Int32), empty
 
         var message: String {
             switch self {
@@ -429,6 +429,7 @@ final class ClaudeCodeRun: @unchecked Sendable {
             case .timedOut: "Claude Code took too long to answer. Try again, or pick another answer source in Settings → Connections → AI."
             case .unsupportedFlag: "This version of Claude Code is too old for Notchy. Open Terminal and run claude update."
             case .unsafeTools: "This version of Claude Code wouldn't turn its tools off, so Notchy didn't use it. Open Terminal and run claude update."
+            case .blockedByPolicy: "Your organization's Claude Code settings don't let Notchy turn its tools off, so Notchy can't use it. Pick another answer source in Settings → Connections → AI, or turn Claude Code off there."
             case .cli(let why): "Claude Code couldn't answer: \(why)"
             case .exited(let code): "Claude Code stopped unexpectedly (code \(code)). Open Terminal and run claude to see what's wrong."
             case .empty: "Claude Code didn't send an answer. Try again."
@@ -634,9 +635,17 @@ final class ClaudeCodeRun: @unchecked Sendable {
         let answer = parser.answer
         if !answer.isEmpty && (parser.sawResult || status == 0) { return .answer(answer) }
         if looksLikeSignInProblem(diagnostics) { return .failure(.notSignedIn) }
+        if looksLikeManagedPolicyBlock(diagnostics) { return .failure(.blockedByPolicy) }
         if diagnostics.lowercased().contains("unknown option") { return .failure(.unsupportedFlag) }
         if status != 0 { return .failure(.exited(status)) }
         return .failure(.empty)
+    }
+
+    /// An admin-managed MCP setup (`managed-mcp.json`) makes Claude Code refuse `--strict-mcp-config`. Retrying without
+    /// the flag would leave MCP servers on, so this is an answer, not something to work around.
+    static func looksLikeManagedPolicyBlock(_ text: String) -> Bool {
+        let t = text.lowercased()
+        return t.contains("managed-mcp") || (t.contains("strict-mcp-config") && t.contains("managed"))
     }
 
     static func looksLikeSignInProblem(_ text: String) -> Bool {
@@ -681,6 +690,8 @@ final class ClaudeCodeEngine: ChatEngine {
         guard files.isEmpty else {
             return .failure("Claude Code answers questions only. Use Claude via T3 Code or the Claude API for files.")
         }
+        // New Chat (or Stop) before this turn started: it must not leave the old chat behind in the engine.
+        guard !Task.isCancelled else { return .failure("Stopped") }
         if let context { history = []; inherited = context } // the router handed over the recent chat, which replaces older turns
         let stdin = Data(ClaudeCodeCommand.stdinText(question: question, inherited: inherited, history: history).utf8)
         let hasActions = actionHandler != nil
