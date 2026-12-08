@@ -119,6 +119,7 @@ final class Efficiency: ObservableObject {
         Lyrics under notch: \(vm.lyricsInNotch), drop actions: \(vm.dropActionsEnabled)
         Music: \(vm.music.player?.name ?? "none"), playing: \(vm.music.isPlaying)
         T3 Code: installed \(vm.agents.isInstalled), projects \(vm.agents.projects.count), threads \(vm.agents.threads.count), running \(vm.agents.runningCount)
+        Sports: following \(vm.sports.followed.count), live \(vm.sports.games.filter { $0.state == .live }.count), running \(vm.sports.isRunning)
         Live activity: \(String(describing: vm.activity).prefix(40)), expanded: \(vm.isExpanded)
         """
     }

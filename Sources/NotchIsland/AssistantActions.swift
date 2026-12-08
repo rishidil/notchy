@@ -106,9 +106,14 @@ enum ActionTools {
 
     /// Extra instructions so the model knows what "now" is and how to use the tools.
     static func instructions(now: Date = Date()) -> String {
+        return "You can act in Notchy with tools (timers, to-dos, calendar events, Dark Mode, Keep Awake) and look up the user's agenda, to-dos, weather and daily brief. Use a tool when the user asks you to do or check one of those; otherwise just answer. After acting, confirm in one short sentence. Now is \(nowString(now))."
+    }
+
+    /// "Tuesday 2026-12-08 14:30", the local time models need to resolve "tomorrow at 3".
+    static func nowString(_ now: Date = Date()) -> String {
         let f = DateFormatter()
         f.dateFormat = "EEEE yyyy-MM-dd HH:mm"
-        return "You can act in Notchy with tools (timers, to-dos, calendar events, Dark Mode, Keep Awake) and look up the user's agenda, to-dos, weather and daily brief. Use a tool when the user asks you to do or check one of those; otherwise just answer. After acting, confirm in one short sentence. Now is \(f.string(from: now))."
+        return f.string(from: now)
     }
 
     /// Validates and normalizes tool arguments. Returns an error message for bad input (never trust model output).
@@ -230,8 +235,10 @@ final class ActionCenter {
         let run: () -> Outcome
     }
 
-    static var actionsEnabled: Bool { UserDefaults.standard.object(forKey: "aiActions") as? Bool ?? true }
-    static var askFirst: Bool { UserDefaults.standard.bool(forKey: "aiAskBeforeActing") }
+    /// Where the "AI actions" and "ask before acting" settings are read from (tests use their own).
+    var defaults = UserDefaults.standard
+    var actionsEnabled: Bool { defaults.object(forKey: "aiActions") as? Bool ?? true }
+    var askFirst: Bool { defaults.bool(forKey: "aiAskBeforeActing") }
 
     var services: Services?
     /// Set while answering text that came from a link, or while untrusted content is in the chat: every action
@@ -249,9 +256,9 @@ final class ActionCenter {
         if let problem = ActionTools.validate(name, args) { return "Error: \(problem)" }
         guard let spec = ActionTools.spec(name), let s = services else { return "Error: Notchy isn't ready." }
         if spec.readOnly { return lookup(name, args, s) }
-        guard Self.actionsEnabled else { return "The user has turned off AI actions in Notchy's Settings. Tell them how to do it themselves." }
+        guard actionsEnabled else { return "The user has turned off AI actions in Notchy's Settings. Tell them how to do it themselves." }
         guard let plan = plan(name, args, s) else { return "Error: couldn't do that." }
-        if Self.askFirst || forceConfirm {
+        if askFirst || forceConfirm {
             let record = ActionRecord(summary: plan.summary, state: .proposed)
             pendingRun[record.id] = plan.run
             onRecord?(record)
