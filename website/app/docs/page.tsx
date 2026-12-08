@@ -138,9 +138,17 @@ export default function DocsPage() {
               <li>Each feature only starts the services it needs, and only asks for permissions when you turn it on.</li>
               <li>
                 On MacBook Pros with Apple&apos;s Dynamic Island (PROLED XDR, <C>Mac17,10</C>–<C>Mac17,13</C>), Notchy builds
-                around it: tabs move to a row under Apple&apos;s island, live activities sit on either side of it, and music,
-                volume and brightness are left to Apple. There&apos;s no public API for the island, so its current width is
-                read from the window list, only while Notchy is open or showing something (<Src file="DynamicIsland.swift" />).
+                around it: the tabs sit beside Apple&apos;s island in the top band (in their own row only when they don&apos;t
+                fit there), live activities sit on either side of it, and music, volume and brightness are left to Apple.
+                The open island hugs its content (Home is one column, measured with a <C>PreferenceKey</C>, and as narrow
+                as the tabs and Apple&apos;s island allow). When Apple&apos;s island grows, everything slides down to start
+                8 pt below it and moves back when it shrinks. There&apos;s no public API for the island, so its frame
+                (width and bottom edge) is read from the window list when Notchy opens, every 0.4 s while it stays
+                open (stopped on collapse and while the display sleeps), and when something changes what Apple shows,
+                never while idle (<Src file="DynamicIsland.swift" />). To try it on any Mac: <C>defaults write
+                dev.notchisland.app simulateDynamicIsland -bool YES</C> draws a stand-in for Apple&apos;s island, and{" "}
+                <C>simulateDynamicIslandExpanded -bool YES</C> makes it 330×190 pt like an open Now Playing; both go through
+                the same measuring path, so <C>--demo --snapshots</C> shows the slide-below layout.
               </li>
               <li>Background work is coalesced and pauses while the display sleeps; an efficiency mode halves it if CPU use climbs.</li>
             </UL>

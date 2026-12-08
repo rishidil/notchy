@@ -106,6 +106,13 @@ enum DemoData {
             vm.dropPreview = false
             vm.tab = .home
             vm.expand()
+        case "home-default-tabs":
+            // Home with only the default tabs on (so they fit beside a Dynamic Island), and no brief.
+            vm.setDemoTabs(NotchTab.defaultTabs)
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.tab = .home
+            vm.expand()
         case let s where s.hasPrefix("tab-"):
             // tab-<name>: open that tab, with the full set of tabs and no brief card.
             guard let t = NotchTab(rawValue: String(s.dropFirst(4))) else { break }

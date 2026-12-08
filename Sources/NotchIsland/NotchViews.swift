@@ -96,14 +96,27 @@ struct NotchRootView: View {
         .overlay(alignment: .top) {
             // Development only (`simulateDynamicIsland`): a stand-in for Apple's island, drawn where macOS would draw it.
             if DynamicIsland.isSimulated && vm.hasDynamicIsland {
-                SimulatedSystemIsland(width: max(vm.islandGap - 2 * DynamicIsland.margin, 60), height: vm.notchSize.height - 6)
-                    .padding(.top, 3)
+                SimulatedSystemIsland(width: max(vm.islandGap - 2 * DynamicIsland.margin, 60),
+                                      height: max(vm.islandBottom - DynamicIsland.simulatedTop, vm.notchSize.height - 6))
+                    .padding(.top, DynamicIsland.simulatedTop)
                     .allowsHitTesting(false)
             }
         }
         .animation(NotchViewModel.spring, value: vm.activity)
+        .modifier(IslandResizeAnimation(size: vm.expandedSize, enabled: vm.hasDynamicIsland))
         .environmentObject(vm)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+/// With a Dynamic Island the open island resizes to fit its content, Apple's island and the tabs: always with the
+/// island spring. (Other Macs keep the animations they had.)
+struct IslandResizeAnimation: ViewModifier {
+    var size: CGSize
+    var enabled: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled { content.animation(NotchViewModel.spring, value: size) } else { content }
     }
 }
 
@@ -112,11 +125,14 @@ struct SimulatedSystemIsland: View {
     var height: CGFloat
 
     var body: some View {
-        Capsule().fill(Color(white: 0.02))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+        // A pill when closed; a rounded card (about 38 pt corners) when it's open, like Apple's.
+        let shape = RoundedRectangle(cornerRadius: min(height / 2, 38), style: .continuous)
+        shape.fill(Color(white: 0.02))
+            .overlay(shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
             .overlay(Text("Apple's island").font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.35)))
             .frame(width: width, height: height)
             .animation(NotchViewModel.spring, value: width)
+            .animation(NotchViewModel.spring, value: height)
     }
 }
 

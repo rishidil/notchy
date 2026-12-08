@@ -57,13 +57,18 @@ final class NotchViewModel: ObservableObject {
             guard hasDynamicIsland != oldValue else { return }
             // Apple's island shows volume and brightness itself; intercepting the keys would only show them twice.
             if hasDynamicIsland { stopKeyTap() } else if replaceSystemHUD { enableKeyTap() }
-            updateIslandGap()
+            updateIsland()
         }
     }
     /// The gap Notchy leaves for Apple's island (its current width plus a margin).
     @Published private(set) var islandGap: CGFloat = 0
-    /// Reads the current width of Apple's island (set by the window controller; nil if it can't be found).
-    var measureIsland: (() -> CGFloat?)?
+    /// Where Apple's island ends, measured down from the top of the screen. Below the top band, Notchy's tabs and
+    /// content slide down to start under it (see `islandSlide`).
+    @Published private(set) var islandBottom: CGFloat = 0
+    /// Reads the current width and bottom edge of Apple's island (set by the window controller; nil if not found).
+    var measureIsland: (() -> DynamicIsland.Measurement?)?
+    /// Home's natural content height with a Dynamic Island (measured by the view), so the open island fits it exactly.
+    @Published private(set) var homeContentHeight: CGFloat = 0
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
     /// Macs without a notch: keep a tiny Notchy logo at the top of the screen to click (off by default, to save space).
     @Published private(set) var showIdleLogoNoNotch = UserDefaults.standard.bool(forKey: "showIdleLogoNoNotch")
@@ -431,9 +436,44 @@ final class NotchViewModel: ObservableObject {
 
     /// The Claude tab is taller, so answers have room to breathe.
     var expandedSize: CGSize {
+        if hasDynamicIsland { return islandExpandedSize }
         // The brief card's chips wrap onto up to two lines (then scroll), so Home makes room for both.
         let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .home && brief.isVisible ? 290 : 162))
-        return CGSize(width: expandedWidth, height: notchSize.height + (hasDynamicIsland ? Self.islandTabRowHeight : 0) + extra)
+        return CGSize(width: expandedWidth, height: notchSize.height + extra)
+    }
+
+    /// With a Dynamic Island the open island hugs its content: Home is exactly as tall as it is, and everything slides
+    /// down while Apple's island hangs below the top band. The other tabs keep their heights and scroll.
+    private var islandExpandedSize: CGSize {
+        let body: CGFloat
+        if tab == .home && !showsDropActions {
+            body = (homeContentHeight > 0 ? homeContentHeight : (brief.isVisible ? 340 : 220)) + Self.expandedContentPadding
+        } else {
+            body = showsDropActions ? 162 : (tab == .claude ? 252 : 162)
+        }
+        let row = tabsBesideIsland ? 0 : Self.islandTabRowHeight
+        return CGSize(width: expandedWidth, height: notchSize.height + islandSlide + row + body)
+    }
+
+    /// The padding the open island puts around a tab's content (top 10, bottom 14).
+    static let expandedContentPadding: CGFloat = 24
+
+    /// Publishes Home's measured height. Only changes over 0.5 pt count, and it's kept within a sane range.
+    func setHomeContentHeight(_ measured: CGFloat) {
+        guard let h = IslandLayout.homeHeight(measured: measured, current: homeContentHeight > 0 ? homeContentHeight : nil) else { return }
+        withAnimation(Self.spring) { homeContentHeight = h }
+    }
+
+    /// How far the tabs and content slide down so they start under Apple's island (0 when it's in the top band).
+    var islandSlide: CGFloat {
+        hasDynamicIsland ? DynamicIsland.contentInset(islandBottom: islandBottom, bandHeight: notchSize.height) : 0
+    }
+
+    /// With a Dynamic Island: the tabs sit in the top band beside Apple's island (like the notch layout) when they fit
+    /// there at its current width, and Apple's island hasn't grown below the band. Otherwise they get their own row.
+    var tabsBesideIsland: Bool {
+        hasDynamicIsland && islandSlide == 0
+            && IslandLayout.tabsFitBeside(tabCount: tabs.count, slot: headerTabWidth + 2, gap: centerGap, maxWidth: Self.maxExpandedWidth)
     }
 
     /// With a Dynamic Island the tabs sit in their own row under Apple's island, so they're never covered by it.
@@ -462,9 +502,10 @@ final class NotchViewModel: ObservableObject {
         let slot = headerTabWidth + 2
         let side = ceil((CGFloat(tabs.count) * slot + Self.headerTrailingReserve) / 2) + slot // room for both groups
         if hasDynamicIsland {
-            // One row of tabs under the island; the top band only holds the battery and the gear beside it.
-            let row = CGFloat(tabs.count) * slot + 2 * 22
-            return min(Self.maxExpandedWidth, max(640, row, centerGap + 2 * (Self.headerTrailingReserve + 40)))
+            // As narrow as the tabs, Apple's island and the content allow (Home is one column and needs the least).
+            return IslandLayout.width(contentMin: tab == .home && !showsDropActions ? IslandLayout.minWidth : IslandLayout.contentMinWidth,
+                                      tabCount: tabs.count, slot: slot, gap: centerGap, tabsBeside: tabsBesideIsland,
+                                      maxWidth: Self.maxExpandedWidth)
         }
         return min(Self.maxExpandedWidth, max(640, notchSize.width + 2 * (side + 34)))
     }
@@ -616,7 +657,7 @@ final class NotchViewModel: ObservableObject {
         if jumped { showWaitingAgent() }
         openCount += 1
         let thisOpen = openCount // callbacks below belong to this open only
-        updateIslandGap()
+        updateIsland()
         withAnimation(Self.spring) { isExpanded = true }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         guard !isDemoMode else { return }
@@ -881,17 +922,25 @@ final class NotchViewModel: ObservableObject {
         keyTapActive = false
     }
 
-    /// Re-reads how wide Apple's island is right now. Called when Notchy opens or something changes what Apple's island
-    /// shows (music starting or stopping, a pop-up), never on a timer while idle.
-    func updateIslandGap() {
+    /// Re-reads Apple's island (its width and where it ends). Called when Notchy opens, every ~0.4 s while it stays open
+    /// (so it can slide under a growing island and back), and when something changes what Apple's island shows (music
+    /// starting or stopping, a pop-up). Never on a timer while idle. Only real changes are published.
+    func updateIsland() {
         guard hasDynamicIsland else {
             if islandGap != 0 { islandGap = 0 }
+            if islandBottom != 0 { islandBottom = 0 }
             return
         }
-        let measured = isDemoMode ? nil : measureIsland?()
-        let gap = DynamicIsland.reservedWidth(cutout: notchSize.width, measured: measured,
+        let measured = measureIsland?()
+        let gap = DynamicIsland.reservedWidth(cutout: notchSize.width, measured: measured?.width,
                                               musicPlaying: music.isPlaying && music.hasTrack)
-        if gap != islandGap { withAnimation(Self.spring) { islandGap = gap } }
+        // Whole points: Apple's island animates, and sub-point wobble isn't worth a redraw.
+        let bottom = (measured?.bottom ?? notchSize.height).rounded()
+        guard gap != islandGap || bottom != islandBottom else { return }
+        withAnimation(Self.spring) {
+            islandGap = gap
+            islandBottom = bottom
+        }
     }
 
     /// Starts intercepting volume/brightness keys. Needs Accessibility permission: if it's missing,

@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 shots += [("agent-done", "agent-done"), ("notification", "notification-pop"), ("device", "device-pop"),
                           ("brightness", "brightness")]
             }
+            // Last, because it changes which tabs are on: Home with only the default tabs (they fit beside a Dynamic Island).
+            shots.append(("home-default-tabs", "home-default-tabs"))
             // One shot at a time: each state starts only after the previous snapshot is written, and gets 1.8 s to settle.
             // (Fixed start times drifted when a big `--transparent` snapshot held the main thread, so a state and its
             // snapshot ran back to back and caught the previous screen.)
