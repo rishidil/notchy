@@ -8,6 +8,9 @@ struct NotificationItem: Equatable, Identifiable {
     let subtitle: String
     let body: String
     var date = Date()
+    /// The app's own id for this notification (`iden` in Notification Center's record). Apps that update or re-post a
+    /// notification (FaceTime's "move this call" banner, for example) keep the same one.
+    var requestID = ""
 
     var appURL: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) }
     var appName: String {
@@ -34,6 +37,7 @@ final class NotificationWatcher: ObservableObject {
     private var lastID: Int64 = -1
     private var timer: Timer?
     private var tick = 0
+    private var deduper = NotificationDeduper()
 
     init() {
         enabled = UserDefaults.standard.object(forKey: "notificationPreviews") as? Bool ?? true
@@ -84,11 +88,15 @@ final class NotificationWatcher: ObservableObject {
                 guard result.ok else { return }
                 if self.lastID < 0 { // first read: don't pop up old notifications, just list them
                     self.lastID = result.maxID
+                    for item in result.items { _ = self.deduper.isNew(item) } // so a re-post of these doesn't pop up
                     self.history = result.items.reversed()
                     return
                 }
                 self.lastID = max(self.lastID, result.maxID)
-                let fresh = result.items.filter { !self.mutedApps.contains($0.bundleID) }
+                let incoming = result.items.filter { !self.mutedApps.contains($0.bundleID) }
+                // An app that re-posts the same notification shows up as a new record each time; treat it as one.
+                var fresh: [NotificationItem] = []
+                for item in incoming where self.deduper.isNew(item) { fresh.append(item) }
                 if !fresh.isEmpty {
                     self.history = Array((fresh.reversed() + self.history).prefix(60))
                 }
@@ -144,8 +152,42 @@ final class NotificationWatcher: ObservableObject {
             if title.isEmpty && body.isEmpty { continue }
             if bundle.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "") == .orderedSame { continue }
             items.append(NotificationItem(id: id, bundleID: bundle, title: title, subtitle: subtitle, body: body,
-                                          date: Date(timeIntervalSinceReferenceDate: date)))
+                                          date: Date(timeIntervalSinceReferenceDate: date),
+                                          requestID: req["iden"] as? String ?? ""))
         }
         return (true, items, maxID)
+    }
+}
+
+/// Decides whether a notification record is really new. macOS writes a fresh record every time an app updates or
+/// re-posts a notification, so without this the same banner (FaceTime's "move this call" offer, say) pops up again
+/// every few minutes even though Notification Center shows it once.
+struct NotificationDeduper {
+    /// The same app + request id is the same notification for this long.
+    static let sameRequestWindow: TimeInterval = 6 * 3600
+    /// The same app + identical text is treated as a repeat for this long.
+    static let sameTextWindow: TimeInterval = 15 * 60
+    private var seenRequests: [String: Date] = [:]
+    private var seenText: [String: Date] = [:]
+
+    /// True the first time a notification is seen; false for a re-post. Remembers it either way.
+    mutating func isNew(_ item: NotificationItem, now: Date = Date()) -> Bool {
+        prune(now: now)
+        let textKey = [item.bundleID, item.title, item.subtitle, item.body].joined(separator: "\u{1F}")
+        let requestKey = item.requestID.isEmpty ? nil : item.bundleID + "\u{1F}" + item.requestID
+        let sameRequest = requestKey.flatMap { seenRequests[$0] }.map { now.timeIntervalSince($0) < Self.sameRequestWindow } ?? false
+        let sameText = seenText[textKey].map { now.timeIntervalSince($0) < Self.sameTextWindow } ?? false
+        let repeated = sameRequest || sameText
+        // Every sighting resets the clock, so a banner that keeps being re-posted stays quiet while it's around.
+        if let requestKey { seenRequests[requestKey] = now }
+        seenText[textKey] = now
+        return !repeated
+    }
+
+    private mutating func prune(now: Date) {
+        // Keep memory small: only check when the tables have grown.
+        guard seenRequests.count + seenText.count > 200 else { return }
+        seenRequests = seenRequests.filter { now.timeIntervalSince($0.value) < Self.sameRequestWindow }
+        seenText = seenText.filter { now.timeIntervalSince($0.value) < Self.sameTextWindow }
     }
 }
