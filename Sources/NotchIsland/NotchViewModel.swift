@@ -59,13 +59,18 @@ final class NotchViewModel: ObservableObject {
             guard hasDynamicIsland != oldValue else { return }
             // Apple's island shows volume and brightness itself; intercepting the keys would only show them twice.
             if hasDynamicIsland { stopKeyTap() } else if replaceSystemHUD { enableKeyTap() }
-            updateIslandGap()
+            updateIsland()
         }
     }
     /// The gap Notchy leaves for Apple's island (its current width plus a margin).
     @Published private(set) var islandGap: CGFloat = 0
-    /// Reads the current width of Apple's island (set by the window controller; nil if it can't be found).
-    var measureIsland: (() -> CGFloat?)?
+    /// Where Apple's island ends, measured down from the top of the screen. Below the top band, Notchy's tabs and
+    /// content slide down to start under it (see `islandSlide`).
+    @Published private(set) var islandBottom: CGFloat = 0
+    /// Reads the current width and bottom edge of Apple's island (set by the window controller; nil if not found).
+    var measureIsland: (() -> DynamicIsland.Measurement?)?
+    /// Home's natural content height with a Dynamic Island (measured by the view), so the open island fits it exactly.
+    @Published private(set) var homeContentHeight: CGFloat = 0
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
     /// Macs without a notch: keep a tiny Notchy logo at the top of the screen to click (off by default, to save space).
     @Published private(set) var showIdleLogoNoNotch = UserDefaults.standard.bool(forKey: "showIdleLogoNoNotch")
@@ -80,6 +85,12 @@ final class NotchViewModel: ObservableObject {
     /// Agents at work show as a small dot beside the notch instead of a line under it (on by default).
     @Published private(set) var agentsCompact = UserDefaults.standard.object(forKey: "agentsCompact") as? Bool ?? true
     @Published private(set) var dropActionsEnabled = UserDefaults.standard.object(forKey: "dropActions") as? Bool ?? true
+    /// Pop-ups at 20% and 10% battery (on by default; the setting only shows on Macs with a battery).
+    @Published private(set) var batteryRemindersEnabled = UserDefaults.standard.object(forKey: "batteryReminders") as? Bool ?? true
+    private var batteryReminder = BatteryReminderState()
+    private var lowPowerRequestPending = false
+    /// A reminder that came due while the island was open (the open island has no pop-ups); shown when it closes.
+    private var pendingBatteryReminder: BatteryReminderState.Reminder?
     /// All tabs in the user's order, and which of them are switched on.
     @Published private(set) var tabOrder: [NotchTab]
     @Published private(set) var enabledTabs: Set<NotchTab>
@@ -179,6 +190,9 @@ final class NotchViewModel: ObservableObject {
             .store(in: &bag)
 
         battery.onPowerSourceChange = { [weak self] in self?.show(.battery, for: 3) }
+        // Event-driven (IOKit power notifications): nothing runs between battery changes.
+        battery.onReading = { [weak self] in self?.checkBatteryReminder() }
+        checkBatteryReminder() // opening Notchy below 20% reminds once
         volume.onChange = { [weak self] in self?.showHUD(.volume) }
         // With our key tap active, key presses show the HUD directly; poll-detected changes are things like
         // auto-brightness drift, which shouldn't keep popping the HUD.
@@ -381,6 +395,79 @@ final class NotchViewModel: ObservableObject {
                  : ("hand.raised.fill", "T3 is waiting for your approval · \(title)")
     }
 
+    // MARK: Battery reminders
+
+    func setBatteryReminders(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "batteryReminders")
+        batteryRemindersEnabled = on
+        if !on { pendingBatteryReminder = nil } // turning it back on later doesn't bring back an old offer
+    }
+
+    /// Looks at the latest battery reading. The thresholds are tracked even while the setting is off, so turning it
+    /// on later doesn't pop up for a level that was crossed long ago.
+    private func checkBatteryReminder() {
+        if battery.onAC { pendingBatteryReminder = nil } // a held reminder belongs to the discharge that's over
+        guard !isDemoMode, // demo mode never reacts to the real battery
+              let reminder = batteryReminder.update(level: battery.level, onAC: battery.onAC, hasBattery: battery.hasBattery,
+                                                    lowPowerModeOn: LowPowerMode.isOn),
+              batteryRemindersEnabled else { return }
+        // Held while the island is open, or while another clickable pop-up (an update, say) is showing, so it never
+        // replaces something you haven't had a chance to click.
+        if isExpanded || showingClickableToast {
+            pendingBatteryReminder = reminder
+            return
+        }
+        showBatteryReminder(reminder)
+    }
+
+    /// A pop-up that does something when clicked: runs an action (an update) or opens a tab (an agent needing you).
+    private var showingClickableToast: Bool {
+        if case .toast = transient { return actionForTransient != nil || tabForTransient != nil }
+        return false
+    }
+
+    /// Shows a held reminder once there's room for it, if it still holds (Low Power Mode may have been turned on, or
+    /// the Mac plugged in, meanwhile).
+    private func releaseHeldBatteryReminder() {
+        guard pendingBatteryReminder != nil else { return }
+        // On the next turn of the run loop, so whatever closed the island or the pop-up can finish first (a drop
+        // that shows its own "Copied" pop-up, say); the reminder only shows if there's still room for it.
+        DispatchQueue.main.async { [weak self] in self?.showHeldBatteryReminderIfRoom() }
+    }
+
+    private func showHeldBatteryReminderIfRoom() {
+        guard let reminder = pendingBatteryReminder, !isExpanded, transient == nil else { return }
+        pendingBatteryReminder = nil
+        if !battery.onAC, batteryRemindersEnabled {
+            showBatteryReminder(.init(severity: reminder.severity, level: battery.level, lowPowerModeOn: LowPowerMode.isOn))
+        }
+    }
+
+    /// The pop-up (also used by demo mode). Clicking it turns on Low Power Mode; if that's already on, a click
+    /// just dismisses it.
+    func showBatteryReminder(_ r: BatteryReminderState.Reminder) {
+        pendingBatteryReminder = nil // this one is newer than anything held
+        show(.toast(symbol: r.symbol, text: r.text, tint: r.tint), for: 10,
+             action: r.offersLowPowerMode ? { [weak self] in self?.turnOnLowPowerMode() } : {})
+    }
+
+    /// Asks macOS for permission (the standard password prompt) and turns on Low Power Mode. If that doesn't work
+    /// or is cancelled, opens System Settings → Battery, where it's one switch.
+    private func turnOnLowPowerMode() {
+        // One request at a time (the password prompt waits for the person), and only if it's still needed.
+        guard !isDemoMode, !lowPowerRequestPending, !LowPowerMode.isOn else { return }
+        lowPowerRequestPending = true
+        LowPowerMode.enable { [weak self] ok in
+            self?.lowPowerRequestPending = false
+            if ok {
+                self?.show(.toast(symbol: "battery.50percent", text: "Low Power Mode is on", tint: .green), for: 3)
+            } else {
+                LowPowerMode.openBatterySettings()
+                self?.show(.toast(symbol: "gearshape.fill", text: "Switch on Low Power Mode in Battery settings", tint: .white), for: 5)
+            }
+        }
+    }
+
     func setDropActions(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: "dropActions")
         dropActionsEnabled = on
@@ -433,9 +520,50 @@ final class NotchViewModel: ObservableObject {
 
     /// The Claude tab is taller, so answers have room to breathe.
     var expandedSize: CGSize {
+        if hasDynamicIsland { return islandExpandedSize }
         // The brief card's chips wrap onto up to two lines (then scroll), so Home makes room for both.
-        let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .home && brief.isVisible ? 290 : 162))
-        return CGSize(width: expandedWidth, height: notchSize.height + (hasDynamicIsland ? Self.islandTabRowHeight : 0) + extra)
+        let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && brief.isVisible ? 290 : 162)))
+        return CGSize(width: expandedWidth, height: notchSize.height + extra)
+    }
+
+    /// With a Dynamic Island the open island hugs its content: Home is exactly as tall as it is, and everything slides
+    /// down while Apple's island hangs below the top band. The other tabs keep their heights and scroll.
+    private var islandExpandedSize: CGSize {
+        let body: CGFloat
+        if tab == .home && !showsDropActions {
+            body = (homeContentHeight > 0 ? homeContentHeight : (brief.isVisible ? 340 : 220)) + Self.expandedContentPadding
+        } else {
+            body = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : 162)) // a six-week month needs the extra
+        }
+        let row = tabsBesideIsland ? 0 : Self.islandTabRowHeight
+        // Never taller than the window it's drawn in (leaving room for the shadow); the tab's content scrolls instead.
+        let height = min(notchSize.height + islandSlide + row + body, Self.islandCanvasHeight - 24)
+        return CGSize(width: expandedWidth, height: height)
+    }
+
+    /// The panel's height with a Dynamic Island: room for Apple's tallest island (about 320 pt), the tab row and the
+    /// tallest Home.
+    static let islandCanvasHeight: CGFloat = 900
+
+    /// The padding the open island puts around a tab's content (top 10, bottom 14).
+    static let expandedContentPadding: CGFloat = 24
+
+    /// Publishes Home's measured height. Only changes over 0.5 pt count, and it's kept within a sane range.
+    func setHomeContentHeight(_ measured: CGFloat) {
+        guard let h = IslandLayout.homeHeight(measured: measured, current: homeContentHeight > 0 ? homeContentHeight : nil) else { return }
+        withAnimation(Self.spring) { homeContentHeight = h }
+    }
+
+    /// How far the tabs and content slide down so they start under Apple's island (0 when it's in the top band).
+    var islandSlide: CGFloat {
+        hasDynamicIsland ? DynamicIsland.contentInset(islandBottom: islandBottom, bandHeight: notchSize.height) : 0
+    }
+
+    /// With a Dynamic Island: the tabs sit in the top band beside Apple's island (like the notch layout) when they fit
+    /// there at its current width, and Apple's island hasn't grown below the band. Otherwise they get their own row.
+    var tabsBesideIsland: Bool {
+        hasDynamicIsland && islandSlide == 0
+            && IslandLayout.tabsFitBeside(tabCount: tabs.count, slot: headerTabWidth + 2, gap: centerGap, maxWidth: Self.maxExpandedWidth)
     }
 
     /// With a Dynamic Island the tabs sit in their own row under Apple's island, so they're never covered by it.
@@ -464,9 +592,10 @@ final class NotchViewModel: ObservableObject {
         let slot = headerTabWidth + 2
         let side = ceil((CGFloat(tabs.count) * slot + Self.headerTrailingReserve) / 2) + slot // room for both groups
         if hasDynamicIsland {
-            // One row of tabs under the island; the top band only holds the battery and the gear beside it.
-            let row = CGFloat(tabs.count) * slot + 2 * 22
-            return min(Self.maxExpandedWidth, max(640, row, centerGap + 2 * (Self.headerTrailingReserve + 40)))
+            // As narrow as the tabs, Apple's island and the content allow (Home is one column and needs the least).
+            return IslandLayout.width(contentMin: tab == .home && !showsDropActions ? IslandLayout.minWidth : IslandLayout.contentMinWidth,
+                                      tabCount: tabs.count, slot: slot, gap: centerGap, tabsBeside: tabsBesideIsland,
+                                      maxWidth: Self.maxExpandedWidth)
         }
         return min(Self.maxExpandedWidth, max(640, notchSize.width + 2 * (side + 34)))
     }
@@ -536,11 +665,13 @@ final class NotchViewModel: ObservableObject {
     var bottomRadius: CGFloat { isExpanded ? 26 : (collapsedSize.height > notchSize.height ? 20 : 10) }
     var shapeSize: CGSize { CGSize(width: bodySize.width + 2 * topRadius, height: bodySize.height) }
 
-    /// Notifications and "timer done" have their own buttons, so hovering them shouldn't expand the island
+    /// Notifications and "timer done" have their own buttons, and a toast with an action (update, battery) is clicked
+    /// where it is, so hovering them shouldn't expand the island and hide what's being clicked
     /// (unless the pointer goes on into the notch: see `hoverOpens`).
     private var transientIsInteractive: Bool {
         switch transient {
         case .notification, .timerDone: return true
+        case .toast: return actionForTransient != nil
         default: return false
         }
     }
@@ -591,7 +722,8 @@ final class NotchViewModel: ObservableObject {
             guard let self else { return }
             if hovering {
                 guard Self.hoverOpens(transientIsInteractive: self.transientIsInteractive, overNotch: self.isOverNotch) else { return }
-                if self.transientIsInteractive { self.dismissTransient() }
+                // A held battery reminder stays held: the island is opening, so it's for when it closes again.
+                if self.transientIsInteractive { self.dismissTransient(releasingHeldReminder: false) }
                 self.expand(jumpToWaitingAgent: true)
             } else if self.menuOpen || NSEvent.pressedMouseButtons & 1 != 0 || self.dropPreview
                         || (self.composerActive && self.panelIsKey) {
@@ -618,7 +750,7 @@ final class NotchViewModel: ObservableObject {
         if jumped { showWaitingAgent() }
         openCount += 1
         let thisOpen = openCount // callbacks below belong to this open only
-        updateIslandGap()
+        updateIsland()
         withAnimation(Self.spring) { isExpanded = true }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         guard !isDemoMode else { return }
@@ -654,6 +786,7 @@ final class NotchViewModel: ObservableObject {
         guard isExpanded else { return }
         withAnimation(Self.spring) { isExpanded = false }
         updateSystemMonitor()
+        releaseHeldBatteryReminder()
     }
 
     func handleTap() {
@@ -710,9 +843,10 @@ final class NotchViewModel: ObservableObject {
         show(.hud(kind), for: isExpanded ? 2.5 : 1.6)
     }
 
-    func dismissTransient() {
+    func dismissTransient(releasingHeldReminder: Bool = true) {
         transientWork?.cancel()
         withAnimation(Self.spring) { transient = nil }
+        if releasingHeldReminder { releaseHeldBatteryReminder() }
     }
 
     private func scheduleTransientDismiss(after seconds: Double) {
@@ -724,6 +858,7 @@ final class NotchViewModel: ObservableObject {
                 return
             }
             withAnimation(Self.spring) { self.transient = nil }
+            self.releaseHeldBatteryReminder()
         }
         transientWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
@@ -883,17 +1018,25 @@ final class NotchViewModel: ObservableObject {
         keyTapActive = false
     }
 
-    /// Re-reads how wide Apple's island is right now. Called when Notchy opens or something changes what Apple's island
-    /// shows (music starting or stopping, a pop-up), never on a timer while idle.
-    func updateIslandGap() {
+    /// Re-reads Apple's island (its width and where it ends). Called when Notchy opens, every ~0.4 s while it stays open
+    /// (so it can slide under a growing island and back), and when something changes what Apple's island shows (music
+    /// starting or stopping, a pop-up). Never on a timer while idle. Only real changes are published.
+    func updateIsland() {
         guard hasDynamicIsland else {
             if islandGap != 0 { islandGap = 0 }
+            if islandBottom != 0 { islandBottom = 0 }
             return
         }
-        let measured = isDemoMode ? nil : measureIsland?()
-        let gap = DynamicIsland.reservedWidth(cutout: notchSize.width, measured: measured,
+        let measured = measureIsland?()
+        let gap = DynamicIsland.reservedWidth(cutout: notchSize.width, measured: measured?.width,
                                               musicPlaying: music.isPlaying && music.hasTrack)
-        if gap != islandGap { withAnimation(Self.spring) { islandGap = gap } }
+        // Whole points: Apple's island animates, and sub-point wobble isn't worth a redraw.
+        let bottom = (measured?.bottom ?? notchSize.height).rounded()
+        guard gap != islandGap || bottom != islandBottom else { return }
+        withAnimation(Self.spring) {
+            islandGap = gap
+            islandBottom = bottom
+        }
     }
 
     /// Starts intercepting volume/brightness keys. Needs Accessibility permission: if it's missing,
