@@ -29,6 +29,16 @@
 **Good to know**
 - Your existing to-dos load exactly as they were, with no priority.
 
+## 1.10.1: one pop-up per notification
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- A notification that an app keeps re-sending now pops up in the notch only once. During a FaceTime call, the "move
+  this call" offer used to come back every few minutes; now it shows once, like it does in Notification Center.
+- Repeats don't fill up the Notifications tab either.
+
 ## 1.10.0: Developer mode for early testers
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
