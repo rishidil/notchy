@@ -58,9 +58,11 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: (
       <p>
         No. On a Mac with macOS 26 and Apple Intelligence, quick questions are answered by Apple&apos;s on-device model for
-        free. For Claude you have two options. If you use{" "}
-        <a href="https://t3.codes" target="_blank" rel="noreferrer">T3 Code</a>, Notchy runs chats through it on the
-        Claude plan you already have. Or paste an Anthropic API key from{" "}
+        free. For Claude you have three options. If{" "}
+        <a href="https://claude.com/product/claude-code" target="_blank" rel="noreferrer">Claude Code</a> is installed on
+        your Mac, Notchy uses it for quick questions on the Claude plan you already have. If you use{" "}
+        <a href="https://t3.codes" target="_blank" rel="noreferrer">T3 Code</a>, Notchy runs chats and files through it on
+        that plan too. Or paste an Anthropic API key from{" "}
         <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">platform.claude.com</a> and
         pay Anthropic per use. Notchy never asks for your Claude password: Anthropic doesn&apos;t allow other apps to sign
         in with a Claude.ai account.
@@ -74,7 +76,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         Every action shows up in the chat with Undo, and you can switch on Ask before acting (or turn actions off) in
         Settings. Actions always ask first when outside content is involved: files you dropped, web pages, links that
         open Notchy, or replies from T3 Code. A link can only fill in a question, never send it. Claude chats through T3
-        Code run in T3 Code&apos;s ask-first mode, so Claude asks before running a command or changing a file.
+        Code run in T3 Code&apos;s ask-first mode, so Claude asks before running a command or changing a file. When Notchy
+        uses your Claude Code it turns every tool off, so it can only answer in text.
       </p>
     ),
   },

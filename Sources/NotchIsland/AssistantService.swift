@@ -1,8 +1,8 @@
 import AppKit
 import Combine
 
-/// The AI tab: one running conversation in the notch, answered by Apple's on-device model, Claude via T3 Code or the
-/// Claude API (see ChatEngines.swift), with files dropped on the notch as context and a live activity while it works.
+/// The AI tab: one running conversation in the notch, answered by Apple's on-device model, Claude Code, Claude via T3
+/// Code or the Claude API (see ChatEngines.swift), with files dropped on the notch as context and a live activity while it works.
 /// All state changes happen on the main thread.
 final class AssistantService: ObservableObject {
     struct ChatMessage: Identifiable, Equatable {
@@ -45,6 +45,15 @@ final class AssistantService: ObservableObject {
     @Published var choice: EngineChoice = EngineChoice(rawValue: UserDefaults.standard.string(forKey: "aiEngine") ?? "") ?? .auto {
         didSet { UserDefaults.standard.set(choice.rawValue, forKey: "aiEngine") }
     }
+    /// Whether the user's own Claude Code (the `claude` command) may answer questions. On by default once it's found.
+    @Published var claudeCodeEnabled: Bool = UserDefaults.standard.object(forKey: "claudeCodeEnabled") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(claudeCodeEnabled, forKey: "claudeCodeEnabled")
+            if claudeCodeEnabled != oldValue { refreshAvailability() }
+        }
+    }
+    /// Where `claude` was found on this Mac (checked once, then again only when Settings opens or after a failure).
+    @Published private(set) var claudeCodeStatus = ClaudeCodeStatus.notInstalled
     /// Model for Claude via T3 Code.
     @Published var t3Model: ClaudeModel = ClaudeModel(rawValue: UserDefaults.standard.string(forKey: "t3ChatModel") ?? "") ?? .default {
         didSet { UserDefaults.standard.set(t3Model.rawValue, forKey: "t3ChatModel"); MainActor.assumeIsolated { t3Engine.model = t3Model.rawValue } }
@@ -64,7 +73,9 @@ final class AssistantService: ObservableObject {
     var onAnswer: ((String) -> Void)?
 
     var isConfigured: Bool { !available.isEmpty }
-    var hasClaude: Bool { available.contains(.claudeT3) || available.contains(.claudeAPI) }
+    var hasClaude: Bool { available.contains(.claudeCode) || canReadFiles }
+    /// Claude Code can't open files, so asking about files needs T3 Code or the API.
+    var canReadFiles: Bool { available.contains(.claudeT3) || available.contains(.claudeAPI) }
     /// The text currently streaming in (for the live activity).
     var streamingText: String { isStreaming ? (messages.last?.role == .assistant ? messages.last?.text ?? "" : "") : "" }
     /// Who's answering, for the live activity.
@@ -80,6 +91,14 @@ final class AssistantService: ObservableObject {
     @MainActor private(set) lazy var onDevice: OnDeviceEngine = {
         let e = OnDeviceEngine()
         e.actionHandler = actionHandler
+        return e
+    }()
+    @MainActor private(set) lazy var claudeCodeEngine: ClaudeCodeEngine = {
+        let e = ClaudeCodeEngine()
+        e.executable = claudeCodeStatus.path
+        // Like T3 Code, replies are plain text Notchy parses, so every action needs confirming.
+        e.actionHandler = confirmingActionHandler
+        e.onFailure = { [weak self] in self?.refreshAvailability(recheckClaudeCode: true) }
         return e
     }()
     @MainActor private(set) lazy var t3Engine: T3ChatEngine = {
@@ -126,11 +145,16 @@ final class AssistantService: ObservableObject {
     /// This chat has contained dropped files (still in the engine's context): every action needs confirming.
     private(set) var chatHasFiles = false
     private var availabilityOverridden = false
+    /// Whether `claude` has been looked for yet (the result is cached in `claudeCodeStatus`).
+    private var claudeCodeChecked = false
+    /// Finds `claude`. Replaceable in tests.
+    var detectClaudeCode: @Sendable () -> ClaudeCodeStatus
     /// The engine this chat's history lives in.
     private var chatEngine: ChatEngineKind?
 
-    init(agents: AgentsService) {
+    init(agents: AgentsService, detectClaudeCode: @escaping @Sendable () -> ClaudeCodeStatus = { ClaudeCodeCLI.detect() }) {
         self.agents = agents
+        self.detectClaudeCode = detectClaudeCode
         guard !isDemoMode else { return }
         refreshAvailability()
     }
@@ -138,22 +162,34 @@ final class AssistantService: ObservableObject {
     // MARK: Engines
 
     /// Re-checks which engines can answer (cheap: reads a cache file, the keychain and Apple's model status).
-    func refreshAvailability() {
+    /// Looking for `claude` runs it once (`--version`), so that result is cached: it's repeated only when
+    /// `recheckClaudeCode` is set (Settings opening, a failure), never on a timer.
+    func refreshAvailability(recheckClaudeCode: Bool = false) {
         guard !isDemoMode, !availabilityOverridden else { return }
         checking = true
         let resolver = self.resolver, cli = agents.cliPath
+        let detect: (@Sendable () -> ClaudeCodeStatus)? = (recheckClaudeCode || !claudeCodeChecked) ? detectClaudeCode : nil
         Task.detached(priority: .utility) {
             let source = resolver.resolve()?.source
             let t3 = T3ChatEngine.status(cliPath: cli)
+            let found = detect?()
             await MainActor.run {
                 let device = OnDeviceEngine.status
+                guard !self.availabilityOverridden else { return }
+                if let found {
+                    self.claudeCodeStatus = found
+                    self.claudeCodeChecked = true
+                }
+                let code = self.claudeCodeStatus
                 var set = Set<ChatEngineKind>()
                 if device.available { set.insert(.onDevice) }
+                if code.isUsable && self.claudeCodeEnabled { set.insert(.claudeCode) }
                 if t3.available { set.insert(.claudeT3) }
                 if source != nil { set.insert(.claudeAPI) }
-                guard !self.availabilityOverridden else { return }
+                self.claudeCodeEngine.executable = code.isUsable ? code.path : nil
                 self.available = set
                 self.statusNotes = [.onDevice: device.note, .claudeT3: t3.note,
+                                    .claudeCode: code.isUsable && !self.claudeCodeEnabled ? "Found · turned off" : code.note,
                                     .claudeAPI: source.map { "Connected · \($0.title)" } ?? "Not connected"]
                 self.credentialSource = source
                 self.checking = false
@@ -172,6 +208,7 @@ final class AssistantService: ObservableObject {
     @MainActor private func engine(_ kind: ChatEngineKind) -> ChatEngine {
         switch kind {
         case .onDevice: onDevice
+        case .claudeCode: claudeCodeEngine
         case .claudeT3: t3Engine
         case .claudeAPI: apiEngine
         }
@@ -325,7 +362,8 @@ final class AssistantService: ObservableObject {
     }
 
     private func noEngineMessage(hasFiles: Bool) -> String {
-        if hasFiles && !hasClaude { return "Asking about files needs Claude. Connect T3 Code or a Claude API key in Settings → Connections → AI." }
+        if hasFiles && !canReadFiles { return "Asking about files needs Claude via T3 Code or a Claude API key. Connect one in Settings → Connections → AI." }
+        if choice == .claudeCode && hasFiles { return "Claude Code answers questions only. Pick Automatic or Claude via T3 Code to ask about files." }
         if let c = choice.engine { return "\(c.title) isn't available right now. Check Settings → Connections → AI." }
         return "No AI is set up yet. Open Settings → Connections → AI."
     }

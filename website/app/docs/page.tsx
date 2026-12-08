@@ -6,7 +6,7 @@ import { SITE } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Developer docs — Notchy",
   description:
-    "How Notchy works: the app's architecture, its AI engines (Apple on-device, Claude via T3 Code, Claude API), the T3 Code integration, every network connection, and how to build and test it.",
+    "How Notchy works: the app's architecture, its AI engines (Apple on-device, Claude Code, Claude via T3 Code, Claude API), the T3 Code integration, every network connection, and how to build and test it.",
 };
 
 const repo = SITE.githubUrl;
@@ -169,7 +169,7 @@ export default function DocsPage() {
             <H2 id="ai">AI engines</H2>
             <P>
               The AI tab (<Src file="AssistantTab.swift" />) shows one conversation. <Src file="AssistantService.swift" /> owns
-              it and hands each question to one of three engines behind a common <C>ChatEngine</C> protocol in{" "}
+              it and hands each question to one of four engines behind a common <C>ChatEngine</C> protocol in{" "}
               <Src file="ChatEngines.swift" />. Each engine streams progress (text so far, what it&apos;s doing, sources,
               pending approvals) and returns an answer or an error.
             </P>
@@ -177,6 +177,7 @@ export default function DocsPage() {
               head={["Engine", "How it works", "Cost & privacy"]}
               rows={[
                 [<strong key="a" className="text-foreground">On-device</strong>, <>Apple&apos;s Foundation Models framework (<C>LanguageModelSession</C>, streamed). Short text files are pasted into the prompt; the model&apos;s context is about 4,000 tokens. The session is pre-warmed when the tab opens.</>, "Free. Runs entirely on the Mac, works offline."],
+                [<strong key="d" className="text-foreground">Claude Code</strong>, <>The user&apos;s own <C>claude</C> command, for quick questions without T3 Code. Notchy runs it with <C>Process</C> (argument array, no shell), the question on stdin, <C>--output-format stream-json</C>, every tool off, no MCP servers, nothing persisted, one turn, in an empty folder. Details below.</>, "Uses the user's own Claude plan. Notchy never touches its sign-in and offers no login."],
                 [<strong key="b" className="text-foreground">Claude via T3 Code</strong>, <>Each chat is a T3 Code thread in a dedicated &ldquo;Notchy&rdquo; project, run by the Claude Code that T3 Code hosts. Replies are read from T3 Code&apos;s local database while Claude works. Details below.</>, "Uses the user's own Claude plan. Notchy never sees Claude credentials."],
                 [<strong key="c" className="text-foreground">Claude API</strong>, <>The Messages API over HTTPS with server-sent events: web search (<C>web_search_20260209</C>) with cited sources, attachments as image/document blocks, prompt caching, server-side refusal fallbacks, and resuming <C>pause_turn</C> after long searches.</>, "Pay per use on the user's Anthropic account (API key or ant CLI sign-in)."],
               ]}
@@ -185,10 +186,23 @@ export default function DocsPage() {
             <H3>Picking an engine</H3>
             <P>
               In <strong className="text-foreground">Automatic</strong> mode (<C>EngineRouter</C>), short questions without
-              files go to the on-device model; files, long questions and &ldquo;Ask Claude instead&rdquo; go to Claude (T3 Code
-              first, then the API). A chat keeps its engine for follow-ups. When a different engine joins mid-chat, it gets
+              files go to the on-device model; long questions and &ldquo;Ask Claude instead&rdquo; go to Claude (Claude Code first,
+              then T3 Code, then the API). Files go to T3 Code or the API: Claude Code has no way to open them, and pinning it
+              for a question with files is an error rather than a silent switch. A chat keeps its engine for follow-ups. When a different engine joins mid-chat, it gets
               a short transcript of the conversation so far. Users can also pin one engine in Settings.
             </P>
+
+            <H3>Claude Code, step by step</H3>
+            <Flow
+              steps={[
+                "Detection (ClaudeCodeCLI.detect) checks ~/.local/bin/claude, ~/.claude/local/claude, /opt/homebrew/bin/claude, /usr/local/bin/claude, then absolute PATH entries: it must be executable and answer claude --version with “Claude Code”. No shell is involved; the result is cached.",
+                "It's looked for once at launch, again when Settings → Connections opens, and after a failed answer, never on a timer. Settings shows Found or Not installed and an on/off switch (on by default).",
+                "Each question starts claude -p --output-format stream-json --verbose --include-partial-messages with --tools \"\", --permission-mode dontAsk, --strict-mcp-config and an empty --mcp-config, --no-session-persistence, --max-turns 1 and a fixed system prompt. If an older version rejects an extra guard, it's retried with only the essential ones.",
+                "The question and the chat so far go in through stdin, never argv. The working folder is an empty ~/Library/Application Support/Notchy/ClaudeCode.",
+                "Output is parsed line by line on a background thread (malformed lines are skipped) and published about 20 times a second. If it ever lists a tool that could act (or an MCP tool), the run is stopped. Stop terminates the process; a 3 minute limit ends it with a message.",
+                "Replies can carry NOTCHY_ACTION lines, handled exactly like Claude via T3 Code: validated, then always shown as Confirm proposals. Errors say what to do (not signed in: open Terminal and run claude once).",
+              ]}
+            />
 
             <H3>Claude via T3 Code, step by step</H3>
             <Flow
@@ -215,7 +229,7 @@ export default function DocsPage() {
               <a href="https://code.claude.com/docs/en/legal-and-compliance" target="_blank" rel="noreferrer" className="text-foreground underline decoration-white/30 underline-offset-4 hover:decoration-white">
                 Anthropic&apos;s legal and compliance page
               </a>
-              ). So Notchy offers the two supported routes: the user&apos;s own Claude Code running inside T3 Code, and the
+              ). So Notchy offers the two supported routes: the user&apos;s own Claude Code (run directly or inside T3 Code), and the
               API with the user&apos;s own key or Anthropic Console sign-in.
             </P>
 
@@ -231,6 +245,7 @@ export default function DocsPage() {
               rows={[
                 ["On-device", <>Foundation Models <C>Tool</C>s with argument schemas built in code (<C>DynamicGenerationSchema</C>). The small model gets them only when a question looks like it needs one, which keeps ordinary answers fast; the conversation carries over via the session transcript.</>],
                 ["Claude API", <>Client tools with strict JSON schemas. On <C>stop_reason: &quot;tool_use&quot;</C> Notchy runs them and sends <C>tool_result</C> blocks back in the same answer.</>],
+                ["Claude Code", <>Same <C>NOTCHY_ACTION</C> lines as T3 Code. The engine&apos;s action handler always confirms, whatever the settings say.</>],
                 ["Claude via T3 Code", <>Claude Code can&apos;t call Notchy directly, so it&apos;s told to add <C>NOTCHY_ACTION: {"{"}…{"}"}</C> lines to its reply, which Notchy strips out and turns into proposals.</>],
               ]}
             />
@@ -270,8 +285,9 @@ export default function DocsPage() {
             <H2 id="security">Security model</H2>
             <P>The rules Notchy follows so the AI can&apos;t be steered by someone other than the user:</P>
             <UL>
-              <li><strong className="text-foreground">Links only fill in.</strong> <C>notchy://ask</C> pre-fills the composer with a notice; a person presses Send. Link text is marked untrusted: it&apos;s never sent to Claude via T3 Code, and its actions need confirming.</li>
-              <li><strong className="text-foreground">Untrusted content means confirm.</strong> Actions become proposals when dropped files are attached, after the Claude API has read web pages in that answer, and for anything in a T3 Code reply.</li>
+              <li><strong className="text-foreground">Links only fill in.</strong> <C>notchy://ask</C> pre-fills the composer with a notice; a person presses Send. Link text is marked untrusted: it&apos;s never sent to Claude via T3 Code (it may go to Claude Code, which has no tools), and its actions need confirming.</li>
+              <li><strong className="text-foreground">Untrusted content means confirm.</strong> Actions become proposals when dropped files are attached, after the Claude API has read web pages in that answer, and for anything in a T3 Code or Claude Code reply.</li>
+              <li><strong className="text-foreground">Claude Code runs with nothing to act with.</strong> No tools, no MCP servers, an empty folder, no saved session, the question on stdin, and a stop if it reports a tool that could act. Notchy never reads or stores its sign-in.</li>
               <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
               <li><strong className="text-foreground">Model output is data.</strong> Tool arguments are validated; links in answers only open <C>http</C>, <C>https</C> and <C>mailto</C>.</li>
               <li><strong className="text-foreground">Least privilege for secrets.</strong> The T3 Code token has only <C>orchestration:read</C> and <C>orchestration:operate</C>, expires after 30 days, is only sent to loopback addresses, and is revocable. Keys live in the keychain.</li>
@@ -324,6 +340,7 @@ export default function DocsPage() {
               rows={[
                 ["Apple Foundation Models (on-device)", "Quick AI answers, AI actions, the brief's summary", "Nothing leaves the Mac"],
                 ["Speech framework & microphone", "Voice (only while the talk key is held)", "On-device recognition where supported"],
+                ["claude (the user's Claude Code, run locally)", "Claude Code engine", "The question and the chat so far go to the app on stdin; it talks to Anthropic on the user's plan. Notchy sends nothing itself"],
                 ["T3 Code CLI, database & local server (127.0.0.1)", "Agents tab, approvals, Claude chats", "Stays on the Mac; Claude Code inside T3 Code then talks to Anthropic on the user's plan"],
                 ["api.anthropic.com", "Claude API engine", "The question, the chat so far and attached files, with the user's key"],
                 ["api.open-meteo.com (and its geocoding API)", "Weather", "Your location's coordinates, or the city name you search for in Settings"],
@@ -342,6 +359,7 @@ export default function DocsPage() {
                 ["Claude API key", <>Keychain, service <C>dev.notchisland.app</C>, account <C>claude-api-key</C></>],
                 ["T3 Code access token", <>Keychain, account <C>t3-session</C> (revocable)</>],
                 ["Settings, tabs, AI engine choice, models, action/voice/brief settings", "UserDefaults (dev.notchisland.app)"],
+                ["Claude Code answers", "Not saved by Notchy (the app is run with --no-session-persistence); the chat so far is kept in memory only, in an empty folder under ~/Library/Application Support/Notchy/ClaudeCode"],
                 ["Claude chats via T3 Code", "Threads in T3 Code's \"Notchy\" project; attachments under ~/Library/Application Support/Notchy/Chats/files"],
                 ["On-device and API chats", "In memory only, cleared on New Chat or quit"],
                 ["To-dos and the file shelf (file paths only)", "UserDefaults on the Mac"],
@@ -365,12 +383,13 @@ open "notchy://settings?page=connections"`}</Pre>
             <P>
               The test suite (Swift Testing) covers the Claude request builder and stream parser (text, thinking, web search,
               citations, paused turns, refusals, fallbacks), attachments, engine routing, the on-device prompt, the whole
-              API conversation against a mocked server, and the T3 Code chat engine end to end against a fake <C>t3</C>{" "}
+              API conversation against a mocked server, the Claude Code engine against a fake <C>claude</C> script (arguments, stdin, stream parsing, cancel and timeout, actions as proposals), and the T3 Code chat engine end to end against a fake <C>t3</C>{" "}
               command and a scratch copy of T3 Code&apos;s database. Live tests against real services are opt-in:
             </P>
             <Pre>{`NOTCHY_LIVE_ONDEVICE=1 ./scripts/test.sh --filter Live     # Apple's model on this Mac
 NOTCHY_LIVE_T3_CHAT=1 ./scripts/test.sh --filter Live      # a real chat through T3 Code (your Claude plan)
 NOTCHY_LIVE_T3=1 ./scripts/test.sh --filter Live           # round trip to T3 Code's local API
+NOTCHY_LIVE_CLAUDE_CLI=1 ./scripts/test.sh --filter Live   # your real claude app (a few tokens of your plan)
 NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh --filter Live   # Claude API (a few cents)`}</Pre>
             <P>
               <C>--demo</C> launches with sample data and never saves anything; <C>./website/scripts/make-clips.sh</C>{" "}

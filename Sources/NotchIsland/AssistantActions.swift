@@ -100,9 +100,14 @@ enum ActionTools {
 
     /// Extra instructions so the model knows what "now" is and how to use the tools.
     static func instructions(now: Date = Date()) -> String {
+        return "You can act in Notchy with tools (timers, to-dos, calendar events, Dark Mode, Keep Awake) and look up the user's agenda, to-dos, weather and daily brief. Use a tool when the user asks you to do or check one of those; otherwise just answer. After acting, confirm in one short sentence. Now is \(nowString(now))."
+    }
+
+    /// "Tuesday 2026-12-08 14:30", the local time models need to resolve "tomorrow at 3".
+    static func nowString(_ now: Date = Date()) -> String {
         let f = DateFormatter()
         f.dateFormat = "EEEE yyyy-MM-dd HH:mm"
-        return "You can act in Notchy with tools (timers, to-dos, calendar events, Dark Mode, Keep Awake) and look up the user's agenda, to-dos, weather and daily brief. Use a tool when the user asks you to do or check one of those; otherwise just answer. After acting, confirm in one short sentence. Now is \(f.string(from: now))."
+        return f.string(from: now)
     }
 
     /// Validates and normalizes tool arguments. Returns an error message for bad input (never trust model output).

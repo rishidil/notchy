@@ -419,6 +419,7 @@ private struct ConnectionsContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Connections", subtitle: "Accounts, apps and services Notchy works with.")
+                .onAppear { claude.refreshAvailability(recheckClaudeCode: true) }
 
             group("AI", symbol: "sparkle", tint: .claude) {
                 claudeSection
@@ -625,7 +626,7 @@ private struct ConnectionsContent: View {
             ForEach(EngineChoice.allCases) { Text($0.title).tag($0) }
         }
         .frame(maxWidth: 360)
-        Text("Automatic answers quick questions on your Mac for free, and sends files and bigger questions to Claude (T3 Code first, then the API).")
+        Text("Automatic answers quick questions on your Mac for free, and sends bigger questions to Claude (Claude Code first, then T3 Code, then the API). Files go to T3 Code or the API.")
             .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
         Divider()
@@ -635,6 +636,15 @@ private struct ConnectionsContent: View {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension")!)
             }
             .controlSize(.small)
+        }
+
+        Divider()
+        engineRow(.claudeCode, detail: "Uses your own Claude plan through Claude Code on this Mac. Best for quick questions: it can't open files, and it never asks you to sign in here.")
+        if claude.claudeCodeStatus.isUsable {
+            Toggle("Use Claude Code for Claude questions", isOn: $claude.claudeCodeEnabled)
+                .font(.system(size: 12))
+        } else if claude.claudeCodeStatus.path == nil {
+            Link("Get Claude Code", destination: URL(string: "https://claude.com/product/claude-code")!).font(.system(size: 12))
         }
 
         Divider()

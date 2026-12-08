@@ -162,3 +162,27 @@ struct LiveT3ChatTests {
         #expect(s.messages.last?.text.uppercased().contains("KUMQUAT") == true, "\(s.messages.last?.text ?? "")")
     }
 }
+
+@Suite("Live: Claude Code", .serialized, .enabled(if: env["NOTCHY_LIVE_CLAUDE_CLI"] == "1"))
+@MainActor
+struct LiveClaudeCodeTests {
+    /// Runs the real `claude` on this Mac (uses a little of the Claude plan it is signed in to).
+    @Test(.timeLimit(.minutes(2)))
+    func answersAQuestionWithNoTools() async throws {
+        let status = ClaudeCodeCLI.detect()
+        try #require(status.isUsable, "Claude Code must be installed and working")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("notchy-live-claude-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let engine = ClaudeCodeEngine()
+        engine.executable = status.path
+        engine.folder = folder
+        let result = await engine.ask("Reply with exactly the word: pineapple", files: [], context: nil) { _ in }
+        guard case .answer(let text, _, _) = result else { Issue.record("expected an answer, got \(result)"); return }
+        #expect(text.lowercased().contains("pineapple"))
+        let second = await engine.ask("What word did you just say? One word.", files: [], context: nil) { _ in }
+        guard case .answer(let again, _, _) = second else { Issue.record("expected an answer, got \(second)"); return }
+        #expect(again.lowercased().contains("pineapple"))
+        // It ran in the empty folder and left nothing behind in it.
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true)
+    }
+}

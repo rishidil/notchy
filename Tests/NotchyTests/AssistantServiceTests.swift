@@ -41,7 +41,7 @@ final class MockAPI: URLProtocol {
 
 @MainActor
 func makeService(credential: ClaudeCredential? = ClaudeCredential(kind: .apiKey, secret: "sk-ant-test", source: .keychain)) -> AssistantService {
-    let s = AssistantService(agents: AgentsService())
+    let s = AssistantService(agents: AgentsService(), detectClaudeCode: { .notInstalled })
     s.resolver = ClaudeCredentialResolver(keychainKey: { credential?.secret }, environment: { [:] }, antToken: { nil })
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [MockAPI.self]

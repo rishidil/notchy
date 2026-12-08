@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: Claude Code for quick questions
+
+**New**
+- **Claude Code for quick questions.** If you have Claude Code installed on your Mac, Notchy now finds it and uses it
+  to answer your questions on the Claude plan you already have, so you don't need T3 Code just to ask Claude something.
+  Look for **Claude Code** in **Settings → Connections → AI**: it says *Found* or *Not installed*, and you can switch
+  it off.
+- It only answers questions: it can't open files, run commands or browse the web. Files and coding work still go to
+  T3 Code or your API key. Timers, to-dos and calendar events still work, and always wait for your **Confirm**.
+- Notchy never asks you to sign in to Claude. If Claude Code isn't signed in, the error tells you to open Terminal and
+  run `claude` once.
+
 ## 1.10.0: Developer mode for early testers
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
