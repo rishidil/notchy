@@ -609,7 +609,7 @@ final class NotchViewModel: ObservableObject {
     /// `jumpToWaitingAgent`: opened by hovering, so show a waiting agent's request (compact mode). Opens that pick a
     /// tab themselves (links, shortcuts, drops) leave it false and keep their tab.
     /// Counts opens, so delayed work from an earlier open (like the daily brief) can't act on a later one.
-    private var openCount = 0
+    private(set) var openCount = 0
 
     func expand(jumpToWaitingAgent: Bool = false) {
         guard !isExpanded else { return }

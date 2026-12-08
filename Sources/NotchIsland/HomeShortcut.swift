@@ -105,10 +105,14 @@ extension NotchViewModel {
     fileprivate func startTalkingWhenReady() {
         if assistant.isConfigured { voice.start(); return }
         guard assistant.checking else { return } // no AI set up: the AI tab shows how to set it up
+        // Only for this press: the same open of the island, still on the AI tab, within a few seconds.
+        let open = openCount, pressed = Date()
         HomeShortcut.pendingTalk = assistant.$checking.first { !$0 }.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 HomeShortcut.pendingTalk = nil
-                guard let self, self.isExpanded, self.tab == .claude, self.assistant.isConfigured, !self.voice.isListening else { return }
+                guard let self, HomeShortcut.pendingTalkStillWanted(sameOpen: self.openCount == open && self.isExpanded,
+                                                                   onAITab: self.tab == .claude, waited: Date().timeIntervalSince(pressed)),
+                      self.assistant.isConfigured, !self.voice.isListening else { return }
                 self.voice.start()
             }
     }
@@ -117,6 +121,12 @@ extension NotchViewModel {
 extension HomeShortcut {
     /// The Talk to AI press waiting for Notchy to finish checking which AI is available.
     fileprivate static var pendingTalk: AnyCancellable?
+
+    /// A Talk press that waited for AI detection still counts only in the same open of the island, on the AI tab, and
+    /// for a few seconds; otherwise the microphone could start on a later visit without a press.
+    static func pendingTalkStillWanted(sameOpen: Bool, onAITab: Bool, waited: TimeInterval) -> Bool {
+        sameOpen && onAITab && waited < 5
+    }
 
     /// Focus starts a Pomodoro only when no timer is running or paused.
     static func startsNewFocus(timerActive: Bool) -> Bool { !timerActive }

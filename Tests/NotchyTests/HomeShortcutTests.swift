@@ -36,4 +36,11 @@ struct HomeShortcutTests {
         #expect(HomeShortcut.startsNewFocus(timerActive: false))
         #expect(!HomeShortcut.startsNewFocus(timerActive: true))
     }
+
+    @Test func aWaitingTalkPressExpires() {
+        #expect(HomeShortcut.pendingTalkStillWanted(sameOpen: true, onAITab: true, waited: 1))
+        #expect(!HomeShortcut.pendingTalkStillWanted(sameOpen: false, onAITab: true, waited: 1)) // closed and reopened
+        #expect(!HomeShortcut.pendingTalkStillWanted(sameOpen: true, onAITab: false, waited: 1)) // moved to another tab
+        #expect(!HomeShortcut.pendingTalkStillWanted(sameOpen: true, onAITab: true, waited: 8)) // too late
+    }
 }
