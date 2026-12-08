@@ -205,8 +205,16 @@ final class BriefService: ObservableObject {
         func text(_ kind: Item.Kind) -> String? { items.first { $0.kind == kind }?.text.lowercased() }
 
         let meetings = text(.meetings).flatMap { $0 == "no meetings today" ? nil : $0 }
-        if meetings == nil, mentions(["meeting", "call", "event", "appointment", "standup", "stand-up"])
-            && !mentions(["no meeting", "no meetings", "free of meetings", "meeting-free", "clear calendar"]) { return false }
+        if meetings == nil {
+            // "No meetings" is fine, but each mention is checked on its own: "no meetings, but a call at 3" isn't.
+            var rest = said
+            for phrase in ["no meetings", "no meeting", "free of meetings", "meeting-free", "clear calendar"] {
+                rest = rest.replacingOccurrences(of: phrase, with: " ")
+            }
+            let meetingWords = ["meeting", "call", "event", "appointment", "standup", "stand-up"]
+            if meetingWords.contains(where: { rest.range(of: "\\b" + NSRegularExpression.escapedPattern(for: $0),
+                                                       options: .regularExpression) != nil }) { return false }
+        }
         if text(.agents) == nil, mentions(["agent"]) { return false }
         if text(.todos) == nil, mentions(["to-do", "todo", "task"]) { return false }
         if text(.timer) == nil, mentions(["timer"]) { return false }

@@ -150,7 +150,8 @@ microphone is on only while you hold it. It needs Microphone, Speech Recognition
 The first time you open the notch each morning (after 5am), the Home tab shows a short brief: today's meetings with a
 **Join** button, the weather, open to-dos and timers, which T3 Code agents finished, failed or are waiting since last
 night, and a count of the notifications you missed. Apple's on-device model writes the one-line summary, and Notchy keeps it only if it
-sticks to what's in your brief (otherwise, and without Apple Intelligence, a plain one is used). Dismiss it with ✕, bring it back with **Brief me** in the AI tab, or turn it off in
+mentions only topics your brief has, like a meeting, an agent or rain. Otherwise, and without Apple Intelligence, a
+plain one is used. Dismiss it with ✕, bring it back with **Brief me** in the AI tab, or turn it off in
 Settings. It's put together entirely on your Mac.
 
 ### Claude via T3 Code

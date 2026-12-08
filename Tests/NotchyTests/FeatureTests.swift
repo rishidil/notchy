@@ -562,6 +562,8 @@ struct BriefGroundingTests {
         #expect(!BriefService.isGrounded("A meeting is coming up soon, and an agent is waiting—rain is expected.", in: quietDay))
         #expect(!BriefService.isGrounded("Bring an umbrella today.", in: quietDay))
         #expect(!BriefService.isGrounded("One of your agents finished overnight.", in: quietDay))
+        // "No meetings" doesn't excuse a different, made-up one.
+        #expect(!BriefService.isGrounded("No meetings this morning, but a call at 3.", in: quietDay))
     }
 
     @Test func aTrueSummaryIsKept() {
