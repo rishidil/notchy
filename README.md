@@ -287,7 +287,7 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |
 | Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it |
-| Low Power Mode (from the battery reminder) | Your Mac password, asked each time you click the reminder. Not a permission, so it isn't in Allow All | Click the reminder; if you cancel, Notchy opens System Settings → Battery |
+| Low Power Mode (from the battery reminder) | Your Mac password, asked each time you click the reminder to turn Low Power Mode on (not when it's already on). Not a permission, so it isn't in Allow All | Click the reminder; if you cancel, Notchy opens System Settings → Battery |
 
 ### Connect Google Calendar
 

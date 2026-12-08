@@ -415,14 +415,22 @@ final class NotchViewModel: ObservableObject {
         showBatteryReminder(reminder)
     }
 
+    /// A pop-up that does something when clicked: runs an action (an update) or opens a tab (an agent needing you).
     private var showingClickableToast: Bool {
-        if case .toast = transient { return actionForTransient != nil }
+        if case .toast = transient { return actionForTransient != nil || tabForTransient != nil }
         return false
     }
 
     /// Shows a held reminder once there's room for it, if it still holds (Low Power Mode may have been turned on, or
     /// the Mac plugged in, meanwhile).
     private func releaseHeldBatteryReminder() {
+        guard pendingBatteryReminder != nil else { return }
+        // On the next turn of the run loop, so whatever closed the island or the pop-up can finish first (a drop
+        // that shows its own "Copied" pop-up, say); the reminder only shows if there's still room for it.
+        DispatchQueue.main.async { [weak self] in self?.showHeldBatteryReminderIfRoom() }
+    }
+
+    private func showHeldBatteryReminderIfRoom() {
         guard let reminder = pendingBatteryReminder, !isExpanded, transient == nil else { return }
         pendingBatteryReminder = nil
         if !battery.onAC, batteryRemindersEnabled {
