@@ -548,3 +548,41 @@ struct WeatherLocationSettingsTests {
         #expect(WeatherLocationSettings.trimmed("  Boston ") == "Boston")
     }
 }
+
+@Suite("Brief summary stays true")
+struct BriefGroundingTests {
+    typealias Item = BriefService.Item
+    private let quietDay: [Item] = [
+        Item(kind: .meetings, symbol: "calendar", text: "No meetings today"),
+        Item(kind: .weather, symbol: "sun.max.fill", text: "43° clear, 33°–47°"),
+    ]
+
+    @Test func aMadeUpMeetingAgentAndRainIsRejected() {
+        // What the on-device model wrote on a real Mac with a clear calendar and clear weather.
+        #expect(!BriefService.isGrounded("A meeting is coming up soon, and an agent is waiting—rain is expected.", in: quietDay))
+        #expect(!BriefService.isGrounded("Bring an umbrella today.", in: quietDay))
+        #expect(!BriefService.isGrounded("One of your agents finished overnight.", in: quietDay))
+    }
+
+    @Test func aTrueSummaryIsKept() {
+        #expect(BriefService.isGrounded("A clear, crisp day with no meetings, so it's all yours.", in: quietDay))
+        #expect(BriefService.isGrounded("Sunny and 43° with nothing in between you and a free afternoon.", in: quietDay))
+        let busy = quietDay.dropFirst() + [
+            Item(kind: .meetings, symbol: "calendar", text: "9:30 AM Design Review · 2 more"),
+            Item(kind: .agents, symbol: "hand.raised.fill", text: "Agents: 1 waiting for you"),
+        ]
+        #expect(BriefService.isGrounded("Design Review is at 9:30, and an agent is waiting for you.", in: Array(busy)))
+    }
+
+    @Test func rainNeedsRainInTheForecast() {
+        let wet = [Item(kind: .weather, symbol: "cloud.rain.fill", text: "12° rain, 9°–14°, 80% rain")]
+        #expect(BriefService.isGrounded("Expect rain today, so take an umbrella.", in: wet))
+        #expect(!BriefService.isGrounded("Snow is on the way.", in: wet))
+    }
+
+    @Test func theInstructionsGiveNoExamplesToCopy() {
+        let i = BriefService.summaryInstructions.lowercased()
+        #expect(!i.contains("rain)") && !i.contains("(a meeting"))
+        #expect(i.contains("only the facts"))
+    }
+}

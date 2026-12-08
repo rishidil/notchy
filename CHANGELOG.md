@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: a brief that sticks to the facts
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- The daily brief's summary could mention a meeting, a waiting agent or rain that wasn't there. It now only says what's
+  in your brief; if the on-device model makes something up, Notchy shows the plain summary instead.
+
 ## 1.10.3: choose your weather city
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

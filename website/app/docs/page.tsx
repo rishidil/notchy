@@ -254,7 +254,9 @@ export default function DocsPage() {
               once, the first time the notch opens after 5am, from data Notchy already has: today&apos;s events, the
               weather, open to-dos, a running timer, T3 Code threads that changed since 6pm yesterday and notification
               history. Apple&apos;s on-device model writes a one-line summary from those facts (only app names and counts
-              of notifications, never their text); without Apple Intelligence a plain summary is used. Nothing is sent
+              of notifications, never their text). The model gets no example topics to copy, and{" "}
+              <C>BriefService.isGrounded</C> drops a summary that mentions a meeting, agent, to-do, timer, notification or
+              rain the brief doesn&apos;t have; then, as without Apple Intelligence, a plain summary is used. Nothing is sent
               anywhere.
             </P>
 
