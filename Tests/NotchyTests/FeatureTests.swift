@@ -503,6 +503,14 @@ struct WeatherLocationSettingsTests {
         #expect(WeatherLocationSettings.extraRows(usesCity: true, hasCity: false, results: 0, noResults: true, locationDenied: true) == 2)
     }
 
+    @Test func onlyTheLatestSearchShowsResults() {
+        // Boston (1) is on its way when London (2) is submitted: Boston's answer is dropped.
+        #expect(!WeatherLocationSettings.isCurrent(1, latest: 2))
+        #expect(WeatherLocationSettings.isCurrent(2, latest: 2))
+        // Switching to Automatic bumps the id, so a search from before is dropped too.
+        #expect(!WeatherLocationSettings.isCurrent(2, latest: 3))
+    }
+
     @Test func blankSearchesAreIgnored() {
         #expect(WeatherLocationSettings.trimmed("   \n").isEmpty)
         #expect(WeatherLocationSettings.trimmed("  Boston ") == "Boston")

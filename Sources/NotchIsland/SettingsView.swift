@@ -388,7 +388,7 @@ struct WeatherLocationSettings: View {
                         .frame(width: 180)
                         .onSubmit(search)
                     Button(searching ? "Searching…" : "Search", action: search)
-                        .disabled(Self.trimmed(query).isEmpty || searching)
+                        .disabled(Self.trimmed(query).isEmpty)
                 }
             }
             ForEach(results) { place in
@@ -433,21 +433,26 @@ struct WeatherLocationSettings: View {
             results = []
             query = ""
             noResults = false
+            searching = false
+            searchID += 1 // a search still on its way is ignored when it lands
             if weather.manualPlace != nil { weather.setPlace(nil) } // back to the Mac's location
         }
     }
+
+    /// Only the latest search may show its results.
+    static func isCurrent(_ id: Int, latest: Int) -> Bool { id == latest }
 
     static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func search() {
         let q = Self.trimmed(query)
-        guard !q.isEmpty, !searching else { return }
+        guard !q.isEmpty else { return }
         searching = true
         noResults = false
         searchID += 1
         let id = searchID
         weather.search(String(q.prefix(100))) { places in
-            guard id == searchID else { return } // a newer search replaced this one
+            guard Self.isCurrent(id, latest: searchID) else { return } // a newer search (or Automatic) replaced it
             results = places
             noResults = places.isEmpty
             searching = false
