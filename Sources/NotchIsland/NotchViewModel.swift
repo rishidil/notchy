@@ -666,7 +666,8 @@ final class NotchViewModel: ObservableObject {
             guard let self else { return }
             if hovering {
                 guard Self.hoverOpens(transientIsInteractive: self.transientIsInteractive, overNotch: self.isOverNotch) else { return }
-                if self.transientIsInteractive { self.dismissTransient() }
+                // A held battery reminder stays held: the island is opening, so it's for when it closes again.
+                if self.transientIsInteractive { self.dismissTransient(releasingHeldReminder: false) }
                 self.expand(jumpToWaitingAgent: true)
             } else if self.menuOpen || NSEvent.pressedMouseButtons & 1 != 0 || self.dropPreview
                         || (self.composerActive && self.panelIsKey) {
@@ -786,10 +787,10 @@ final class NotchViewModel: ObservableObject {
         show(.hud(kind), for: isExpanded ? 2.5 : 1.6)
     }
 
-    func dismissTransient() {
+    func dismissTransient(releasingHeldReminder: Bool = true) {
         transientWork?.cancel()
         withAnimation(Self.spring) { transient = nil }
-        releaseHeldBatteryReminder()
+        if releasingHeldReminder { releaseHeldBatteryReminder() }
     }
 
     private func scheduleTransientDismiss(after seconds: Double) {
