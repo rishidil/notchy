@@ -404,8 +404,28 @@ final class NotchViewModel: ObservableObject {
               let reminder = batteryReminder.update(level: battery.level, onAC: battery.onAC, hasBattery: battery.hasBattery,
                                                     lowPowerModeOn: LowPowerMode.isOn),
               batteryRemindersEnabled else { return }
-        if isExpanded { pendingBatteryReminder = reminder; return }
+        // Held while the island is open, or while another clickable pop-up (an update, say) is showing, so it never
+        // replaces something you haven't had a chance to click.
+        if isExpanded || showingClickableToast {
+            pendingBatteryReminder = reminder
+            return
+        }
         showBatteryReminder(reminder)
+    }
+
+    private var showingClickableToast: Bool {
+        if case .toast = transient { return actionForTransient != nil }
+        return false
+    }
+
+    /// Shows a held reminder once there's room for it, if it still holds (Low Power Mode may have been turned on, or
+    /// the Mac plugged in, meanwhile).
+    private func releaseHeldBatteryReminder() {
+        guard let reminder = pendingBatteryReminder, !isExpanded, transient == nil else { return }
+        pendingBatteryReminder = nil
+        if !battery.onAC, batteryRemindersEnabled {
+            showBatteryReminder(.init(severity: reminder.severity, level: battery.level, lowPowerModeOn: LowPowerMode.isOn))
+        }
     }
 
     /// The pop-up (also used by demo mode). Clicking it turns on Low Power Mode; if that's already on, a click
@@ -707,11 +727,7 @@ final class NotchViewModel: ObservableObject {
         guard isExpanded else { return }
         withAnimation(Self.spring) { isExpanded = false }
         updateSystemMonitor()
-        if let reminder = pendingBatteryReminder {
-            pendingBatteryReminder = nil
-            // Only if it still holds: Low Power Mode may have been turned on, or the Mac plugged in, meanwhile.
-            if !battery.onAC, batteryRemindersEnabled { showBatteryReminder(.init(severity: reminder.severity, level: battery.level, lowPowerModeOn: LowPowerMode.isOn)) }
-        }
+        releaseHeldBatteryReminder()
     }
 
     func handleTap() {
@@ -771,6 +787,7 @@ final class NotchViewModel: ObservableObject {
     func dismissTransient() {
         transientWork?.cancel()
         withAnimation(Self.spring) { transient = nil }
+        releaseHeldBatteryReminder()
     }
 
     private func scheduleTransientDismiss(after seconds: Double) {
@@ -782,6 +799,7 @@ final class NotchViewModel: ObservableObject {
                 return
             }
             withAnimation(Self.spring) { self.transient = nil }
+            self.releaseHeldBatteryReminder()
         }
         transientWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
