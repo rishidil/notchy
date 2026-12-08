@@ -91,7 +91,7 @@ export const FEATURES: Feature[] = [
     description:
       "Music controls, volume and brightness, your next meeting, quick toggles like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more.",
     clip: "home",
-    note: "Choose what the shortcut button does in Settings → Features → Home → Shortcut button.",
+    note: "Choose what the shortcut button does in Settings → Features → Home → Shortcut button. On a MacBook Pro with a Dynamic Island, music stays in Apple's island, so Home leaves it out.",
     alt: "Hovering the notch opens Home: music controls, the next meeting, quick toggles and apps.",
   },
   {

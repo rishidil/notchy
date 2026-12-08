@@ -52,7 +52,10 @@ order, toggle features, and grant only the permissions you need. Reopen it from 
 
 On the MacBook Pro with a PROLED XDR display, Notchy works alongside Apple's Dynamic Island:
 
-- Push the pointer to the top center of the screen to open Notchy. Its tabs sit in a row under Apple's island.
+- Push the pointer to the top center of the screen to open Notchy. Its tabs sit on either side of Apple's island,
+  and it's only as wide and as tall as it needs to be (Home is a single column, without a second Now Playing).
+- When Apple's island grows (an open Now Playing, a call), Notchy's tabs and content slide down to start just below
+  it, and move back up when it shrinks.
 - Notchy's live activities (timers, agents, AI, pop-ups) appear on either side of Apple's island and make room
   when it grows (for example while music plays).
 - Apple's island keeps showing music, volume and brightness, so Notchy doesn't show them a second time.

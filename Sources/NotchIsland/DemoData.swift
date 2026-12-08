@@ -148,6 +148,13 @@ enum DemoData {
             vm.dropPreview = false
             vm.tab = .home
             vm.expand()
+        case "home-default-tabs":
+            // Home with only the default tabs on (so they fit beside a Dynamic Island), and no brief.
+            vm.setDemoTabs(NotchTab.defaultTabs)
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.tab = .home
+            vm.expand()
         case let s where s.hasPrefix("tab-") || s.hasPrefix("calendar-"):
             // tab-<name>: open that tab, with the full set of tabs and no brief card. calendar-week and calendar-month
             // open the Calendar tab on that view.

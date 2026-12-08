@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.14.0: fits around Apple's Dynamic Island
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Changed (MacBook Pro with a Dynamic Island)**
+- **Notchy slides below Apple's island.** When Apple's island grows (an open Now Playing, a call), Notchy's tabs
+  and content start just under it instead of hiding behind it, and move back up when it shrinks.
+- **Tabs sit beside Apple's island** in the top band, on either side of it. They only get their own row underneath
+  when they don't fit beside it.
+- **The open island fits what's in it.** Home is a single column and as tall as its content, and the island is only
+  as wide as the tabs and Apple's island need (about 480 pt at its narrowest, instead of 640).
+- **No more repeats.** Home no longer shows its own Now Playing card, because Apple's island already has one.
+
+**Other Macs** (with a notch, or without) look and work exactly as before.
+
 ## 1.13.0: calendar days, weeks and months
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

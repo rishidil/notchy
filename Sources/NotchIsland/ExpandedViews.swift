@@ -9,9 +9,16 @@ struct ExpandedView: View {
     var body: some View {
         VStack(spacing: 0) {
             if vm.hasDynamicIsland {
-                // Apple's island sits in the top band; Notchy's tabs get their own row underneath it.
-                IslandTopBand().frame(height: vm.notchSize.height)
-                HeaderBar().frame(height: NotchViewModel.islandTabRowHeight)
+                if vm.tabsBesideIsland {
+                    // Apple's island sits in the middle of the top band; the tabs are on either side of it.
+                    HeaderBar().frame(height: vm.notchSize.height)
+                } else {
+                    // The tabs don't fit beside Apple's island, or it hangs below the band (an open Now Playing, say):
+                    // they get their own row, which starts under the island.
+                    IslandTopBand().frame(height: vm.notchSize.height)
+                    if vm.islandSlide > 0 { Color.clear.frame(height: vm.islandSlide) }
+                    HeaderBar().frame(height: NotchViewModel.islandTabRowHeight)
+                }
             } else {
                 HeaderBar().frame(height: vm.notchSize.height)
             }
@@ -61,11 +68,22 @@ struct HeaderBar: View {
         // With many tabs, slim them down and drop the battery readout (it's also in the System tab).
         let tabs = vm.tabs
         let w = vm.headerTabWidth
-        if vm.hasDynamicIsland {
+        if vm.hasDynamicIsland && !vm.tabsBesideIsland {
             // One centered row under Apple's island; the battery and the gear are in the band above.
             tabGroup(tabs, width: w)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 22)
+        } else if vm.hasDynamicIsland {
+            // Beside Apple's island: tabs fill the space left of it first, then continue on the right.
+            let gap = IslandTopBand.gap(centerGap: vm.centerGap, width: vm.expandedWidth)
+            let split = IslandLayout.split(tabCount: tabs.count, slot: w + 2, width: vm.expandedWidth, gap: gap)
+            HStack(spacing: 8) {
+                tabGroup(Array(tabs.prefix(split.left)), width: w)
+                Spacer(minLength: gap)
+                if split.right > 0 { tabGroup(Array(tabs.suffix(split.right)), width: w) }
+                HeaderTrailing()
+            }
+            .padding(.horizontal, 22)
         } else {
             let side = (vm.expandedSize.width - vm.notchSize.width) / 2 - 34
             let rightCapacity = max(0, Int((side - NotchViewModel.headerTrailingReserve) / (w + 2)))
@@ -188,7 +206,24 @@ struct HomeTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if vm.brief.isVisible { BriefCard(brief: vm.brief) }
-            homeContent
+            if vm.hasDynamicIsland { oneColumn } else { homeContent }
+        }
+        .fixedSize(horizontal: false, vertical: vm.hasDynamicIsland) // report the natural height, not the room it's given
+        .background { if vm.hasDynamicIsland { HomeHeightReader() } }
+    }
+
+    /// With a Dynamic Island: Apple's island already shows Now Playing (and volume and brightness as you change them),
+    /// so Home leaves music out and is a single column.
+    private var oneColumn: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            NextEventRow(calendar: vm.calendar)
+            HStack(spacing: 8) {
+                TogglesRow(toggles: vm.toggles, volume: vm.volume)
+                Spacer(minLength: 0)
+                HomeShortcutButton()
+            }
+            LevelSliders(volume: vm.volume, brightness: vm.brightness)
+            AppShelfRow(shelf: vm.shelf)
         }
     }
 
@@ -211,6 +246,23 @@ struct HomeTab: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// Home's natural height, read from its own layout, so the open island can hug it (see `NotchViewModel.expandedSize`).
+struct HomeHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct HomeHeightReader: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        GeometryReader { geo in
+            Color.clear.preference(key: HomeHeightKey.self, value: geo.size.height)
+        }
+        .onPreferenceChange(HomeHeightKey.self) { vm.setHomeContentHeight($0) }
     }
 }
 
