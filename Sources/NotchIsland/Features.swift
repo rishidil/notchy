@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Every tab the expanded island can show. Which ones appear (and in what order) is chosen in Settings.
 enum NotchTab: String, CaseIterable, Identifiable, Codable {
-    case home, claude, calendar, timer, weather, todo, lyrics, agents, shelf, bluetooth, system, screenTime, notifications
+    case home, claude, calendar, timer, weather, sports, todo, lyrics, agents, shelf, bluetooth, system, screenTime, notifications
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum NotchTab: String, CaseIterable, Identifiable, Codable {
         case .calendar: "calendar"
         case .timer: "timer"
         case .weather: "cloud.sun.fill"
+        case .sports: "sportscourt.fill"
         case .todo: "checklist"
         case .lyrics: "quote.bubble.fill"
         case .agents: "sparkles"
@@ -33,6 +34,7 @@ enum NotchTab: String, CaseIterable, Identifiable, Codable {
         case .calendar: "Calendar"
         case .timer: "Timer & Pomodoro"
         case .weather: "Weather"
+        case .sports: "Sports"
         case .todo: "To-Do"
         case .lyrics: "Lyrics"
         case .agents: "Agents (T3 Code)"
@@ -51,6 +53,7 @@ enum NotchTab: String, CaseIterable, Identifiable, Codable {
         case .calendar: "Today and tomorrow, with one-click Join for video calls"
         case .timer: "Timers and Pomodoro focus sessions that count down in the notch"
         case .weather: "Current conditions and the forecast for where you are"
+        case .sports: "Live scores and today's games for the teams you follow"
         case .todo: "A quick to-do list, always one hover away"
         case .lyrics: "Synced lyrics for whatever's playing in Spotify or Music"
         case .agents: "See, prompt and start your T3 Code agents"
@@ -69,6 +72,7 @@ enum NotchTab: String, CaseIterable, Identifiable, Codable {
         case .calendar: .red
         case .timer: .orange
         case .weather: .cyan
+        case .sports: .yellow
         case .todo: .green
         case .lyrics: .pink
         case .agents: .purple

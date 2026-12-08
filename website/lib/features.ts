@@ -125,6 +125,17 @@ export const FEATURES: Feature[] = [
     alt: "A focus session counting down; the notch closes and the time stays visible beside it.",
   },
   {
+    id: "sports",
+    name: "Sports",
+    category: "everyday",
+    tagline: "Your team's score, always in sight.",
+    description:
+      "Follow your teams and the score sits on one line in the notch while they play, with a short pop-up when they score. Open it for today's games. No account needed.",
+    note: "Choose teams in Settings → Features → Sports. NFL, NBA, MLB, NHL, college sports, soccer, Formula 1 and cricket.",
+    clip: "sports",
+    alt: "The notch shows a live hockey score on one line, then opens to today's games: one live, one coming up, two finished.",
+  },
+  {
     id: "todo",
     name: "To-do",
     category: "everyday",

@@ -12,8 +12,8 @@ approvals and questions without switching apps.
 Native SwiftUI + AppKit, no dependencies, ~0% CPU at idle.
 
 Hover the notch to expand it. When something's happening, the notch grows a **live activity**: the AI thinking or
-searching the web, agents at work, now playing, timers, charging, volume/brightness, upcoming meetings and
-notification previews.
+searching the web, agents at work, a live game of a team you follow, now playing, timers, charging,
+volume/brightness, upcoming meetings and notification previews.
 
 ## Features
 
@@ -29,6 +29,7 @@ notification previews.
 | 🔔 **Notification previews** | New notifications appear in the notch, once each, even if an app re-sends them (right-click to mute an app). Move past one into the notch to open it right away |
 | 📅 **Calendar** | Browse your **Day, Week or Month** with previous/next buttons and **Today**, tap a day to open it, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** |
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
+| 🏟 **Sports** | Live scores for the teams you follow: NFL, NBA, MLB, NHL, WNBA, college football and basketball, soccer (Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League), Formula 1 and cricket. A one-line live activity while your team plays ("BOS 3 – 2 NYR · 2nd 12:41"), an optional pop-up when they score, and today's games in their own tab. Scores come from ESPN's public scoreboard, no account |
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
 | ✅ **To-Do** | A quick task list in the notch |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
@@ -155,8 +156,9 @@ after you click the mic or a Talk to AI Home button, until you click again or 60
 
 The first time you open the notch each morning (after 5am), the Home tab shows a short brief: today's meetings with a
 **Join** button, the weather, open to-dos and timers, which T3 Code agents finished, failed or are waiting since last
-night, and a count of the notifications you missed. Apple's on-device model writes the one-line summary (a plain one is
-used without Apple Intelligence). Dismiss it with ✕, bring it back with **Brief me** in the AI tab, or turn it off in
+night, and a count of the notifications you missed. Apple's on-device model writes the one-line summary, and Notchy drops it if it brings
+up a meeting, agent, to-do, timer, notification, rain or snow that your brief doesn't have. Then, and without Apple
+Intelligence, a plain one is used. Dismiss it with ✕, bring it back with **Brief me** in the AI tab, or turn it off in
 Settings. It's put together entirely on your Mac.
 
 ### Claude Code
@@ -416,6 +418,7 @@ asked for permissions one more time.
 | `BatteryReminders.swift` | Low-battery reminder rules (pure, tested) and turning on Low Power Mode |
 | `TimerService.swift`, `FileShelf.swift` | Timer/Pomodoro, file shelf and drop-action helpers |
 | `FeatureTabs.swift` | Weather, To-Do, Lyrics, Bluetooth, System, Screen Time, Notifications tabs and drop actions |
+| `SportsModels.swift`, `SportsService.swift`, `SportsTab.swift` | Live scores: ESPN parsing and scheduling (pure, tested), the service that fetches only when a followed game matters, the tab and the team picker |
 | `WeatherService.swift`, `LyricsService.swift`, `BluetoothService.swift`, `SystemMonitor.swift`, `ScreenTimeTracker.swift`, `TodoStore.swift` | The services behind those tabs |
 | `SettingsView.swift` | Settings / first-launch window |
 | `AssistantService.swift`, `AssistantTab.swift` | The AI tab: conversation, engine choice, attachments, live activity |
@@ -469,3 +472,9 @@ request/response format. More in the [developer docs](https://rishidil.github.io
 - **Privacy:** notification content, screen time and your files never leave your Mac, except what you choose to send
   to Claude. Weather requests send only
   approximate coordinates to Open-Meteo; lyrics lookups send the song title and artist to LRCLIB.
+- **Sports** asks ESPN's public scoreboard (`site.api.espn.com`) for the leagues of the teams you follow, and nothing else
+  (no account, and nothing about you is sent). Notchy asks only for the schedule every few hours, once at each start
+  time, and every 45 seconds or so while a team you follow is playing; it stops when the game ends and while your Mac
+  sleeps. With no teams followed it never checks scores; opening **Settings → Features → Sports → Choose Teams…**
+  downloads that league's team list, once. Pick teams in **Settings → Features → Sports**; the Sports tab turns
+  on when you follow your first team.

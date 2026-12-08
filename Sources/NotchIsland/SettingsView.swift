@@ -341,6 +341,7 @@ private struct FeaturesPage: View {
                     .pickerStyle(.segmented)
                     WeatherLocationSettings(weather: vm.weather, rows: $weatherRows)
                 }
+                SportsSettingsSection(sports: vm.sports)
                 Section("Pomodoro") {
                     Stepper("Focus: \(vm.timer.focusMinutes) min", value: Binding(get: { vm.timer.focusMinutes }, set: { vm.timer.focusMinutes = $0 }), in: 5...120, step: 5)
                     Stepper("Short break: \(vm.timer.shortBreakMinutes) min", value: Binding(get: { vm.timer.shortBreakMinutes }, set: { vm.timer.shortBreakMinutes = $0 }), in: 1...30)
@@ -354,7 +355,7 @@ private struct FeaturesPage: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(minHeight: 1140 + CGFloat(weatherRows) * 38 + (vm.isTabEnabled(.home) ? 96 : 0)
+            .frame(minHeight: 1390 + CGFloat(weatherRows) * 38 + (vm.isTabEnabled(.home) ? 96 : 0) // (1390 includes the Sports section)
                    + (BatteryReminderState.isSettingVisible(hasBattery: vm.battery.hasBattery) ? 96 : 0))
             .padding(.horizontal, -20)
         }

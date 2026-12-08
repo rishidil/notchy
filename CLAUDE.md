@@ -29,6 +29,7 @@ a Next.js website on GitHub Pages.
 | --- | --- |
 | `Sources/NotchIsland/` | The app. Start with `NotchViewModel.swift` (state, live-activity priority) and `NotchWindowController.swift` (panel, pointer sampling) |
 | `Sources/NotchIsland/AssistantService.swift`, `ChatEngines.swift`, `ClaudeCodeEngine.swift`, `AssistantActions.swift` | The AI tab: four engines (on-device, Claude Code, Claude via T3 Code, Claude API), routing, AI actions |
+| `Sources/NotchIsland/SportsModels.swift`, `SportsService.swift`, `SportsTab.swift` | Live scores from ESPN: pure parsing + poll planning, the service (idle unless a followed game matters), tab and team picker |
 | `Sources/NotchIsland/VoiceService.swift`, `BriefService.swift`, `Permissions.swift` | Hold-to-talk, daily brief, one-step permissions |
 | `Sources/NotchIsland/AgentsService.swift`, `T3Remote.swift` | T3 Code agents and answering their approvals |
 | `Tests/NotchyTests/` | Swift Testing suites (`./scripts/test.sh`) |
@@ -56,7 +57,7 @@ The island is the product. Keep it calm, black and glanceable.
 - **Motion:** springs (`NotchViewModel.spring`, response 0.42, damping 0.8). Symbol effects only for live states
   (recording, thinking). Nothing animates forever while idle except live activities that represent real work.
 - **Live activities** follow the priority in `NotchViewModel.activity` (pop-ups, voice, timer, agent needs you, AI
-  working, agents running, music, meeting soon). A new one must justify its place and stay one line tall.
+  working, agents running, a followed game live, music, meeting soon). A new one must justify its place and stay one line tall.
 - **Pop-ups (toasts):** one short line, under ~45 characters, with a symbol and tint. Clicking does the obvious thing.
 - **Keyboard focus:** the panel only takes focus for tabs with a text field; it stays open while someone is typing.
 - **Screenshots and clips:** never show personal data. Use `--demo` (sample data, nothing saved);
@@ -132,7 +133,8 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 - `./scripts/test.sh`: all unit tests, offline, a few seconds. Must pass before every PR.
 - Add tests next to the feature (`Tests/NotchyTests/*Tests.swift`). Suites that share static state are `.serialized`.
 - Live tests are opt-in and must clean up (tokens, keychain items, threads):
-  `NOTCHY_LIVE_ONDEVICE=1`, `NOTCHY_LIVE_T3_CHAT=1`, `NOTCHY_LIVE_T3=1`, `NOTCHY_LIVE_CLAUDE=1` (+ API key), `NOTCHY_LIVE_CLAUDE_CLI=1` (your real `claude`).
+  `NOTCHY_LIVE_ONDEVICE=1`, `NOTCHY_LIVE_T3_CHAT=1`, `NOTCHY_LIVE_T3=1`, `NOTCHY_LIVE_CLAUDE=1` (+ API key),
+  `NOTCHY_LIVE_CLAUDE_CLI=1` (your real `claude`), `NOTCHY_LIVE_SPORTS=1` (reads ESPN's real scoreboards; no account).
 - Website: `cd website && npm run lint && npm run test:perf`.
 - Try UI changes on the website (`npm run dev`), including mobile widths. For the notch, agents check their work with
   `build/Notchy.app/Contents/MacOS/Notchy --demo --snapshots <folder>`: it renders invisibly in the background and

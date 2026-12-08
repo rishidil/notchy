@@ -167,11 +167,22 @@ export default function DocsPage() {
             <P>
               <strong className="text-foreground">Live activities</strong> are picked by priority in{" "}
               <C>NotchViewModel.activity</C>: short-lived pop-ups (HUD, notifications, toasts) first, then a running timer,
-              an agent waiting for you, the AI working on an answer you aren&apos;t looking at, running agents, music, and an
-              upcoming meeting. Agents are compact by default (<C>agentsCompact</C>, Settings → Features → Keep agents
+              an agent waiting for you, the AI working on an answer you aren&apos;t looking at, running agents, a live game of a team
+              you follow, music, and an upcoming meeting. Agents are compact by default (<C>agentsCompact</C>, Settings → Features → Keep agents
               small while they work): a dot beside the notch at its normal height, green while working and orange when
               one needs you, with the needs-you moment shown as a pop-up. Opening the island while one needs you goes
               straight to its request on the Agents tab. With the setting off, agents show a line under the notch.
+            </P>
+            <P>
+              <strong className="text-foreground">Sports</strong> (<Src file="SportsService.swift" />,{" "}
+              <Src file="SportsModels.swift" />) shows live scores from ESPN&apos;s public scoreboard for the teams chosen in
+              Settings → Features → Sports. ESPN&apos;s JSON is unofficial and untrusted: it is parsed defensively, every
+              string is cleaned and length-limited, and it is only ever displayed, never acted on. The service is idle
+              until a team is followed, then <C>SportsPlan</C> decides what to ask next: the schedule of followed leagues
+              every few hours (and on wake), one timer for the next start time, and a check about every 45 seconds only
+              while a followed game is live. Everything stops when the game is final and while the display sleeps; requests
+              and parsing run off the main thread, and results publish only when something changed. The live activity
+              is one line (<C>BOS 3 – 2 NYR · 2nd 12:41</C>) and a short pop-up appears when a followed team scores.
             </P>
 
             <P>
@@ -289,7 +300,9 @@ export default function DocsPage() {
               once, the first time the notch opens after 5am, from data Notchy already has: today&apos;s events, the
               weather, open to-dos, a running timer, T3 Code threads that changed since 6pm yesterday and notification
               history. Apple&apos;s on-device model writes a one-line summary from those facts (only app names and counts
-              of notifications, never their text); without Apple Intelligence a plain summary is used. Nothing is sent
+              of notifications, never their text). The model gets no example topics to copy, and{" "}
+              <C>BriefService.isGrounded</C> drops a summary that mentions a meeting, agent, to-do, timer, notification or
+              rain the brief doesn&apos;t have; then, as without Apple Intelligence, a plain summary is used. Nothing is sent
               anywhere.
             </P>
 
@@ -364,6 +377,7 @@ export default function DocsPage() {
                 ["T3 Code CLI, database & local server (127.0.0.1)", "Agents tab, approvals, Claude chats", "Stays on the Mac; Claude Code inside T3 Code then talks to Anthropic on the user's plan"],
                 ["api.anthropic.com", "Claude API engine", "The question, the chat so far and attached files, with the user's key"],
                 ["api.open-meteo.com (and its geocoding API)", "Weather", "Your location's coordinates, or the city name you search for in Settings"],
+                ["site.api.espn.com", "Sports: scores once you follow a team; team lists when you open Settings → Features → Sports → Choose Teams…", "The league and day being asked about; nothing about you. Schedules every few hours, a check at each start time, and about every 45 s only while a followed game is live"],
                 ["lrclib.net", "Lyrics", "Song title, artist and duration"],
                 ["api.github.com / github.com", "Update checks (daily) and downloads", "Nothing personal; the app's version in the User-Agent"],
                 ["Spotify, Music, System Events, Amphetamine (AppleScript)", "Media controls, Dark Mode, Keep Awake", "Local Apple Events"],
@@ -390,7 +404,7 @@ export default function DocsPage() {
             <H2 id="automation">URL automation</H2>
             <P>Handy from Shortcuts, Raycast or a terminal:</P>
             <Pre>{`open "notchy://ask?q=What%27s%20a%20good%20name%20for%20a%20cat"   # fill in a question (you press Send)
-open "notchy://open?tab=claude"     # open a tab (home, claude, calendar, timer, weather, agents, shelf, …)
+open "notchy://open?tab=claude"     # open a tab (home, claude, calendar, timer, weather, sports, agents, shelf, …)
 open "notchy://timer?minutes=10"
 open "notchy://pomodoro"
 open "notchy://settings?page=connections"`}</Pre>
