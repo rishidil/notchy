@@ -311,6 +311,14 @@ private struct FeaturesPage: View {
                         Button("Allow Accessibility…") { vm.openAccessibilitySettings() }
                     }
                 } header: { Text("Volume & Brightness") }
+                if BatteryReminderState.isSettingVisible(hasBattery: vm.battery.hasBattery) {
+                    Section("Battery") {
+                        Toggle(isOn: Binding(get: { vm.batteryRemindersEnabled }, set: { vm.setBatteryReminders($0) })) {
+                            Text("Battery reminders")
+                            Text("When you're not plugged in, the notch reminds you at 20% and 10%. Click the reminder to turn on Low Power Mode; your Mac asks for your password first.")
+                        }
+                    }
+                }
                 Section("Notifications") {
                     Toggle("Pop up new notifications in the notch", isOn: Binding(get: { vm.notifications.enabled }, set: { vm.notifications.setEnabled($0) }))
                     if !vm.notifications.hasAccess {
@@ -318,6 +326,11 @@ private struct FeaturesPage: View {
                     }
                     if !vm.notifications.mutedApps.isEmpty {
                         Button("Unmute \(vm.notifications.mutedApps.count) muted app\(vm.notifications.mutedApps.count == 1 ? "" : "s")") { vm.notifications.unmuteAll() }
+                    }
+                }
+                if vm.isTabEnabled(.home) {
+                    Section("Home") {
+                        HomeShortcutPicker()
                     }
                 }
                 Section("Weather") {
@@ -342,7 +355,8 @@ private struct FeaturesPage: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(minHeight: 1390 + CGFloat(weatherRows) * 38) // (+250 for the Sports section)
+            .frame(minHeight: 1390 + CGFloat(weatherRows) * 38 + (vm.isTabEnabled(.home) ? 96 : 0) // (1390 includes the Sports section)
+                   + (BatteryReminderState.isSettingVisible(hasBattery: vm.battery.hasBattery) ? 96 : 0))
             .padding(.horizontal, -20)
         }
     }
@@ -474,6 +488,29 @@ struct CitySearch {
         results = []
         noResults = false
         searching = false
+    }
+}
+
+/// Settings → Features → Home → Shortcut button.
+private struct HomeShortcutPicker: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        Picker("Shortcut button", selection: Binding(get: { vm.homeShortcut }, set: { vm.setHomeShortcut($0) })) {
+            ForEach(HomeShortcut.allCases) { s in
+                Text(s.menuTitle).tag(s)
+            }
+        }
+        Text(help).font(.caption).foregroundStyle(.secondary)
+    }
+
+    private var help: String {
+        let s = vm.homeShortcut
+        if s == .off { return "The Home tab won't show a shortcut button." }
+        if let tab = s.tab, !vm.isTabEnabled(tab) {
+            return "Turn on the \(tab.title) tab in Settings → Tabs to see this button."
+        }
+        return "A one-click button on the Home tab, next to the quick toggles."
     }
 }
 

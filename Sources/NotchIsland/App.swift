@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var shots: [(String, String)] = [
                 ("home", "warmup"), ("tab-home", "home"), ("claude", "claude"), ("action", "action"), ("brief", "brief"),
                 ("ai-quick", "ai-quick"), ("drop-claude", "drop-claude"), ("drop", "drop"), ("tab-calendar", "calendar"),
+                ("calendar-week", "calendar-week"), ("calendar-month", "calendar-month"),
                 ("tab-weather", "weather"), ("tab-todo", "todo"), ("tab-agents", "agents"), ("tab-bluetooth", "bluetooth"),
                 ("tab-system", "system"), ("tab-screenTime", "screentime"), ("tab-notifications", "notifications"),
                 ("lyrics", "lyrics"), ("hud", "hud"), ("music", "music-live"), ("sports-live", "sports-live"), ("agents-live", "agents-live"),
@@ -39,8 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if CommandLine.arguments.contains("--transparent") {
                 shots.insert(("timer-live", "timer-live"), at: shots.firstIndex { $0.1 == "timer" }! + 1)
                 shots += [("agent-done", "agent-done"), ("notification", "notification-pop"), ("device", "device-pop"),
-                          ("brightness", "brightness")]
+                          ("brightness", "brightness"), ("battery-low", "battery-low"), ("battery-critical", "battery-critical")]
             }
+            // Last, because it changes which tabs are on: Home with only the default tabs (they fit beside a Dynamic Island).
+            shots.append(("home-default-tabs", "home-default-tabs"))
             // One shot at a time: each state starts only after the previous snapshot is written, and gets 1.8 s to settle.
             // (Fixed start times drifted when a big `--transparent` snapshot held the main thread, so a state and its
             // snapshot ran back to back and caught the previous screen.)

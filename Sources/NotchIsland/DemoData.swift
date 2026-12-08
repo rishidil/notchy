@@ -7,22 +7,8 @@ enum DemoData {
         vm.demoEnableAllTabs()
         vm.music.applyDemo(title: "Midnight Drive", artist: "Neon Coast", album: "Afterglow", duration: 214, position: 62,
                            artwork: artwork())
-        let cal = Calendar.current
         let now = Date()
-        let soon = cal.date(byAdding: .minute, value: 25, to: now)!
-        let today: (Int, Int) -> Date = { h, m in cal.date(bySettingHour: h, minute: m, second: 0, of: now)! }
-        let tomorrow: (Int, Int) -> Date = { h, m in cal.date(byAdding: .day, value: 1, to: today(h, m))! }
-        vm.calendar.applyDemo([
-            .init(id: "1", title: "Design Review", start: soon, end: soon.addingTimeInterval(1800), isAllDay: false,
-                  color: .systemBlue, location: "Google Meet", meetingURL: URL(string: "https://meet.google.com/abc-defg-hij")),
-            .init(id: "2", title: "Lunch with Sam", start: max(today(12, 30), soon.addingTimeInterval(3600)),
-                  end: max(today(13, 30), soon.addingTimeInterval(7200)), isAllDay: false, color: .systemGreen,
-                  location: "Tartine", meetingURL: nil),
-            .init(id: "3", title: "Sprint Planning", start: tomorrow(10, 0), end: tomorrow(11, 0), isAllDay: false,
-                  color: .systemPurple, location: nil, meetingURL: URL(string: "https://zoom.us/j/123456789")),
-            .init(id: "4", title: "Gym", start: tomorrow(18, 0), end: tomorrow(19, 0), isAllDay: false,
-                  color: .systemOrange, location: nil, meetingURL: nil),
-        ])
+        vm.calendar.applyDemo(demoEvents(now: now))
         vm.weather.applyDemo()
         vm.todos.applyDemo()
         vm.lyrics.applyDemo()
@@ -49,6 +35,58 @@ enum DemoData {
         vm.assistant.applyDemo(files: demoFiles().filter { $0.pathExtension == "png" })
     }
 
+    /// Sample events across about five weeks (so Day, Week and Month all have something to show). Today's first two
+    /// are always still to come, and the ones after them fall on the same days of the week in other weeks.
+    static func demoEvents(now: Date, calendar cal: Calendar = .current) -> [CalendarService.EventInfo] {
+        let soon = cal.date(byAdding: .minute, value: 25, to: now)!
+        let at: (Int, Int, Int) -> Date = { days, h, m in
+            let day = cal.date(byAdding: .day, value: days, to: cal.startOfDay(for: now))!
+            return cal.date(bySettingHour: h, minute: m, second: 0, of: day)!
+        }
+        func event(_ id: String, _ title: String, _ start: Date, minutes: Int = 60, color: NSColor, location: String? = nil,
+                   meeting: String? = nil, allDay: Bool = false) -> CalendarService.EventInfo {
+            .init(id: id, title: title, start: start, end: allDay ? cal.date(byAdding: .day, value: 1, to: start)! : start.addingTimeInterval(Double(minutes) * 60),
+                  isAllDay: allDay, color: color, location: location, meetingURL: meeting.flatMap(URL.init(string:)))
+        }
+        // (days from today, hour, minute, title, minutes, color, location, meeting link)
+        let rows: [(Int, Int, Int, String, Int, NSColor, String?, String?)] = [
+            (-2, 11, 0, "Dentist", 45, .systemTeal, "Mission St", nil),
+            (-1, 9, 30, "Standup", 15, .systemBlue, nil, "https://meet.google.com/abc-defg-hij"),
+            (-1, 15, 0, "Coffee with Priya", 45, .systemGreen, "Blue Bottle", nil),
+            (1, 10, 0, "Sprint Planning", 60, .systemPurple, nil, "https://zoom.us/j/123456789"),
+            (1, 18, 0, "Gym", 60, .systemOrange, nil, nil),
+            (2, 9, 30, "Standup", 15, .systemBlue, nil, "https://meet.google.com/abc-defg-hij"),
+            (2, 14, 0, "Roadmap review", 60, .systemPurple, "Room 4", nil),
+            (3, 12, 0, "Lunch with Maya", 60, .systemGreen, "Souvla", nil),
+            (3, 16, 30, "Design crit", 60, .systemBlue, nil, "https://meet.google.com/xyz-abcd-efg"),
+            (4, 10, 0, "1:1 with Alex", 30, .systemBlue, nil, "https://zoom.us/j/987654321"),
+            (4, 19, 0, "Dinner at Nopa", 90, .systemGreen, "Divisadero St", nil),
+            (6, 11, 0, "Farmers market", 120, .systemOrange, nil, nil),
+            (8, 10, 0, "Team offsite", 360, .systemPurple, "Fort Mason", nil),
+            (9, 15, 0, "Quarterly review", 90, .systemBlue, nil, "https://zoom.us/j/555000111"),
+            (11, 12, 30, "Lunch with Dad", 60, .systemGreen, nil, nil),
+            (13, 9, 0, "Flight to NYC", 300, .systemTeal, "SFO", nil),
+            (15, 10, 0, "Investor update", 60, .systemPurple, nil, "https://meet.google.com/inv-estr-upd"),
+            (17, 18, 30, "Concert", 180, .systemPink, "The Fillmore", nil),
+            (20, 14, 0, "Launch review", 60, .systemBlue, nil, "https://zoom.us/j/222333444"),
+            (24, 11, 0, "Brunch with Sam", 90, .systemGreen, "Tartine", nil),
+            (-6, 13, 0, "Planning", 60, .systemBlue, nil, nil),
+            (-9, 10, 0, "Hiring sync", 45, .systemPurple, nil, nil),
+            (-13, 18, 0, "Yoga", 60, .systemOrange, nil, nil),
+        ]
+        var events: [CalendarService.EventInfo] = [
+            event("d-1", "Design Review", soon, minutes: 30, color: .systemBlue, location: "Google Meet", meeting: "https://meet.google.com/abc-defg-hij"),
+            event("d-2", "Lunch with Sam", max(at(0, 12, 30), soon.addingTimeInterval(3600)), color: .systemGreen, location: "Tartine"),
+            event("d-3", "Team dinner", max(at(0, 19, 0), soon.addingTimeInterval(7200)), minutes: 90, color: .systemOrange, location: "Nopa"),
+            event("d-4", "Mom's birthday", at(5, 0, 0), color: .systemPink, allDay: true),
+            event("d-5", "Company holiday", at(10, 0, 0), color: .systemTeal, allDay: true),
+        ]
+        for (i, r) in rows.enumerated() {
+            events.append(event("d\(i + 10)", r.3, at(r.0, r.1, r.2), minutes: r.4, color: r.5, location: r.6, meeting: r.7))
+        }
+        return events.sorted { $0.start < $1.start }
+    }
+
     static let messageItem = NotificationItem(id: 99, bundleID: "com.apple.MobileSMS", title: "Sam", subtitle: "",
                                               body: "Running 5 min late, grab us a table? 🙏")
 
@@ -59,6 +97,10 @@ enum DemoData {
         switch state {
         case "hud": vm.collapse(); vm.show(.hud(.volume), for: 60)
         case "brightness": vm.collapse(); vm.show(.hud(.brightness), for: 60)
+        case "battery-low", "battery-critical":
+            let low = state == "battery-low"
+            vm.collapse()
+            vm.showBatteryReminder(.init(severity: low ? .low : .critical, level: low ? 20 : 10, lowPowerModeOn: false))
         case "notification": vm.collapse(); vm.show(.notification(messageItem), for: 60)
         case "device":
             vm.collapse()
@@ -118,9 +160,21 @@ enum DemoData {
             vm.dropPreview = false
             vm.tab = .home
             vm.expand()
-        case let s where s.hasPrefix("tab-"):
-            // tab-<name>: open that tab, with the full set of tabs and no brief card.
-            guard let t = NotchTab(rawValue: String(s.dropFirst(4))) else { break }
+        case "home-default-tabs":
+            // Home with only the default tabs on (so they fit beside a Dynamic Island), and no brief.
+            vm.setDemoTabs(NotchTab.defaultTabs)
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.tab = .home
+            vm.expand()
+        case let s where s.hasPrefix("tab-") || s.hasPrefix("calendar-"):
+            // tab-<name>: open that tab, with the full set of tabs and no brief card. calendar-week and calendar-month
+            // open the Calendar tab on that view.
+            let isCalendarView = s.hasPrefix("calendar-")
+            guard let t = isCalendarView ? .calendar : NotchTab(rawValue: String(s.dropFirst(4))) else { break }
+            if t == .calendar {
+                vm.calendar.demoShow(isCalendarView ? (CalendarViewMode(rawValue: String(s.dropFirst(9))) ?? .day) : .day)
+            }
             vm.demoEnableAllTabs()
             vm.brief.dismiss()
             vm.dropPreview = false

@@ -138,9 +138,17 @@ export default function DocsPage() {
               <li>Each feature only starts the services it needs, and only asks for permissions when you turn it on.</li>
               <li>
                 On MacBook Pros with Apple&apos;s Dynamic Island (PROLED XDR, <C>Mac17,10</C>–<C>Mac17,13</C>), Notchy builds
-                around it: tabs move to a row under Apple&apos;s island, live activities sit on either side of it, and music,
-                volume and brightness are left to Apple. There&apos;s no public API for the island, so its current width is
-                read from the window list, only while Notchy is open or showing something (<Src file="DynamicIsland.swift" />).
+                around it: the tabs sit beside Apple&apos;s island in the top band (in their own row only when they don&apos;t
+                fit there), live activities sit on either side of it, and music, volume and brightness are left to Apple.
+                The open island hugs its content (Home is one column, measured with a <C>PreferenceKey</C>, and as narrow
+                as the tabs and Apple&apos;s island allow). When Apple&apos;s island grows, everything slides down to start
+                8 pt below it and moves back when it shrinks. There&apos;s no public API for the island, so its frame
+                (width and bottom edge) is read from the window list when Notchy opens, every 0.4 s while it stays
+                open (stopped on collapse and while the display sleeps), and when something changes what Apple shows,
+                never while idle (<Src file="DynamicIsland.swift" />). To try it on any Mac: <C>defaults write
+                dev.notchisland.app simulateDynamicIsland -bool YES</C> draws a stand-in for Apple&apos;s island, and{" "}
+                <C>simulateDynamicIslandExpanded -bool YES</C> makes it 330×190 pt like an open Now Playing; both go through
+                the same measuring path, so <C>--demo --snapshots</C> shows the slide-below layout.
               </li>
               <li>Background work is coalesced and pauses while the display sleeps; an efficiency mode halves it if CPU use climbs.</li>
             </UL>
@@ -152,7 +160,7 @@ export default function DocsPage() {
               rows={[
                 ["Window", "A borderless, non-activating panel above the menu bar. Samples the pointer on a light timer (not every mouse event), passes clicks through outside the island, detects file drags.", <Src key="w" file="NotchWindowController.swift" />],
                 ["View model", "One ObservableObject: expanded/collapsed state, which live activity wins, tabs, sizes, drop actions, URL commands. Merges every service's changes into one publisher.", <Src key="v" file="NotchViewModel.swift" />],
-                ["Views", "The notch shape, collapsed live activities, the expanded tabs and Settings.", <span key="s"><Src file="NotchViews.swift" />, <Src file="ExpandedViews.swift" />, <Src file="FeatureTabs.swift" />, <Src file="AssistantTab.swift" />, <Src file="SettingsView.swift" /></span>],
+                ["Views", "The notch shape, collapsed live activities, the expanded tabs and Settings.", <span key="s"><Src file="NotchViews.swift" />, <Src file="ExpandedViews.swift" />, <Src file="HomeShortcut.swift" /> (the Home button; set in Settings → Features → Home → Shortcut button), <Src file="FeatureTabs.swift" />, <Src file="AssistantTab.swift" />, <Src file="SettingsView.swift" /></span>],
                 ["Services", "One class per feature (music, calendar, weather, timers, Bluetooth, agents, AI…), each an ObservableObject started and stopped by the view model.", <span key="x"><Src file="AssistantService.swift" />, <Src file="AgentsService.swift" />, <Src file="MusicController.swift" />, …</span>],
               ]}
             />
@@ -175,6 +183,18 @@ export default function DocsPage() {
               while a followed game is live. Everything stops when the game is final and while the display sleeps; requests
               and parsing run off the main thread, and results publish only when something changed. The live activity
               is one line (<C>BOS 3 – 2 NYR · 2nd 12:41</C>) and a short pop-up appears when a followed team scores.
+            </P>
+
+            <P>
+              <strong className="text-foreground">Battery reminders</strong> (<Src file="BatteryReminders.swift" />):{" "}
+              <C>BatteryMonitor</C> listens to IOKit power-source notifications (no polling) and only reports real changes.
+              <C>BatteryReminderState</C> is the pure rule: on battery, one orange toast at 20% and one red toast at 10%,
+              each once per discharge, reset by plugging in. Opening Notchy already below a level reminds once. Clicking
+              the toast runs <C>LowPowerMode.enable</C>: macOS only lets administrators change Low Power Mode, so Notchy
+              shows the standard password prompt for a fixed <C>pmset</C> command, and falls back to System Settings →
+              Battery if it&apos;s cancelled or fails. If Low Power Mode is already on, the toast says so and a click just
+              dismisses it. The prompt isn&apos;t a privacy permission, so it isn&apos;t in <C>Permissions.swift</C>.
+              The setting (<C>batteryReminders</C>, on by default) is <strong className="text-foreground">Settings → Features → Battery reminders</strong> and is hidden on Macs without a battery.
             </P>
 
             <H2 id="ai">AI engines</H2>
@@ -255,7 +275,7 @@ export default function DocsPage() {
             <P>
               <strong className="text-foreground">Voice</strong> (<Src file="VoiceService.swift" />) watches only
               modifier-key changes (<C>flagsChanged</C>) for the hold-to-talk key. After the key has been held alone for
-              0.35 s (so ⌘-shortcuts never trigger it), it starts <C>SFSpeechRecognizer</C> with on-device recognition
+              0.35 s (so ⌘-shortcuts never trigger it), it starts <C>SFSpeechRecognizer</C> (on-device recognition when the language supports it)
               and an <C>AVAudioEngine</C> tap, shows the words in the notch as you speak, and sends the text to the AI tab
               when you let go. The audio engine is created when you start talking and released afterwards, and a recording
               stops after 60 seconds at most.
@@ -286,7 +306,7 @@ export default function DocsPage() {
               <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
               <li><strong className="text-foreground">Model output is data.</strong> Tool arguments are validated; links in answers only open <C>http</C>, <C>https</C> and <C>mailto</C>.</li>
               <li><strong className="text-foreground">Least privilege for secrets.</strong> The T3 Code token has only <C>orchestration:read</C> and <C>orchestration:operate</C>, expires after 30 days, is only sent to loopback addresses, and is revocable. Keys live in the keychain.</li>
-              <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component.</li>
+              <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component. The one exception is a fixed string: <C>LowPowerMode.script</C> asks macOS for administrator rights to run <C>/usr/bin/pmset -a lowpowermode 1</C> (the standard password prompt). Nothing typed, read or generated is ever part of it.</li>
             </UL>
 
             <H2 id="t3">T3 Code integration</H2>
