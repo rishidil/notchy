@@ -15,6 +15,26 @@
   doesn't run it at all. Your Claude Code settings and hooks aren't used for these questions, and any API key Notchy
   inherits is ignored, so questions use your plan.
 
+## 1.10.2: notifications don't get in the way
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- While a notification is showing, you no longer have to wait for it to go away to use the notch. Move the pointer up
+  past it into the notch: the notification closes and the notch opens. Pointing at the notification itself still keeps
+  it on screen so you can click it.
+
+## 1.10.1: one pop-up per notification
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- A notification that an app keeps re-sending now pops up in the notch only once. During a FaceTime call, the "move
+  this call" offer used to come back every few minutes; now it shows once, like it does in Notification Center.
+- Repeats don't fill up the Notifications tab either.
+
 ## 1.10.0: Developer mode for early testers
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
