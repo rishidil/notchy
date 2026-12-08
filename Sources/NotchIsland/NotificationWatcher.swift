@@ -97,7 +97,9 @@ final class NotificationWatcher: ObservableObject {
                 let incoming = result.items.filter { !self.mutedApps.contains($0.bundleID) }
                 // An app that re-posts the same notification shows up as a new record each time; treat it as one.
                 var fresh: [NotificationItem] = []
-                for item in incoming where self.deduper.isNew(item) { fresh.append(item) }
+                // Each record is judged by when it was posted, so one that arrives late can't silence newer ones.
+                let now = Date()
+                for item in incoming where self.deduper.isNew(item, now: min(item.date, now)) { fresh.append(item) }
                 if !fresh.isEmpty {
                     self.history = Array((fresh.reversed() + self.history).prefix(60))
                 }

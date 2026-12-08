@@ -74,6 +74,18 @@ struct NotificationDedupeTests {
                       now: launch.addingTimeInterval(NotificationDeduper.sameTextWindow + 120)))
     }
 
+    @Test func aLateRecordDoesntSilenceAFreshOne() {
+        // Read together: a "Stretch" reminder posted 20 minutes ago (delayed) and a new one just now.
+        var d = NotificationDeduper()
+        let now = Date()
+        var late = item(1, bundle: "com.apple.reminders", title: "Reminders", body: "Stretch", request: "a")
+        late.date = now.addingTimeInterval(-20 * 60)
+        var fresh = item(2, bundle: "com.apple.reminders", title: "Reminders", body: "Stretch", request: "b")
+        fresh.date = now
+        #expect(seen(&d, late, now: late.date))
+        #expect(seen(&d, fresh, now: fresh.date))
+    }
+
     @Test func rememberNeverMovesASightingBack() {
         var d = NotificationDeduper()
         let now = Date()
