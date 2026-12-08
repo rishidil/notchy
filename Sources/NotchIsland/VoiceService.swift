@@ -58,7 +58,7 @@ final class VoiceService: ObservableObject {
     private var maxWork: DispatchWorkItem?
     private var tapInstalled = false
     /// Bumped on every start and on key release, so a start waiting on a permission prompt can tell it's stale.
-    private var attempt = 0
+    private(set) var attempt = 0
     /// The recording a `finish()` is already finalizing, so a second finish (button + hotkey release + time limit)
     /// doesn't send it twice or cut off the next recording.
     private var finishingAttempt: Int?

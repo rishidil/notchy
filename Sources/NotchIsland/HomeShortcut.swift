@@ -113,13 +113,14 @@ extension NotchViewModel {
         if assistant.isConfigured { voice.start(stillWanted: stillHere); return }
         guard assistant.checking else { return } // no AI set up: the AI tab shows how to set it up
         // Waiting for AI detection: give up within a few seconds, or as soon as you leave the AI tab.
-        let pressed = Date()
+        let pressed = Date(), voiceAttempt = voice.attempt
         assistant.$checking.first { !$0 }.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 HomeShortcut.pendingTalk.removeAll()
                 guard let self, HomeShortcut.pendingTalkStillWanted(sameOpen: self.openCount == open && self.isExpanded,
                                                                    onAITab: self.tab == .claude, waited: Date().timeIntervalSince(pressed)),
-                      self.assistant.isConfigured, !self.voice.isListening else { return }
+                      self.assistant.isConfigured, !self.voice.isListening,
+                      self.voice.attempt == voiceAttempt else { return } // another start (the hotkey) came first
                 self.voice.start(stillWanted: stillHere)
             }
             .store(in: &HomeShortcut.pendingTalk)
