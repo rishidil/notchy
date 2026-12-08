@@ -454,8 +454,14 @@ final class NotchViewModel: ObservableObject {
             body = showsDropActions ? 162 : (tab == .claude ? 252 : 162)
         }
         let row = tabsBesideIsland ? 0 : Self.islandTabRowHeight
-        return CGSize(width: expandedWidth, height: notchSize.height + islandSlide + row + body)
+        // Never taller than the window it's drawn in (leaving room for the shadow); the tab's content scrolls instead.
+        let height = min(notchSize.height + islandSlide + row + body, Self.islandCanvasHeight - 24)
+        return CGSize(width: expandedWidth, height: height)
     }
+
+    /// The panel's height with a Dynamic Island: room for Apple's tallest island (about 320 pt), the tab row and the
+    /// tallest Home.
+    static let islandCanvasHeight: CGFloat = 900
 
     /// The padding the open island puts around a tab's content (top 10, bottom 14).
     static let expandedContentPadding: CGFloat = 24

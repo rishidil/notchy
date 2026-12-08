@@ -51,7 +51,7 @@ final class NotchWindowController {
 
     /// Fixed canvas size; SwiftUI draws the island at its top-center. With a Dynamic Island it's taller, so the open
     /// island has room to slide down below an open Apple island (the panel only takes the mouse over the island itself).
-    private var canvas: CGSize { vm.hasDynamicIsland ? CGSize(width: 780, height: 640) : CGSize(width: 780, height: 370) }
+    private var canvas: CGSize { vm.hasDynamicIsland ? CGSize(width: 780, height: NotchViewModel.islandCanvasHeight) : CGSize(width: 780, height: 370) }
 
     init() {
         panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
