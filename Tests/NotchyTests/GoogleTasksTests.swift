@@ -63,6 +63,12 @@ final class MemoryTokenStore: GoogleTokenStore, @unchecked Sendable {
     func clear() { lock.lock(); tokens = nil; lock.unlock() }
 }
 
+/// Waits (up to a few seconds) for something that happens in the background, so a slow machine doesn't fail the test.
+func waitUntil(_ seconds: TimeInterval = 8, _ condition: () -> Bool) async {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !condition() && Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
+}
+
 func formFields(_ data: Data) -> [String: String] {
     var out: [String: String] = [:]
     for pair in String(decoding: data, as: UTF8.self).split(separator: "&") {
@@ -655,7 +661,8 @@ struct GoogleNetworkTests {
         sync.debounce = 0.05
         todos.add("One")
         todos.add("Two") // a burst: one sync
-        try await Task.sleep(nanoseconds: 700_000_000)
+        await waitUntil { fake.tasks.count == 2 }
+        try await Task.sleep(nanoseconds: 200_000_000) // long enough for a (wrong) second sync to show up
         #expect(fake.tasks.count == 2)
         #expect(GoogleMock.lines.filter { $0.hasPrefix("GET") }.count == 1)
     }
@@ -697,7 +704,7 @@ struct GoogleNetworkTests {
         GoogleMock.seen = []
         sync.disconnect()
         #expect(sync.connection == .off)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        await waitUntil { GoogleMock.seen.contains { $0.request.url?.path == "/revoke" } }
         let revoke = try #require(GoogleMock.seen.first { $0.request.url?.path == "/revoke" })
         #expect(revoke.request.url?.query == nil)
         #expect(formFields(revoke.body)["token"] == "refresh-1") // in the body, never the address
@@ -718,11 +725,11 @@ struct GoogleNetworkTests {
         todos.add("Mine")
         await sync.run()
         sync.refreshLists()
-        try await Task.sleep(nanoseconds: 200_000_000)
+        await waitUntil { sync.lists.count == 2 }
         #expect(sync.lists.map(\.id) == ["L1", "L2"])
         GoogleMock.seen = []
         sync.selectList("L2")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        await waitUntil { GoogleMock.lines.contains { $0.contains("/lists/L2/tasks") } }
         #expect(sync.listID == "L2" && d.string(forKey: "googleTasksList") == "L2")
         #expect(GoogleMock.lines.contains { $0.contains("/lists/L2/tasks") })
         #expect(todos.items.map(\.title) == ["Mine"])
