@@ -432,5 +432,6 @@ request/response format. More in the [developer docs](https://rishidil.github.io
 - **Sports** asks ESPN's public scoreboard (`site.api.espn.com`) for the leagues of the teams you follow, and nothing else
   (no account, and nothing about you is sent). Notchy asks only for the schedule every few hours, once at each start
   time, and every 45 seconds or so while a team you follow is playing; it stops when the game ends and while your Mac
-  sleeps. With no teams followed it never connects. Pick teams in **Settings → Features → Sports**; the Sports tab turns
+  sleeps. With no teams followed it never checks scores; opening **Settings → Features → Sports → Choose Teams…**
+  downloads that league's team list, once. Pick teams in **Settings → Features → Sports**; the Sports tab turns
   on when you follow your first team.

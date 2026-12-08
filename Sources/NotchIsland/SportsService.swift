@@ -32,6 +32,8 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     private var lastRefresh: Date?
     private var lastPoll = Date.distantPast
     private var lastAttemptFailed = false
+    /// The followed teams changed and no full schedule request has covered them yet.
+    private var needsFull = false
     private var wake: Timer?
     private var fetchTask: Task<Void, Never>?
     private var generation = 0
@@ -113,7 +115,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         guard !followed.isEmpty else { return }
         // Something may have changed while the Mac slept: a quick look at live games, or the schedule if it's old.
         let now = Date()
-        let stale = lastRefresh.map { now.timeIntervalSince($0) > SportsPlan.staleAfter } ?? true
+        let stale = needsFull || (lastRefresh.map { now.timeIntervalSince($0) > SportsPlan.staleAfter } ?? true)
         let live = Set(games.filter { $0.state == .live && !$0.isStale(now: now) }.map(\.leagueID))
         if stale { run(.all) } else if !live.isEmpty { run(.leagues(live)) } else { reschedule() }
     }
@@ -122,7 +124,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     func refreshIfStale() {
         guard isRunning, !followed.isEmpty, !inFlight else { return }
         let now = Date()
-        if lastRefresh.map({ now.timeIntervalSince($0) > SportsPlan.staleAfter }) ?? true {
+        if needsFull || (lastRefresh.map({ now.timeIntervalSince($0) > SportsPlan.staleAfter }) ?? true) {
             run(.all)
         } else if now.timeIntervalSince(lastPoll) > 30 {
             let live = Set(games.filter { $0.state == .live && !$0.isStale(now: now) }.map(\.leagueID))
@@ -143,7 +145,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         return map
     }
 
-    func isFollowing(_ team: FollowedTeam) -> Bool { followed.contains(team) }
+    func isFollowing(_ team: FollowedTeam) -> Bool { followed.contains { $0.id == team.id } }
 
     func follow(_ team: FollowedTeam) {
         guard !isFollowing(team), followed.count < Self.maxFollowed, SportsLeague.find(team.leagueID) != nil else { return }
@@ -152,7 +154,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     }
 
     func unfollow(_ team: FollowedTeam) {
-        followed.removeAll { $0 == team }
+        followed.removeAll { $0.id == team.id }
         followedDidChange()
     }
 
@@ -166,6 +168,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         let keep = followedTeamIDs
         let kept = games.filter { Self.isFollowed($0, in: keep) }
         if kept != games { games = kept }
+        needsFull = !followed.isEmpty
         guard isRunning else { return }
         if followed.isEmpty {
             pause()
@@ -225,7 +228,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         wake = nil
         guard isRunning, !inFlight, Efficiency.shared.isAwake else { return }
         let now = Date()
-        let plan = SportsPlan.plan(games: games, hasFollowed: !followed.isEmpty, now: now, lastRefresh: lastRefresh,
+        let plan = SportsPlan.plan(games: games, hasFollowed: !followed.isEmpty, now: now, lastRefresh: needsFull ? nil : lastRefresh,
                                    lastAttemptFailed: lastAttemptFailed, efficient: Efficiency.shared.isActive)
         switch plan {
         case .idle:
@@ -264,6 +267,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         let mine = generation
         fetchTask = Task.detached(priority: .utility) { [weak self] in
             var fetched: [String: [SportsGame]] = [:]
+            var incomplete = Set<String>() // some day of this league failed to load
             for league in leagues {
                 var all: [SportsGame] = []
                 var ok = false
@@ -271,15 +275,17 @@ final class SportsService: ObservableObject, @unchecked Sendable {
                     if Task.isCancelled { return }
                     guard let url = league.scoreboardURL(date: date),
                           let data = await Self.download(url),
-                          let parsed = SportsParser.games(from: data, league: league) else { continue }
+                          let parsed = SportsParser.games(from: data, league: league) else { incomplete.insert(league.id); continue }
                     ok = true
                     all += parsed
                 }
                 if ok { fetched[league.id] = all }
             }
             if Task.isCancelled { return }
-            let result = fetched
-            DispatchQueue.main.async { self?.finish(scope: scope, requested: leagues.map(\.id), fetched: result, generation: mine) }
+            let result = fetched, missing = incomplete
+            DispatchQueue.main.async {
+                self?.finish(scope: scope, requested: leagues.map(\.id), fetched: result, incomplete: missing, generation: mine)
+            }
         }
     }
 
@@ -295,30 +301,35 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     static func dateWindow(now: Date = Date(), calendar: Calendar = .current) -> [String?] {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = calendar
+        f.calendar = Calendar(identifier: .gregorian) // ESPN's dates are Gregorian, whatever the Mac's calendar is
         f.timeZone = calendar.timeZone
         f.dateFormat = "yyyyMMdd"
         return [-1, 0, 1].compactMap { calendar.date(byAdding: .day, value: $0, to: now) }.map { f.string(from: $0) }
     }
 
-    private func finish(scope: Scope, requested: [String], fetched: [String: [SportsGame]], generation mine: Int) {
+    private func finish(scope: Scope, requested: [String], fetched: [String: [SportsGame]], incomplete: Set<String>, generation mine: Int) {
         guard isRunning, mine == generation else { return }
         inFlight = false
         let now = Date()
         let map = followedTeamIDs
         lastPoll = now
-        lastAttemptFailed = fetched.isEmpty && !requested.isEmpty
-        if lastAttemptFailed {
+        let nothingCame = fetched.isEmpty && !requested.isEmpty
+        // A day that failed to load is asked for again soon (and its league keeps the games we already had).
+        lastAttemptFailed = nothingCame || !incomplete.isEmpty
+        if nothingCame {
             if games.isEmpty { status = .unavailable }
         } else {
-            if scope == .all { lastRefresh = now }
+            if scope == .all {
+                lastRefresh = now
+                if incomplete.isEmpty { needsFull = false }
+            }
             status = .ready
             // A game we had as live that the current scoreboard no longer lists (ESPN's day rolled over): ask for the
             // whole schedule once, so its real state is found and we don't keep polling a game that's over.
             let vanished = scope != .all && games.contains { g in
                 g.state == .live && fetched[g.leagueID].map { list in !list.contains { $0.id == g.id } } == true
             }
-            merge(fetched: fetched, requested: requested, replaceLeagues: scope == .all, followed: map)
+            merge(fetched: fetched, replaceLeagues: scope == .all, keepOld: incomplete, followed: map)
             if vanished, queued == nil, lastRefresh.map({ now.timeIntervalSince($0) > 300 }) ?? true { queued = .all }
         }
         if let next = queued {
@@ -331,10 +342,15 @@ final class SportsService: ObservableObject, @unchecked Sendable {
 
     /// Folds new results into the games we know: a league that answered replaces its old games (a poll only updates
     /// the ones it returns), and a league that failed keeps what we had. Publishes only if something changed.
-    private func merge(fetched: [String: [SportsGame]], requested: [String], replaceLeagues: Bool, followed map: [String: Set<String>]) {
+    private func merge(fetched: [String: [SportsGame]], replaceLeagues: Bool, keepOld: Set<String>, followed map: [String: Set<String>]) {
         var byID = Dictionary(games.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
         let old = byID
-        if replaceLeagues { for id in byID.keys where fetched[byID[id]?.leagueID ?? ""] != nil { byID[id] = nil } }
+        if replaceLeagues {
+            for id in byID.keys {
+                guard let league = byID[id]?.leagueID, fetched[league] != nil, !keepOld.contains(league) else { continue }
+                byID[id] = nil
+            }
+        }
         for (_, list) in fetched {
             for game in list where Self.isFollowed(game, in: map) { byID[game.id] = game }
         }

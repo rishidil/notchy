@@ -96,6 +96,17 @@ struct SportsParsingTests {
         #expect(g.matchup == "EVE v FUL")
     }
 
+    @Test func conflictingHomeMarkersStillGiveTwoDistinctSides() throws {
+        let json = """
+        {"events": [{"id": "1", "date": "2026-12-08T00:00Z", "competitions": [{"id": "1", "competitors": [
+          {"homeAway": "home", "score": "1", "team": {"id": "10", "abbreviation": "AAA"}},
+          {"homeAway": "home", "score": "2", "team": {"id": "20", "abbreviation": "BBB"}}],
+          "status": {"type": {"state": "in", "shortDetail": "Top 1st"}}}]}]}
+        """
+        let g = try #require(SportsParser.games(from: Data(json.utf8), league: SportsLeague.find("baseball/mlb")!)?.first)
+        #expect(g.home.teamID == "10" && g.away.teamID == "20")
+    }
+
     @Test func raceSessionsAreGames() throws {
         let json = """
         {"events": [{"id": "600", "shortName": "Abu Dhabi GP", "date": "2026-12-04T09:30Z", "competitions": [
@@ -275,6 +286,22 @@ struct SportsPlanTests {
         #expect(!SportsPlan.isToday(stuck, now: now))
     }
 
+    @Test func aGameStartingDuringAnotherLiveGameIsChecked() {
+        let hockey = Fixture.game("1", state: .live, start: now.addingTimeInterval(-1800))
+        let soon = Fixture.game("2", league: "basketball/nba", state: .upcoming, start: now.addingTimeInterval(20))
+        // The NBA game starts before the next hockey check: wake for it, and ask both leagues.
+        #expect(plan([hockey, soon]) == .poll(after: 25, leagues: ["hockey/nhl", "basketball/nba"]))
+        // A start further away than the normal check waits its turn.
+        let later = Fixture.game("3", league: "basketball/nba", state: .upcoming, start: now.addingTimeInterval(600))
+        #expect(plan([hockey, later]) == .poll(after: 45, leagues: ["hockey/nhl"]))
+    }
+
+    @Test func theScheduleIsRefreshedEvenWhileGamesAreLive() {
+        let live = Fixture.game("1", state: .live, start: now.addingTimeInterval(-1800))
+        #expect(plan([live], refreshed: -SportsPlan.scheduleInterval - 1) == .refreshAll(after: 0))
+        #expect(plan([live], refreshed: -SportsPlan.scheduleInterval + 10) == .refreshAll(after: 10))
+    }
+
     @Test func pollsEveryLeagueThatHasALiveGame() {
         let a = Fixture.game("1", state: .live, start: now.addingTimeInterval(-600))
         let b = Fixture.game("2", league: "basketball/nba", state: .live, start: now.addingTimeInterval(-600))
@@ -352,6 +379,23 @@ struct SportsListTests {
         #expect(!loaded[1].abbreviation.contains("\u{202E}"))
         #expect(SportsService.decodeFollowed(Data("garbage".utf8)).isEmpty)
         #expect(SportsService.decodeFollowed(nil).isEmpty)
+    }
+
+    @Test func followsAreMatchedByIdentityNotByName() {
+        let sports = SportsService()
+        let team = FollowedTeam(leagueID: "hockey/nhl", teamID: "1", name: "Boston Bruins", abbreviation: "BOS")
+        sports.applyDemo(followed: [team], games: [])
+        var renamed = team
+        renamed.name = "Boston"
+        renamed.abbreviation = "BSN"
+        #expect(sports.isFollowing(renamed))
+    }
+
+    @Test func dateWindowIsGregorianWhateverTheMacCalendar() {
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = TimeZone(identifier: "Asia/Bangkok")!
+        let date = Calendar(identifier: .gregorian).date(from: DateComponents(timeZone: buddhist.timeZone, year: 2026, month: 12, day: 8, hour: 12))!
+        #expect(SportsService.dateWindow(now: date, calendar: buddhist) == ["20261207", "20261208", "20261209"])
     }
 
     @Test func dateWindowIsYesterdayTodayTomorrow() {

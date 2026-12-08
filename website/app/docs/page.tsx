@@ -338,7 +338,7 @@ export default function DocsPage() {
                 ["T3 Code CLI, database & local server (127.0.0.1)", "Agents tab, approvals, Claude chats", "Stays on the Mac; Claude Code inside T3 Code then talks to Anthropic on the user's plan"],
                 ["api.anthropic.com", "Claude API engine", "The question, the chat so far and attached files, with the user's key"],
                 ["api.open-meteo.com (and its geocoding API)", "Weather", "Your location's coordinates, or the city name you search for in Settings"],
-                ["site.api.espn.com", "Sports (only once you follow a team)", "The league and day being asked about; nothing about you. Schedules every few hours, a check at each start time, and about every 45 s only while a followed game is live"],
+                ["site.api.espn.com", "Sports: scores once you follow a team; team lists when you open Settings → Features → Sports → Choose Teams…", "The league and day being asked about; nothing about you. Schedules every few hours, a check at each start time, and about every 45 s only while a followed game is live"],
                 ["lrclib.net", "Lyrics", "Song title, artist and duration"],
                 ["api.github.com / github.com", "Update checks (daily) and downloads", "Nothing personal; the app's version in the User-Agent"],
                 ["Spotify, Music, System Events, Amphetamine (AppleScript)", "Media controls, Dark Mode, Keep Awake", "Local Apple Events"],

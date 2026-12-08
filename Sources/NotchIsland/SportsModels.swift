@@ -220,8 +220,10 @@ enum SportsParser {
             let state = state(of: status)
             let teamSides = competitors.compactMap(side)
             if competitors.count >= 2, teamSides.count == competitors.count {
-                guard let home = teamSides.first(where: { $0.home })?.side ?? teamSides.last?.side,
-                      let away = teamSides.first(where: { !$0.home })?.side ?? teamSides.first?.side else { continue }
+                // Two distinct sides, even if ESPN's home/away markers are missing or conflict.
+                let homeIndex = teamSides.firstIndex { $0.home } ?? 1
+                let home = teamSides[homeIndex].side
+                let away = teamSides[homeIndex == 0 ? 1 : 0].side
                 var game = SportsGame(id: id, leagueID: league.id, state: state, start: start, away: away, home: home)
                 game.style = league.group == .soccer ? .soccer : (league.group == .cricket ? .cricket : .standard)
                 game.detail = detail(of: status, state: state, cricket: league.group == .cricket)
@@ -375,22 +377,29 @@ enum SportsPlan: Equatable {
         if lastAttemptFailed { return .refreshAll(after: retryInterval) }
         let poll = efficient ? pollInterval * 2 : pollInterval
 
+        var leagues = Set<String>()
+        var delay: TimeInterval?
+
         let live = games.filter { $0.state == .live && !$0.isStale(now: now) }
-        if !live.isEmpty { return .poll(after: poll, leagues: Set(live.map(\.leagueID))) }
+        if !live.isEmpty { leagues.formUnion(live.map(\.leagueID)); delay = poll }
 
         // Should have started by now but hasn't: look again soon, for a while.
         let late = games.filter { $0.state == .upcoming && $0.start <= now && now.timeIntervalSince($0.start) < startGrace }
-        if !late.isEmpty { return .poll(after: 60, leagues: Set(late.map(\.leagueID))) }
+        if !late.isEmpty { leagues.formUnion(late.map(\.leagueID)); delay = min(delay ?? 60, 60) }
 
-        let refreshIn = max(0, lastRefresh.addingTimeInterval(scheduleInterval).timeIntervalSince(now))
+        // The next start time: wake for it (even while another game is live) and include its league.
         if let next = games.filter({ $0.state == .upcoming && $0.start > now }).map(\.start).min() {
             let startIn = next.timeIntervalSince(now) + 5
-            if startIn < refreshIn {
-                let starting = games.filter { $0.state == .upcoming && abs($0.start.timeIntervalSince(next)) < 120 }
-                return .poll(after: startIn, leagues: Set(starting.map(\.leagueID)))
+            if delay == nil || startIn < delay! {
+                delay = startIn
+                leagues.formUnion(games.filter { $0.state == .upcoming && abs($0.start.timeIntervalSince(next)) < 120 }.map(\.leagueID))
             }
         }
-        return .refreshAll(after: refreshIn)
+
+        // The schedule is refreshed on time even during a long run of live games.
+        let refreshIn = max(0, lastRefresh.addingTimeInterval(scheduleInterval).timeIntervalSince(now))
+        guard let delay, delay < refreshIn else { return .refreshAll(after: refreshIn) }
+        return .poll(after: delay, leagues: leagues)
     }
 
     /// Games for the Sports tab: live ones, today's, and recently finished ones.
