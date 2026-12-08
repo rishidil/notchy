@@ -28,7 +28,7 @@ enum CalendarRange {
     static func startOfWeek(containing date: Date, calendar: Calendar = .current) -> Date {
         let day = calendar.startOfDay(for: date)
         let back = (calendar.component(.weekday, from: day) - calendar.firstWeekday + 7) % 7
-        return calendar.date(byAdding: .day, value: -back, to: day) ?? day
+        return dayStart(byAdding: -back, to: day, calendar: calendar)
     }
 
     /// The span of time a view covers. For Month that's whole weeks, so it includes the few days of the neighboring

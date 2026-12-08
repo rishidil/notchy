@@ -247,6 +247,13 @@ struct CalendarViewTests {
         #expect(CalendarRange.event(early, overlaps: date(2026, 3, 9, in: havana), calendar: havana))
     }
 
+    @Test func aWeekStartsAtMidnightEvenWhenItsAnchorDayStartsAt1AM() {
+        let havana = calendar("America/Havana", firstWeekday: 2) // Monday first
+        let week = CalendarRange.visibleRange(.week, anchor: date(2026, 3, 8, in: havana), calendar: havana)
+        #expect(week.start == date(2026, 3, 2, in: havana))
+        #expect(havana.startOfDay(for: week.start) == week.start)
+    }
+
     @Test func timeLabels() {
         let cal = calendar()
         let meeting = event("Sync", date(2026, 12, 8, 14, 30, in: cal), date(2026, 12, 9, 9, in: cal))
