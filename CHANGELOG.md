@@ -16,6 +16,15 @@ Privacy & Security the first time. On 1.3 or later? Notchy offers this update it
   every 45 seconds while your team is playing. It never checks scores if you follow no one, and pauses while your Mac
   sleeps. Opening **Choose Teams…** downloads that league's team list. No account is needed.
 
+## 1.14.1: a brief that sticks to the facts
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- The daily brief's summary could mention a meeting, a waiting agent or rain that wasn't there. It now only mentions
+  topics your brief has; if the on-device model brings up something else, Notchy shows the plain summary instead.
+
 ## 1.14.0: fits around Apple's Dynamic Island
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
