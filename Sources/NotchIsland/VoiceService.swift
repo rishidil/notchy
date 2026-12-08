@@ -59,6 +59,9 @@ final class VoiceService: ObservableObject {
     private var tapInstalled = false
     /// Bumped on every start and on key release, so a start waiting on a permission prompt can tell it's stale.
     private var attempt = 0
+    /// The recording a `finish()` is already finalizing, so a second finish (button + hotkey release + time limit)
+    /// doesn't send it twice or cut off the next recording.
+    private var finishingAttempt: Int?
 
     init() {
         guard !isDemoMode else { return }
@@ -129,8 +132,9 @@ final class VoiceService: ObservableObject {
 
     // MARK: Listening
 
-    /// Starts listening (hotkey, or the mic button in the AI tab).
-    func start() {
+    /// Starts listening (hotkey, or the mic button in the AI tab). `stillWanted` is checked again after any permission
+    /// prompt, so a press whose moment has passed (the island closed, the tab changed) doesn't start the mic later.
+    func start(stillWanted: (() -> Bool)? = nil) {
         guard state != .listening else { return }
         transcript = ""
         attempt &+= 1
@@ -138,7 +142,7 @@ final class VoiceService: ObservableObject {
         authorize { [weak self] ok, note in
             guard let self else { return }
             // The key was released (or listening cancelled) while a permission prompt was open: don't start the mic.
-            guard thisAttempt == self.attempt else { return }
+            guard thisAttempt == self.attempt, stillWanted?() ?? true else { return }
             guard ok else {
                 self.permissionNote = note
                 self.state = .failed(note ?? "Voice needs microphone and speech recognition access.")
@@ -154,11 +158,13 @@ final class VoiceService: ObservableObject {
 
     /// Stops listening and sends what was heard (button tap or hotkey release).
     func finish() {
-        guard isListening else { return }
+        guard isListening, finishingAttempt != attempt else { return }
+        let thisAttempt = attempt
+        finishingAttempt = thisAttempt
         request?.endAudio()
         // Give the recognizer a moment to finalize the last words.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self else { return }
+            guard let self, thisAttempt == self.attempt else { return } // cancelled or a new recording started
             let text = self.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
             self.stopAudio()
             self.state = .idle

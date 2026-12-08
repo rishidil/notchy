@@ -103,24 +103,35 @@ extension NotchViewModel {
     /// Starts listening once Notchy knows an AI can answer. If it's still checking (just after launch), waits for that,
     /// and only starts if the AI tab is still showing.
     fileprivate func startTalkingWhenReady() {
-        if assistant.isConfigured { voice.start(); return }
+        // Only for this press: the same open of the island, still on the AI tab (macOS may ask for the microphone first).
+        let open = openCount
+        let stillHere = { [weak self] in
+            guard let self else { return false }
+            return self.openCount == open && self.isExpanded && self.tab == .claude && self.homeShortcut == .talk
+        }
+        HomeShortcut.pendingTalk.removeAll()
+        if assistant.isConfigured { voice.start(stillWanted: stillHere); return }
         guard assistant.checking else { return } // no AI set up: the AI tab shows how to set it up
-        // Only for this press: the same open of the island, still on the AI tab, within a few seconds.
-        let open = openCount, pressed = Date()
-        HomeShortcut.pendingTalk = assistant.$checking.first { !$0 }.receive(on: DispatchQueue.main)
+        // Waiting for AI detection: give up within a few seconds, or as soon as you leave the AI tab.
+        let pressed = Date()
+        assistant.$checking.first { !$0 }.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                HomeShortcut.pendingTalk = nil
+                HomeShortcut.pendingTalk.removeAll()
                 guard let self, HomeShortcut.pendingTalkStillWanted(sameOpen: self.openCount == open && self.isExpanded,
                                                                    onAITab: self.tab == .claude, waited: Date().timeIntervalSince(pressed)),
                       self.assistant.isConfigured, !self.voice.isListening else { return }
-                self.voice.start()
+                self.voice.start(stillWanted: stillHere)
             }
+            .store(in: &HomeShortcut.pendingTalk)
+        $tab.dropFirst().first { $0 != .claude }
+            .sink { _ in HomeShortcut.pendingTalk.removeAll() }
+            .store(in: &HomeShortcut.pendingTalk)
     }
 }
 
 extension HomeShortcut {
     /// The Talk to AI press waiting for Notchy to finish checking which AI is available.
-    fileprivate static var pendingTalk: AnyCancellable?
+    fileprivate static var pendingTalk = Set<AnyCancellable>()
 
     /// A Talk press that waited for AI detection still counts only in the same open of the island, on the AI tab, and
     /// for a few seconds; otherwise the microphone could start on a later visit without a press.
@@ -139,14 +150,44 @@ struct HomeShortcutButton: View {
     var body: some View {
         let s = vm.homeShortcut
         if s.isAvailable(enabledTabs: vm.enabledTabs) {
-            // With few tabs the island is narrower: fall back to just the symbol rather than squeezing the toggles.
-            ViewThatFits(in: .horizontal) {
-                PillButton(title: s.title, symbol: s.symbol, tint: s.tint.opacity(0.85)) { vm.runHomeShortcut(s) }
-                IconPill(symbol: s.symbol, tint: s.tint.opacity(0.85)) { vm.runHomeShortcut(s) }
+            if s == .talk { TalkShortcutButton(voice: vm.voice) { vm.runHomeShortcut(s) } } else {
+                ShortcutPill(title: s.title, symbol: s.symbol, tint: s.tint, help: s.menuTitle) { vm.runHomeShortcut(s) }
             }
-            .help("\(s.menuTitle). Change it in Settings → Features → Home.")
-            .accessibilityLabel(s.title)
         }
+    }
+}
+
+/// Talk to AI says what a click will do: start listening, or (while listening) stop and send what you said.
+private struct TalkShortcutButton: View {
+    @ObservedObject var voice: VoiceService
+    let action: () -> Void
+
+    var body: some View {
+        if voice.isListening {
+            ShortcutPill(title: "Stop & Send", symbol: "stop.fill", tint: .red, help: "Stop listening and send what you said",
+                         action: action)
+        } else {
+            let s = HomeShortcut.talk
+            ShortcutPill(title: s.title, symbol: s.symbol, tint: s.tint, help: s.menuTitle, action: action)
+        }
+    }
+}
+
+private struct ShortcutPill: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        // With few tabs the island is narrower: fall back to just the symbol rather than squeezing the toggles.
+        ViewThatFits(in: .horizontal) {
+            PillButton(title: title, symbol: symbol, tint: tint.opacity(0.85), action: action)
+            IconPill(symbol: symbol, tint: tint.opacity(0.85), action: action)
+        }
+        .help("\(help). Change it in Settings → Features → Home.")
+        .accessibilityLabel(title)
     }
 }
 

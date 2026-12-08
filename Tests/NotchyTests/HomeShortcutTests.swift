@@ -44,3 +44,19 @@ struct HomeShortcutTests {
         #expect(!HomeShortcut.pendingTalkStillWanted(sameOpen: true, onAITab: true, waited: 8)) // too late
     }
 }
+
+@Suite("Voice finishing")
+struct VoiceFinishTests {
+    @Test @MainActor func finishingTwiceSendsOnce() async throws {
+        // The Home button, the hotkey release and the time limit can all finish the same recording.
+        let voice = VoiceService()
+        var sent: [String] = []
+        voice.onTranscript = { sent.append($0) }
+        voice.applyDemo("What's on today")
+        voice.finish()
+        voice.finish()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(sent == ["What's on today"])
+        #expect(!voice.isListening)
+    }
+}
