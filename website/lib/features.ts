@@ -110,6 +110,7 @@ export const FEATURES: Feature[] = [
     tagline: "Know what's next, and what to wear.",
     description:
       "Today and tomorrow with a one-click Join for Meet, Zoom and Teams, plus hourly and daily forecasts for where you are or a city you choose. No account needed.",
+    note: "Pick a city in Settings → Features → Weather → Location → Choose a city.",
     clip: "calendar",
     alt: "Today's meetings with Join buttons, then the weather tab with the hourly forecast.",
   },
