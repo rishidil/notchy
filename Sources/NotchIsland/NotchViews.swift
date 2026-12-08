@@ -237,8 +237,9 @@ struct CollapsedView: View {
                 .font(.system(size: 14, weight: .semibold))
         case .toast(let symbol, _, let tint):
             Image(systemName: symbol)
+                .symbolRenderingMode(.palette) // layered symbols (battery) otherwise stay white
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(tint)
+                .foregroundStyle(tint, tint)
         case .agents(_, let waiting):
             Image(systemName: waiting > 0 ? "hand.raised.fill" : "sparkles")
                 .font(.system(size: 13, weight: .semibold))

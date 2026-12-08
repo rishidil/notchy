@@ -174,6 +174,18 @@ export default function DocsPage() {
               straight to its request on the Agents tab. With the setting off, agents show a line under the notch.
             </P>
 
+            <P>
+              <strong className="text-foreground">Battery reminders</strong> (<Src file="BatteryReminders.swift" />):{" "}
+              <C>BatteryMonitor</C> listens to IOKit power-source notifications (no polling) and only reports real changes.
+              <C>BatteryReminderState</C> is the pure rule: on battery, one orange toast at 20% and one red toast at 10%,
+              each once per discharge, reset by plugging in. Opening Notchy already below a level reminds once. Clicking
+              the toast runs <C>LowPowerMode.enable</C>: macOS only lets administrators change Low Power Mode, so Notchy
+              shows the standard password prompt for a fixed <C>pmset</C> command, and falls back to System Settings →
+              Battery if it&apos;s cancelled or fails. If Low Power Mode is already on, the toast says so and a click just
+              dismisses it. The prompt isn&apos;t a privacy permission, so it isn&apos;t in <C>Permissions.swift</C>.
+              The setting (<C>batteryReminders</C>, on by default) is <strong className="text-foreground">Settings → Features → Battery reminders</strong> and is hidden on Macs without a battery.
+            </P>
+
             <H2 id="ai">AI engines</H2>
             <P>
               The AI tab (<Src file="AssistantTab.swift" />) shows one conversation. <Src file="AssistantService.swift" /> owns
@@ -283,7 +295,7 @@ export default function DocsPage() {
               <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
               <li><strong className="text-foreground">Model output is data.</strong> Tool arguments are validated; links in answers only open <C>http</C>, <C>https</C> and <C>mailto</C>.</li>
               <li><strong className="text-foreground">Least privilege for secrets.</strong> The T3 Code token has only <C>orchestration:read</C> and <C>orchestration:operate</C>, expires after 30 days, is only sent to loopback addresses, and is revocable. Keys live in the keychain.</li>
-              <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component.</li>
+              <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component. The one exception is a fixed string: <C>LowPowerMode.script</C> asks macOS for administrator rights to run <C>/usr/bin/pmset -a lowpowermode 1</C> (the standard password prompt). Nothing typed, read or generated is ever part of it.</li>
             </UL>
 
             <H2 id="t3">T3 Code integration</H2>
