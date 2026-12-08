@@ -149,7 +149,8 @@ export const FEATURES: Feature[] = [
     name: "Notifications",
     category: "mac",
     tagline: "Previews that pop out of the notch.",
-    description: "New notifications slide out of the notch, and recent ones stay in a list you can scroll back through.",
+    description:
+      "New notifications slide out of the notch without getting in your way: move up past one and the notch opens. Recent ones stay in a list you can scroll back through.",
     clip: "notifications",
     alt: "A message pops out of the notch, then the notification list opens.",
   },

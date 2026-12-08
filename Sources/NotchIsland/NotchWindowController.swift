@@ -280,7 +280,10 @@ final class NotchWindowController {
         // While hidden (no notch, idle) never capture it, so menu-bar clicks still work.
         let capture = inside && !vm.isHiddenIdle
         if panel.ignoresMouseEvents == capture { panel.ignoresMouseEvents = !capture }
-        vm.setHovering(inside)
+        // The notch itself is the top strip; a pop-up hangs below it. Pointing at the notch opens the island even
+        // while a notification is showing.
+        let overNotch = inside && NotchViewModel.isInNotchBand(location, screenFrame: screenFrame, notchHeight: vm.notchSize.height)
+        vm.setHovering(inside, overNotch: overNotch)
         if vm.hasDynamicIsland && vm.isExpanded {
             islandTicks += 1
             if islandTicks >= 25 { islandTicks = 0; vm.updateIslandGap() } // ~1 s at the engaged poll rate

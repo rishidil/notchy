@@ -576,7 +576,8 @@ final class NotchViewModel: ObservableObject {
     var bottomRadius: CGFloat { isExpanded ? 26 : (collapsedSize.height > notchSize.height ? 20 : 10) }
     var shapeSize: CGSize { CGSize(width: bodySize.width + 2 * topRadius, height: bodySize.height) }
 
-    /// Notifications and "timer done" have their own buttons, so hovering them shouldn't expand the island.
+    /// Notifications and "timer done" have their own buttons, so hovering them shouldn't expand the island
+    /// (unless the pointer goes on into the notch: see `hoverOpens`).
     private var transientIsInteractive: Bool {
         switch transient {
         case .notification, .timerDone: return true
@@ -600,10 +601,28 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Hover / expand
 
-    func setHovering(_ hovering: Bool) {
-        guard hovering != isHovering else { return }
-        isHovering = hovering
-        scheduleHover(hovering)
+    func setHovering(_ hovering: Bool, overNotch: Bool = false) {
+        let wasOverNotch = isOverNotch
+        isOverNotch = hovering && overNotch
+        if hovering != isHovering {
+            isHovering = hovering
+            scheduleHover(hovering)
+        } else if isOverNotch && !wasOverNotch && hovering {
+            scheduleHover(true) // moved from a notification's banner up into the notch
+        }
+    }
+
+    /// The pointer is over the notch itself (the top strip), not just the pop-up hanging below it.
+    private var isOverNotch = false
+
+    /// Hovering normally opens the island. A notification or "timer done" pop-up has its own buttons, so hovering
+    /// the pop-up leaves it alone; moving on up into the notch puts the pop-up away and opens the island.
+    static func isInNotchBand(_ point: CGPoint, screenFrame: CGRect, notchHeight: CGFloat) -> Bool {
+        point.y >= screenFrame.maxY - notchHeight
+    }
+
+    static func hoverOpens(transientIsInteractive: Bool, overNotch: Bool) -> Bool {
+        !transientIsInteractive || overNotch
     }
 
     private func scheduleHover(_ hovering: Bool) {
@@ -611,7 +630,9 @@ final class NotchViewModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             if hovering {
-                if !self.transientIsInteractive { self.expand(jumpToWaitingAgent: true) }
+                guard Self.hoverOpens(transientIsInteractive: self.transientIsInteractive, overNotch: self.isOverNotch) else { return }
+                if self.transientIsInteractive { self.dismissTransient() }
+                self.expand(jumpToWaitingAgent: true)
             } else if self.menuOpen || NSEvent.pressedMouseButtons & 1 != 0 || self.dropPreview
                         || (self.composerActive && self.panelIsKey) {
                 self.scheduleHover(false) // a menu is open or a drag is in progress: check again shortly
