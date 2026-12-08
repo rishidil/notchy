@@ -112,16 +112,19 @@ enum ClaudeCodeCLI {
         return String(decoding: box.value, as: UTF8.self)
     }
 
-    /// Variables that would switch `claude` from the user's own sign-in to API billing.
-    static let billingVariables = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]
+    /// Variables that would switch `claude` away from the user's own Claude Code sign-in: an API key or token, or a cloud
+    /// provider (Amazon Bedrock, Google Vertex AI, Microsoft Foundry), which would send the questions there and bill
+    /// that account. Notchy never passes them on; Claude Code then uses whatever it's signed in with.
+    static let billingVariables = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+                                   "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]
 
     /// The environment for `claude`: the app's own, plus the usual install folders on PATH (apps launched from the Dock
     /// get a short PATH, and npm installs need `node` to be findable).
     static func environment(for executable: String, base: [String: String] = ProcessInfo.processInfo.environment,
                             home: String = NSHomeDirectory()) -> [String: String] {
         var env = base
-        // Questions use the sign-in the user gave Claude Code (usually their Claude plan): an API key or token that
-        // Notchy happened to inherit must never make the CLI bill them to an API account instead.
+        // Questions use the sign-in the user gave Claude Code itself: an API key, token or cloud-provider switch that
+        // Notchy happened to inherit must never send them somewhere else (or bill another account) instead.
         for key in billingVariables { env.removeValue(forKey: key) }
         let extra = [URL(fileURLWithPath: executable).deletingLastPathComponent().path, home + "/.local/bin",
                      "/opt/homebrew/bin", "/usr/local/bin"]

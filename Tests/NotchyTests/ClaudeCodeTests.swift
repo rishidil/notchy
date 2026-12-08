@@ -172,9 +172,11 @@ struct ClaudeCodeTests {
     }
 
     @Test func keysFromTheAppsEnvironmentNeverBillQuestionsToAnAPIAccount() {
-        let base = ["PATH": "/usr/bin", "ANTHROPIC_API_KEY": "sk-ant-x", "ANTHROPIC_AUTH_TOKEN": "tok", "KEEP": "1"]
+        let base = ["PATH": "/usr/bin", "ANTHROPIC_API_KEY": "sk-ant-x", "ANTHROPIC_AUTH_TOKEN": "tok", "KEEP": "1",
+                    "CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_USE_VERTEX": "1", "CLAUDE_CODE_USE_FOUNDRY": "1"]
         let env = ClaudeCodeCLI.environment(for: "/usr/local/bin/claude", base: base, home: "/Users/x")
-        #expect(env["ANTHROPIC_API_KEY"] == nil && env["ANTHROPIC_AUTH_TOKEN"] == nil)
+        #expect(ClaudeCodeCLI.billingVariables.allSatisfy { env[$0] == nil })
+        #expect(env["CLAUDE_CODE_USE_BEDROCK"] == nil && env["CLAUDE_CODE_USE_VERTEX"] == nil && env["CLAUDE_CODE_USE_FOUNDRY"] == nil)
         #expect(env["KEEP"] == "1")
     }
 
@@ -721,6 +723,36 @@ struct ClaudeCodeTests {
         #expect(s.claudeCodeProblem == nil)
     }
 
+    @MainActor @Test func aSignedOutClaudeCodeHandsTheSameQuestionToTheNextEngine() async throws {
+        let fake = try FakeClaude(); defer { fake.cleanUp() }
+        try fake.write(#"{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}"# + "\n", to: "reply.jsonl")
+        try fake.write("1", to: "status")
+        let s = claudeCodeService(fake, available: [.claudeCode, .claudeAPI])
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ClaudeCodeFallbackAPI.self]
+        s.session = URLSession(configuration: config)
+        s.choice = .auto
+        s.send("Hello")
+        await waitUntilIdle(s)
+        #expect(s.messages.count == 2) // one question, one answer: no error left behind
+        #expect(s.messages.last?.text == "From the API")
+        #expect(s.messages.last?.isError == false)
+        #expect(s.messages.last?.engine == .claudeAPI)
+        #expect(s.messages.last?.note?.contains("Open Terminal and run claude once") == true)
+        #expect(s.claudeCodeProblem != nil) // and Automatic leaves Claude Code alone until Refresh or a good answer
+    }
+
+    @MainActor @Test func aPinnedSignedOutClaudeCodeStillShowsItsError() async throws {
+        let fake = try FakeClaude(); defer { fake.cleanUp() }
+        try fake.write(#"{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}"# + "\n", to: "reply.jsonl")
+        try fake.write("1", to: "status")
+        let s = claudeCodeService(fake, available: [.claudeCode, .claudeAPI]) // pinned to Claude Code
+        s.send("Hello")
+        await waitUntilIdle(s)
+        #expect(s.messages.last?.text == ClaudeCodeRun.Failure.notSignedIn.message)
+        #expect(s.messages.last?.isError == true)
+    }
+
     @MainActor @Test func aGoodAnswerClearsTheProblem() async throws {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         try fake.answer(["Fine"])
@@ -892,5 +924,20 @@ extension SecurityTests {
         let base = ["PATH": "/usr/bin", "HOME": "/Users/x"]
         let env = ClaudeCodeCLI.environment(for: "/usr/local/bin/claude", base: base, home: "/Users/x")
         #expect(Set(env.keys) == Set(base.keys))
+    }
+}
+
+/// Answers every request with one short Claude API reply (a separate class, so these tests never touch `MockAPI`'s shared state).
+final class ClaudeCodeFallbackAPI: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        let body = sse(Events.simpleAnswer(["From the API"])).joined(separator: "\n") + "\n"
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["content-type": "text/event-stream"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
     }
 }

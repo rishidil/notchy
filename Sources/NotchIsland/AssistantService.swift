@@ -359,7 +359,6 @@ final class AssistantService: ObservableObject {
         pending = nil
     }
 
-    /// Asks a question. `preferClaude` sends it to Claude even in Automatic mode ("Ask Claude instead").
     /// Puts a question from a notchy://ask link in the composer for the user to review. Links can come from any
     /// website, so this never sends anything by itself.
     func prefill(fromLink text: String) {
@@ -382,11 +381,7 @@ final class AssistantService: ObservableObject {
         // engine would be handed.
         if untrusted { chatHasLinkText = true }
         let linkInChat = chatHasLinkText
-        var usable = linkInChat ? available.subtracting([.claudeT3]) : available
-        // A Claude Code that can't answer (signed out...) must not block Automatic; pinning it still shows its error.
-        if claudeCodeProblem != nil && choice == .auto { usable.remove(.claudeCode) }
-        // Switched off in Settings: it isn't started, even if the list of engines hasn't caught up yet.
-        if !claudeCodeEnabled { usable.remove(.claudeCode) }
+        let usable = usableEngines(linkInChat: linkInChat)
         guard let kind = EngineRouter.pick(choice: choice, available: usable, hasFiles: !files.isEmpty,
                                            questionLength: question.count, current: chatEngine, preferClaude: preferClaude) else {
             messages.append(ChatMessage(role: .user, text: question, attachmentNames: files.map(\.name)))
@@ -402,6 +397,8 @@ final class AssistantService: ObservableObject {
         MainActor.assumeIsolated { actions.forceConfirm = chatHasLinkText || chatHasFiles }
         // An engine joining mid-chat hasn't seen the earlier turns: give it the transcript.
         let context = (chatEngine != nil && chatEngine != kind) ? EngineRouter.transcript(messages) : nil
+        let engineBefore = chatEngine
+        let hasFiles = !files.isEmpty
         chatEngine = kind
         activeEngine = kind
         attachments = []
@@ -413,17 +410,48 @@ final class AssistantService: ObservableObject {
 
         task = Task { @MainActor [weak self] in
             guard let self else { return }
-            let result = await self.engine(kind).ask(question, files: files, context: context) { [weak self] u in
-                self?.apply(u)
-            }
-            guard !Task.isCancelled else { return }
-            switch result {
-            case .answer(let text, let sources, let note):
-                if kind == .claudeCode { self.claudeCodeProblem = nil }
-                self.finish(text: text, sources: sources, note: note)
-            case .failure(let message): self.finish(error: message)
+            var kind = kind, context = context, fellBack: String?
+            while true {
+                let result = await self.engine(kind).ask(question, files: files, context: context) { [weak self] u in
+                    self?.apply(u)
+                }
+                guard !Task.isCancelled else { return }
+                switch result {
+                case .answer(let text, let sources, let note):
+                    if kind == .claudeCode { self.claudeCodeProblem = nil }
+                    let notes = [fellBack, note].compactMap { $0 }
+                    self.finish(text: text, sources: sources, note: notes.isEmpty ? nil : notes.joined(separator: " "))
+                    return
+                case .failure(let message):
+                    // Automatic: a Claude Code that can't answer at all (signed out...) hands this same question to the next
+                    // engine instead of stopping, and stays out of Automatic until it's checked again.
+                    if kind == .claudeCode, self.choice == .auto, let problem = self.claudeCodeProblem,
+                       let next = EngineRouter.pick(choice: .auto, available: self.usableEngines(linkInChat: self.chatHasLinkText),
+                                                    hasFiles: hasFiles, questionLength: question.count, current: nil,
+                                                    preferClaude: preferClaude), next != .claudeCode {
+                        kind = next
+                        context = engineBefore != next ? EngineRouter.transcript(Array(self.messages.dropLast(2))) : nil
+                        self.chatEngine = next
+                        self.activeEngine = next
+                        if let i = self.messages.indices.last { self.messages[i].engine = next; self.messages[i].text = "" }
+                        fellBack = "Answered without Claude Code. " + problem
+                        continue
+                    }
+                    self.finish(error: message)
+                    return
+                }
             }
         }
+    }
+
+    /// The engines a question can use right now: link text keeps Claude via T3 Code out, a Claude Code that can't answer
+    /// is left out of Automatic (pinning it still shows its error), and a switched-off one is never used, even if the
+    /// list hasn't caught up yet.
+    private func usableEngines(linkInChat: Bool) -> Set<ChatEngineKind> {
+        var usable = linkInChat ? available.subtracting([.claudeT3]) : available
+        if claudeCodeProblem != nil && choice == .auto { usable.remove(.claudeCode) }
+        if !claudeCodeEnabled { usable.remove(.claudeCode) }
+        return usable
     }
 
     /// Re-asks the last question with Claude (offered under on-device answers).
