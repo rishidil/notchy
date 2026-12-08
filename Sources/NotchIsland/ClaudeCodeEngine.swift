@@ -120,8 +120,8 @@ enum ClaudeCodeCLI {
     static func environment(for executable: String, base: [String: String] = ProcessInfo.processInfo.environment,
                             home: String = NSHomeDirectory()) -> [String: String] {
         var env = base
-        // Questions run on the user's Claude plan: an API key or token that Notchy happened to inherit must never make
-        // the CLI bill them to an API account instead.
+        // Questions use the sign-in the user gave Claude Code (usually their Claude plan): an API key or token that
+        // Notchy happened to inherit must never make the CLI bill them to an API account instead.
         for key in billingVariables { env.removeValue(forKey: key) }
         let extra = [URL(fileURLWithPath: executable).deletingLastPathComponent().path, home + "/.local/bin",
                      "/opt/homebrew/bin", "/usr/local/bin"]

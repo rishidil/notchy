@@ -60,7 +60,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         No. On a Mac with macOS 26 and Apple Intelligence, quick questions are answered by Apple&apos;s on-device model for
         free. For Claude you have three options. If{" "}
         <a href="https://claude.com/product/claude-code" target="_blank" rel="noreferrer">Claude Code</a> is installed on
-        your Mac, Notchy uses it for quick questions on the Claude plan you already have. If you use{" "}
+        your Mac, Notchy uses it for quick questions with the account you already signed in with, usually your Claude plan. If you use{" "}
         <a href="https://t3.codes" target="_blank" rel="noreferrer">T3 Code</a>, Notchy runs chats and files through it on
         that plan too. Or paste an Anthropic API key from{" "}
         <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">platform.claude.com</a> and

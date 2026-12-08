@@ -46,9 +46,9 @@ final class AssistantService: ObservableObject {
         didSet { UserDefaults.standard.set(choice.rawValue, forKey: "aiEngine") }
     }
     /// Whether the user's own Claude Code (the `claude` command) may answer questions. On by default once it's found.
-    @Published var claudeCodeEnabled: Bool = UserDefaults.standard.object(forKey: "claudeCodeEnabled") as? Bool ?? true {
+    @Published var claudeCodeEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(claudeCodeEnabled, forKey: "claudeCodeEnabled")
+            defaults.set(claudeCodeEnabled, forKey: "claudeCodeEnabled")
             if claudeCodeEnabled != oldValue {
                 claudeCodeProblem = nil
                 // Off means off right away, not after the next refresh finishes.
@@ -174,8 +174,14 @@ final class AssistantService: ObservableObject {
     /// The engine this chat's history lives in.
     private var chatEngine: ChatEngineKind?
 
-    init(agents: AgentsService, detectClaudeCode: @escaping @Sendable () -> ClaudeCodeStatus = { ClaudeCodeCLI.detect() }) {
+    /// Where the Claude Code switch is kept (tests use their own, so they can't affect each other).
+    private let defaults: UserDefaults
+
+    init(agents: AgentsService, detectClaudeCode: @escaping @Sendable () -> ClaudeCodeStatus = { ClaudeCodeCLI.detect() },
+         defaults: UserDefaults = .standard) {
         self.agents = agents
+        self.defaults = defaults
+        claudeCodeEnabled = defaults.object(forKey: "claudeCodeEnabled") as? Bool ?? true
         self.detectClaudeCode = detectClaudeCode
         guard !isDemoMode else { return }
         refreshAvailability()

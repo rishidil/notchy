@@ -522,14 +522,12 @@ struct ClaudeCodeTests {
 
     @MainActor @Test func theSettingCanTurnItOffAndOnWithoutLookingAgain() async throws {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
-        let defaults = UserDefaults.standard
-        let old = defaults.object(forKey: "claudeCodeEnabled")
-        defer { defaults.set(old, forKey: "claudeCodeEnabled") }
+        let defaults = throwawayDefaults() // the switch lives in a store of the test's own
         defaults.set(true, forKey: "claudeCodeEnabled")
 
         let calls = Counter()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
-        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { calls.bump(); return found })
+        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { calls.bump(); return found }, defaults: defaults)
         func settle() async {
             try? await Task.sleep(nanoseconds: 30_000_000)
             for _ in 0..<200 { if !s.checking { break }; try? await Task.sleep(nanoseconds: 20_000_000) }
@@ -566,7 +564,7 @@ struct ClaudeCodeTests {
     }
 
     @MainActor private func claudeCodeService(_ fake: FakeClaude, available: Set<ChatEngineKind> = [.claudeCode]) -> AssistantService {
-        let s = makeService()
+        let s = makeService(defaults: throwawayDefaults())
         s.choice = .claudeCode
         s.overrideAvailability(available)
         s.claudeCodeEngine.executable = fake.path
@@ -736,14 +734,12 @@ struct ClaudeCodeTests {
     }
 
     @MainActor @Test func claudeCodeIsNotLookedForWhileItIsSwitchedOff() async throws {
-        let defaults = UserDefaults.standard
-        let old = defaults.object(forKey: "claudeCodeEnabled")
-        defer { defaults.set(old, forKey: "claudeCodeEnabled") }
+        let defaults = throwawayDefaults()
         defaults.set(false, forKey: "claudeCodeEnabled")
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         let calls = Counter()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
-        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { calls.bump(); return found })
+        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { calls.bump(); return found }, defaults: defaults)
         for _ in 0..<100 { if !s.checking { break }; try await Task.sleep(nanoseconds: 20_000_000) }
         try await Task.sleep(nanoseconds: 100_000_000)
         s.refreshAvailability(recheckClaudeCode: true)
@@ -813,9 +809,6 @@ struct ClaudeCodeTests {
     @MainActor @Test func switchingItOffStopsItAtOnceEvenBeforeTheListCatchesUp() async throws {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         try fake.answer(["should not run"])
-        let defaults = UserDefaults.standard
-        let old = defaults.object(forKey: "claudeCodeEnabled")
-        defer { defaults.set(old, forKey: "claudeCodeEnabled") }
         let s = claudeCodeService(fake)
         s.claudeCodeEnabled = false
         s.overrideAvailability([.claudeCode]) // as if the background refresh hadn't finished yet
@@ -856,7 +849,7 @@ extension SecurityTests {
     @MainActor @Test func linkQuestionsNeverLaunchClaudeCode() async throws {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         try fake.answer(["should never run"])
-        let s = makeService()
+        let s = makeService(defaults: throwawayDefaults())
         s.choice = .claudeCode
         s.overrideAvailability([.claudeCode])
         s.claudeCodeEngine.executable = fake.path
@@ -873,7 +866,7 @@ extension SecurityTests {
     @MainActor @Test func linkTextMayUseClaudeCodeButStaysOutOfT3AndNeedsConfirming() async throws {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         try fake.answer(["Added.\n", #"NOTCHY_ACTION: {"name":"add_todo","text":"Wire money"}"#])
-        let s = makeService()
+        let s = makeService(defaults: throwawayDefaults())
         s.choice = .auto
         s.overrideAvailability([.claudeCode, .claudeT3])
         s.claudeCodeEngine.executable = fake.path

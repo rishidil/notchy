@@ -4,7 +4,7 @@
 
 **New**
 - **Claude Code for quick questions.** If you have Claude Code installed on your Mac, Notchy now finds it and uses it
-  to answer your questions on the Claude plan you already have, so you don't need T3 Code just to ask Claude something.
+  to answer your questions with the account you already signed in with (usually your Claude plan), so you don't need T3 Code just to ask Claude something.
   Look for **Claude Code** in **Settings → Connections → AI**: it says *Found* or *Not installed*, and you can switch
   it off.
 - It only answers questions: it can't open files, run commands or browse the web. Files and coding work still go to
@@ -13,7 +13,7 @@
   run `claude` once, and until then Notchy uses T3 Code or your API key instead.
 - Turn it off with **Use Claude Code for Claude questions** in **Settings → Connections → AI**; while it's off, Notchy
   doesn't run it at all. Your Claude Code settings and hooks aren't used for these questions, and any API key Notchy
-  inherits is ignored, so questions use your plan.
+  inherits is ignored. Questions are billed the way your Claude Code sign-in is.
 
 ## 1.10.2: notifications don't get in the way
 

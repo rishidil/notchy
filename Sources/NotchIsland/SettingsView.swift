@@ -639,7 +639,7 @@ private struct ConnectionsContent: View {
         }
 
         Divider()
-        engineRow(.claudeCode, detail: "Uses your own Claude plan through Claude Code on this Mac. Best for quick questions: it can't open files, and it never asks you to sign in here.")
+        engineRow(.claudeCode, detail: "Uses the account you signed in to Claude Code with (usually your Claude plan) on this Mac. Best for quick questions: it can't open files, and it never asks you to sign in here.")
         if claude.claudeCodeStatus.path != nil || !claude.claudeCodeEnabled {
             Toggle("Use Claude Code for Claude questions", isOn: $claude.claudeCodeEnabled)
                 .font(.system(size: 12))

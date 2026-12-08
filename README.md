@@ -103,7 +103,7 @@ need all of them.
 | Engine | Cost | Best for | Setup |
 | --- | --- | --- | --- |
 | **On-device** (Apple's built-in model) | Free | Quick questions, rewording, short text files. Private and works offline | macOS 26 with Apple Intelligence turned on. Nothing else |
-| **Claude Code** (your own `claude` app) | Your Claude plan (no API credits) | Quick questions without T3 Code. Answers questions only: no files, no web | [Claude Code](https://claude.com/product/claude-code) installed and signed in (run `claude` in Terminal once). Notchy finds it by itself |
+| **Claude Code** (your own `claude` app) | Whatever you signed in to Claude Code with: usually your Claude plan | Quick questions without T3 Code. Answers questions only: no files, no web | [Claude Code](https://claude.com/product/claude-code) installed and signed in (run `claude` in Terminal once). Notchy finds it by itself |
 | **Claude via T3 Code** | Your Claude plan (no API credits) | Files, harder questions, web lookups | [T3 Code](https://t3.codes) installed, with Claude signed in |
 | **Claude API** | Pay per use, billed by Anthropic | The same, plus web search with sources | An API key from [platform.claude.com](https://platform.claude.com/settings/keys) (or an `ant auth login` sign-in) |
 
@@ -158,15 +158,15 @@ Settings. It's put together entirely on your Mac.
 
 If the `claude` command is installed on your Mac (`~/.local/bin`, `~/.claude/local`, Homebrew or anywhere on your PATH),
 **Settings → Connections → AI** shows *Claude Code: Found* with the switch **Use Claude Code for Claude questions** (on by
-default). Notchy then uses it for Claude questions instead of T3 Code, on the Claude plan you already signed into it
-with. Not signed in? Open Terminal and run `claude` once. Until you do, Automatic skips Claude Code and uses T3 Code or
+default). Notchy then uses it for Claude questions instead of T3 Code, on the account you already signed into it
+with (usually your Claude plan). Not signed in? Open Terminal and run `claude` once. Until you do, Automatic skips Claude Code and uses T3 Code or
 your API key instead (and **Refresh** in Settings tries it again).
 
 It's built to be safe for quick questions: Notchy runs it with every tool turned off (no commands, files, web or MCP
 servers), in an empty folder, with your question sent through standard input rather than the command line, and nothing
 saved to Claude Code's history. Your own Claude Code settings and hooks aren't loaded for these questions (a hook your
 company manages for everyone still applies, because only your IT admin can change that). Any `ANTHROPIC_API_KEY` Notchy
-happens to inherit is removed first, so a question is never billed to an API account instead of your plan. Notchy doesn't touch its sign-in and never offers a login of its own. Actions work the
+happens to inherit is removed first, so an inherited key never bills a question. Billing follows the sign-in Claude Code itself uses: a Claude plan, or an Anthropic Console (pay-as-you-go) account. Notchy doesn't touch its sign-in and never offers a login of its own. Actions work the
 same way as with T3 Code (the reply asks Notchy to do something) and always wait for your **Confirm**. It looks for
 `claude` once, again when you open Settings → Connections, and after an error, never in the background, and not at
 all while the switch is off.
