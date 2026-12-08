@@ -166,6 +166,11 @@ struct TodoTab: View {
     @ObservedObject var todos: TodoStore
     @State private var draft = ""
     @FocusState private var focused: Bool
+    private func focusSoon() {
+        todos.handledFocusRequest = todos.focusRequest
+        // Wait for the panel to take keyboard focus first.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -179,6 +184,8 @@ struct TodoTab: View {
                         todos.add(draft)
                         draft = ""
                     }
+                    .onChange(of: todos.focusRequest) { _ in focusSoon() }
+                    .onAppear { if todos.focusRequest != todos.handledFocusRequest { focusSoon() } } // asked just before it appeared
                 if todos.items.contains(where: \.done) {
                     PillButton(title: "Clear Done", symbol: "checkmark") { todos.clearDone() }
                 }

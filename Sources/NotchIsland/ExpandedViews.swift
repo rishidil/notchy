@@ -9,9 +9,16 @@ struct ExpandedView: View {
     var body: some View {
         VStack(spacing: 0) {
             if vm.hasDynamicIsland {
-                // Apple's island sits in the top band; Notchy's tabs get their own row underneath it.
-                IslandTopBand().frame(height: vm.notchSize.height)
-                HeaderBar().frame(height: NotchViewModel.islandTabRowHeight)
+                if vm.tabsBesideIsland {
+                    // Apple's island sits in the middle of the top band; the tabs are on either side of it.
+                    HeaderBar().frame(height: vm.notchSize.height)
+                } else {
+                    // The tabs don't fit beside Apple's island, or it hangs below the band (an open Now Playing, say):
+                    // they get their own row, which starts under the island.
+                    IslandTopBand().frame(height: vm.notchSize.height)
+                    if vm.islandSlide > 0 { Color.clear.frame(height: vm.islandSlide) }
+                    HeaderBar().frame(height: NotchViewModel.islandTabRowHeight)
+                }
             } else {
                 HeaderBar().frame(height: vm.notchSize.height)
             }
@@ -61,11 +68,22 @@ struct HeaderBar: View {
         // With many tabs, slim them down and drop the battery readout (it's also in the System tab).
         let tabs = vm.tabs
         let w = vm.headerTabWidth
-        if vm.hasDynamicIsland {
+        if vm.hasDynamicIsland && !vm.tabsBesideIsland {
             // One centered row under Apple's island; the battery and the gear are in the band above.
             tabGroup(tabs, width: w)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 22)
+        } else if vm.hasDynamicIsland {
+            // Beside Apple's island: tabs fill the space left of it first, then continue on the right.
+            let gap = IslandTopBand.gap(centerGap: vm.centerGap, width: vm.expandedWidth)
+            let split = IslandLayout.split(tabCount: tabs.count, slot: w + 2, width: vm.expandedWidth, gap: gap)
+            HStack(spacing: 8) {
+                tabGroup(Array(tabs.prefix(split.left)), width: w)
+                Spacer(minLength: gap)
+                if split.right > 0 { tabGroup(Array(tabs.suffix(split.right)), width: w) }
+                HeaderTrailing()
+            }
+            .padding(.horizontal, 22)
         } else {
             let side = (vm.expandedSize.width - vm.notchSize.width) / 2 - 34
             let rightCapacity = max(0, Int((side - NotchViewModel.headerTrailingReserve) / (w + 2)))
@@ -188,7 +206,24 @@ struct HomeTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if vm.brief.isVisible { BriefCard(brief: vm.brief) }
-            homeContent
+            if vm.hasDynamicIsland { oneColumn } else { homeContent }
+        }
+        .fixedSize(horizontal: false, vertical: vm.hasDynamicIsland) // report the natural height, not the room it's given
+        .background { if vm.hasDynamicIsland { HomeHeightReader() } }
+    }
+
+    /// With a Dynamic Island: Apple's island already shows Now Playing (and volume and brightness as you change them),
+    /// so Home leaves music out and is a single column.
+    private var oneColumn: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            NextEventRow(calendar: vm.calendar)
+            HStack(spacing: 8) {
+                TogglesRow(toggles: vm.toggles, volume: vm.volume)
+                Spacer(minLength: 0)
+                HomeShortcutButton()
+            }
+            LevelSliders(volume: vm.volume, brightness: vm.brightness)
+            AppShelfRow(shelf: vm.shelf)
         }
     }
 
@@ -202,11 +237,32 @@ struct HomeTab: View {
             Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 132)
             VStack(alignment: .leading, spacing: 10) {
                 NextEventRow(calendar: vm.calendar)
-                TogglesRow(toggles: vm.toggles, volume: vm.volume)
+                HStack(spacing: 8) {
+                    TogglesRow(toggles: vm.toggles, volume: vm.volume)
+                    Spacer(minLength: 0)
+                    HomeShortcutButton()
+                }
                 AppShelfRow(shelf: vm.shelf)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// Home's natural height, read from its own layout, so the open island can hug it (see `NotchViewModel.expandedSize`).
+struct HomeHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct HomeHeightReader: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        GeometryReader { geo in
+            Color.clear.preference(key: HomeHeightKey.self, value: geo.size.height)
+        }
+        .onPreferenceChange(HomeHeightKey.self) { vm.setHomeContentHeight($0) }
     }
 }
 
@@ -476,110 +532,16 @@ struct AppShelfRow: View {
     }
 }
 
-// MARK: - Calendar
-
-struct CalendarTab: View {
-    @ObservedObject var calendar: CalendarService
-    @EnvironmentObject var vm: NotchViewModel
-
-    var body: some View {
-        if !calendar.authorized {
-            VStack(spacing: 8) {
-                Image(systemName: "calendar.badge.exclamationmark").font(.system(size: 26))
-                Text(calendar.denied ? "Calendar access was denied" : "Notchy needs calendar access")
-                    .font(.system(size: 13, weight: .semibold))
-                PillButton(title: calendar.denied ? "Open System Settings" : "Allow Access") { calendar.requestAccess() }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            HStack(alignment: .top, spacing: 18) {
-                dateBlock.frame(width: 118, alignment: .leading)
-                agendaList
-            }
-        }
-    }
-
-    private var dateBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            TimelineView(.everyMinute) { ctx in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(ctx.date.formatted(.dateTime.weekday(.wide)).uppercased())
-                        .font(.system(size: 10, weight: .bold)).foregroundStyle(.red)
-                    Text(ctx.date.formatted(.dateTime.day()))
-                        .font(.system(size: 38, weight: .semibold, design: .rounded))
-                    Text(ctx.date.formatted(.dateTime.month(.wide).year()))
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
-                }
-            }
-            Spacer(minLength: 6)
-            calendarsMenu
-            if !calendar.hasGoogle {
-                Button { calendar.openInternetAccounts() } label: {
-                    Label("Add Google", systemImage: "plus.circle.fill").font(.system(size: 10.5, weight: .medium))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.blue)
-            }
-        }
-    }
-
-    private var calendarsMenu: some View {
-        let groups = Dictionary(grouping: calendar.calendars, by: \.source)
-        return Menu {
-            ForEach(groups.keys.sorted(), id: \.self) { source in
-                Section(source) {
-                    ForEach(groups[source] ?? []) { c in
-                        Toggle(c.title, isOn: Binding(get: { !calendar.excluded.contains(c.id) },
-                                                      set: { calendar.setCalendar(c.id, included: $0) }))
-                    }
-                }
-            }
-            Divider()
-            Button("Add Google / Other Account…") { calendar.openInternetAccounts() }
-        } label: {
-            Label("Calendars", systemImage: "line.3.horizontal.decrease.circle")
-                .font(.system(size: 10.5, weight: .medium))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .opacity(0.75)
-    }
-
-    private var agendaList: some View {
-        let today = calendar.agenda.filter { $0.start < Calendar.current.startOfDay(for: Date()).addingTimeInterval(86400) }
-        let tomorrow = calendar.agenda.filter { !today.contains($0) }
-        return ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 4) {
-                if calendar.agenda.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Nothing scheduled").font(.system(size: 13, weight: .semibold))
-                        Text("No events for the rest of today or tomorrow.")
-                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
-                    }
-                    .padding(.top, 8)
-                }
-                if !today.isEmpty { section("Today", today) }
-                if !tomorrow.isEmpty { section("Tomorrow", tomorrow) }
-            }
-        }
-    }
-
-    private func section(_ title: String, _ events: [CalendarService.EventInfo]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title.uppercased()).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.white.opacity(0.4))
-                .padding(.top, 2)
-            ForEach(events) { AgendaRow(event: $0) }
-        }
-    }
-}
+// MARK: - Calendar (the tab itself is in CalendarViews.swift)
 
 struct AgendaRow: View {
     let event: CalendarService.EventInfo
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        let ongoing = event.start <= Date() && event.end > Date()
+        let now = Date()
+        let ongoing = event.start <= now && event.end > now
+        let past = event.end <= now && !event.isAllDay
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 1.5)
                 .fill(Color(nsColor: event.color ?? .systemBlue))
@@ -588,6 +550,7 @@ struct AgendaRow: View {
                 Text(event.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Text(detail).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
+            .opacity(past ? 0.55 : 1)
             Spacer(minLength: 0)
             if let url = event.meetingURL {
                 PillButton(title: "Join", symbol: "video.fill", tint: ongoing ? .green.opacity(0.85) : .white.opacity(0.14)) {
