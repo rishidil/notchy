@@ -81,6 +81,7 @@ final class NotchViewModel: ObservableObject {
     /// Pop-ups at 20% and 10% battery (on by default; the setting only shows on Macs with a battery).
     @Published private(set) var batteryRemindersEnabled = UserDefaults.standard.object(forKey: "batteryReminders") as? Bool ?? true
     private var batteryReminder = BatteryReminderState()
+    private var lowPowerRequestPending = false
     /// All tabs in the user's order, and which of them are switched on.
     @Published private(set) var tabOrder: [NotchTab]
     @Published private(set) var enabledTabs: Set<NotchTab>
@@ -412,8 +413,11 @@ final class NotchViewModel: ObservableObject {
     /// Asks macOS for permission (the standard password prompt) and turns on Low Power Mode. If that doesn't work
     /// or is cancelled, opens System Settings → Battery, where it's one switch.
     private func turnOnLowPowerMode() {
-        guard !isDemoMode else { return }
+        // One request at a time (the password prompt waits for the person), and only if it's still needed.
+        guard !isDemoMode, !lowPowerRequestPending, !LowPowerMode.isOn else { return }
+        lowPowerRequestPending = true
         LowPowerMode.enable { [weak self] ok in
+            self?.lowPowerRequestPending = false
             if ok {
                 self?.show(.toast(symbol: "battery.50percent", text: "Low Power Mode is on", tint: .green), for: 3)
             } else {
@@ -578,10 +582,12 @@ final class NotchViewModel: ObservableObject {
     var bottomRadius: CGFloat { isExpanded ? 26 : (collapsedSize.height > notchSize.height ? 20 : 10) }
     var shapeSize: CGSize { CGSize(width: bodySize.width + 2 * topRadius, height: bodySize.height) }
 
-    /// Notifications and "timer done" have their own buttons, so hovering them shouldn't expand the island.
+    /// Notifications and "timer done" have their own buttons, and a toast with an action (update, battery) is clicked
+    /// where it is, so hovering them shouldn't expand the island and hide what's being clicked.
     private var transientIsInteractive: Bool {
         switch transient {
         case .notification, .timerDone: return true
+        case .toast: return actionForTransient != nil
         default: return false
         }
     }

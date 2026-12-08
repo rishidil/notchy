@@ -175,7 +175,7 @@ export default function DocsPage() {
               shows the standard password prompt for a fixed <C>pmset</C> command, and falls back to System Settings →
               Battery if it&apos;s cancelled or fails. If Low Power Mode is already on, the toast says so and a click just
               dismisses it. The prompt isn&apos;t a privacy permission, so it isn&apos;t in <C>Permissions.swift</C>.
-              The setting (<C>batteryReminders</C>, on by default) is hidden on Macs without a battery.
+              The setting (<C>batteryReminders</C>, on by default) is <strong className="text-foreground">Settings → Features → Battery reminders</strong> and is hidden on Macs without a battery.
             </P>
 
             <H2 id="ai">AI engines</H2>
