@@ -88,8 +88,9 @@ final class NotificationWatcher: ObservableObject {
                 guard result.ok else { return }
                 if self.lastID < 0 { // first read: don't pop up old notifications, just list them
                     self.lastID = result.maxID
-                    for item in result.items { _ = self.deduper.isNew(item) } // so a re-post of these doesn't pop up
-                    self.history = result.items.reversed()
+                    // Remember these (by when they were posted) so a re-post doesn't pop up, and list each once.
+                    for item in result.items { self.deduper.remember(item, at: item.date) }
+                    self.history = NotificationDeduper.unique(result.items).reversed()
                     return
                 }
                 self.lastID = max(self.lastID, result.maxID)
@@ -167,27 +168,59 @@ struct NotificationDeduper {
     static let sameRequestWindow: TimeInterval = 6 * 3600
     /// The same app + identical text is treated as a repeat for this long.
     static let sameTextWindow: TimeInterval = 15 * 60
-    private var seenRequests: [String: Date] = [:]
-    private var seenText: [String: Date] = [:]
+    /// Expired entries are cleared at most this often, and the tables never grow past `maxEntries`.
+    static let pruneInterval: TimeInterval = 60
+    static let maxEntries = 1000
+
+    private struct RequestKey: Hashable { let bundleID, requestID: String }
+    private struct TextKey: Hashable { let bundleID, title, subtitle, body: String }
+    private var seenRequests: [RequestKey: Date] = [:]
+    private var seenText: [TextKey: Date] = [:]
+    private var lastPrune = Date.distantPast
 
     /// True the first time a notification is seen; false for a re-post. Remembers it either way.
     mutating func isNew(_ item: NotificationItem, now: Date = Date()) -> Bool {
         prune(now: now)
-        let textKey = [item.bundleID, item.title, item.subtitle, item.body].joined(separator: "\u{1F}")
-        let requestKey = item.requestID.isEmpty ? nil : item.bundleID + "\u{1F}" + item.requestID
+        let (requestKey, textKey) = Self.keys(for: item)
         let sameRequest = requestKey.flatMap { seenRequests[$0] }.map { now.timeIntervalSince($0) < Self.sameRequestWindow } ?? false
         let sameText = seenText[textKey].map { now.timeIntervalSince($0) < Self.sameTextWindow } ?? false
-        let repeated = sameRequest || sameText
         // Every sighting resets the clock, so a banner that keeps being re-posted stays quiet while it's around.
-        if let requestKey { seenRequests[requestKey] = now }
-        seenText[textKey] = now
-        return !repeated
+        remember(item, at: now)
+        return !(sameRequest || sameText)
     }
 
+    /// Records a notification seen at `date` (e.g. one already listed when Notchy starts) without asking whether it's
+    /// new. Never moves a newer sighting back in time.
+    mutating func remember(_ item: NotificationItem, at date: Date) {
+        let (requestKey, textKey) = Self.keys(for: item)
+        if let requestKey { seenRequests[requestKey] = max(seenRequests[requestKey] ?? .distantPast, date) }
+        seenText[textKey] = max(seenText[textKey] ?? .distantPast, date)
+    }
+
+    /// Drops repeats from a list in date order (each judged by when it was posted).
+    static func unique(_ items: [NotificationItem]) -> [NotificationItem] {
+        var d = NotificationDeduper()
+        return items.filter { d.isNew($0, now: $0.date) }
+    }
+
+    private static func keys(for item: NotificationItem) -> (RequestKey?, TextKey) {
+        (item.requestID.isEmpty ? nil : RequestKey(bundleID: item.bundleID, requestID: item.requestID),
+         TextKey(bundleID: item.bundleID, title: item.title, subtitle: item.subtitle, body: item.body))
+    }
+
+    var count: Int { seenRequests.count + seenText.count }
+
     private mutating func prune(now: Date) {
-        // Keep memory small: only check when the tables have grown.
-        guard seenRequests.count + seenText.count > 200 else { return }
+        guard now.timeIntervalSince(lastPrune) >= Self.pruneInterval || count > 2 * Self.maxEntries else { return }
+        lastPrune = now
         seenRequests = seenRequests.filter { now.timeIntervalSince($0.value) < Self.sameRequestWindow }
         seenText = seenText.filter { now.timeIntervalSince($0.value) < Self.sameTextWindow }
+        // A flood of distinct notifications: keep only the newest.
+        if seenRequests.count > Self.maxEntries {
+            seenRequests = Dictionary(uniqueKeysWithValues: seenRequests.sorted { $0.value > $1.value }.prefix(Self.maxEntries).map { ($0.key, $0.value) })
+        }
+        if seenText.count > Self.maxEntries {
+            seenText = Dictionary(uniqueKeysWithValues: seenText.sorted { $0.value > $1.value }.prefix(Self.maxEntries).map { ($0.key, $0.value) })
+        }
     }
 }

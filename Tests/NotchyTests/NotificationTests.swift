@@ -52,9 +52,51 @@ struct NotificationDedupeTests {
     @Test func memoryStaysSmall() {
         var d = NotificationDeduper()
         let start = Date()
-        for i in 0..<500 { _ = d.isNew(item(Int64(i), body: "Message \(i)", request: "r\(i)"), now: start) }
-        // Long after, everything has expired and is pruned: a repeat of an early one counts as new again.
-        let later = start.addingTimeInterval(NotificationDeduper.sameRequestWindow + 60)
-        #expect(seen(&d, item(1000, body: "Message 1", request: "r1"), now: later))
+        for i in 0..<5000 { _ = seen(&d, item(Int64(i), body: "Message \(i)", request: "r\(i)"), now: start.addingTimeInterval(Double(i))) }
+        #expect(d.count <= 4 * NotificationDeduper.maxEntries)
+        // Long after, everything has expired: a repeat of an early one counts as new again.
+        let later = start.addingTimeInterval(NotificationDeduper.sameRequestWindow + 6000)
+        #expect(seen(&d, item(9999, body: "Message 1", request: "r1"), now: later))
+    }
+
+    @Test func notificationsListedAtLaunchDontBlockNewOnes() {
+        // A "Stretch" reminder posted an hour before launch shouldn't silence a new one just after launch.
+        var d = NotificationDeduper()
+        let launch = Date()
+        var old = item(1, bundle: "com.apple.reminders", title: "Reminders", body: "Stretch", request: "x")
+        old.date = launch.addingTimeInterval(-3600)
+        d.remember(old, at: old.date)
+        #expect(seen(&d, item(2, bundle: "com.apple.reminders", title: "Reminders", body: "Stretch", request: "y"),
+                     now: launch.addingTimeInterval(60)))
+        // ...but a re-post of the very same request still doesn't pop up.
+        #expect(!seen(&d, item(3, bundle: "com.apple.reminders", title: "Reminders", body: "Stretch", request: "x"),
+                      now: launch.addingTimeInterval(120)))
+    }
+
+    @Test func rememberNeverMovesASightingBack() {
+        var d = NotificationDeduper()
+        let now = Date()
+        _ = seen(&d, item(1), now: now)
+        d.remember(item(2), at: now.addingTimeInterval(-7200))
+        #expect(!seen(&d, item(3), now: now.addingTimeInterval(60)))
+    }
+
+    @Test func theHistoryAtLaunchListsEachNotificationOnce() {
+        let start = Date()
+        var items: [NotificationItem] = []
+        for i in 0..<5 { var n = item(Int64(i), request: "handoff"); n.date = start.addingTimeInterval(Double(i) * 180); items.append(n) }
+        var other = item(9, bundle: "com.apple.MobileSMS", title: "Sam", body: "hi", request: "m")
+        other.date = start.addingTimeInterval(200)
+        items.append(other)
+        let unique = NotificationDeduper.unique(items.sorted { $0.date < $1.date })
+        #expect(unique.map(\.id) == [0, 9])
+    }
+
+    @Test func fieldsDontRunTogether() {
+        // "a" + "b|c" and "a|b" + "c" are different notifications.
+        var d = NotificationDeduper()
+        let now = Date()
+        #expect(seen(&d, NotificationItem(id: 1, bundleID: "app", title: "a", subtitle: "b\u{1F}c", body: ""), now: now))
+        #expect(seen(&d, NotificationItem(id: 2, bundleID: "app", title: "a\u{1F}b", subtitle: "c", body: ""), now: now))
     }
 }
