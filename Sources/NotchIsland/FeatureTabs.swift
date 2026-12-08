@@ -166,11 +166,8 @@ struct TodoTab: View {
     @ObservedObject var todos: TodoStore
     @State private var draft = ""
     @FocusState private var focused: Bool
-    /// The last focus request acted on (a request can arrive just before the tab appears).
-    @State private var handledFocus = 0
-
     private func focusSoon() {
-        handledFocus = todos.focusRequest
+        todos.handledFocusRequest = todos.focusRequest
         // Wait for the panel to take keyboard focus first.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true }
     }
@@ -188,7 +185,7 @@ struct TodoTab: View {
                         draft = ""
                     }
                     .onChange(of: todos.focusRequest) { _ in focusSoon() }
-                    .onAppear { if todos.focusRequest != handledFocus { focusSoon() } }
+                    .onAppear { if todos.focusRequest != todos.handledFocusRequest { focusSoon() } } // asked just before it appeared
                 if todos.items.contains(where: \.done) {
                     PillButton(title: "Clear Done", symbol: "checkmark") { todos.clearDone() }
                 }

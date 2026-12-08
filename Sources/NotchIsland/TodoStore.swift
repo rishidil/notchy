@@ -4,6 +4,8 @@ import Foundation
 final class TodoStore: ObservableObject {
     /// Bumped to put the cursor in the "Add a to-do" field (the Home shortcut button).
     @Published var focusRequest = 0
+    /// The last `focusRequest` the To-Do tab acted on (kept here: the tab view is rebuilt each time it opens).
+    var handledFocusRequest = 0
     struct Item: Identifiable, Codable, Equatable {
         var id = UUID()
         var title: String

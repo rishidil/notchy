@@ -80,8 +80,9 @@ extension NotchViewModel {
             assistant.focusRequest &+= 1
         case .talk:
             withAnimation(Self.spring) { tab = .claude }
-            // Tap again (or the mic in the AI tab) to stop and send what you said.
-            if voice.isListening { voice.finish() } else { voice.start() }
+            // Tap again (or the mic in the AI tab) to stop and send what you said. With no AI set up yet, the AI tab
+            // shows how to set it up instead (and has no mic button to stop a recording).
+            if voice.isListening { voice.finish() } else if assistant.isConfigured { voice.start() }
         case .focusTimer:
             timer.startPomodoro()
             withAnimation(Self.spring) { tab = .timer }
