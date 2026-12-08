@@ -222,7 +222,8 @@ struct DayList: View {
     private func scrollToNext(_ proxy: ScrollViewProxy) {
         guard Calendar.current.isDateInToday(day) else { return }
         let now = Date()
-        if let next = events.first(where: { $0.end > now || $0.isAllDay }), next.id != events.first?.id {
+        // All-day events sit at the top and never "finish" today, so they don't count as the next thing.
+        if let next = events.first(where: { !$0.isAllDay && $0.end > now }), next.id != events.first?.id {
             proxy.scrollTo(next.id, anchor: .top)
         }
     }
