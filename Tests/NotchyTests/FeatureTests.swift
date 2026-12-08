@@ -503,12 +503,44 @@ struct WeatherLocationSettingsTests {
         #expect(WeatherLocationSettings.extraRows(usesCity: true, hasCity: false, results: 0, noResults: true, locationDenied: true) == 2)
     }
 
-    @Test func onlyTheLatestSearchShowsResults() {
-        // Boston (1) is on its way when London (2) is submitted: Boston's answer is dropped.
-        #expect(!WeatherLocationSettings.isCurrent(1, latest: 2))
-        #expect(WeatherLocationSettings.isCurrent(2, latest: 2))
-        // Switching to Automatic bumps the id, so a search from before is dropped too.
-        #expect(!WeatherLocationSettings.isCurrent(2, latest: 3))
+    private let boston = WeatherService.Place(name: "Boston", detail: "MA", latitude: 42.36, longitude: -71.06)
+    private let london = WeatherService.Place(name: "London", detail: "UK", latitude: 51.5, longitude: -0.13)
+
+    @Test func aNewerSearchReplacesOneInProgress() throws {
+        var s = CitySearch()
+        let first = s.submit("Boston")
+        let (bostonID, _) = try #require(first)
+        let second = s.submit("  London ")
+        let (londonID, q) = try #require(second) // pressed Return again before Boston came back
+        #expect(q == "London" && s.searching)
+        s.finish(bostonID, places: [boston]) // the slower, older answer arrives: ignored
+        #expect(s.results.isEmpty && s.searching)
+        s.finish(londonID, places: [london])
+        #expect(s.results == [london] && !s.searching && !s.noResults)
+    }
+
+    @Test func switchingToAutomaticDropsAPendingSearch() throws {
+        var s = CitySearch()
+        let pending = s.submit("Boston")
+        let (id, _) = try #require(pending)
+        s.clear()
+        #expect(!s.searching)
+        s.finish(id, places: [boston])
+        #expect(s.results.isEmpty)
+        // Choose a city again: a new search works.
+        let retry = s.submit("Boston")
+        let (again, _) = try #require(retry)
+        s.finish(again, places: [])
+        #expect(s.noResults && !s.searching)
+    }
+
+    @Test func blankOrLongQueries() throws {
+        var s = CitySearch()
+        let blank = s.submit("   ")
+        #expect(blank == nil && !s.searching)
+        let long = s.submit(String(repeating: "a", count: 300))
+        let (_, q) = try #require(long)
+        #expect(q.count == 100)
     }
 
     @Test func blankSearchesAreIgnored() {

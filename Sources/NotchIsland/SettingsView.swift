@@ -355,10 +355,7 @@ struct WeatherLocationSettings: View {
     @Binding var rows: Int
     @State private var choosing = false
     @State private var query = ""
-    @State private var results: [WeatherService.Place] = []
-    @State private var searching = false
-    @State private var noResults = false
-    @State private var searchID = 0
+    @State private var search = CitySearch()
 
     /// What the segmented control shows: a chosen city, or the user just switched to "Choose a city".
     private var usesCity: Bool { weather.manualPlace != nil || choosing }
@@ -386,15 +383,15 @@ struct WeatherLocationSettings: View {
                         .textFieldStyle(.roundedBorder)
                         .multilineTextAlignment(.leading)
                         .frame(width: 180)
-                        .onSubmit(search)
-                    Button(searching ? "Searching…" : "Search", action: search)
+                        .onSubmit(runSearch)
+                    Button(search.searching ? "Searching…" : "Search", action: runSearch)
                         .disabled(Self.trimmed(query).isEmpty)
                 }
             }
-            ForEach(results) { place in
+            ForEach(search.results) { place in
                 Button {
                     weather.setPlace(place)
-                    results = []
+                    search.clear()
                     query = ""
                 } label: {
                     HStack {
@@ -406,7 +403,7 @@ struct WeatherLocationSettings: View {
                 }
                 .buttonStyle(.plain)
             }
-            if noResults {
+            if search.noResults {
                 Text("No cities found. Check the spelling, or try a nearby larger city.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -423,40 +420,59 @@ struct WeatherLocationSettings: View {
     }
 
     private var extraRows: Int {
-        Self.extraRows(usesCity: usesCity, hasCity: weather.manualPlace != nil, results: results.count, noResults: noResults,
+        Self.extraRows(usesCity: usesCity, hasCity: weather.manualPlace != nil, results: search.results.count, noResults: search.noResults,
                        locationDenied: weather.locationStatus == .denied || weather.locationStatus == .restricted)
     }
 
     private func setUsesCity(_ city: Bool) {
         choosing = city
         if !city {
-            results = []
             query = ""
-            noResults = false
-            searching = false
-            searchID += 1 // a search still on its way is ignored when it lands
+            search.clear() // a search still on its way is ignored when it lands
             if weather.manualPlace != nil { weather.setPlace(nil) } // back to the Mac's location
         }
     }
 
-    /// Only the latest search may show its results.
-    static func isCurrent(_ id: Int, latest: Int) -> Bool { id == latest }
-
     static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private func search() {
-        let q = Self.trimmed(query)
-        guard !q.isEmpty else { return }
+    private func runSearch() {
+        guard let (id, q) = search.submit(query) else { return }
+        weather.search(q) { places in search.finish(id, places: places) }
+    }
+}
+
+/// The city search's state: only the latest search may show its results, and clearing (choosing a city, switching to
+/// Automatic) drops any search still on its way.
+struct CitySearch {
+    private(set) var results: [WeatherService.Place] = []
+    private(set) var searching = false
+    private(set) var noResults = false
+    private var latest = 0
+
+    /// Starts a search for `query` (trimmed, at most 100 characters). Returns its id and the text to look up, or nil for
+    /// a blank query. A newer search always replaces one in progress.
+    mutating func submit(_ query: String) -> (Int, String)? {
+        let q = WeatherLocationSettings.trimmed(query)
+        guard !q.isEmpty else { return nil }
+        latest += 1
         searching = true
         noResults = false
-        searchID += 1
-        let id = searchID
-        weather.search(String(q.prefix(100))) { places in
-            guard Self.isCurrent(id, latest: searchID) else { return } // a newer search (or Automatic) replaced it
-            results = places
-            noResults = places.isEmpty
-            searching = false
-        }
+        return (latest, String(q.prefix(100)))
+    }
+
+    /// A search came back. Ignored unless it's the latest one.
+    mutating func finish(_ id: Int, places: [WeatherService.Place]) {
+        guard id == latest else { return }
+        results = places
+        noResults = places.isEmpty
+        searching = false
+    }
+
+    mutating func clear() {
+        latest += 1
+        results = []
+        noResults = false
+        searching = false
     }
 }
 
