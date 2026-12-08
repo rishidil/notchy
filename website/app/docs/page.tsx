@@ -244,7 +244,7 @@ export default function DocsPage() {
             <P>
               <strong className="text-foreground">Voice</strong> (<Src file="VoiceService.swift" />) watches only
               modifier-key changes (<C>flagsChanged</C>) for the hold-to-talk key. After the key has been held alone for
-              0.35 s (so ⌘-shortcuts never trigger it), it starts <C>SFSpeechRecognizer</C> with on-device recognition
+              0.35 s (so ⌘-shortcuts never trigger it), it starts <C>SFSpeechRecognizer</C> (on-device recognition when the language supports it)
               and an <C>AVAudioEngine</C> tap, shows the words in the notch as you speak, and sends the text to the AI tab
               when you let go. The audio engine is created when you start talking and released afterwards, and a recording
               stops after 60 seconds at most.

@@ -86,7 +86,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         when you ask: while you hold the key, or after you click the mic in the AI tab (or a Home shortcut button set to
         Talk to AI). After a click, it keeps listening even if the island closes: click <strong>Stop &amp; Send</strong> or the
         mic again to finish, and it also stops by itself after 60 seconds. What you say is turned into text by Apple&apos;s
-        speech recognition on your Mac.
+        speech recognition, on your Mac for languages that support it (otherwise Apple&apos;s speech service handles it,
+        as with dictation).
       </p>
     ),
   },

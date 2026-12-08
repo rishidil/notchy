@@ -142,8 +142,9 @@ read, a `notchy://` link, or a reply from T3 Code), so a document or web page ca
 
 Hold **Right ⌘** anywhere (or Right ⌥, set in Settings), say your question, and let go. The closed notch shows what you
 said as you speak, and the answer arrives like any other. The AI tab also has a mic button. Speech is turned into text
-by Apple's speech recognition on your Mac. Notchy only watches for that one key (never your typing), and the
-microphone is on only while you hold it. It needs Microphone, Speech Recognition and Accessibility (for the hold-to-talk key);
+by Apple's speech recognition, on your Mac for languages that support it (otherwise Apple's speech service, as with
+dictation). Notchy only watches for that one key (never your typing). The microphone is on while you hold the key, or
+after you click the mic or a Talk to AI Home button, until you click again or 60 seconds pass. It needs Microphone, Speech Recognition and Accessibility (for the hold-to-talk key);
 **Settings → Permissions → Allow All** sets them up together with everything else.
 
 ### Daily brief
