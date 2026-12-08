@@ -225,8 +225,10 @@ final class ActionCenter {
         let run: () -> Outcome
     }
 
-    static var actionsEnabled: Bool { UserDefaults.standard.object(forKey: "aiActions") as? Bool ?? true }
-    static var askFirst: Bool { UserDefaults.standard.bool(forKey: "aiAskBeforeActing") }
+    /// Where the "AI actions" and "ask before acting" settings are read from (tests use their own).
+    var defaults = UserDefaults.standard
+    var actionsEnabled: Bool { defaults.object(forKey: "aiActions") as? Bool ?? true }
+    var askFirst: Bool { defaults.bool(forKey: "aiAskBeforeActing") }
 
     var services: Services?
     /// Set while answering text that came from a link, or while untrusted content is in the chat: every action
@@ -242,9 +244,9 @@ final class ActionCenter {
         if let problem = ActionTools.validate(name, args) { return "Error: \(problem)" }
         guard let spec = ActionTools.spec(name), let s = services else { return "Error: Notchy isn't ready." }
         if spec.readOnly { return lookup(name, args, s) }
-        guard Self.actionsEnabled else { return "The user has turned off AI actions in Notchy's Settings. Tell them how to do it themselves." }
+        guard actionsEnabled else { return "The user has turned off AI actions in Notchy's Settings. Tell them how to do it themselves." }
         guard let plan = plan(name, args, s) else { return "Error: couldn't do that." }
-        if Self.askFirst || forceConfirm {
+        if askFirst || forceConfirm {
             let record = ActionRecord(summary: plan.summary, state: .proposed)
             pendingRun[record.id] = plan.run
             onRecord?(record)

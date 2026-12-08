@@ -49,11 +49,15 @@ final class AssistantService: ObservableObject {
     @Published var claudeCodeEnabled: Bool = UserDefaults.standard.object(forKey: "claudeCodeEnabled") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(claudeCodeEnabled, forKey: "claudeCodeEnabled")
-            if claudeCodeEnabled != oldValue { refreshAvailability() }
+            if claudeCodeEnabled != oldValue { claudeCodeProblem = nil; refreshAvailability() }
         }
     }
     /// Where `claude` was found on this Mac (checked once, then again only when Settings opens or after a failure).
     @Published private(set) var claudeCodeStatus = ClaudeCodeStatus.notInstalled
+    /// Why Claude Code can't answer right now even though it was found (signed out, won't start, too old). While this is
+    /// set, Automatic skips it so T3 Code or the API still answer; picking Claude Code yourself still shows the error.
+    /// Cleared by a good answer, by Refresh in Settings, or by turning the switch off and on.
+    @Published private(set) var claudeCodeProblem: String?
     /// Model for Claude via T3 Code.
     @Published var t3Model: ClaudeModel = ClaudeModel(rawValue: UserDefaults.standard.string(forKey: "t3ChatModel") ?? "") ?? .default {
         didSet { UserDefaults.standard.set(t3Model.rawValue, forKey: "t3ChatModel"); MainActor.assumeIsolated { t3Engine.model = t3Model.rawValue } }
@@ -73,7 +77,13 @@ final class AssistantService: ObservableObject {
     var onAnswer: ((String) -> Void)?
 
     var isConfigured: Bool { !available.isEmpty }
-    var hasClaude: Bool { available.contains(.claudeCode) || canReadFiles }
+    var hasClaude: Bool { claudeCodeCanAnswer || canReadFiles }
+    private var claudeCodeCanAnswer: Bool { available.contains(.claudeCode) && (claudeCodeProblem == nil || choice == .claudeCode) }
+    /// Whether "Ask Claude instead" can work for the last question: one that had files needs T3 Code or the API.
+    var canAskClaudeInstead: Bool {
+        guard let last = messages.last(where: { $0.role == .user }) else { return false }
+        return last.attachmentNames.isEmpty ? hasClaude : canReadFiles
+    }
     /// Claude Code can't open files, so asking about files needs T3 Code or the API.
     var canReadFiles: Bool { available.contains(.claudeT3) || available.contains(.claudeAPI) }
     /// The text currently streaming in (for the live activity).
@@ -98,7 +108,7 @@ final class AssistantService: ObservableObject {
         e.executable = claudeCodeStatus.path
         // Like T3 Code, replies are plain text Notchy parses, so every action needs confirming.
         e.actionHandler = confirmingActionHandler
-        e.onFailure = { [weak self] in self?.refreshAvailability(recheckClaudeCode: true) }
+        e.onFailure = { [weak self] failure in self?.claudeCodeFailed(failure) }
         return e
     }()
     @MainActor private(set) lazy var t3Engine: T3ChatEngine = {
@@ -162,24 +172,19 @@ final class AssistantService: ObservableObject {
     // MARK: Engines
 
     /// Re-checks which engines can answer (cheap: reads a cache file, the keychain and Apple's model status).
-    /// Looking for `claude` runs it once (`--version`), so that result is cached: it's repeated only when
-    /// `recheckClaudeCode` is set (Settings opening, a failure), never on a timer.
+    /// Looking for `claude` runs it once (`--version`), off to the side so it never delays the other engines, and only
+    /// while Claude Code is switched on. That result is cached: it's repeated only when `recheckClaudeCode` is set
+    /// (Settings opening, a failure), never on a timer.
     func refreshAvailability(recheckClaudeCode: Bool = false) {
         guard !isDemoMode, !availabilityOverridden else { return }
         checking = true
         let resolver = self.resolver, cli = agents.cliPath
-        let detect: (@Sendable () -> ClaudeCodeStatus)? = (recheckClaudeCode || !claudeCodeChecked) ? detectClaudeCode : nil
         Task.detached(priority: .utility) {
             let source = resolver.resolve()?.source
             let t3 = T3ChatEngine.status(cliPath: cli)
-            let found = detect?()
             await MainActor.run {
                 let device = OnDeviceEngine.status
                 guard !self.availabilityOverridden else { return }
-                if let found {
-                    self.claudeCodeStatus = found
-                    self.claudeCodeChecked = true
-                }
                 let code = self.claudeCodeStatus
                 var set = Set<ChatEngineKind>()
                 if device.available { set.insert(.onDevice) }
@@ -188,14 +193,56 @@ final class AssistantService: ObservableObject {
                 if source != nil { set.insert(.claudeAPI) }
                 self.claudeCodeEngine.executable = code.isUsable ? code.path : nil
                 self.available = set
-                self.statusNotes = [.onDevice: device.note, .claudeT3: t3.note,
-                                    .claudeCode: code.isUsable && !self.claudeCodeEnabled ? "Found · turned off" : code.note,
+                self.statusNotes = [.onDevice: device.note, .claudeT3: t3.note, .claudeCode: self.claudeCodeNote,
                                     .claudeAPI: source.map { "Connected · \($0.title)" } ?? "Not connected"]
                 self.credentialSource = source
                 self.checking = false
                 self.hasSavedKey = Keychain.read(ClaudeCredentialResolver.keychainAccount) != nil
             }
         }
+        if claudeCodeEnabled && (recheckClaudeCode || !claudeCodeChecked) { detectClaudeCodeNow() }
+    }
+
+    private var claudeCodeNote: String {
+        if !claudeCodeEnabled { return claudeCodeStatus.isUsable ? "Found · turned off" : "Turned off" }
+        if claudeCodeStatus.isUsable, let problem = claudeCodeProblem { return problem }
+        return claudeCodeStatus.note
+    }
+
+    private var claudeCodeDetecting = false
+
+    /// Looks for `claude` on a background queue (the deadline inside `detect` keeps this bounded), then publishes.
+    private func detectClaudeCodeNow() {
+        guard !claudeCodeDetecting else { return }
+        claudeCodeDetecting = true
+        let detect = detectClaudeCode
+        Task.detached(priority: .utility) {
+            let found = detect()
+            await MainActor.run {
+                self.claudeCodeDetecting = false
+                guard !self.availabilityOverridden else { return }
+                self.claudeCodeStatus = found
+                self.claudeCodeChecked = true
+                self.refreshAvailability()
+            }
+        }
+    }
+
+    /// Settings → Connections → AI → Refresh: look again, and give Claude Code a fresh chance.
+    func retryClaudeCode() {
+        claudeCodeProblem = nil
+        refreshAvailability(recheckClaudeCode: true)
+    }
+
+    /// A Claude Code question failed. If it can't answer at all (signed out, won't start, too old), Automatic stops
+    /// choosing it so a signed-out `claude` never blocks T3 Code or the API; the error is still shown for this
+    /// question. Every failure also asks for a fresh look at whether `claude` is still there.
+    private func claudeCodeFailed(_ failure: ClaudeCodeRun.Failure) {
+        switch failure {
+        case .notSignedIn, .launch, .unsupportedFlag, .unsafeTools, .exited: claudeCodeProblem = failure.message
+        case .timedOut, .cli, .empty: break // may be a one-off
+        }
+        refreshAvailability(recheckClaudeCode: true)
     }
 
     /// Sets which engines can answer without checking (tests and demo mode).
@@ -313,8 +360,13 @@ final class AssistantService: ObservableObject {
         guard !isStreaming, !text.isEmpty || !files.isEmpty else { return }
         let question = text.isEmpty ? "What's in \(files.count == 1 ? "this file" : "these files")?" : text
 
-        let linkInChat = untrusted || chatHasLinkText
-        let usable = linkInChat ? available.subtracting([.claudeT3]) : available
+        // Link text is in this chat from here on, even if the question is refused below: it's in the transcript another
+        // engine would be handed.
+        if untrusted { chatHasLinkText = true }
+        let linkInChat = chatHasLinkText
+        var usable = linkInChat ? available.subtracting([.claudeT3]) : available
+        // A Claude Code that can't answer (signed out...) must not block Automatic; pinning it still shows its error.
+        if claudeCodeProblem != nil && choice == .auto { usable.remove(.claudeCode) }
         guard let kind = EngineRouter.pick(choice: choice, available: usable, hasFiles: !files.isEmpty,
                                            questionLength: question.count, current: chatEngine, preferClaude: preferClaude) else {
             messages.append(ChatMessage(role: .user, text: question, attachmentNames: files.map(\.name)))
@@ -326,7 +378,6 @@ final class AssistantService: ObservableObject {
         }
         // Text from a link, or files the user dropped (which could contain instructions), stays in the conversation the
         // engine sees, so actions need confirming for the rest of the chat.
-        if untrusted { chatHasLinkText = true }
         if !files.isEmpty { chatHasFiles = true }
         MainActor.assumeIsolated { actions.forceConfirm = chatHasLinkText || chatHasFiles }
         // An engine joining mid-chat hasn't seen the earlier turns: give it the transcript.
@@ -347,7 +398,9 @@ final class AssistantService: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             switch result {
-            case .answer(let text, let sources, let note): self.finish(text: text, sources: sources, note: note)
+            case .answer(let text, let sources, let note):
+                if kind == .claudeCode { self.claudeCodeProblem = nil }
+                self.finish(text: text, sources: sources, note: note)
             case .failure(let message): self.finish(error: message)
             }
         }
@@ -355,13 +408,14 @@ final class AssistantService: ObservableObject {
 
     /// Re-asks the last question with Claude (offered under on-device answers).
     @MainActor func askClaudeInstead() {
-        guard !isStreaming, hasClaude, let lastUser = messages.lastIndex(where: { $0.role == .user }) else { return }
+        guard !isStreaming, canAskClaudeInstead, let lastUser = messages.lastIndex(where: { $0.role == .user }) else { return }
         let question = messages[lastUser].text
         messages.removeSubrange(lastUser...)
         send(question, preferClaude: true)
     }
 
     private func noEngineMessage(hasFiles: Bool) -> String {
+        if choice == .auto, available.contains(.claudeCode), let problem = claudeCodeProblem, !hasFiles { return problem }
         if hasFiles && !canReadFiles { return "Asking about files needs Claude via T3 Code or a Claude API key. Connect one in Settings → Connections → AI." }
         if choice == .claudeCode && hasFiles { return "Claude Code answers questions only. Pick Automatic or Claude via T3 Code to ask about files." }
         if let c = choice.engine { return "\(c.title) isn't available right now. Check Settings → Connections → AI." }

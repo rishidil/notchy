@@ -10,7 +10,10 @@
 - It only answers questions: it can't open files, run commands or browse the web. Files and coding work still go to
   T3 Code or your API key. Timers, to-dos and calendar events still work, and always wait for your **Confirm**.
 - Notchy never asks you to sign in to Claude. If Claude Code isn't signed in, the error tells you to open Terminal and
-  run `claude` once.
+  run `claude` once, and until then Notchy uses T3 Code or your API key instead.
+- Turn it off with **Use Claude Code for Claude questions** in **Settings → Connections → AI**; while it's off, Notchy
+  doesn't run it at all. Your Claude Code settings and hooks aren't used for these questions, and any API key Notchy
+  inherits is ignored, so questions use your plan.
 
 ## 1.10.0: Developer mode for early testers
 

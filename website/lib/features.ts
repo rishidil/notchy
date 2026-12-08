@@ -36,7 +36,7 @@ export const FEATURES: Feature[] = [
     tagline: "Ask anything, from the top of your screen.",
     description:
       "Quick questions are answered free on your Mac. Files and harder ones go to Claude. Close the notch and it pops up when the answer is ready.",
-    note: "Free answers need macOS 26 with Apple Intelligence. Claude works through the Claude Code you already have, T3 Code or your own API key.",
+    note: "Free answers need macOS 26 with Apple Intelligence. Claude works through the Claude Code you already have (switch it on in Settings → Connections → AI), T3 Code or your own API key.",
     clip: "claude",
     alt: "Claude works on a question while the notch is closed, pops up when it's done, and opens to the answer.",
   },

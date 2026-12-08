@@ -162,7 +162,7 @@ struct AssistantTab: View {
                         ForEach(claude.messages) { m in
                             MessageRow(message: m, streaming: claude.isStreaming && m.id == claude.messages.last?.id,
                                        activity: claude.activity,
-                                       offerClaude: !claude.isStreaming && claude.hasClaude && m.engine == .onDevice
+                                       offerClaude: !claude.isStreaming && claude.canAskClaudeInstead && m.engine == .onDevice
                                            && m.id == claude.messages.last?.id,
                                        askClaude: { claude.askClaudeInstead() },
                                        onConfirm: { claude.confirmAction($0) }, onCancel: { claude.cancelAction($0) },
@@ -184,7 +184,8 @@ struct AssistantTab: View {
     private var emptyHint: String {
         let quick = claude.available.contains(.onDevice)
         if quick && claude.hasClaude && claude.choice == .auto {
-            return "Quick questions are answered on your Mac for free. Files and bigger questions go to Claude."
+            return claude.canReadFiles ? "Quick questions are answered on your Mac for free. Files and bigger questions go to Claude."
+                : "Quick questions are answered on your Mac for free. Bigger questions go to Claude. Files need T3 Code or an API key."
         }
         if quick && !claude.hasClaude { return "Answered on your Mac by Apple's model: free and private. Connect Claude for files and harder questions." }
         return "Drop files on the notch and pick Ask AI to ask about them."

@@ -54,10 +54,10 @@ enum ClaudeCodeCLI {
     /// so call it off the main thread.
     static func detect(systemPaths: [String] = ClaudeCodeCLI.systemPaths(),
                        pathEnv: String? = ProcessInfo.processInfo.environment["PATH"],
-                       home: String = NSHomeDirectory()) -> ClaudeCodeStatus {
+                       home: String = NSHomeDirectory(), versionTimeout: TimeInterval = 5) -> ClaudeCodeStatus {
         var firstProblem: ClaudeCodeStatus?
         for path in candidates(systemPaths: systemPaths, pathEnv: pathEnv) where isExecutable(path) {
-            if let output = versionOutput(of: path, home: home), output.contains("Claude Code") {
+            if let output = versionOutput(of: path, home: home, timeout: versionTimeout), output.contains("Claude Code") {
                 return ClaudeCodeStatus(path: path, version: parseVersion(output), problem: nil)
             }
             firstProblem = firstProblem ?? ClaudeCodeStatus(path: path, version: nil,
@@ -72,8 +72,10 @@ enum ClaudeCodeCLI {
         return String(first)
     }
 
-    /// Runs `claude --version` (5 second limit). Nothing from the user is involved.
-    static func versionOutput(of path: String, home: String = NSHomeDirectory()) -> String? {
+    /// Runs `claude --version` with a real time limit (5 seconds by default): the output is read on its own queue, so a
+    /// program that never answers (or whose child keeps the pipe open) can't hold the caller up. Nothing from the user
+    /// is involved.
+    static func versionOutput(of path: String, home: String = NSHomeDirectory(), timeout: TimeInterval = 5) -> String? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = ["--version"]
@@ -83,27 +85,62 @@ enum ClaudeCodeCLI {
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in exited.signal() }
         do { try p.run() } catch { return nil }
-        let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: killer)
-        let data = (try? out.fileHandleForReading.readToEnd()) ?? Data()
-        p.waitUntilExit()
-        killer.cancel()
+
+        let box = DataBox()
+        let drained = DispatchGroup()
+        drained.enter()
+        DispatchQueue.global(qos: .utility).async {
+            // A plain read returns what has arrived (FileHandle.read(upToCount:) would wait for a full block).
+            let fd = out.fileHandleForReading.fileDescriptor
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            while true {
+                let n = read(fd, &buffer, buffer.count)
+                if n > 0 { box.append(Data(buffer[0..<n]), limit: 2_000) } else if n < 0 && errno == EINTR { continue } else { break }
+            }
+            drained.leave()
+        }
+        guard exited.wait(timeout: .now() + timeout) == .success else {
+            // Stuck: kill it and move on. The reader is abandoned and ends by itself once the pipe closes.
+            kill(p.processIdentifier, SIGKILL)
+            return nil
+        }
+        // The process is done; something it started could still hold the pipe open, so don't wait long for the rest.
+        _ = drained.wait(timeout: .now() + 1)
         guard p.terminationStatus == 0 else { return nil }
-        return String(decoding: data.prefix(2_000), as: UTF8.self)
+        return String(decoding: box.value, as: UTF8.self)
     }
+
+    /// Variables that would switch `claude` from the user's own sign-in to API billing.
+    static let billingVariables = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]
 
     /// The environment for `claude`: the app's own, plus the usual install folders on PATH (apps launched from the Dock
     /// get a short PATH, and npm installs need `node` to be findable).
     static func environment(for executable: String, base: [String: String] = ProcessInfo.processInfo.environment,
                             home: String = NSHomeDirectory()) -> [String: String] {
         var env = base
+        // Questions run on the user's Claude plan: an API key or token that Notchy happened to inherit must never make
+        // the CLI bill them to an API account instead.
+        for key in billingVariables { env.removeValue(forKey: key) }
         let extra = [URL(fileURLWithPath: executable).deletingLastPathComponent().path, home + "/.local/bin",
                      "/opt/homebrew/bin", "/usr/local/bin"]
         let existing = (base["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").map(String.init)
         var seen = Set<String>()
         env["PATH"] = (extra + existing).filter { seen.insert($0).inserted }.joined(separator: ":")
         return env
+    }
+}
+
+/// Bytes collected on one thread and read on another.
+final class DataBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = Data()
+    var value: Data { lock.lock(); defer { lock.unlock() }; return stored }
+    func append(_ chunk: Data, limit: Int) {
+        lock.lock(); defer { lock.unlock() }
+        if stored.count < limit { stored.append(chunk.prefix(limit - stored.count)) }
     }
 }
 
@@ -118,6 +155,8 @@ enum ClaudeCodeCommand {
             "--permission-mode", "dontAsk",                  // anything that would ask is denied
             "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#, // no MCP servers
             "--no-session-persistence",                      // nothing saved in Claude Code's history
+            "--setting-sources", "",                         // none of the user's or project's settings (and so no hooks)
+            "--settings", #"{"disableAllHooks":true}"#,      // and hooks off, in case a settings file still loads
             "--system-prompt", systemPrompt,
         ]
         // Extra guards that older versions may not know. If one is refused, the run is retried without them.
@@ -146,24 +185,25 @@ enum ClaudeCodeCommand {
     static let maxHistoryTurns = 10
     static let maxHistoryCharacters = 30_000
 
-    /// What goes to Claude Code's stdin: earlier turns of this chat (it keeps no session), then the new question.
-    static func stdinText(question: String, context: String?, history: [Turn]) -> String {
+    /// What goes to Claude Code's stdin: the chat so far (it keeps no session), then the new question. `inherited` is the
+    /// earlier chat another engine handed over; it keeps going along while the turn history leaves room for it.
+    static func stdinText(question: String, inherited: String? = nil, history: [Turn]) -> String {
         var parts: [String] = []
-        if let context {
-            parts.append(context)
-        } else if !history.isEmpty {
-            var kept: [Turn] = []
-            var budget = maxHistoryCharacters
-            for t in history.suffix(maxHistoryTurns).reversed() {
-                budget -= t.question.count + t.answer.count
-                if budget < 0 { break }
-                kept.insert(t, at: 0)
-            }
-            if !kept.isEmpty {
-                parts.append("Earlier in this chat:\n" + kept.map { "User: \($0.question)\n\nAssistant: \($0.answer)" }.joined(separator: "\n\n"))
-                parts.append("The user now writes:")
-            }
+        var kept: [Turn] = []
+        var budget = maxHistoryCharacters
+        for t in history.suffix(maxHistoryTurns).reversed() {
+            budget -= t.question.count + t.answer.count
+            if budget < 0 { break }
+            kept.insert(t, at: 0)
         }
+        if let inherited, !inherited.isEmpty, budget > 0 {
+            parts.append(budget >= inherited.count ? inherited : "…" + String(inherited.suffix(budget)))
+        }
+        if !kept.isEmpty {
+            if parts.isEmpty { parts.append("Earlier in this chat:") } // a handed-over chat has its own heading
+            parts.append(kept.map { "User: \($0.question)\n\nAssistant: \($0.answer)" }.joined(separator: "\n\n"))
+        }
+        if !parts.isEmpty { parts.append("The user now writes:") }
         parts.append(question)
         return parts.joined(separator: "\n\n")
     }
@@ -200,7 +240,8 @@ struct ClaudeCodeStreamParser {
 
     /// The answer to show: the `result` text when present, otherwise what was streamed.
     var answer: String {
-        let r = resultText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // The final result obeys the same limit as everything streamed.
+        let r = String(resultText?.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxCharacters) ?? "")
         return r.isEmpty ? text.trimmingCharacters(in: .whitespacesAndNewlines) : r
     }
 
@@ -258,12 +299,16 @@ struct ClaudeCodeStreamParser {
         guard !joined.isEmpty else { return }
         let id = message["id"] as? String ?? currentID ?? "message-\(order.count)"
         select(id)
-        // The complete message is authoritative; keep whichever copy is longer.
-        if joined.count >= (texts[id]?.count ?? 0), joined.count <= Self.maxCharacters {
-            total += joined.count - (texts[id]?.count ?? 0)
-            texts[id] = joined
-            activity = .writing
-        }
+        // The complete message is authoritative; keep whichever copy is longer. The streamed copy it replaces isn't
+        // counted twice, and all messages together stay within the one limit (the end is cut off, never skipped).
+        let previous = texts[id]?.count ?? 0
+        guard joined.count >= previous else { return }
+        let room = Self.maxCharacters - (total - previous)
+        guard room >= previous else { return }
+        let kept = joined.count <= room ? joined : String(joined.prefix(room))
+        total += kept.count - previous
+        texts[id] = kept
+        activity = .writing
     }
 
     private mutating func result(_ obj: [String: Any]) {
@@ -281,10 +326,51 @@ struct ClaudeCodeStreamParser {
 
     private mutating func append(_ t: String) {
         if currentID == nil { select("message-\(order.count)") }
-        guard let id = currentID, total + t.count <= Self.maxCharacters else { return }
-        texts[id, default: ""] += t
-        total += t.count
+        guard let id = currentID, total < Self.maxCharacters else { return }
+        let piece = total + t.count <= Self.maxCharacters ? t : String(t.prefix(Self.maxCharacters - total))
+        texts[id, default: ""] += piece
+        total += piece.count
         activity = .writing
+    }
+}
+
+/// Cuts the output into lines. A line longer than the limit is thrown away up to its newline (not just its first part),
+/// and reading carries on with the next one. A last line without a newline still counts.
+struct ClaudeCodeLineSplitter {
+    let maxBytes: Int
+    private var buffer = Data()
+    private var discarding = false
+    /// How many oversized lines were dropped.
+    private(set) var discarded = 0
+
+    init(maxBytes: Int = ClaudeCodeRun.maxLineBytes) { self.maxBytes = maxBytes }
+
+    mutating func feed(_ chunk: Data) -> [Data] {
+        var lines: [Data] = []
+        var rest = chunk
+        while !rest.isEmpty {
+            if let newline = rest.firstIndex(of: 0x0A) {
+                let piece = rest[rest.startIndex..<newline]
+                rest = Data(rest[(newline + 1)...])
+                if discarding { discarding = false; continue }
+                if buffer.count + piece.count > maxBytes { discarded += 1; buffer = Data(); continue }
+                buffer.append(piece)
+                lines.append(buffer)
+                buffer = Data()
+            } else {
+                if !discarding {
+                    if buffer.count + rest.count > maxBytes { discarding = true; discarded += 1; buffer = Data() } else { buffer.append(rest) }
+                }
+                rest = Data()
+            }
+        }
+        return lines
+    }
+
+    /// The unfinished last line, if there is one worth reading.
+    mutating func finish() -> Data? {
+        defer { buffer = Data(); discarding = false }
+        return discarding || buffer.isEmpty ? nil : buffer
     }
 }
 
@@ -392,6 +478,26 @@ final class ClaudeCodeRun: @unchecked Sendable {
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { kill(pid, SIGKILL) } }
     }
 
+    /// Reads what's available from a pipe, waiting in short steps so a stop request (cancel, timeout) is noticed even
+    /// when nothing arrives or something the program started keeps the pipe open. Nil means the end, or stopped.
+    private static func readChunk(_ fd: Int32, stop: () -> Bool) -> Data? {
+        var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while !stop() {
+            let ready = poll(&pfd, 1, 250)
+            if ready < 0 { if errno == EINTR { continue }; return nil }
+            if ready == 0 { continue }
+            let n = read(fd, &buffer, buffer.count)
+            if n > 0 { return Data(buffer[0..<n]) }
+            if n < 0 && (errno == EINTR || errno == EAGAIN) { continue }
+            return nil
+        }
+        return nil
+    }
+
+    /// How long the pipes may stay open after `claude` itself has exited.
+    private static let drainGrace: TimeInterval = 2
+
     private func execute() {
         try? FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
@@ -405,6 +511,9 @@ final class ClaudeCodeRun: @unchecked Sendable {
         p.standardInput = inPipe
         p.standardOutput = outPipe
         p.standardError = errPipe
+        let exited = DispatchSemaphore(value: 0)
+        let exitedAt = Box<Date?>(nil)
+        p.terminationHandler = { _ in exitedAt.value = Date(); exited.signal() }
         do { try p.run() } catch { finish(.failure(.launch)); return }
         lock.lock(); process = p; let stop = cancelled || finished; lock.unlock()
         if stop { Self.terminate(p) }
@@ -418,15 +527,24 @@ final class ClaudeCodeRun: @unchecked Sendable {
             try? inHandle.close()
         }
 
+        // Reading stops when the run is over, or shortly after `claude` has exited (a program it started could
+        // otherwise hold the pipes open forever).
+        let shouldStop: () -> Bool = { [self] in
+            if isOver { return true }
+            if let at = exitedAt.value, Date().timeIntervalSince(at) > Self.drainGrace { return true }
+            return false
+        }
+
         // Keep the end of stderr (to recognize sign-in and unknown-flag errors). It is never shown or logged.
         let errGroup = DispatchGroup()
-        let errBox = Box()
+        let errBox = Box<String>("")
         errGroup.enter()
-        // Same priority as the stdout reader: on a busy Mac a lower one could miss the deadline below and lose the
+        // Same priority as the stdout reader: on a busy Mac a lower one could miss the deadline and lose the
         // "unknown option" / sign-in text the outcome depends on.
+        let errFD = errPipe.fileHandleForReading.fileDescriptor
         DispatchQueue.global(qos: .userInitiated).async {
             var tail = Data()
-            while let chunk = try? errPipe.fileHandleForReading.read(upToCount: 4_096), !chunk.isEmpty {
+            while let chunk = Self.readChunk(errFD, stop: shouldStop) {
                 tail.append(chunk)
                 if tail.count > 8_192 { tail = tail.suffix(8_192) }
             }
@@ -435,17 +553,12 @@ final class ClaudeCodeRun: @unchecked Sendable {
         }
 
         var parser = ClaudeCodeStreamParser()
-        var buffer = Data()
+        var splitter = ClaudeCodeLineSplitter()
         var lastText = "", lastActivity = parser.activity
         var lastEmit = Date.distantPast
-        let reader = outPipe.fileHandleForReading
-        while let chunk = try? reader.read(upToCount: 65_536), !chunk.isEmpty {
-            buffer.append(chunk)
-            while let newline = buffer.firstIndex(of: 0x0A) {
-                parser.feed(Data(buffer[buffer.startIndex..<newline]))
-                buffer.removeSubrange(buffer.startIndex...newline)
-            }
-            if buffer.count > Self.maxLineBytes { buffer.removeAll(); parser.noteMalformed() }
+        let outFD = outPipe.fileHandleForReading.fileDescriptor
+        while let chunk = Self.readChunk(outFD, stop: shouldStop) {
+            for line in splitter.feed(chunk) { parser.feed(line) }
             if parser.hasForbiddenTools { Self.terminate(p); break }
             let text = parser.text
             if (text != lastText || parser.activity != lastActivity) && !isOver {
@@ -458,21 +571,29 @@ final class ClaudeCodeRun: @unchecked Sendable {
                 }
             }
         }
-        if !buffer.isEmpty { parser.feed(buffer) }
-        p.waitUntilExit()
-        // stderr closes when `claude` exits; the limit only matters if something it started keeps it open.
-        _ = errGroup.wait(timeout: .now() + 5)
+        for _ in 0..<splitter.discarded { parser.noteMalformed() }
+        if let last = splitter.finish() { parser.feed(last) }
+
+        // Make sure `claude` is gone (cancel, timeout and unsafe tools already asked it to stop), without waiting
+        // forever, then let the readers finish and close our ends of the pipes.
+        if isOver { Self.terminate(p) }
+        var hasExited = exited.wait(timeout: .now() + 5) == .success
+        if !hasExited { kill(p.processIdentifier, SIGKILL); hasExited = exited.wait(timeout: .now() + 2) == .success }
+        _ = errGroup.wait(timeout: .now() + 3)
+        try? outPipe.fileHandleForReading.close()
+        try? errPipe.fileHandleForReading.close()
 
         lock.lock(); let wasCancelled = cancelled, didTimeOut = timedOut; lock.unlock()
         if wasCancelled { finish(.cancelled); return }
         if didTimeOut { finish(.failure(.timedOut)); return }
-        finish(Self.outcome(parser: parser, status: p.terminationStatus, stderr: errBox.value))
+        finish(Self.outcome(parser: parser, status: hasExited ? p.terminationStatus : -1, stderr: errBox.value))
     }
 
-    private final class Box: @unchecked Sendable {
+    private final class Box<Value>: @unchecked Sendable {
         private let lock = NSLock()
-        private var stored = ""
-        var value: String {
+        private var stored: Value
+        init(_ value: Value) { stored = value }
+        var value: Value {
             get { lock.lock(); defer { lock.unlock() }; return stored }
             set { lock.lock(); stored = newValue; lock.unlock() }
         }
@@ -518,11 +639,14 @@ final class ClaudeCodeEngine: ChatEngine {
     var executable: String?
     /// Reached for actions in a reply; always the confirming handler.
     var actionHandler: ActionHandler?
-    /// Called after a failure, so the app can check whether `claude` is still there.
-    var onFailure: (() -> Void)?
+    /// Called after a failure, so the app can check whether `claude` is still there and stop using it when it can't answer.
+    var onFailure: ((ClaudeCodeRun.Failure) -> Void)?
     private(set) var history: [ClaudeCodeCommand.Turn] = []
+    /// The earlier chat another engine handed over when this one joined mid-chat. It goes with every question until
+    /// newer turns push it out of the history budget, or New Chat.
+    private(set) var inherited: String?
 
-    func reset() { history = [] }
+    func reset() { history = []; inherited = nil }
 
     func ask(_ question: String, files: [ClaudeAttachment], context: String?,
              update: @escaping (EngineUpdate) -> Void) async -> EngineResult {
@@ -532,8 +656,8 @@ final class ClaudeCodeEngine: ChatEngine {
         guard files.isEmpty else {
             return .failure("Claude Code answers questions only. Use Claude via T3 Code or the Claude API for files.")
         }
-        if context != nil { history = [] } // the router handed over the recent chat, which replaces older turns
-        let stdin = Data(ClaudeCodeCommand.stdinText(question: question, context: context, history: history).utf8)
+        if let context { history = []; inherited = context } // the router handed over the recent chat, which replaces older turns
+        let stdin = Data(ClaudeCodeCommand.stdinText(question: question, inherited: inherited, history: history).utf8)
         let hasActions = actionHandler != nil
         let environment = ClaudeCodeCLI.environment(for: executable)
         update(EngineUpdate(activity: .thinking))
@@ -561,26 +685,30 @@ final class ClaudeCodeEngine: ChatEngine {
             case .failure(.unsupportedFlag) where attempt == 0:
                 continue // an older version didn't know one of the extra guards: try again with only the essential flags
             case .failure(let f):
-                onFailure?()
+                onFailure?(f)
                 return .failure(f.message)
             case .answer(let raw):
                 var text = raw
                 if let handler = actionHandler {
                     let (visible, found) = ActionTools.extractT3Actions(raw)
                     text = visible
-                    for (name, args) in found {
+                    // Only things that change something become proposals. Look-ups (agenda, to-dos, ...) would run before
+                    // any confirmation and their results go nowhere, so they are never run from a Claude Code reply.
+                    for (name, args) in found where ActionTools.spec(name)?.readOnly == false {
                         // A cancelled turn must not deliver actions into whatever chat replaced it.
                         guard !Task.isCancelled else { break }
                         let data = (try? JSONSerialization.data(withJSONObject: args)) ?? Data("{}".utf8)
                         _ = await handler(name, data)
                     }
                 }
+                // New Chat (or Stop) while the actions were being handled: this turn belongs to a chat that's gone.
+                guard !Task.isCancelled else { return .failure("Stopped") }
                 history.append(.init(question: question, answer: text))
                 if history.count > ClaudeCodeCommand.maxHistoryTurns { history.removeFirst(history.count - ClaudeCodeCommand.maxHistoryTurns) }
                 return .answer(text: text, sources: [], note: nil)
             }
         }
-        onFailure?()
+        onFailure?(.unsupportedFlag)
         return .failure(ClaudeCodeRun.Failure.unsupportedFlag.message)
     }
 

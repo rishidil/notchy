@@ -640,7 +640,7 @@ private struct ConnectionsContent: View {
 
         Divider()
         engineRow(.claudeCode, detail: "Uses your own Claude plan through Claude Code on this Mac. Best for quick questions: it can't open files, and it never asks you to sign in here.")
-        if claude.claudeCodeStatus.isUsable {
+        if claude.claudeCodeStatus.isUsable || !claude.claudeCodeEnabled {
             Toggle("Use Claude Code for Claude questions", isOn: $claude.claudeCodeEnabled)
                 .font(.system(size: 12))
         } else if claude.claudeCodeStatus.path == nil {
@@ -711,7 +711,7 @@ private struct ConnectionsContent: View {
                   systemImage: "lock.fill")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer()
-            Button("Refresh") { claude.refreshAvailability() }.controlSize(.small)
+            Button("Refresh") { claude.retryClaudeCode() }.controlSize(.small)
         }
     }
 
