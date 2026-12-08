@@ -85,7 +85,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         No. Notchy only watches for the talk key (Right ⌘ by default), never your typing. The microphone turns on only
         when you ask: while you hold the key, or after you click the mic in the AI tab (or a Home shortcut button set to
         Talk to AI). After a click, it keeps listening even if the island closes: click <strong>Stop &amp; Send</strong> or the
-        mic again to finish, and it stops by itself after 60 seconds. What you say is turned into text by Apple&apos;s
+        mic again to finish and send, or it stops and sends by itself after 60 seconds. What you say is turned into text by Apple&apos;s
         speech recognition on your Mac.
       </p>
     ),
