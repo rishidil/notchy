@@ -126,6 +126,10 @@ extension NotchViewModel {
         $tab.dropFirst().first { $0 != .claude }
             .sink { _ in HomeShortcut.pendingTalk.removeAll() }
             .store(in: &HomeShortcut.pendingTalk)
+        // Any recording in the meantime (the hotkey, the mic) uses up this press.
+        voice.$state.dropFirst().first()
+            .sink { _ in HomeShortcut.pendingTalk.removeAll() }
+            .store(in: &HomeShortcut.pendingTalk)
     }
 }
 
