@@ -422,7 +422,9 @@ final class ClaudeCodeRun: @unchecked Sendable {
         let errGroup = DispatchGroup()
         let errBox = Box()
         errGroup.enter()
-        DispatchQueue.global(qos: .utility).async {
+        // Same priority as the stdout reader: on a busy Mac a lower one could miss the deadline below and lose the
+        // "unknown option" / sign-in text the outcome depends on.
+        DispatchQueue.global(qos: .userInitiated).async {
             var tail = Data()
             while let chunk = try? errPipe.fileHandleForReading.read(upToCount: 4_096), !chunk.isEmpty {
                 tail.append(chunk)
@@ -458,7 +460,8 @@ final class ClaudeCodeRun: @unchecked Sendable {
         }
         if !buffer.isEmpty { parser.feed(buffer) }
         p.waitUntilExit()
-        _ = errGroup.wait(timeout: .now() + 1)
+        // stderr closes when `claude` exits; the limit only matters if something it started keeps it open.
+        _ = errGroup.wait(timeout: .now() + 5)
 
         lock.lock(); let wasCancelled = cancelled, didTimeOut = timedOut; lock.unlock()
         if wasCancelled { finish(.cancelled); return }
@@ -466,7 +469,14 @@ final class ClaudeCodeRun: @unchecked Sendable {
         finish(Self.outcome(parser: parser, status: p.terminationStatus, stderr: errBox.value))
     }
 
-    private final class Box: @unchecked Sendable { var value = "" }
+    private final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = ""
+        var value: String {
+            get { lock.lock(); defer { lock.unlock() }; return stored }
+            set { lock.lock(); stored = newValue; lock.unlock() }
+        }
+    }
 
     /// What a finished run means. Pure, so it can be tested without a process.
     static func outcome(parser: ClaudeCodeStreamParser, status: Int32, stderr: String) -> Outcome {
