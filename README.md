@@ -43,7 +43,7 @@ notification previews.
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
 | 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
-| 🔋 **Battery** | Charging animation when you plug in, battery level in the header. When you're not plugged in, a reminder pops up at 20% and again at 10%; click it to turn on Low Power Mode (turn the reminders off in **Settings → Features → Battery reminders**) |
+| 🔋 **Battery** | Charging animation when you plug in, battery level in the header. When you're not plugged in, a reminder pops up at 20% and again at 10%; click it to turn on Low Power Mode (on Macs with a battery, turn the reminders off in **Settings → Features → Battery reminders**) |
 
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
 order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**.

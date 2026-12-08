@@ -441,6 +441,7 @@ final class NotchViewModel: ObservableObject {
     /// The pop-up (also used by demo mode). Clicking it turns on Low Power Mode; if that's already on, a click
     /// just dismisses it.
     func showBatteryReminder(_ r: BatteryReminderState.Reminder) {
+        pendingBatteryReminder = nil // this one is newer than anything held
         show(.toast(symbol: r.symbol, text: r.text, tint: r.tint), for: 10,
              action: r.offersLowPowerMode ? { [weak self] in self?.turnOnLowPowerMode() } : {})
     }
