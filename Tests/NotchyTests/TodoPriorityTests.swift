@@ -133,7 +133,10 @@ struct TodoPriorityActionTests {
         #expect(spec.jsonSchema()["required"] as? [String] == ["text"])
         #expect(ActionTools.t3Instructions().contains("add_todo(text, priority?)"))
         // Apple's on-device model builds its schema from the same spec (checked live in the on-device tests).
-        #expect(ActionTools.claudeTools().contains { $0["name"] as? String == "add_todo" })
+        // What is actually sent to the Claude API: the exported tool carries the same enum.
+        let exported = try #require(ActionTools.claudeTools().first { $0["name"] as? String == "add_todo" })
+        let exportedProps = try #require((exported["input_schema"] as? [String: Any])?["properties"] as? [String: Any])
+        #expect((exportedProps["priority"] as? [String: Any])?["enum"] as? [String] == ["high", "medium", "low"])
     }
 
     @Test func addsWithPriorityAndUndoRemovesIt() {
