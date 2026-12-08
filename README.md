@@ -30,7 +30,7 @@ volume/brightness, upcoming meetings and notification previews.
 | 📅 **Calendar** | Next event + today/tomorrow agenda, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** |
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
 | 🏟 **Sports** | Live scores for the teams you follow: NFL, NBA, MLB, NHL, WNBA, college football and basketball, soccer (Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League), Formula 1 and cricket. A one-line live activity while your team plays ("BOS 3 – 2 NYR · 2nd 12:41"), an optional pop-up when they score, and today's games in their own tab. Scores come from ESPN's public scoreboard, no account |
-| 🌤 **Weather** | Current conditions, hourly and daily forecast ([Open-Meteo](https://open-meteo.com), no account) |
+| 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
 | ✅ **To-Do** | A quick task list in the notch |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
 | 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect |
@@ -281,7 +281,7 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | Voice | Microphone, Speech Recognition, and Accessibility for the hold-to-talk key | Settings → Permissions → Allow All |
 | AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
 | Calendar | Calendars | Prompted on first launch |
-| Weather | Location (or pick a city in Settings) | Prompted when the Weather tab is on |
+| Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on |
 | Bluetooth tab | Bluetooth | Prompted when the Bluetooth tab is on |
 | Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |

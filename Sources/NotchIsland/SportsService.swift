@@ -36,6 +36,8 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     private var needsFull = false
     /// Live games already checked against the full schedule after the current scoreboard stopped listing them.
     private var reconciled = Set<String>()
+    /// The follows the request in flight was made for.
+    private var requestedFollows = Set<String>()
     private var wake: Timer?
     private var fetchTask: Task<Void, Never>?
     private var generation = 0
@@ -259,6 +261,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         wake = nil
         inFlight = true
         let followedMap = followedTeamIDs
+        requestedFollows = Set(followed.map(\.id))
         let leagues: [SportsLeague]
         switch scope {
         case .all: leagues = followedMap.keys.compactMap(SportsLeague.find).sorted { $0.id < $1.id }
@@ -323,9 +326,9 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         } else {
             if scope == .all {
                 lastRefresh = now
-                if incomplete.isEmpty { needsFull = false }
+                // Only a request made for today's follows covers them (a team followed meanwhile still needs its own).
+                if incomplete.isEmpty, requestedFollows == Set(followed.map(\.id)) { needsFull = false }
             }
-            if status != .ready { status = .ready } // (no republish on an unchanged poll)
             // A game we had as live that the current scoreboard no longer lists (ESPN's day rolled over): ask for the
             // whole schedule once, so its real state is found and we don't keep polling a game that's over.
             // Each game gets this once: if the dated schedule still says it's live, it's left to the stale-age limit.
@@ -336,6 +339,9 @@ final class SportsService: ObservableObject, @unchecked Sendable {
             let vanished = !missing.isEmpty
             merge(fetched: fetched, replaceLeagues: scope == .all, keepOld: incomplete, followed: map)
             reconciled.formIntersection(games.filter { $0.state == .live }.map(\.id))
+            // A schedule with no games because a day failed to load isn't "no games today".
+            let newStatus: Status = games.isEmpty && !incomplete.isEmpty ? .unavailable : .ready
+            if status != newStatus { status = newStatus } // (no republish on an unchanged poll)
             if vanished, queued == nil { queued = .all }
         }
         if let next = queued {
