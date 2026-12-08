@@ -89,8 +89,9 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Everything you reach for, one hover away.",
     description:
-      "Music controls, volume and brightness, your next meeting, quick toggles like Dark Mode and Keep Awake, and your favorite apps.",
+      "Music controls, volume and brightness, your next meeting, quick toggles like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more.",
     clip: "home",
+    note: "Choose what the shortcut button does in Settings → Features → Home → Shortcut button. On a MacBook Pro with a Dynamic Island, music stays in Apple's island, so Home leaves it out.",
     alt: "Hovering the notch opens Home: music controls, the next meeting, quick toggles and apps.",
   },
   {
@@ -109,10 +110,10 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Know what's next, and what to wear.",
     description:
-      "Today and tomorrow with a one-click Join for Meet, Zoom and Teams, plus hourly and daily forecasts for where you are or a city you choose. No account needed.",
+      "Flip through days, weeks and months with a one-click Join for Meet, Zoom and Teams, plus hourly and daily forecasts for where you are or a city you choose. No account needed.",
     note: "Pick a city in Settings → Features → Weather → Location → Choose a city.",
     clip: "calendar",
-    alt: "Today's meetings with Join buttons, then the weather tab with the hourly forecast.",
+    alt: "Today's meetings with Join buttons, the calendar switching to week and month, then the weather tab with the hourly forecast.",
   },
   {
     id: "timer",
@@ -161,9 +162,10 @@ export const FEATURES: Feature[] = [
     category: "mac",
     tagline: "Your Mac's vitals, and a volume bar that fits.",
     description:
-      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them.",
+      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them, and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
     clip: "system",
-    alt: "Volume and brightness bars pop out of the notch, then the system tab shows CPU, memory, network and disk.",
+    note: "Battery reminders are on by default; switch them off in Settings → Features → Battery reminders.",
+    alt: "Volume and brightness bars pop out of the notch, a low-battery reminder offers Low Power Mode, then the system tab shows CPU, memory, network and disk.",
   },
   {
     id: "screentime",

@@ -13,9 +13,10 @@ const faqs: { q: string; a: React.ReactNode }[] = [
       <p>
         Everything runs on your Mac. Weather comes from Open-Meteo and lyrics from LRCLIB, and
         neither needs an account. Notification content and Screen Time data never leave your Mac. Quick AI
-        answers from Apple&apos;s on-device model stay on your Mac too. When a question goes to Claude, what you typed, the files you dropped and anything it looks up on your
-        Mac to answer (like your to-dos or calendar) are sent to Anthropic, on your own account. If you connect Google
-        Tasks, your to-dos sync with your own Google account; Disconnect stops that and leaves your to-dos where they are.
+        answers from Apple&apos;s on-device model stay on your Mac too. When a question goes to Claude, your question
+        (typed, or spoken and turned into text), the files attached to it and anything it looks up on your Mac to answer
+        (like your to-dos or calendar) are sent to Anthropic, on your own account. If you connect Google Tasks, your
+        to-dos sync with your own Google account; Disconnect stops that and leaves your to-dos where they are.
       </p>
     ),
   },
@@ -36,9 +37,10 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: (
       <p>
         Yes. On the MacBook Pro with a PROLED XDR display, Notchy works alongside Apple&apos;s Dynamic Island instead
-        of covering it. Push your cursor to the top center of the screen to open Notchy: its tabs sit in a row under
-        Apple&apos;s island, and Notchy&apos;s live activities (timers, agents, AI) appear on either side of it. Apple&apos;s
-        island keeps showing music, volume and brightness, so you never see them twice.
+        of covering it. Push your cursor to the top center of the screen to open Notchy: its tabs sit beside
+        Apple&apos;s island, and Notchy&apos;s live activities (timers, agents, AI) appear on either side of it. When Apple&apos;s
+        island grows, Notchy slides down below it. Apple&apos;s island keeps showing music, volume and brightness, so you
+        never see them twice.
       </p>
     ),
   },
@@ -83,8 +85,12 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     q: "Is voice always listening?",
     a: (
       <p>
-        No. Notchy only watches for the talk key (Right ⌘ by default), never your typing, and the microphone is on only
-        while you hold it. What you say is turned into text by Apple&apos;s speech recognition on your Mac.
+        No. Notchy only watches for the talk key (Right ⌘ by default), never your typing. The microphone turns on only
+        when you ask: while you hold the key, or after you click the mic in the AI tab (or a Home shortcut button set to
+        Talk to AI). After a click, it keeps listening even if the island closes: click <strong>Stop &amp; Send</strong> or the
+        mic again to finish, and it also stops by itself after 60 seconds. What you say is turned into text by Apple&apos;s
+        speech recognition, on your Mac for languages that support it (otherwise Apple&apos;s speech service handles it,
+        as with dictation).
       </p>
     ),
   },

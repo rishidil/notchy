@@ -35,6 +35,8 @@ final class AssistantService: ObservableObject {
     @Published private(set) var hasSavedKey = Keychain.read(ClaudeCredentialResolver.keychainAccount) != nil
     @Published private(set) var testResult: (ok: Bool, message: String)?
     @Published var focusRequest = 0
+    /// The last `focusRequest` the AI tab acted on (kept here: the tab view is rebuilt each time it opens).
+    var handledFocusRequest = 0
     /// Text from a notchy://ask link, waiting to be placed in the composer (never sent automatically).
     @Published var linkDraft: String?
     /// A spoken question that arrived while an answer was still streaming, waiting in the composer.

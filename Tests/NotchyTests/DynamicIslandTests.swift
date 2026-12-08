@@ -128,3 +128,111 @@ struct DynamicIslandTests {
         #expect(found.count == 1)
     }
 }
+
+@Suite("Open island fits around Apple's island")
+struct IslandFitTests {
+    private let mid: CGFloat = 756, screenWidth: CGFloat = 1512
+
+    private func window(_ w: CGFloat, _ h: CGFloat, y: CGFloat = 0) -> DynamicIsland.WindowInfo {
+        .init(pid: 7, layer: 1000, bounds: CGRect(x: mid - w / 2, y: y, width: w, height: h), alpha: 1)
+    }
+
+    @Test func findsAnOpenNowPlayingIslandButNotATallOverlay() {
+        let open = window(330, 190), overlay = window(330, 400)
+        let found = DynamicIsland.islandCandidates([open, overlay], screenTopCG: 0, screenMidX: mid,
+                                                   screenWidth: screenWidth, ownPID: 1)
+        #expect(found == [open])
+        #expect(DynamicIsland.maxIslandHeight >= 190 && DynamicIsland.maxIslandHeight <= 320)
+    }
+
+    @Test func measuresWidthAndBottomOfTheWidestWindow() {
+        let pill = window(236, 37), open = window(330, 190, y: 2)
+        let m = DynamicIsland.island(in: [pill, open], screenTopCG: 0)
+        #expect(m == DynamicIsland.Measurement(width: 330, bottom: 192))
+        // Another screen's top edge is the origin.
+        #expect(DynamicIsland.island(in: [window(236, 37, y: 1080)], screenTopCG: 1080)?.bottom == 37)
+        #expect(DynamicIsland.island(in: [], screenTopCG: 0) == nil)
+    }
+
+    @Test func contentSlidesBelowAGrowingIslandAndBackUp() {
+        let band: CGFloat = 32
+        // A closed pill, or one a few points taller than the band: nothing moves.
+        #expect(DynamicIsland.contentInset(islandBottom: 0, bandHeight: band) == 0)
+        #expect(DynamicIsland.contentInset(islandBottom: 29, bandHeight: band) == 0)
+        #expect(DynamicIsland.contentInset(islandBottom: 38, bandHeight: band) == 0)
+        #expect(DynamicIsland.contentInset(islandBottom: band + DynamicIsland.slideTolerance, bandHeight: band) == 0)
+        // Open Now Playing (about 190 pt tall): the tabs start 8 pt under its bottom edge.
+        let inset = DynamicIsland.contentInset(islandBottom: 192, bandHeight: band)
+        #expect(band + inset == 192 + DynamicIsland.slideGap)
+        // Taller island, bigger slide; shrinking brings it back.
+        #expect(DynamicIsland.contentInset(islandBottom: 250, bandHeight: band) > inset)
+        #expect(DynamicIsland.contentInset(islandBottom: 36, bandHeight: band) == 0)
+    }
+
+    @Test func standInGrowsToANowPlayingCard() {
+        let closed = DynamicIsland.simulatedMeasurement(cutout: 126, bandHeight: 32, musicPlaying: false, expanded: false)
+        #expect(closed == .init(width: 126, bottom: 29))
+        let playing = DynamicIsland.simulatedMeasurement(cutout: 126, bandHeight: 32, musicPlaying: true, expanded: false)
+        #expect(playing.width == DynamicIsland.estimatedNowPlayingWidth)
+        let open = DynamicIsland.simulatedMeasurement(cutout: 126, bandHeight: 32, musicPlaying: false, expanded: true)
+        #expect(open.width == 330 && open.bottom == DynamicIsland.simulatedTop + 190)
+        // Both are what the measuring path accepts as an island.
+        #expect(DynamicIsland.maxIslandHeight >= open.bottom)
+    }
+
+    @Test func tabsSitBesideAppleIslandOnlyWhenTheyFit() {
+        let max = NotchViewModel.maxExpandedWidth
+        // A closed island and the default tabs: beside.
+        #expect(IslandLayout.tabsFitBeside(tabCount: 6, slot: 32, gap: 146, maxWidth: max))
+        // A wide island with every tab on: they get their own row.
+        #expect(!IslandLayout.tabsFitBeside(tabCount: 13, slot: 27, gap: 350, maxWidth: max))
+        // More tabs or a wider island never make it fit.
+        #expect(IslandLayout.besideWidth(tabCount: 7, slot: 32, gap: 146) > IslandLayout.besideWidth(tabCount: 6, slot: 32, gap: 146))
+        #expect(IslandLayout.besideWidth(tabCount: 6, slot: 32, gap: 256) > IslandLayout.besideWidth(tabCount: 6, slot: 32, gap: 146))
+    }
+
+    @Test func tabsBesideAlwaysGetASeatLeftOrRight() {
+        for count in 1...13 {
+            for gap: CGFloat in [146, 256, 350] {
+                let slot: CGFloat = count > 9 ? 27 : (count > 7 ? 29 : 32)
+                guard IslandLayout.tabsFitBeside(tabCount: count, slot: slot, gap: gap, maxWidth: NotchViewModel.maxExpandedWidth) else { continue }
+                let width = IslandLayout.width(contentMin: IslandLayout.minWidth, tabCount: count, slot: slot, gap: gap,
+                                               tabsBeside: true, maxWidth: NotchViewModel.maxExpandedWidth)
+                let side = (width - gap) / 2 - IslandLayout.bandPadding
+                let split = IslandLayout.split(tabCount: count, slot: slot, width: width, gap: gap)
+                #expect(split.left + split.right == count && split.left >= 1)
+                // Both groups fit in the room beside Apple's island (the right one also shares it with the battery).
+                #expect(CGFloat(split.left) * slot <= side + slot)
+                #expect(CGFloat(split.right) * slot + NotchViewModel.headerTrailingReserve <= side + slot)
+            }
+        }
+    }
+
+    @Test func theIslandHugsItsContent() {
+        let max = NotchViewModel.maxExpandedWidth
+        // Home is one column: noticeably narrower than the 640 it used to need.
+        let home = IslandLayout.width(contentMin: IslandLayout.minWidth, tabCount: 6, slot: 32, gap: 146, tabsBeside: true, maxWidth: max)
+        #expect(home >= IslandLayout.minWidth && home < IslandLayout.contentMinWidth)
+        // Other tabs keep their width.
+        let other = IslandLayout.width(contentMin: IslandLayout.contentMinWidth, tabCount: 6, slot: 32, gap: 146, tabsBeside: true, maxWidth: max)
+        #expect(other == IslandLayout.contentMinWidth)
+        // Apple's island open (gap 350): the battery and the gear still fit beside it, and the island never exceeds its maximum.
+        let open = IslandLayout.width(contentMin: IslandLayout.minWidth, tabCount: 6, slot: 32, gap: 350, tabsBeside: false, maxWidth: max)
+        #expect(open >= 350 + 2 * (NotchViewModel.headerTrailingReserve + 22))
+        for gap in stride(from: CGFloat(100), through: 504, by: 50) {
+            #expect(IslandLayout.width(contentMin: IslandLayout.contentMinWidth, tabCount: 13, slot: 27, gap: gap, tabsBeside: true, maxWidth: max) <= max)
+        }
+    }
+
+    @Test func homeHeightOnlyPublishesRealChanges() {
+        #expect(IslandLayout.homeHeight(measured: 0, current: nil) == nil)
+        #expect(IslandLayout.homeHeight(measured: 240, current: nil) == 240)
+        #expect(IslandLayout.homeHeight(measured: 240.4, current: 240) == nil)
+        #expect(IslandLayout.homeHeight(measured: 240.5, current: 240) == nil)
+        #expect(IslandLayout.homeHeight(measured: 241, current: 240) == 241)
+        // Clamped to a sane range.
+        #expect(IslandLayout.homeHeight(measured: 20, current: 240) == IslandLayout.homeHeightRange.lowerBound)
+        #expect(IslandLayout.homeHeight(measured: 5000, current: 240) == IslandLayout.homeHeightRange.upperBound)
+        #expect(IslandLayout.homeHeight(measured: 5000, current: IslandLayout.homeHeightRange.upperBound) == nil)
+    }
+}

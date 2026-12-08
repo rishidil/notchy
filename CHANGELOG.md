@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: Google Tasks sync
+## 1.18.0: Google Tasks sync
 
 **New**
 - **Keep your to-dos in sync with Google Tasks.** In **Settings → Connections → Google Tasks**, click Connect, sign in
@@ -18,7 +18,7 @@
   Google client set up.
 - To-dos that came from Google are treated like other outside text: after the AI reads them, its actions ask you first.
 
-## Unreleased: to-do priorities
+## 1.17.0: to-do priorities
 
 **New**
 - **Priorities for your to-dos.** Hover over a to-do in the To-Do tab and click its flag to mark it Low, Medium or
@@ -28,6 +28,61 @@
 
 **Good to know**
 - Your existing to-dos load exactly as they were, with no priority.
+
+## 1.14.0: fits around Apple's Dynamic Island
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Changed (MacBook Pro with a Dynamic Island)**
+- **Notchy slides below Apple's island.** When Apple's island grows (an open Now Playing, a call), Notchy's tabs
+  and content start just under it instead of hiding behind it, and move back up when it shrinks.
+- **Tabs sit beside Apple's island** in the top band, on either side of it. They only get their own row underneath
+  when they don't fit beside it.
+- **The open island fits what's in it.** Home is a single column and as tall as its content, and the island is only
+  as wide as the tabs and Apple's island need (about 480 pt at its narrowest, instead of 640).
+- **No more repeats.** Home no longer shows its own Now Playing card, because Apple's island already has one.
+
+**Other Macs** (with a notch, or without) look and work exactly as before.
+
+## 1.13.0: calendar days, weeks and months
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Browse your calendar:** the Calendar tab no longer stops at today and tomorrow. Use the arrows to go to the
+  previous or next day, and press **Today** to come back.
+- **Day, Week or Month:** pick a view under the date. Week lists each day with its events. Month is a grid with a dot
+  on every day that has something on. Click a day in either to open it. Notchy remembers the view you chose.
+- Past events fade. **Join** works in Day and Week; in Month, click a day first to open it, then join.
+
+**Changed**
+- When you browse the calendar, Notchy only reads the days you're looking at, and refreshes them when your calendar
+  changes. (Home still reads today and tomorrow for the next-event line.)
+- Two-finger swipes still switch tabs, even in the Calendar tab, so the arrows are how you move between days.
+
+## 1.12.0: low battery reminders
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Low battery reminders.** When you're not plugged in, a pop-up appears in the notch at 20% (orange) and again at
+  10% (red), once each until you plug in. Click it to turn on Low Power Mode: your Mac asks for your password, the
+  same as in System Settings. If you cancel, Notchy opens **System Settings → Battery** instead.
+- If Low Power Mode is already on, the reminder just says so.
+- Turn them off in **Settings → Features → Battery reminders** (shown on Macs with a battery).
+
+## 1.11.0: a shortcut button on Home
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **A shortcut button on Home**, in the empty space next to the quick toggles. It starts as **Ask AI**: click it and
+  type your question. Choose what it does in **Settings → Features → Home → Shortcut button**: ask AI, talk to AI,
+  start a focus timer, add a to-do, show today's brief, or none.
 
 ## 1.10.3: choose your weather city
 

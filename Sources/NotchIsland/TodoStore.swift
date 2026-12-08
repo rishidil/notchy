@@ -2,6 +2,11 @@ import Foundation
 
 /// A small local to-do list, saved in UserDefaults.
 final class TodoStore: ObservableObject {
+    /// Bumped to put the cursor in the "Add a to-do" field (the Home shortcut button).
+    @Published var focusRequest = 0
+    /// The last `focusRequest` the To-Do tab acted on (kept here: the tab view is rebuilt each time it opens).
+    var handledFocusRequest = 0
+
     /// How important a to-do is. `none` is the default and sorts below everything else.
     enum Priority: String, Codable, CaseIterable, Comparable {
         case none, low, medium, high
