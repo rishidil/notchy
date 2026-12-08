@@ -16,11 +16,16 @@ final class GoogleMock: URLProtocol {
         var line: String { "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")" }
     }
     nonisolated(unsafe) static var handler: ((URLRequest, Data) -> Reply)?
-    nonisolated(unsafe) static var seen: [Seen] = []
+    nonisolated(unsafe) private static var log: [Seen] = []
     static let lock = NSLock()
+    /// Every request so far. Reads and writes take the lock, because URL loading appends from its own thread.
+    static var seen: [Seen] {
+        get { lock.lock(); defer { lock.unlock() }; return log }
+        set { lock.lock(); log = newValue; lock.unlock() }
+    }
 
-    static func reset(_ h: @escaping (URLRequest, Data) -> Reply) { lock.lock(); handler = h; seen = []; lock.unlock() }
-    static var lines: [String] { lock.lock(); defer { lock.unlock() }; return seen.map(\.line) }
+    static func reset(_ h: @escaping (URLRequest, Data) -> Reply) { lock.lock(); handler = h; log = []; lock.unlock() }
+    static var lines: [String] { seen.map(\.line) }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -35,7 +40,7 @@ final class GoogleMock: URLProtocol {
             stream.close()
         }
         Self.lock.lock()
-        Self.seen.append(Seen(request: request, body: data))
+        Self.log.append(Seen(request: request, body: data))
         let h = Self.handler
         Self.lock.unlock()
         let reply = h?(request, data) ?? Reply(status: 500)
@@ -57,9 +62,11 @@ final class GoogleMock: URLProtocol {
 final class MemoryTokenStore: GoogleTokenStore, @unchecked Sendable {
     private let lock = NSLock()
     private var tokens: GoogleTokens?
+    /// Pretend the Keychain refuses to save.
+    var failsToSave = false
     init(_ t: GoogleTokens? = nil) { tokens = t }
     func load() -> GoogleTokens? { lock.lock(); defer { lock.unlock() }; return tokens }
-    func save(_ t: GoogleTokens) { lock.lock(); tokens = t; lock.unlock() }
+    func save(_ t: GoogleTokens) -> Bool { lock.lock(); defer { lock.unlock() }; if failsToSave { return false }; tokens = t; return true }
     func clear() { lock.lock(); tokens = nil; lock.unlock() }
 }
 
@@ -90,38 +97,52 @@ func isoDate(_ d: Date) -> String {
     return f.string(from: d)
 }
 
-/// A tiny in-memory Google Tasks: one list, enough of the REST API for Notchy.
+/// A tiny in-memory Google Tasks with two lists ("L1" My Tasks, "L2" Work), enough of the REST API for Notchy.
 final class FakeTasks: @unchecked Sendable {
-    var tasks: [String: [String: Any]] = [:]
-    var order: [String] = []
-    var counter = 0
-    var clock = Date(timeIntervalSince1970: 1_700_000_000) // long ago: edits made here are later
+    struct Box { var tasks: [String: [String: Any]] = [:]; var order: [String] = [] }
+    private var boxes: [String: Box] = ["L1": Box(), "L2": Box()]
+    private var counter = 0
+    private var clockValue = Date(timeIntervalSince1970: 1_700_000_000) // long ago: edits made here are later
+    private let lock = NSLock()
     var accessToken = "access-1"
-    let lock = NSLock()
+    /// How many tasks one page of the list holds.
+    var pageSize = 100
 
-    func stamp() -> String { clock += 10; return isoDate(clock) }
+    /// The tasks in "My Tasks" (a copy: safe to read while requests are running).
+    var tasks: [String: [String: Any]] { tasks(in: "L1") }
+    func tasks(in list: String) -> [String: [String: Any]] { lock.lock(); defer { lock.unlock() }; return boxes[list]?.tasks ?? [:] }
+    var clock: Date {
+        get { lock.lock(); defer { lock.unlock() }; return clockValue }
+        set { lock.lock(); clockValue = newValue; lock.unlock() }
+    }
+
+    private func stamp() -> String { clockValue += 10; return isoDate(clockValue) }
 
     /// Adds a task the way someone using Google Tasks on a phone would.
     @discardableResult
-    func add(_ title: String, done: Bool = false, due: String? = nil, notes: String? = nil) -> String {
+    func add(_ title: String, done: Bool = false, due: String? = nil, notes: String? = nil, list: String = "L1") -> String {
         lock.lock(); defer { lock.unlock() }
         counter += 1
         let id = "g\(counter)"
         var t: [String: Any] = ["id": id, "title": title, "status": done ? "completed" : "needsAction", "updated": stamp()]
         if let due { t["due"] = due + "T00:00:00.000Z" }
         if let notes { t["notes"] = notes }
-        tasks[id] = t
-        order.append(id)
+        boxes[list]?.tasks[id] = t
+        boxes[list]?.order.append(id)
         return id
     }
 
-    func edit(_ id: String, _ changes: [String: Any]) {
+    func edit(_ id: String, _ changes: [String: Any], list: String = "L1") {
         lock.lock(); defer { lock.unlock() }
-        for (k, v) in changes { tasks[id]?[k] = v }
-        tasks[id]?["updated"] = stamp()
+        for (k, v) in changes { boxes[list]?.tasks[id]?[k] = v }
+        boxes[list]?.tasks[id]?["updated"] = stamp()
     }
 
-    func remove(_ id: String) { lock.lock(); tasks[id] = nil; order.removeAll { $0 == id }; lock.unlock() }
+    func remove(_ id: String, list: String = "L1") {
+        lock.lock(); defer { lock.unlock() }
+        boxes[list]?.tasks[id] = nil
+        boxes[list]?.order.removeAll { $0 == id }
+    }
 
     func handle(_ req: URLRequest, _ body: Data) -> GoogleMock.Reply {
         lock.lock(); defer { lock.unlock() }
@@ -131,28 +152,35 @@ final class FakeTasks: @unchecked Sendable {
         if rest == ["users", "@me", "lists"] {
             return .init(body: jsonString(["items": [["id": "L1", "title": "My Tasks"], ["id": "L2", "title": "Work"]]]))
         }
-        guard rest.count >= 3, rest[0] == "lists", rest[2] == "tasks" else { return .init(status: 404) }
+        guard rest.count >= 3, rest[0] == "lists", rest[2] == "tasks", var box = boxes[rest[1]] else { return .init(status: 404) }
+        let list = rest[1]
+        defer { boxes[list] = box }
         switch (method, rest.count) {
         case ("GET", 3):
-            return .init(body: jsonString(["items": order.compactMap { tasks[$0] }]))
+            let query = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let start = Int(query.first { $0.name == "pageToken" }?.value ?? "") ?? 0
+            let ids = Array(box.order.dropFirst(start).prefix(pageSize))
+            var page: [String: Any] = ["items": ids.compactMap { box.tasks[$0] }]
+            if start + pageSize < box.order.count { page["nextPageToken"] = String(start + pageSize) }
+            return .init(body: jsonString(page))
         case ("POST", 3):
             counter += 1
             var t = jsonObject(body)
             t["id"] = "g\(counter)"
             t["updated"] = stamp()
-            tasks["g\(counter)"] = t
-            order.append("g\(counter)")
+            box.tasks["g\(counter)"] = t
+            box.order.append("g\(counter)")
             return .init(body: jsonString(t))
         case ("PATCH", 4):
-            guard var t = tasks[rest[3]] else { return .init(status: 404) }
+            guard var t = box.tasks[rest[3]] else { return .init(status: 404) }
             for (k, v) in jsonObject(body) { if v is NSNull { t[k] = nil } else { t[k] = v } }
             t["updated"] = stamp()
-            tasks[rest[3]] = t
+            box.tasks[rest[3]] = t
             return .init(body: jsonString(t))
         case ("DELETE", 4):
-            guard tasks[rest[3]] != nil else { return .init(status: 404) }
-            tasks[rest[3]] = nil
-            order.removeAll { $0 == rest[3] }
+            guard box.tasks[rest[3]] != nil else { return .init(status: 404) }
+            box.tasks[rest[3]] = nil
+            box.order.removeAll { $0 == rest[3] }
             return .init(status: 204, body: "")
         default:
             return .init(status: 400)
@@ -300,6 +328,16 @@ struct GoogleMergeTests {
         #expect(plan.inserts == [edited.id])
     }
 
+    @Test func sameNamesAreOnlyMatchedOnTheVeryFirstSync() {
+        // Something is already linked, so a task made here and another made in Google with the same name stay two tasks.
+        let known = linked("Known", gid: "k")
+        let mine = TodoStore.Item(title: "Send invoice", due: "2026-12-01")
+        let plan = TodoSyncPlan.make(local: [known, mine], remote: [task("k", "Known"), task("n", "Send invoice", due: "2026-12-20")], pendingDeletes: [])
+        #expect(plan.links.isEmpty)
+        #expect(plan.inserts == [mine.id])
+        #expect(plan.imports.map(\.id) == ["n"])
+    }
+
     @Test func googleDeletedTasksAndPlaceholdersAreIgnored() {
         var dead = task("a", "Dead"); dead.deleted = true
         let plan = TodoSyncPlan.make(local: [], remote: [dead, task("b", "   ")], pendingDeletes: [])
@@ -423,6 +461,66 @@ struct GoogleNetworkTests {
     }
 
     // MARK: Tokens
+
+    @Test func aKeychainThatCannotSaveStopsSignInAndKeepsTheOldTokens() async throws {
+        GoogleMock.reset { _, _ in .init(body: jsonString(["access_token": "new", "expires_in": 3599, "scope": GoogleConfig.scope])) }
+        let old = GoogleTokens(accessToken: "old", refreshToken: "refresh-1", expires: Date().addingTimeInterval(-10))
+        let store = MemoryTokenStore(old)
+        store.failsToSave = true
+        let auth = GoogleAuth(config: testConfig, store: store, session: GoogleMock.session())
+        do { _ = try await auth.accessToken(); Issue.record("Should have failed") } catch { #expect(error as? GoogleError == .keychain) }
+        #expect(store.load() == old)
+    }
+
+    @Test func aRefreshThatFinishesAfterDisconnectDoesNotBringTheSignInBack() async throws {
+        let store = MemoryTokenStore(GoogleTokens(accessToken: "old", refreshToken: "refresh-1", expires: Date().addingTimeInterval(-10)))
+        GoogleMock.reset { req, _ in
+            if req.url?.path == "/revoke" { return .init() }
+            Thread.sleep(forTimeInterval: 0.3) // Google takes a while to answer the refresh
+            return .init(body: jsonString(["access_token": "late", "expires_in": 3599, "scope": GoogleConfig.scope]))
+        }
+        let auth = GoogleAuth(config: testConfig, store: store, session: GoogleMock.session())
+        let refreshing = Task { try await auth.accessToken() }
+        await waitUntil { GoogleMock.seen.count == 1 }
+        await auth.signOut()
+        do { _ = try await refreshing.value; Issue.record("Should have failed") } catch { #expect(error as? GoogleError == .notSignedIn) }
+        #expect(store.load() == nil)
+    }
+
+    @Test func anUnreadableRefreshAnswerKeepsTheSavedSignIn() async throws {
+        let old = GoogleTokens(accessToken: "old", refreshToken: "refresh-1", expires: Date().addingTimeInterval(-10))
+        let store = MemoryTokenStore(old)
+        let auth = GoogleAuth(config: testConfig, store: store, session: GoogleMock.session())
+        GoogleMock.reset { _, _ in .init(status: 200, body: "<html>captive portal</html>") }
+        do { _ = try await auth.accessToken(); Issue.record("Should have failed") } catch { #expect(error as? GoogleError == .badResponse) }
+        GoogleMock.reset { _, _ in .init(status: 400, body: jsonString(["error": "temporarily_unavailable"])) }
+        do { _ = try await auth.accessToken(); Issue.record("Should have failed") } catch { #expect(error as? GoogleError == .notAllowed) }
+        #expect(store.load() == old) // only an explicit "invalid_grant" ends the sign-in
+    }
+
+    @Test func aBrowserAnswerThatArrivesInPiecesIsStillRead() async throws {
+        let receiver = LoopbackReceiver(state: "the-state")
+        let port = try await receiver.start()
+        // Send the request line a few bytes at a time over a raw socket.
+        let waiting = Task { try await receiver.waitForCode() }
+        DispatchQueue.global().async {
+            let fd = socket(AF_INET, SOCK_STREAM, 0)
+            var addr = sockaddr_in()
+            addr.sin_family = sa_family_t(AF_INET)
+            addr.sin_port = port.bigEndian
+            addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+            let ok = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+            guard ok == 0 else { close(fd); return }
+            for piece in ["GET /?co", "de=split-code&sta", "te=the-state HTTP/1.1\r", "\nHost: x\r\n\r\n"] {
+                _ = piece.withCString { send(fd, $0, strlen($0), 0) }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            var buffer = [UInt8](repeating: 0, count: 256)
+            _ = recv(fd, &buffer, buffer.count, 0)
+            close(fd)
+        }
+        #expect(try await waiting.value == "split-code")
+    }
 
     @Test func anExpiredTokenIsRefreshedBeforeUse() async throws {
         GoogleMock.reset { _, _ in .init(body: jsonString(["access_token": "fresh", "expires_in": 3599, "scope": GoogleConfig.scope])) }
@@ -661,8 +759,8 @@ struct GoogleNetworkTests {
         sync.debounce = 0.05
         todos.add("One")
         todos.add("Two") // a burst: one sync
-        await waitUntil { fake.tasks.count == 2 }
-        try await Task.sleep(nanoseconds: 200_000_000) // long enough for a (wrong) second sync to show up
+        // Done means: both created, nothing running, nothing still waiting to run.
+        await waitUntil { fake.tasks.count == 2 && !sync.isSyncing && !sync.hasScheduledSync }
         #expect(fake.tasks.count == 2)
         #expect(GoogleMock.lines.filter { $0.hasPrefix("GET") }.count == 1)
     }
@@ -724,15 +822,137 @@ struct GoogleNetworkTests {
         let (sync, todos, _, d) = connectedSync(fake)
         todos.add("Mine")
         await sync.run()
+        #expect(fake.tasks(in: "L1").count == 1 && fake.tasks(in: "L2").isEmpty)
         sync.refreshLists()
         await waitUntil { sync.lists.count == 2 }
         #expect(sync.lists.map(\.id) == ["L1", "L2"])
-        GoogleMock.seen = []
         sync.selectList("L2")
-        await waitUntil { GoogleMock.lines.contains { $0.contains("/lists/L2/tasks") } }
+        await waitUntil { fake.tasks(in: "L2").count == 1 && !sync.isSyncing }
         #expect(sync.listID == "L2" && d.string(forKey: "googleTasksList") == "L2")
-        #expect(GoogleMock.lines.contains { $0.contains("/lists/L2/tasks") })
+        // Copied to the new list and linked to it; the old list is untouched.
+        let copy = try #require(fake.tasks(in: "L2").values.first)
+        #expect(copy["title"] as? String == "Mine")
         #expect(todos.items.map(\.title) == ["Mine"])
+        #expect(todos.items.first?.googleID == copy["id"] as? String)
+        #expect(fake.tasks(in: "L1").count == 1)
+    }
+
+    @Test func aDeletionStillOwedToTheOldListIsNotLostWhenSwitching() async throws {
+        let fake = FakeTasks()
+        let (sync, todos, _, _) = connectedSync(fake)
+        todos.add("Soon gone")
+        await sync.run()
+        sync.refreshLists()
+        await waitUntil { sync.lists.count == 2 }
+        todos.delete(try #require(todos.items.first)) // not synced yet...
+        sync.selectList("L2")                          // ...and the list changes
+        await waitUntil { fake.tasks(in: "L1").isEmpty }
+        #expect(fake.tasks(in: "L1").isEmpty)
+        #expect(fake.tasks(in: "L2").isEmpty) // and it didn't go to the new list
+    }
+
+    @Test func aToDoDeletedWhileItsFirstUploadWasRunningStaysDeleted() async throws {
+        let fake = FakeTasks()
+        let (sync, todos, _, _) = connectedSync(fake)
+        todos.add("Brief")
+        let id = try #require(todos.items.first)
+        // The upload finishes after the person deleted the to-do here.
+        todos.delete(id)
+        var late = TodoStore.SyncChanges()
+        late.linked[id.id] = "g77"
+        todos.applySync(late)
+        #expect(todos.pendingGoogleDeletes == ["g77"])
+        _ = sync
+    }
+
+    @Test func aLongListIsReadToTheEndAndARepeatedPageIsRefused() async throws {
+        let fake = FakeTasks()
+        fake.pageSize = 2
+        for i in 1...45 { fake.add("Task \(i)") } // 23 pages
+        GoogleMock.reset(fake.handle)
+        let auth = GoogleAuth(config: testConfig, store: MemoryTokenStore(freshTokens()), session: GoogleMock.session())
+        let client = GoogleTasksClient(auth: auth, session: GoogleMock.session())
+        #expect(try await client.tasks(in: "L1").count == 45)
+        // A server that keeps handing back the same page token must not loop forever or give a partial list.
+        GoogleMock.reset { _, _ in .init(body: jsonString(["items": [["id": "a", "title": "A"]], "nextPageToken": "same"])) }
+        do { _ = try await client.tasks(in: "L1"); Issue.record("Should have failed") } catch { #expect(error as? GoogleError == .badResponse) }
+    }
+
+    @Test func anUnreadableTaskListNeverLooksLikeEverythingWasDeleted() async throws {
+        let fake = FakeTasks()
+        fake.add("Keep me")
+        let (sync, todos, _, _) = connectedSync(fake)
+        await sync.run()
+        #expect(todos.items.count == 1)
+        GoogleMock.reset { _, _ in .init(status: 200, body: "<html>sign in to the hotel wifi</html>") }
+        await sync.run()
+        #expect(todos.items.map(\.title) == ["Keep me"]) // kept
+        #expect(sync.message != nil && sync.isConnected)
+    }
+
+    @Test func retryAfterCanBeASecondsCountOrADate() async throws {
+        let auth = GoogleAuth(config: testConfig, store: MemoryTokenStore(freshTokens()), session: GoogleMock.session())
+        let client = GoogleTasksClient(auth: auth, session: GoogleMock.session())
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "GMT"); f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        let date = f.string(from: Date().addingTimeInterval(600))
+        GoogleMock.reset { _, _ in .init(status: 429, headers: ["Retry-After": date]) }
+        do { _ = try await client.lists() } catch {
+            guard case .rateLimited(let after?) = error as? GoogleError else { Issue.record("Wrong error \(error)"); return }
+            #expect(after > 500 && after <= 601)
+        }
+    }
+
+    @Test func cancellingWhileGoogleIsBeingAskedStopsTheConnection() async throws {
+        let fake = FakeTasks()
+        GoogleMock.reset { req, body in
+            if req.url?.host == "oauth2.googleapis.com" {
+                if req.url?.path == "/revoke" { return .init() }
+                return .init(body: jsonString(["access_token": "access-1", "refresh_token": "r", "expires_in": 3599, "scope": GoogleConfig.scope]))
+            }
+            Thread.sleep(forTimeInterval: 0.4) // Google is slow to list the lists
+            return fake.handle(req, body)
+        }
+        let d = throwawayDefaults()
+        let store = MemoryTokenStore()
+        let sync = GoogleTasksSync(config: testConfig, todos: TodoStore(defaults: d), session: GoogleMock.session(), store: store, defaults: d) { url in
+            let items = Dictionary(uniqueKeysWithValues: URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.map { ($0.name, $0.value!) })
+            var back = URLComponents(string: items["redirect_uri"]!)!
+            back.path = "/"
+            back.queryItems = [.init(name: "code", value: "c"), .init(name: "state", value: items["state"])]
+            Task { _ = try? await URLSession.shared.data(from: back.url!) }
+        }
+        sync.connect()
+        await waitUntil { store.load() != nil } // signed in; now asking for the lists
+        sync.cancelConnect()
+        await waitUntil { sync.connection == .off }
+        #expect(sync.connection == .off)
+        #expect(sync.message == nil)
+        await waitUntil { store.load() == nil }
+        #expect(store.load() == nil) // the sign-in from the cancelled attempt is thrown away
+        #expect(d.bool(forKey: "googleTasksConnected") == false)
+    }
+
+    @Test func aSyncStartedForTheOldListDoesNotSendMoreWritesThere() async throws {
+        let fake = FakeTasks()
+        for i in 1...4 { fake.add("Old \(i)") }
+        let (sync, todos, _, _) = connectedSync(fake)
+        await sync.run()
+        sync.refreshLists()
+        await waitUntil { sync.lists.count == 2 }
+        for item in todos.items { todos.delete(item) }
+        // Slow down deletions so the list can change in the middle of them.
+        GoogleMock.reset { req, body in
+            if req.httpMethod == "DELETE" { Thread.sleep(forTimeInterval: 0.15) }
+            return fake.handle(req, body)
+        }
+        let running = Task { @MainActor in await sync.run() }
+        await waitUntil { GoogleMock.lines.contains { $0.hasPrefix("DELETE") } }
+        sync.selectList("L2")
+        await running.value
+        // At most the deletion already in flight (and the ones sent by the switch itself) went out; the sync didn't carry on.
+        await waitUntil { sync.listID == "L2" && !sync.isSyncing }
+        #expect(sync.listID == "L2")
     }
 
     @Test func withoutAClientIdEverythingStaysOffAndSilent() async throws {
@@ -826,7 +1046,10 @@ struct TodoSyncStorageTests {
         func label(_ days: Int) -> String? { TodoRow.dueLabel(TodoRow.dayString(daysFromNow: days, from: now), now: now) }
         #expect(label(0) == "Today")
         #expect(label(1) == "Tomorrow")
-        #expect(label(3) != nil && label(3)?.count == 3) // a short weekday name
+        let inThreeDays = Calendar.current.date(byAdding: .day, value: 3, to: now)!
+        let weekday = DateFormatter()
+        weekday.setLocalizedDateFormatFromTemplate("EEE")
+        #expect(label(3) == weekday.string(from: inThreeDays)) // a short weekday name, in the Mac's language
         #expect(TodoRow.dueLabel("not a day") == nil)
         #expect(TodoRow.isOverdue(TodoRow.dayString(daysFromNow: -1, from: now), now: now))
         #expect(!TodoRow.isOverdue(TodoRow.dayString(daysFromNow: 0, from: now), now: now))

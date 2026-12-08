@@ -41,6 +41,7 @@ enum GoogleError: Error, Equatable {
     case notAllowed
     case listGone
     case taskGone
+    case keychain
     case server
     case badResponse
 
@@ -54,6 +55,7 @@ enum GoogleError: Error, Equatable {
         case .rateLimited: "Google is busy right now. Notchy will try again."
         case .notAllowed: "Google said no. Try disconnecting and connecting Google Tasks again."
         case .listGone: "That Google Tasks list is gone. Pick another one in Settings → Connections."
+        case .keychain: "Notchy couldn't save your Google sign-in in your keychain. Try connecting again."
         case .server, .badResponse, .taskGone: "Google had a problem. Notchy will try again."
         }
     }
@@ -98,7 +100,8 @@ struct GoogleTokens: Codable, Equatable {
 
 protocol GoogleTokenStore: Sendable {
     func load() -> GoogleTokens?
-    func save(_ tokens: GoogleTokens)
+    /// False if the tokens couldn't be stored (the previous ones are then still there).
+    @discardableResult func save(_ tokens: GoogleTokens) -> Bool
     func clear()
 }
 
@@ -109,9 +112,9 @@ struct KeychainTokenStore: GoogleTokenStore {
         Keychain.read(Self.account).flatMap { try? JSONDecoder().decode(GoogleTokens.self, from: Data($0.utf8)) }
     }
 
-    func save(_ tokens: GoogleTokens) {
-        guard let data = try? JSONEncoder().encode(tokens), let text = String(data: data, encoding: .utf8) else { return }
-        Keychain.write(text, for: Self.account)
+    func save(_ tokens: GoogleTokens) -> Bool {
+        guard let data = try? JSONEncoder().encode(tokens), let text = String(data: data, encoding: .utf8) else { return false }
+        return Keychain.write(text, for: Self.account)
     }
 
     func clear() { Keychain.delete(Self.account) }
@@ -210,30 +213,47 @@ final class LoopbackReceiver: @unchecked Sendable {
 
     private func handle(_ connection: NWConnection) {
         connection.start(queue: queue)
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, _, _ in
+        // A browser answers in well under a second; don't keep a stranger's silent connection open.
+        queue.asyncAfter(deadline: .now() + 10) { connection.cancel() }
+        read(connection, soFar: Data())
+    }
+
+    /// A TCP read can return as little as one byte, so keep reading until the first line of the request is in.
+    private func read(_ connection: NWConnection, soFar: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, isComplete, error in
             guard let self else { connection.cancel(); return }
-            let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            let outcome = Self.parse(text, expectedState: self.expectedState)
-            let page: (status: String, body: String)
-            switch outcome {
-            case .code: page = ("200 OK", "You're connected. You can close this tab and go back to Notchy.")
-            case .denied: page = ("200 OK", "Notchy wasn't connected. You can close this tab and try again in Notchy.")
-            case .badState: page = ("400 Bad Request", "This sign-in didn't start in Notchy. You can close this tab.")
-            case .notForUs: page = ("404 Not Found", "Not found.")
+            var buffer = soFar
+            if let data { buffer.append(data) }
+            let haveLine = buffer.range(of: Data("\r\n".utf8)) != nil
+            if !haveLine, buffer.count < 8192, !isComplete, error == nil {
+                self.read(connection, soFar: buffer)
+                return
             }
-            let html = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Notchy</title>"
-                + "<body style='font:16px -apple-system,system-ui;text-align:center;padding:4em 1em'><p>\(page.body)</p>"
-            let response = "HTTP/1.1 \(page.status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(html.utf8.count)\r\n"
-                + "Cache-Control: no-store\r\nConnection: close\r\n\r\n" + html
-            connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in
-                connection.cancel()
-                switch outcome {
-                case .code(let code): self.finish(.success(code))
-                case .denied: self.finish(.failure(.denied))
-                case .badState, .notForUs: break
-                }
-            })
+            self.respond(to: connection, request: String(decoding: buffer, as: UTF8.self))
         }
+    }
+
+    private func respond(to connection: NWConnection, request text: String) {
+        let outcome = Self.parse(text, expectedState: expectedState)
+        let page: (status: String, body: String)
+        switch outcome {
+        case .code: page = ("200 OK", "You're connected. You can close this tab and go back to Notchy.")
+        case .denied: page = ("200 OK", "Notchy wasn't connected. You can close this tab and try again in Notchy.")
+        case .badState: page = ("400 Bad Request", "This sign-in didn't start in Notchy. You can close this tab.")
+        case .notForUs: page = ("404 Not Found", "Not found.")
+        }
+        let html = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Notchy</title>"
+            + "<body style='font:16px -apple-system,system-ui;text-align:center;padding:4em 1em'><p>\(page.body)</p>"
+        let response = "HTTP/1.1 \(page.status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(html.utf8.count)\r\n"
+            + "Cache-Control: no-store\r\nConnection: close\r\n\r\n" + html
+        connection.send(content: Data(response.utf8), completion: .contentProcessed { [weak self] _ in
+            connection.cancel()
+            switch outcome {
+            case .code(let code): self?.finish(.success(code))
+            case .denied: self?.finish(.failure(.denied))
+            case .badState, .notForUs: break
+            }
+        })
     }
 }
 
@@ -246,6 +266,9 @@ actor GoogleAuth {
     private let session: URLSession
     private var refreshTask: Task<String, Error>?
     private var receiver: LoopbackReceiver?
+    /// Changes whenever the stored sign-in is replaced or removed, so a refresh that was already under way when that
+    /// happened can't write an old result back.
+    private var epoch = 0
 
     init(config: GoogleConfig, store: GoogleTokenStore = KeychainTokenStore(), session: URLSession = .shared) {
         self.config = config
@@ -289,7 +312,8 @@ actor GoogleAuth {
         let tokens = try await tokenRequest([
             ("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier), ("redirect_uri", redirect),
         ], previousRefresh: nil)
-        store.save(tokens)
+        guard store.save(tokens) else { throw GoogleError.keychain }
+        epoch += 1
     }
 
     func cancelSignIn() { receiver?.cancel() }
@@ -304,15 +328,22 @@ actor GoogleAuth {
     /// Gets a new access token (also used after Google answers 401). Several callers share one request.
     func refresh() async throws -> String {
         if let refreshTask { return try await refreshTask.value }
+        let startEpoch = epoch
         let task = Task { () -> String in
             guard let old = self.store.load(), let refresh = old.refreshToken else { throw GoogleError.notSignedIn }
             do {
                 let tokens = try await self.tokenRequest([("grant_type", "refresh_token"), ("refresh_token", refresh)],
                                                          previousRefresh: refresh)
-                self.store.save(tokens)
+                // Signed out (or in again) while Google was answering: this result is stale.
+                guard self.epoch == startEpoch else { throw GoogleError.notSignedIn }
+                guard self.store.save(tokens) else { throw GoogleError.keychain }
+                self.epoch += 1
                 return tokens.accessToken
             } catch GoogleError.needsReconnect {
-                self.store.clear()
+                if self.epoch == startEpoch {
+                    self.store.clear()
+                    self.epoch += 1
+                }
                 throw GoogleError.needsReconnect
             }
         }
@@ -325,6 +356,7 @@ actor GoogleAuth {
     /// even if Google can't be reached.
     func signOut() async {
         cancelSignIn()
+        epoch += 1
         let tokens = store.load()
         store.clear()
         guard let token = tokens?.refreshToken ?? tokens?.accessToken else { return }
@@ -363,12 +395,13 @@ actor GoogleAuth {
             throw GoogleError.offline
         }
         let body = try? JSONDecoder().decode(TokenResponse.self, from: data)
-        guard status == 200, let access = body?.access_token else {
+        if status != 200 {
+            // Only Google saying the grant is dead means "sign in again"; anything else keeps the saved sign-in.
             if body?.error == "invalid_grant" { throw GoogleError.needsReconnect }
             if status == 429 { throw GoogleError.rateLimited(retryAfter: nil) }
-            if status >= 500 { throw GoogleError.server }
-            throw previousRefresh == nil ? GoogleError.notAllowed : GoogleError.needsReconnect
+            throw status >= 500 || status == 0 ? GoogleError.server : GoogleError.notAllowed
         }
+        guard let access = body?.access_token else { throw GoogleError.badResponse }
         // The person can untick the Tasks box on Google's page. Then the token is useless: don't keep it.
         if let scope = body?.scope, !scope.split(separator: " ").contains(Substring(GoogleConfig.scope)) { throw GoogleError.denied }
         return GoogleTokens(accessToken: access, refreshToken: body?.refresh_token ?? previousRefresh,

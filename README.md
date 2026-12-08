@@ -319,9 +319,10 @@ every 15 minutes. If Google can't be reached, Notchy tells you and tries again b
   else about you or your Mac, and nothing from other tabs.
 - **What Notchy can see:** only your Google Tasks (not Gmail, Drive or anything else in the account).
 - **Where your sign-in lives:** in your Mac's keychain, never in a file.
-- **To stop:** **Settings → Connections → Google Tasks → Disconnect.** It tells Google to forget Notchy and deletes the
-  sign-in from your keychain. Your to-dos stay on your Mac and in Google Tasks, they just stop following each other.
-  You can also remove Notchy at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
+- **To stop:** **Settings → Connections → Google Tasks → Disconnect.** It deletes the sign-in from your keychain right
+  away and asks Google to forget Notchy. That request needs the internet: if your Mac is offline, remove Notchy yourself
+  at [myaccount.google.com/permissions](https://myaccount.google.com/permissions). Your to-dos stay on your Mac and in
+  Google Tasks, they just stop following each other.
 
 ### Keep permissions across rebuilds (optional, for developers)
 

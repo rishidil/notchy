@@ -14,7 +14,7 @@
 
 **Privacy**
 - Notchy only sees your Google Tasks, nothing else in your Google account. Your sign-in is kept in your keychain.
-  **Disconnect** tells Google to forget Notchy and deletes it. The section stays hidden in builds that don't have a
+  **Disconnect** deletes it right away and asks Google to forget Notchy (if your Mac is offline, remove Notchy at myaccount.google.com/permissions). The section stays hidden in builds that don't have a
   Google client set up.
 - To-dos that came from Google are treated like other outside text: after the AI reads them, its actions ask you first.
 

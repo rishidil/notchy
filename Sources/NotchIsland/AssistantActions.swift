@@ -412,7 +412,7 @@ final class ActionCenter {
 
     // MARK: Lookups
 
-    /// To-dos that came from Google Tasks can hold text someone else wrote (a task shared or assigned to you). Once the
+    /// To-dos that came from Google Tasks can hold text someone else wrote (other apps can write tasks into a Google list). Once the
     /// model has seen it, every action in this chat needs confirming, like text from a link.
     private func noteUntrustedText() {
         forceConfirm = true

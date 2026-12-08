@@ -128,7 +128,7 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Capture it before it slips away.",
     description: "A small task list in the notch. Flag what matters most, check it off, and keep it in sync with Google Tasks.",
-    note: "Connect Google in Settings → Connections → Google Tasks. Priorities stay on your Mac.",
+    note: "In builds with Google Tasks turned on, connect in Settings → Connections → Google Tasks. Priorities stay on your Mac.",
     clip: "todo",
     alt: "The to-do list: tasks with priority flags, high priority first, and one being checked off.",
   },

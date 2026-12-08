@@ -45,7 +45,8 @@ extension TodoStore.Item {
 /// Talks to the Google Tasks API. The session is replaceable so tests can answer instead of Google.
 final class GoogleTasksClient: @unchecked Sendable {
     static let base = "https://tasks.googleapis.com/tasks/v1"
-    static let maxPages = 20
+    /// Google allows up to 20,000 tasks in a list: at 100 a page, 250 pages is more than enough.
+    static let maxPages = 250
     static let maxTitle = 1024
     static let maxNotes = 8192
 
@@ -59,6 +60,7 @@ final class GoogleTasksClient: @unchecked Sendable {
 
     func lists() async throws -> [GoogleTaskList] {
         var result: [GoogleTaskList] = []
+        var tokens = Set<String>()
         var page: String?
         for _ in 0..<Self.maxPages {
             var q = [URLQueryItem(name: "maxResults", value: "100")]
@@ -68,14 +70,16 @@ final class GoogleTasksClient: @unchecked Sendable {
                 if let id = item["id"] as? String { result.append(GoogleTaskList(id: id, title: (item["title"] as? String) ?? "Untitled list")) }
             }
             guard let next = json["nextPageToken"] as? String, !next.isEmpty else { return result }
+            guard tokens.insert(next).inserted else { throw GoogleError.badResponse }
             page = next
         }
-        return result
+        throw GoogleError.badResponse
     }
 
     /// Every task in a list, finished ones included.
     func tasks(in list: String) async throws -> [GoogleTask] {
         var result: [GoogleTask] = []
+        var tokens = Set<String>()
         var page: String?
         for _ in 0..<Self.maxPages {
             var q = [URLQueryItem(name: "maxResults", value: "100"), .init(name: "showCompleted", value: "true"),
@@ -84,9 +88,10 @@ final class GoogleTasksClient: @unchecked Sendable {
             let json = try await call("GET", ["lists", list, "tasks"], query: q)
             result += (json["items"] as? [[String: Any]] ?? []).compactMap(Self.task)
             guard let next = json["nextPageToken"] as? String, !next.isEmpty else { return result }
+            guard tokens.insert(next).inserted else { throw GoogleError.badResponse } // Google repeating itself
             page = next
         }
-        // Too many to read in one go: syncing from half a list could delete things by mistake.
+        // Never reconcile from half a list: that could delete things by mistake.
         throw GoogleError.badResponse
     }
 
@@ -170,7 +175,10 @@ final class GoogleTasksClient: @unchecked Sendable {
             }
             switch response.statusCode {
             case 200..<300:
-                return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+                // A deletion has no body. Anything else must be readable, or "no tasks" could be mistaken for "all deleted".
+                if method == "DELETE" { return [:] }
+                guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw GoogleError.badResponse }
+                return object
             case 401:
                 // The access token was refused: get a new one and try once more.
                 guard !refreshed else { throw GoogleError.needsReconnect }
@@ -192,8 +200,15 @@ final class GoogleTasksClient: @unchecked Sendable {
         }
     }
 
+    /// `Retry-After` is either a number of seconds or a date.
     private static func retryAfter(_ r: HTTPURLResponse) -> TimeInterval? {
-        r.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
+        guard let value = r.value(forHTTPHeaderField: "Retry-After") else { return nil }
+        if let seconds = TimeInterval(value) { return max(0, seconds) }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return f.date(from: value).map { max(0, $0.timeIntervalSinceNow) }
     }
 
     private static func errorReason(_ data: Data) -> String {
@@ -208,7 +223,7 @@ final class GoogleTasksClient: @unchecked Sendable {
 
 /// Decides what a sync does. Pure: the same to-dos and tasks always give the same plan.
 ///
-/// - A to-do and a task are the same thing if they're linked (`googleID`), or, the first time, if their titles match.
+/// - A to-do and a task are the same thing if they're linked (`googleID`), or, on the very first sync, if their titles match.
 /// - Each to-do remembers what it looked like at the last sync (`synced`), so a side that hasn't changed since then
 ///   simply follows the other. If both changed, the later edit wins (the to-do's `updated` against Google's `updated`).
 /// - A deletion wins over an edit, except that an edit here is never thrown away because the task was deleted in
@@ -256,9 +271,12 @@ struct TodoSyncPlan: Equatable {
         // Tasks nobody here points at (and that we aren't deleting): either the same to-do from before syncing was set
         // up (same title), or new.
         var free = remote.filter { !claimed.contains($0.id) && !pending.contains($0.id) }
+        // Matching by title is only for the first sync, when nothing is linked yet. After that, two tasks that happen to
+        // share a name (one made here, one in Google) are two tasks.
+        let firstSync = local.allSatisfy { $0.googleID == nil }
         for item in unlinked {
             let key = item.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if let i = free.firstIndex(where: { $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key }) {
+            if firstSync, let i = free.firstIndex(where: { $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key }) {
                 let task = free.remove(at: i)
                 plan.links[item.id] = task.id
                 pairs.append((item, task))

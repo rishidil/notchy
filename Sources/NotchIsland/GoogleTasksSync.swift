@@ -32,9 +32,13 @@ final class GoogleTasksSync: ObservableObject {
     private static let connectedKey = "googleTasksConnected"
     private static let listKey = "googleTasksList"
 
+    private var connectTask: Task<Void, Never>?
+    private var connectAttempt: UUID?
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
     private var pendingSync: DispatchWorkItem?
+    /// A sync has been asked for and is waiting out its short delay.
+    var hasScheduledSync: Bool { pendingSync != nil }
     private var syncAgain = false
     private var lastAttempt: Date?
     private var retryNotBefore: Date?
@@ -75,12 +79,16 @@ final class GoogleTasksSync: ObservableObject {
         guard isAvailable, connection == .off else { return }
         connection = .connecting
         message = nil
-        let open = openURL
-        Task { @MainActor in
+        let attempt = UUID()
+        connectAttempt = attempt
+        connectTask = Task { @MainActor in
+            var failure: Error?
             do {
-                try await auth.signIn(open: open)
+                try await auth.signIn(open: openURL)
                 let all = try await client.lists()
                 guard !all.isEmpty else { throw GoogleError.badResponse }
+                // Cancelled while the browser or Google was busy: forget everything this attempt did.
+                guard connectAttempt == attempt else { throw GoogleError.cancelled }
                 generation += 1
                 lists = all
                 listID = (all.first { $0.title == "My Tasks" } ?? all[0]).id
@@ -88,22 +96,32 @@ final class GoogleTasksSync: ObservableObject {
                 defaults.set(true, forKey: Self.connectedKey)
                 todos.clearGoogleLinks()
                 connection = .connected
+                connectTask = nil
                 startBackground()
                 sync(.manual)
+                return
             } catch {
-                await auth.signOut()
-                connection = .off
-                message = (error as? GoogleError)?.message ?? GoogleError.badResponse.message
-                if (error as? GoogleError) == .cancelled { message = nil }
+                failure = error
             }
+            await auth.signOut()
+            let cancelled = connectAttempt != attempt || (failure as? GoogleError) == .cancelled || failure is CancellationError
+            connectAttempt = nil
+            connectTask = nil
+            connection = .off
+            message = cancelled ? nil : ((failure as? GoogleError) ?? GoogleError.badResponse).message
         }
     }
 
-    /// Stops waiting for the browser.
-    func cancelConnect() { Task { await auth.cancelSignIn() } }
+    /// Stops the connection attempt, wherever it is: waiting for the browser, or already talking to Google.
+    @MainActor func cancelConnect() {
+        connectAttempt = nil
+        connectTask?.cancel()
+        Task { await auth.cancelSignIn() }
+    }
 
     /// Signs out right away. To-dos stay on this Mac and in Google Tasks; they just stop being linked.
     @MainActor func disconnect() {
+        let leftover = pendingDeletesOnCurrentList()
         generation += 1
         stopBackground()
         connection = .off
@@ -116,35 +134,55 @@ final class GoogleTasksSync: ObservableObject {
         defaults.set(false, forKey: Self.connectedKey)
         defaults.removeObject(forKey: Self.listKey)
         todos.clearGoogleLinks()
-        Task { await auth.signOut() }
+        // Best effort: finish deleting what was deleted here, then sign out.
+        Task {
+            await finishDeletes(leftover)
+            await auth.signOut()
+        }
     }
 
     @MainActor func selectList(_ id: String) {
         guard isConnected, id != listID, lists.contains(where: { $0.id == id }) else { return }
+        let leftover = pendingDeletesOnCurrentList()
         generation += 1
         listID = id
         defaults.set(id, forKey: Self.listKey)
-        // To-dos stay; they're added to the new list, and its tasks come in.
+        // To-dos stay; they're added to the new list, and its tasks come in. Deletions still owed to the old list are
+        // sent there now, so they aren't lost.
         todos.clearGoogleLinks()
         message = nil
+        Task { await finishDeletes(leftover) }
         sync(.manual)
+    }
+
+    private func pendingDeletesOnCurrentList() -> (list: String, ids: [String])? {
+        guard let listID, !todos.pendingGoogleDeletes.isEmpty else { return nil }
+        return (listID, todos.pendingGoogleDeletes)
+    }
+
+    private func finishDeletes(_ work: (list: String, ids: [String])?) async {
+        guard let work else { return }
+        for id in work.ids { try? await client.delete(id, in: work.list) }
     }
 
     /// Reloads the person's lists (when Settings opens).
     @MainActor func refreshLists() {
         guard isConnected else { return }
+        let started = generation
         Task { @MainActor in
             do {
                 let all = try await client.lists()
+                guard started == generation else { return } // another account or list since
                 if lists != all { lists = all }
                 // The chosen list was deleted in Google: ask for another instead of syncing into the void.
                 if let id = listID, !all.contains(where: { $0.id == id }) {
+                    generation += 1
                     listID = nil
                     defaults.removeObject(forKey: Self.listKey)
                     message = GoogleError.listGone.message
                 }
             } catch {
-                report(error)
+                if started == generation { report(error) }
             }
         }
     }
@@ -175,7 +213,12 @@ final class GoogleTasksSync: ObservableObject {
 
     @MainActor private func schedule(after delay: TimeInterval) {
         pendingSync?.cancel()
-        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sync(.scheduled) } }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                self?.pendingSync = nil
+                self?.sync(.scheduled)
+            }
+        }
         pendingSync = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
@@ -210,7 +253,7 @@ final class GoogleTasksSync: ObservableObject {
         var failure: Error?
         do {
             let remote = try await client.tasks(in: list)
-            guard started == generation else { isSyncing = false; return }
+            guard started == generation else { throw GoogleError.cancelled }
             let local = todos.items
             let byID = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let plan = TodoSyncPlan.make(local: local, remote: remote, pendingDeletes: todos.pendingGoogleDeletes)
@@ -226,18 +269,24 @@ final class GoogleTasksSync: ObservableObject {
                                googleID: $0.id, fromGoogle: true, synced: $0.fields)
             }
 
+            // If the account or list changes, stop before the next write: a request already sent can finish, but nothing
+            // new goes to a list that's no longer the chosen one.
+            func stillCurrent() throws { if started != generation { throw GoogleError.cancelled } }
             for id in plan.deletes {
+                try stillCurrent()
                 try await client.delete(id, in: list)
                 changes.settledDeletes.insert(id)
             }
             for id in plan.inserts {
                 guard let item = byID[id] else { continue }
+                try stillCurrent()
                 let created = try await client.insert(item.fields, in: list)
                 changes.linked[id] = created.id
                 changes.synced[id] = item.fields
             }
             for (id, remoteID) in plan.pushes {
                 guard let item = byID[id] else { continue }
+                try stillCurrent()
                 do {
                     _ = try await client.patch(remoteID, item.fields, in: list)
                     changes.synced[id] = item.fields
@@ -248,17 +297,17 @@ final class GoogleTasksSync: ObservableObject {
         } catch {
             failure = error
         }
-        if started == generation {
+        let stale = started != generation
+        if !stale {
             todos.applySync(changes)
             if let failure { report(failure) } else { succeeded() }
         }
+        // Whatever happened, a request made while this ran (a change here, another list) isn't forgotten, unless this
+        // sync failed for the current setup (then the retry rules decide).
         isSyncing = false
-        if syncAgain, failure == nil {
-            syncAgain = false
-            sync(.scheduled)
-        } else {
-            syncAgain = false
-        }
+        let again = syncAgain
+        syncAgain = false
+        if again && (stale || failure == nil) { sync(.scheduled) }
     }
 
     @MainActor private func succeeded() {

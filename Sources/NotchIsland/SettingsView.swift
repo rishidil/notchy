@@ -705,7 +705,7 @@ private struct ConnectionsContent: View {
         }
         Divider()
         HStack {
-            Label("On-device answers never leave your Mac. With Claude, only what you type in the AI tab and the files you drop on Ask AI are sent to Anthropic.",
+            Label("On-device answers never leave your Mac. With Claude, what you type in the AI tab, the files you drop on Ask AI and anything it looks up on your Mac to answer (like your to-dos or calendar) are sent to Anthropic.",
                   systemImage: "lock.fill")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer()

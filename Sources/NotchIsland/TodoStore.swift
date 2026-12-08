@@ -209,7 +209,12 @@ final class TodoStore: ObservableObject {
     func applySync(_ c: SyncChanges) {
         var changed = false
         for (id, gid) in c.linked {
-            guard let i = items.firstIndex(where: { $0.id == id }), items[i].googleID != gid else { continue }
+            guard let i = items.firstIndex(where: { $0.id == id }) else {
+                // Deleted here while it was being created in Google: delete the new copy too, or it would come back.
+                if !pendingGoogleDeletes.contains(gid) { pendingGoogleDeletes.append(gid); saveDeletes() }
+                continue
+            }
+            guard items[i].googleID != gid else { continue }
             items[i].googleID = gid
             changed = true
         }
