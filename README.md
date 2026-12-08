@@ -41,7 +41,7 @@ notification previews.
 | 🪄 **Drop actions** | Drag files onto the notch from any tab: ask AI, keep on shelf, AirDrop, compress, copy path or email |
 | 📥 **File shelf** | Hold dropped files, drag them out anywhere later, or AirDrop them |
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
-| 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
+| 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
 | 🔋 **Battery** | Charging animation when you plug in, battery level in the header |
 
