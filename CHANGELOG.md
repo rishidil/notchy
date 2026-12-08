@@ -11,6 +11,16 @@
 **Good to know**
 - Your existing to-dos load exactly as they were, with no priority.
 
+## 1.10.2: notifications don't get in the way
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- While a notification is showing, you no longer have to wait for it to go away to use the notch. Move the pointer up
+  past it into the notch: the notification closes and the notch opens. Pointing at the notification itself still keeps
+  it on screen so you can click it.
+
 ## 1.10.1: one pop-up per notification
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
