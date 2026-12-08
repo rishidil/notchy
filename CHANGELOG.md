@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: battery reminders
+
+**New**
+- **Low battery reminders.** When you're not plugged in, a pop-up appears in the notch at 20% (orange) and again at
+  10% (red), once each until you plug in. Click it to turn on Low Power Mode: your Mac asks for your password, the
+  same as in System Settings. If you cancel, Notchy opens **System Settings → Battery** instead.
+- If Low Power Mode is already on, the reminder just says so.
+- Turn them off in **Settings → Features → Battery reminders** (shown on Macs with a battery).
+
 ## 1.10.0: Developer mode for early testers
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

@@ -158,7 +158,7 @@ export const FEATURES: Feature[] = [
     category: "mac",
     tagline: "Your Mac's vitals, and a volume bar that fits.",
     description:
-      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them.",
+      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them, and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
     clip: "system",
     alt: "Volume and brightness bars pop out of the notch, then the system tab shows CPU, memory, network and disk.",
   },

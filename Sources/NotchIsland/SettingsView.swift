@@ -313,6 +313,14 @@ private struct FeaturesPage: View {
                         Button("Allow Accessibility…") { vm.openAccessibilitySettings() }
                     }
                 } header: { Text("Volume & Brightness") }
+                if BatteryReminderState.isSettingVisible(hasBattery: vm.battery.hasBattery) {
+                    Section("Battery") {
+                        Toggle(isOn: Binding(get: { vm.batteryRemindersEnabled }, set: { vm.setBatteryReminders($0) })) {
+                            Text("Battery reminders")
+                            Text("When you're not plugged in, the notch reminds you at 20% and 10%. Click the reminder to turn on Low Power Mode; your Mac asks for your password first.")
+                        }
+                    }
+                }
                 Section("Notifications") {
                     Toggle("Pop up new notifications in the notch", isOn: Binding(get: { vm.notifications.enabled }, set: { vm.notifications.setEnabled($0) }))
                     if !vm.notifications.hasAccess {

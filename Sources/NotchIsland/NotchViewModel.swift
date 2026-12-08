@@ -78,6 +78,9 @@ final class NotchViewModel: ObservableObject {
     /// Agents at work show as a small dot beside the notch instead of a line under it (on by default).
     @Published private(set) var agentsCompact = UserDefaults.standard.object(forKey: "agentsCompact") as? Bool ?? true
     @Published private(set) var dropActionsEnabled = UserDefaults.standard.object(forKey: "dropActions") as? Bool ?? true
+    /// Pop-ups at 20% and 10% battery (on by default; the setting only shows on Macs with a battery).
+    @Published private(set) var batteryRemindersEnabled = UserDefaults.standard.object(forKey: "batteryReminders") as? Bool ?? true
+    private var batteryReminder = BatteryReminderState()
     /// All tabs in the user's order, and which of them are switched on.
     @Published private(set) var tabOrder: [NotchTab]
     @Published private(set) var enabledTabs: Set<NotchTab>
@@ -177,6 +180,9 @@ final class NotchViewModel: ObservableObject {
             .store(in: &bag)
 
         battery.onPowerSourceChange = { [weak self] in self?.show(.battery, for: 3) }
+        // Event-driven (IOKit power notifications): nothing runs between battery changes.
+        battery.onReading = { [weak self] in self?.checkBatteryReminder() }
+        checkBatteryReminder() // opening Notchy below 20% reminds once
         volume.onChange = { [weak self] in self?.showHUD(.volume) }
         // With our key tap active, key presses show the HUD directly; poll-detected changes are things like
         // auto-brightness drift, which shouldn't keep popping the HUD.
@@ -377,6 +383,44 @@ final class NotchViewModel: ObservableObject {
     static func needsInputToast(question: Bool, title: String) -> (symbol: String, text: String) {
         question ? ("questionmark.bubble.fill", "T3 has a question for you · \(title)")
                  : ("hand.raised.fill", "T3 is waiting for your approval · \(title)")
+    }
+
+    // MARK: Battery reminders
+
+    func setBatteryReminders(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "batteryReminders")
+        batteryRemindersEnabled = on
+    }
+
+    /// Looks at the latest battery reading. The thresholds are tracked even while the setting is off, so turning it
+    /// on later doesn't pop up for a level that was crossed long ago.
+    private func checkBatteryReminder() {
+        guard !isDemoMode, // demo mode never reacts to the real battery
+              let reminder = batteryReminder.update(level: battery.level, onAC: battery.onAC, hasBattery: battery.hasBattery,
+                                                    lowPowerModeOn: LowPowerMode.isOn),
+              batteryRemindersEnabled else { return }
+        showBatteryReminder(reminder)
+    }
+
+    /// The pop-up (also used by demo mode). Clicking it turns on Low Power Mode; if that's already on, a click
+    /// just dismisses it.
+    func showBatteryReminder(_ r: BatteryReminderState.Reminder) {
+        show(.toast(symbol: r.symbol, text: r.text, tint: r.tint), for: 10,
+             action: r.offersLowPowerMode ? { [weak self] in self?.turnOnLowPowerMode() } : {})
+    }
+
+    /// Asks macOS for permission (the standard password prompt) and turns on Low Power Mode. If that doesn't work
+    /// or is cancelled, opens System Settings → Battery, where it's one switch.
+    private func turnOnLowPowerMode() {
+        guard !isDemoMode else { return }
+        LowPowerMode.enable { [weak self] ok in
+            if ok {
+                self?.show(.toast(symbol: "battery.50percent", text: "Low Power Mode is on", tint: .green), for: 3)
+            } else {
+                LowPowerMode.openBatterySettings()
+                self?.show(.toast(symbol: "gearshape.fill", text: "Switch on Low Power Mode in Battery settings", tint: .white), for: 5)
+            }
+        }
     }
 
     func setDropActions(_ on: Bool) {
