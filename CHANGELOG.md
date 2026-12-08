@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased: calendar days and views
+
+**New**
+- **Browse your calendar:** the Calendar tab no longer stops at today and tomorrow. Use the arrows to go to the
+  previous or next day, and press **Today** to come back.
+- **Day, Week or Month:** pick a view under the date. Week lists each day with its events. Month is a grid with a dot
+  on every day that has something on. Click a day in either to open it. Notchy remembers the view you chose.
+- Past events fade, and **Join** still works on every meeting link in all three views.
+
+**Changed**
+- Notchy only reads the days you're looking at, and refreshes them when your calendar changes.
+- Two-finger swipes still switch tabs, even in the Calendar tab, so the arrows are how you move between days.
+
 ## 1.10.0: Developer mode for early testers
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

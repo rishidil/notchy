@@ -78,10 +78,21 @@ final class CalendarService: ObservableObject {
     @Published private(set) var authorized = false
     @Published private(set) var denied = false
 
-    private let store = EKEventStore()
+    // The Calendar tab's own view: which day, week or month is showing, and its events (see `CalendarNavigation.swift`).
+    // (Only `CalendarNavigation.swift` changes these; Swift can't hide a setter from the rest of the module.)
+    @Published var viewMode: CalendarViewMode = .restore()
+    @Published var anchor = Calendar.current.startOfDay(for: Date())
+    @Published var visible = VisibleEvents()
+    var rangeCache: [DateInterval: [EventInfo]] = [:]
+    var rangeEpoch = 0 // bumped when calendars change, so a fetch that was already running isn't cached
+    var loading: (range: DateInterval, epoch: Int)? // the fetch already running, so the same range isn't fetched twice
+    var tabIsOpen = false
+    var demoEvents: [EventInfo] = []
+
+    let store = EKEventStore()
     /// For adding events the user (or the AI, with the user's settings) asked for.
     var eventStoreForWriting: EKEventStore { store }
-    private let fetchQueue = DispatchQueue(label: "notchy.calendar", qos: .userInitiated)
+    let fetchQueue = DispatchQueue(label: "notchy.calendar", qos: .userInitiated)
     private var observer: NSObjectProtocol?
     private var timer: Timer?
     private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
@@ -98,8 +109,10 @@ final class CalendarService: ObservableObject {
 
     init() {
         excluded = Set(UserDefaults.standard.stringArray(forKey: "excludedCalendars") ?? [])
+        if isDemoMode { viewMode = .standard } // demo mode shows the same thing every time and saves nothing
         updateStatus()
         observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
+            self?.invalidateRanges()
             self?.refresh()
         }
         timer = Timer.every(30) { [weak self] _ in self?.refresh() }
@@ -137,14 +150,24 @@ final class CalendarService: ObservableObject {
         authorized = true
         denied = false
         calendars = [CalendarInfo(id: "demo", title: "Work", source: "Google", color: .systemBlue)]
-        agenda = events
-        nextEvent = events.first
+        demoEvents = events
+        let now = Date()
+        let startOfToday = Calendar.current.startOfDay(for: now)
+        let end = Calendar.current.date(byAdding: .day, value: 2, to: startOfToday) ?? now.addingTimeInterval(48 * 3600)
+        agenda = events.filter { $0.start < end && $0.end > now }.sorted { $0.start < $1.start }
+        nextEvent = agenda.first { !$0.isAllDay }
+        rangeCache = [:]
+        loadVisible()
     }
 
     func refresh() {
         guard !isDemoMode else { return }
         updateStatus()
-        guard authorized else { nextEvent = nil; agenda = []; return }
+        guard authorized else {
+            nextEvent = nil; agenda = []
+            if visible != VisibleEvents() { visible = VisibleEvents() }
+            return
+        }
 
         // Fetch off the main thread (EventKit queries and link detection in event notes are slow),
         // and only publish real changes so the island doesn't redraw for nothing.
@@ -164,25 +187,29 @@ final class CalendarService: ObservableObject {
                 events = self.store.events(matching: predicate)
                     .filter { $0.endDate > now }
                     .sorted { $0.startDate < $1.startDate }
-                    .map { e in
-                        EventInfo(id: (e.eventIdentifier ?? UUID().uuidString) + "\(e.startDate.timeIntervalSince1970)",
-                                  title: e.title ?? "Untitled", start: e.startDate, end: e.endDate, isAllDay: e.isAllDay,
-                                  color: e.calendar?.color, location: e.location?.isEmpty == false ? e.location : nil,
-                                  meetingURL: Self.meetingURL(e))
-                    }
+                    .map(Self.info)
             }
             let next = events.first { !$0.isAllDay }
             DispatchQueue.main.async {
                 if self.calendars != infos { self.calendars = infos }
                 if self.agenda != events { self.agenda = events }
                 if self.nextEvent != next { self.nextEvent = next }
+                if self.tabIsOpen { self.loadVisible() }
             }
         }
+    }
+
+    static func info(_ e: EKEvent) -> EventInfo {
+        EventInfo(id: (e.eventIdentifier ?? UUID().uuidString) + "\(e.startDate.timeIntervalSince1970)",
+                  title: e.title ?? "Untitled", start: e.startDate, end: e.endDate, isAllDay: e.isAllDay,
+                  color: e.calendar?.color, location: e.location?.isEmpty == false ? e.location : nil,
+                  meetingURL: meetingURL(e))
     }
 
     func setCalendar(_ id: String, included: Bool) {
         if included { excluded.remove(id) } else { excluded.insert(id) }
         UserDefaults.standard.set(Array(excluded), forKey: "excludedCalendars")
+        invalidateRanges()
         refresh()
     }
 
@@ -200,7 +227,7 @@ final class CalendarService: ObservableObject {
     }
 
     /// Finds a Meet / Zoom / Teams link in the event's URL, location or notes.
-    private static func meetingURL(_ e: EKEvent) -> URL? {
+    static func meetingURL(_ e: EKEvent) -> URL? {
         let texts = [e.url?.absoluteString, e.location, e.notes].compactMap { $0 }
         for text in texts {
             let matches = linkDetector?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
