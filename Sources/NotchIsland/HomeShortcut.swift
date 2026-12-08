@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The one-click button on the Home tab, beside the quick toggles. You pick what it does in
@@ -82,9 +83,10 @@ extension NotchViewModel {
             withAnimation(Self.spring) { tab = .claude }
             // Tap again (or the mic in the AI tab) to stop and send what you said. With no AI set up yet, the AI tab
             // shows how to set it up instead (and has no mic button to stop a recording).
-            if voice.isListening { voice.finish() } else if assistant.isConfigured { voice.start() }
+            if voice.isListening { voice.finish() } else { startTalkingWhenReady() }
         case .focusTimer:
-            timer.startPomodoro()
+            // A timer that's already running is shown, never replaced.
+            if HomeShortcut.startsNewFocus(timerActive: timer.isActive) { timer.startPomodoro() }
             withAnimation(Self.spring) { tab = .timer }
         case .newTodo:
             withAnimation(Self.spring) { tab = .todo }
@@ -95,6 +97,29 @@ extension NotchViewModel {
             break
         }
     }
+}
+
+extension NotchViewModel {
+    /// Starts listening once Notchy knows an AI can answer. If it's still checking (just after launch), waits for that,
+    /// and only starts if the AI tab is still showing.
+    fileprivate func startTalkingWhenReady() {
+        if assistant.isConfigured { voice.start(); return }
+        guard assistant.checking else { return } // no AI set up: the AI tab shows how to set it up
+        HomeShortcut.pendingTalk = assistant.$checking.first { !$0 }.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                HomeShortcut.pendingTalk = nil
+                guard let self, self.isExpanded, self.tab == .claude, self.assistant.isConfigured, !self.voice.isListening else { return }
+                self.voice.start()
+            }
+    }
+}
+
+extension HomeShortcut {
+    /// The Talk to AI press waiting for Notchy to finish checking which AI is available.
+    fileprivate static var pendingTalk: AnyCancellable?
+
+    /// Focus starts a Pomodoro only when no timer is running or paused.
+    static func startsNewFocus(timerActive: Bool) -> Bool { !timerActive }
 }
 
 /// The Home tab's shortcut button.

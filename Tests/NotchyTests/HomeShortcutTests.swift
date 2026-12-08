@@ -31,4 +31,9 @@ struct HomeShortcutTests {
         }
         #expect(HomeShortcut.askAI.tint == .claude)
     }
+
+    @Test func focusNeverReplacesARunningTimer() {
+        #expect(HomeShortcut.startsNewFocus(timerActive: false))
+        #expect(!HomeShortcut.startsNewFocus(timerActive: true))
+    }
 }
