@@ -82,6 +82,8 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var batteryRemindersEnabled = UserDefaults.standard.object(forKey: "batteryReminders") as? Bool ?? true
     private var batteryReminder = BatteryReminderState()
     private var lowPowerRequestPending = false
+    /// A reminder that came due while the island was open (the open island has no pop-ups); shown when it closes.
+    private var pendingBatteryReminder: BatteryReminderState.Reminder?
     /// All tabs in the user's order, and which of them are switched on.
     @Published private(set) var tabOrder: [NotchTab]
     @Published private(set) var enabledTabs: Set<NotchTab>
@@ -400,6 +402,7 @@ final class NotchViewModel: ObservableObject {
               let reminder = batteryReminder.update(level: battery.level, onAC: battery.onAC, hasBattery: battery.hasBattery,
                                                     lowPowerModeOn: LowPowerMode.isOn),
               batteryRemindersEnabled else { return }
+        if isExpanded { pendingBatteryReminder = reminder; return }
         showBatteryReminder(reminder)
     }
 
@@ -681,6 +684,11 @@ final class NotchViewModel: ObservableObject {
         guard isExpanded else { return }
         withAnimation(Self.spring) { isExpanded = false }
         updateSystemMonitor()
+        if let reminder = pendingBatteryReminder {
+            pendingBatteryReminder = nil
+            // Only if it still holds: Low Power Mode may have been turned on, or the Mac plugged in, meanwhile.
+            if !battery.onAC, batteryRemindersEnabled { showBatteryReminder(.init(severity: reminder.severity, level: battery.level, lowPowerModeOn: LowPowerMode.isOn)) }
+        }
     }
 
     func handleTap() {
