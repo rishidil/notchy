@@ -13,8 +13,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
       <p>
         Everything runs on your Mac. Weather comes from Open-Meteo and lyrics from LRCLIB, and
         neither needs an account. Notification content and Screen Time data never leave your Mac. Quick AI
-        answers from Apple&apos;s on-device model stay on your Mac too. When a question goes to Claude, only what you
-        typed and the files you dropped on Ask AI are sent to Anthropic, on your own account.
+        answers from Apple&apos;s on-device model stay on your Mac too. When a question goes to Claude, only your question
+        (typed, or spoken and turned into text) and the files attached to it are sent to Anthropic, on your own account.
       </p>
     ),
   },
@@ -85,8 +85,12 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     q: "Is voice always listening?",
     a: (
       <p>
-        No. Notchy only watches for the talk key (Right ⌘ by default), never your typing, and the microphone is on only
-        while you hold it. What you say is turned into text by Apple&apos;s speech recognition on your Mac.
+        No. Notchy only watches for the talk key (Right ⌘ by default), never your typing. The microphone turns on only
+        when you ask: while you hold the key, or after you click the mic in the AI tab (or a Home shortcut button set to
+        Talk to AI). After a click, it keeps listening even if the island closes: click <strong>Stop &amp; Send</strong> or the
+        mic again to finish, and it also stops by itself after 60 seconds. What you say is turned into text by Apple&apos;s
+        speech recognition, on your Mac for languages that support it (otherwise Apple&apos;s speech service handles it,
+        as with dictation).
       </p>
     ),
   },

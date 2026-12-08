@@ -41,6 +41,7 @@ notification previews.
 | 🪄 **Drop actions** | Drag files onto the notch from any tab: ask AI, keep on shelf, AirDrop, compress, copy path or email |
 | 📥 **File shelf** | Hold dropped files, drag them out anywhere later, or AirDrop them |
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
+| 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
 | 🔋 **Battery** | Charging animation when you plug in, battery level in the header |
 
@@ -142,8 +143,9 @@ read, a `notchy://` link, or a reply from T3 Code), so a document or web page ca
 
 Hold **Right ⌘** anywhere (or Right ⌥, set in Settings), say your question, and let go. The closed notch shows what you
 said as you speak, and the answer arrives like any other. The AI tab also has a mic button. Speech is turned into text
-by Apple's speech recognition on your Mac. Notchy only watches for that one key (never your typing), and the
-microphone is on only while you hold it. It needs Microphone, Speech Recognition and Accessibility (for the hold-to-talk key);
+by Apple's speech recognition, on your Mac for languages that support it (otherwise Apple's speech service, as with
+dictation). Notchy only watches for that one key (never your typing). The microphone is on while you hold the key, or
+after you click the mic or a Talk to AI Home button, until you click again or 60 seconds pass. It needs Microphone, Speech Recognition and Accessibility (for the hold-to-talk key);
 **Settings → Permissions → Allow All** sets them up together with everything else.
 
 ### Daily brief
@@ -398,6 +400,7 @@ asked for permissions one more time.
 | `NotchViewModel.swift` | Expanded/collapsed state, live-activity priority, tabs, sizes, media-key handling |
 | `NotchViews.swift` | Notch shape, collapsed live activities, settings menu, shared components |
 | `ExpandedViews.swift` | Expanded tabs: Home, Calendar, Timer, Shelf |
+| `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
 | `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices), media-key event tap |
 | `NotificationWatcher.swift` | Reads new entries from Notification Center's local database (read-only) |

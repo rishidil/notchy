@@ -71,13 +71,15 @@ struct AssistantTab: View {
             .onChange(of: focused) { vm.composerActive = $0 }
             .onAppear {
                 claude.prewarm()
-                if !claude.attachments.isEmpty { focusSoon() }
+                // A focus request can arrive just before the tab appears (the Home shortcut button, a link).
+                if !claude.attachments.isEmpty || claude.focusRequest != claude.handledFocusRequest { focusSoon() }
             }
             .onDisappear { vm.composerActive = false }
         }
     }
 
     private func focusSoon() {
+        claude.handledFocusRequest = claude.focusRequest
         // The panel only accepts keyboard focus once this tab is showing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true }
     }

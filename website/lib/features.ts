@@ -89,8 +89,9 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Everything you reach for, one hover away.",
     description:
-      "Music controls, volume and brightness, your next meeting, quick toggles like Dark Mode and Keep Awake, and your favorite apps.",
+      "Music controls, volume and brightness, your next meeting, quick toggles like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more.",
     clip: "home",
+    note: "Choose what the shortcut button does in Settings → Features → Home → Shortcut button.",
     alt: "Hovering the notch opens Home: music controls, the next meeting, quick toggles and apps.",
   },
   {

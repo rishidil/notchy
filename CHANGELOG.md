@@ -17,6 +17,16 @@
   Bedrock/Vertex setting Notchy inherits is ignored. Questions are billed to whatever you signed in to Claude Code
   with: a Claude plan, or a Console (pay-as-you-go) account.
 
+## 1.11.0: a shortcut button on Home
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **A shortcut button on Home**, in the empty space next to the quick toggles. It starts as **Ask AI**: click it and
+  type your question. Choose what it does in **Settings → Features → Home → Shortcut button**: ask AI, talk to AI,
+  start a focus timer, add a to-do, show today's brief, or none.
+
 ## 1.10.3: choose your weather city
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
