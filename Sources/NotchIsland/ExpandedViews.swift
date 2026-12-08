@@ -26,6 +26,7 @@ struct ExpandedView: View {
                     case .timer: TimerTab(timer: vm.timer)
                     case .shelf: ShelfTab(files: vm.files)
                     case .weather: WeatherTab(weather: vm.weather)
+                    case .sports: SportsTab(sports: vm.sports)
                     case .todo: TodoTab(todos: vm.todos)
                     case .lyrics: LyricsTab(lyrics: vm.lyrics, music: vm.music)
                     case .agents: AgentsTab(agents: vm.agents)
@@ -105,6 +106,7 @@ struct HeaderBar: View {
         case .shelf: vm.files.items.isEmpty ? nil : .blue
         case .claude: vm.assistant.isStreaming ? .claude : nil
         case .todo: vm.todos.remaining > 0 ? .green : nil
+        case .sports: vm.sports.liveGame != nil ? NotchTab.sports.tint : nil
         case .lyrics: vm.lyrics.state == .synced ? .pink : nil
         case .agents: vm.agents.attentionCount > 0 ? .orange : (vm.agents.runningCount > 0 ? .green
             : (vm.agents.threads.contains(where: \.isUnreadDone) ? .blue : nil))

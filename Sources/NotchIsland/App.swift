@@ -28,11 +28,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ("ai-quick", "ai-quick"), ("drop-claude", "drop-claude"), ("drop", "drop"), ("tab-calendar", "calendar"),
                 ("tab-weather", "weather"), ("tab-todo", "todo"), ("tab-agents", "agents"), ("tab-bluetooth", "bluetooth"),
                 ("tab-system", "system"), ("tab-screenTime", "screentime"), ("tab-notifications", "notifications"),
-                ("lyrics", "lyrics"), ("hud", "hud"), ("music", "music-live"), ("agents-live", "agents-live"),
+                ("lyrics", "lyrics"), ("hud", "hud"), ("music", "music-live"), ("sports-live", "sports-live"), ("agents-live", "agents-live"),
                 ("agents-compact", "agents-compact"),
                 ("claude-live", "claude-live"), ("claude-done", "claude-done"), ("pomodoro", "timer"), ("approval", "approval"),
                 ("question", "question"), ("approval-live", "approval-live"),
                 ("agents-needs-you", "agents-needs-you"), ("approval-compact", "approval-compact"), ("voice", "voice"),
+                ("tab-sports", "sports"), // last: it turns the Sports tab on, which adds an icon to every later header
             ]
             // The website's clips (`--transparent`) also need the closed notch and its pop-ups.
             if CommandLine.arguments.contains("--transparent") {

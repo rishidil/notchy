@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased: live sports scores
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Live sports scores.** Follow your teams in **Settings → Features → Sports → Choose Teams…** (NFL, NBA, MLB, NHL,
+  WNBA, college football and basketball, Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League,
+  Formula 1 and cricket). While one of your teams plays, the notch shows the score on one line, like
+  "BOS 3 – 2 NYR · 2nd 12:41". It sits below agents and the AI, and above music.
+- A new **Sports** tab lists today's games for your teams: live, coming up (in your time zone) and finished.
+- A short pop-up when a team you follow scores. Turn it off in **Settings → Features → Sports**.
+- Notchy only asks ESPN for scores when it matters: the schedule every few hours, once when a game starts, and about
+  every 45 seconds while your team is playing. It never connects if you follow no one, and pauses while your Mac
+  sleeps. No account is needed.
+
 ## 1.10.0: Developer mode for early testers
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

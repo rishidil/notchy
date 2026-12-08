@@ -31,6 +31,14 @@ enum LiveActivity: Equatable {
     case agents(running: Int, waiting: Int)
     case claude
     case listening
+    case sports(SportsLine)
+}
+
+/// The live-score line: "BOS 3 – 2 NYR · 2nd 12:41", the sport's symbol, and how many other followed games are live.
+struct SportsLine: Equatable {
+    var symbol: String
+    var text: String
+    var others = 0
 }
 
 final class NotchViewModel: ObservableObject {
@@ -99,6 +107,7 @@ final class NotchViewModel: ObservableObject {
     let system = SystemMonitor()
     let screenTime = ScreenTimeTracker()
     let agents = AgentsService()
+    let sports = SportsService()
     private(set) lazy var assistant = AssistantService(agents: agents)
     let updater = UpdateService()
     let brief = BriefService()
@@ -157,6 +166,7 @@ final class NotchViewModel: ObservableObject {
             system.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             screenTime.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             agents.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            sports.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             assistant.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             updater.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             brief.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -204,6 +214,10 @@ final class NotchViewModel: ObservableObject {
             let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
             self.show(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents)
             NSSound(named: "Tink")?.play()
+        }
+        sports.onScore = { [weak self] text in
+            guard let self, self.isTabEnabled(.sports), !(self.isExpanded && self.tab == .sports) else { return }
+            self.show(.toast(symbol: "sportscourt.fill", text: text, tint: NotchTab.sports.tint), for: 5, tab: .sports)
         }
         voice.onTranscript = { [weak self] text in
             guard let self, self.isTabEnabled(.claude) else { return }
@@ -341,6 +355,7 @@ final class NotchViewModel: ObservableObject {
         isTabEnabled(.bluetooth) ? bluetooth.start() : bluetooth.stop()
         isTabEnabled(.screenTime) ? screenTime.start() : screenTime.stop()
         isTabEnabled(.agents) ? agents.start() : agents.stop()
+        isTabEnabled(.sports) ? sports.start() : sports.stop()
         lyrics.isEnabled = isTabEnabled(.lyrics) || lyricsInNotch
         notifications.historyEnabled = isTabEnabled(.notifications)
         updateSystemMonitor()
@@ -351,6 +366,7 @@ final class NotchViewModel: ObservableObject {
         agents.setVisible(isExpanded && tab == .agents)
         guard isExpanded else { return }
         if tab == .weather { weather.refreshIfStale() }
+        if tab == .sports { sports.refreshIfStale() }
         if tab == .claude { assistant.refreshAvailability() }
         if tab == .bluetooth { bluetooth.refreshDetails() }
     }
@@ -401,21 +417,46 @@ final class NotchViewModel: ObservableObject {
         // Without a notch, persistent activities sit in the menu bar; the user can turn that off.
         if !hasNotch && !showMenuBarActivities { return .none }
         if timer.isActive { return .timer }
-        // Agents working in the background are a live activity (like T3 Code's on iOS), ahead of music.
-        if isTabEnabled(.agents) && agents.attentionCount > 0 {
-            return .agents(running: agents.runningCount, waiting: agents.attentionCount)
+        var state = OngoingState()
+        if isTabEnabled(.agents) {
+            state.agentsWaiting = agents.attentionCount
+            state.agentsRunning = agents.runningCount
         }
         // Claude working on an answer you're not looking at.
-        if assistant.isStreaming && !(isExpanded && tab == .claude) { return .claude }
-        if isTabEnabled(.agents) && agents.runningCount > 0 {
-            return .agents(running: agents.runningCount, waiting: 0)
+        state.claudeWorking = assistant.isStreaming && !(isExpanded && tab == .claude)
+        if isTabEnabled(.sports), let live = sports.liveGame, let league = sports.league(of: live.game) {
+            state.sports = SportsLine(symbol: league.symbol, text: live.game.liveLine, others: live.others)
         }
-        if Self.showsMusicActivity(playing: music.isPlaying && music.hasTrack, dynamicIsland: hasDynamicIsland,
-                                   lyricsInNotch: lyricsInNotch, lyricSynced: lyrics.state == .synced) { return .music }
-        if let e = calendar.nextEvent {
-            let minutes = Int(ceil(e.start.timeIntervalSinceNow / 60))
-            if (0...10).contains(minutes) { return .event(minutes: minutes) }
-        }
+        state.music = Self.showsMusicActivity(playing: music.isPlaying && music.hasTrack, dynamicIsland: hasDynamicIsland,
+                                              lyricsInNotch: lyricsInNotch, lyricSynced: lyrics.state == .synced)
+        if let e = calendar.nextEvent { state.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
+        return Self.ongoingActivity(state)
+    }
+
+    /// What's going on beyond pop-ups, voice and the timer.
+    struct OngoingState {
+        var agentsWaiting = 0
+        var agentsRunning = 0
+        var claudeWorking = false
+        var sports: SportsLine?
+        var music = false
+        var eventMinutes: Int?
+    }
+
+    /// The priority of ongoing live activities: things that need you, then work being done for you, then a followed
+    /// game that's live, music, and a meeting about to start.
+    ///
+    /// A live game goes after agents and AI (they're working for you, and one may need an answer) and before music:
+    /// a game that's happening now is time-sensitive and what you chose to follow, while a song is background and
+    /// Now Playing is on Home anyway. It stays one line tall.
+    static func ongoingActivity(_ s: OngoingState) -> LiveActivity {
+        // Agents working in the background are a live activity (like T3 Code's on iOS), ahead of music.
+        if s.agentsWaiting > 0 { return .agents(running: s.agentsRunning, waiting: s.agentsWaiting) }
+        if s.claudeWorking { return .claude }
+        if s.agentsRunning > 0 { return .agents(running: s.agentsRunning, waiting: 0) }
+        if let line = s.sports { return .sports(line) }
+        if s.music { return .music }
+        if let minutes = s.eventMinutes, (0...10).contains(minutes) { return .event(minutes: minutes) }
         return .none
     }
 
@@ -500,6 +541,7 @@ final class NotchViewModel: ObservableObject {
         case .music where showsLyricLine: return CGSize(width: max(wide, 380), height: n.height + 26)
         case .agents: return Self.agentsCollapsedSize(compact: agentsCompact, notch: n, wide: wide)
         case .claude: return CGSize(width: max(wide, 400), height: n.height + 26)
+        case .sports: return CGSize(width: max(wide, 360), height: n.height + 26)
         case .listening: return CGSize(width: max(wide, 420), height: n.height + 26)
         default: return CGSize(width: wide, height: n.height)
         }
@@ -933,6 +975,12 @@ final class NotchViewModel: ObservableObject {
     func openSettings(welcome: Bool = false, page: SettingsPage = .tabs) {
         collapse()
         SettingsWindowController.shared.show(vm: self, welcome: welcome, page: page)
+    }
+
+    /// Settings → Features → Sports, with the team picker open.
+    func openSportsPicker() {
+        sports.pickerRequested = true
+        openSettings(page: .features)
     }
 
     // MARK: URL commands (notchy://…), handy for Shortcuts / Raycast

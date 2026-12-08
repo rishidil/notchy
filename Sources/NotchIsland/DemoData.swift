@@ -30,6 +30,7 @@ enum DemoData {
         vm.system.applyDemo()
         vm.screenTime.applyDemo()
         vm.agents.applyDemo()
+        applySports(to: vm, now: now)
         vm.notifications.applyDemo([
             NotificationItem(id: 1, bundleID: "com.apple.MobileSMS", title: "Sam", subtitle: "",
                              body: "Running 5 min late, grab us a table? 🙏", date: now.addingTimeInterval(-120)),
@@ -73,6 +74,17 @@ enum DemoData {
         case "agent-done":
             vm.collapse()
             vm.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · Add rate limiting to /login", tint: .green), for: 60, tab: .agents)
+        case "sports-live":
+            // A followed game is live (agents hidden: they'd take priority).
+            vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
+            vm.setDemoTabs(sportsTabs.filter { $0 != .agents })
+        case "tab-sports":
+            vm.setDemoTabs(sportsTabs)
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
+            vm.tab = .sports
+            vm.expand()
         case "idle":
             vm.timer.cancel()
             vm.dismissTransient()
@@ -173,6 +185,36 @@ enum DemoData {
             vm.expand()
         default: break
         }
+    }
+
+    /// All the tabs, with Sports (kept out of `demoEnableAllTabs`, so the other screens and clips keep their layout).
+    private static let sportsTabs: [NotchTab] = [.home, .claude, .calendar, .timer, .weather, .sports, .todo, .lyrics, .agents, .shelf,
+                                                 .bluetooth, .system, .screenTime, .notifications]
+
+    /// Followed teams and a day of games: one live, one coming up, two finished (sample data only).
+    static func applySports(to vm: NotchViewModel, now: Date) {
+        func side(_ id: String, _ abbr: String, _ name: String, _ score: String) -> SportsGame.Side {
+            .init(teamID: id, abbreviation: abbr, name: name, score: score)
+        }
+        let cal = Calendar.current
+        let tonight = max(cal.date(bySettingHour: 19, minute: 30, second: 0, of: now)!, now.addingTimeInterval(2 * 3600))
+        let followed = [
+            FollowedTeam(leagueID: "hockey/nhl", teamID: "bos", name: "Boston Bruins", abbreviation: "BOS"),
+            FollowedTeam(leagueID: "basketball/nba", teamID: "lal", name: "Los Angeles Lakers", abbreviation: "LAL"),
+            FollowedTeam(leagueID: "soccer/eng.1", teamID: "ars", name: "Arsenal", abbreviation: "ARS"),
+            FollowedTeam(leagueID: "baseball/mlb", teamID: "nyy", name: "New York Yankees", abbreviation: "NYY"),
+        ]
+        let games = [
+            SportsGame(id: "hockey/nhl:1", leagueID: "hockey/nhl", state: .live, start: now.addingTimeInterval(-75 * 60),
+                       away: side("bos", "BOS", "Bruins", "3"), home: side("nyr", "NYR", "Rangers", "2"), detail: "2nd 12:41"),
+            SportsGame(id: "basketball/nba:1", leagueID: "basketball/nba", state: .upcoming, start: tonight,
+                       away: side("lal", "LAL", "Lakers", ""), home: side("gsw", "GSW", "Warriors", "")),
+            SportsGame(id: "soccer/eng.1:1", leagueID: "soccer/eng.1", style: .soccer, state: .final, start: now.addingTimeInterval(-4 * 3600),
+                       away: side("che", "CHE", "Chelsea", "1"), home: side("ars", "ARS", "Arsenal", "2"), detail: "FT"),
+            SportsGame(id: "baseball/mlb:1", leagueID: "baseball/mlb", state: .final, start: now.addingTimeInterval(-5 * 3600),
+                       away: side("nyy", "NYY", "Yankees", "5"), home: side("bos", "BOS", "Red Sox", "3"), detail: "Final"),
+        ]
+        vm.sports.applyDemo(followed: followed, games: games)
     }
 
     private static func demoFiles() -> [URL] {

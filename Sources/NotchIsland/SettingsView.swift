@@ -358,6 +358,7 @@ private struct FeaturesPage: View {
                         .buttonStyle(.plain)
                     }
                 }
+                SportsSettingsSection(sports: vm.sports)
                 Section("Pomodoro") {
                     Stepper("Focus: \(vm.timer.focusMinutes) min", value: Binding(get: { vm.timer.focusMinutes }, set: { vm.timer.focusMinutes = $0 }), in: 5...120, step: 5)
                     Stepper("Short break: \(vm.timer.shortBreakMinutes) min", value: Binding(get: { vm.timer.shortBreakMinutes }, set: { vm.timer.shortBreakMinutes = $0 }), in: 1...30)
@@ -371,7 +372,7 @@ private struct FeaturesPage: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(minHeight: 1180)
+            .frame(minHeight: 1430)
             .padding(.horizontal, -20)
         }
     }
