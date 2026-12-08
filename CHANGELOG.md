@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.10.3: choose your weather city
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- **Settings → Features → Weather → Location** is now a switch between **Automatic** (your Mac's location) and
+  **Choose a city**. The city search box used to be invisible, so it looked like you couldn't search.
+- Searching tells you when no city matches, and a newer search always wins over a slower earlier one.
+- If Notchy can't see your location, Settings says how to turn it on or to choose a city instead. **Choose a City** in
+  the Weather tab opens the right Settings page.
+
 ## 1.10.2: notifications don't get in the way
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →

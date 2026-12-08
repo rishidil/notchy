@@ -486,3 +486,25 @@ struct DemoModeKeychainTests {
         #expect(Keychain.enabled(arguments: ["Notchy"]))
     }
 }
+
+@Suite("Weather location settings")
+struct WeatherLocationSettingsTests {
+    @Test func automaticShowsNothingExtraUnlessLocationIsOff() {
+        #expect(WeatherLocationSettings.extraRows(usesCity: false, hasCity: false, results: 0, noResults: false, locationDenied: false) == 0)
+        #expect(WeatherLocationSettings.extraRows(usesCity: false, hasCity: false, results: 0, noResults: false, locationDenied: true) == 1)
+    }
+
+    @Test func choosingACityGrowsTheFormForEachRow() {
+        // Search box only.
+        #expect(WeatherLocationSettings.extraRows(usesCity: true, hasCity: false, results: 0, noResults: false, locationDenied: false) == 1)
+        // Chosen city + search box + 6 results.
+        #expect(WeatherLocationSettings.extraRows(usesCity: true, hasCity: true, results: 6, noResults: false, locationDenied: false) == 8)
+        // "No cities found" line.
+        #expect(WeatherLocationSettings.extraRows(usesCity: true, hasCity: false, results: 0, noResults: true, locationDenied: true) == 2)
+    }
+
+    @Test func blankSearchesAreIgnored() {
+        #expect(WeatherLocationSettings.trimmed("   \n").isEmpty)
+        #expect(WeatherLocationSettings.trimmed("  Boston ") == "Boston")
+    }
+}
