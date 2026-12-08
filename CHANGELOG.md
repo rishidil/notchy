@@ -7,7 +7,7 @@
   previous or next day, and press **Today** to come back.
 - **Day, Week or Month:** pick a view under the date. Week lists each day with its events. Month is a grid with a dot
   on every day that has something on. Click a day in either to open it. Notchy remembers the view you chose.
-- Past events fade, and **Join** still works on every meeting link in all three views.
+- Past events fade. **Join** works in Day and Week; in Month, click a day first to open it, then join.
 
 **Changed**
 - When you browse the calendar, Notchy only reads the days you're looking at, and refreshes them when your calendar
