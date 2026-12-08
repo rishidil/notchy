@@ -8,6 +8,9 @@ struct NotificationItem: Equatable, Identifiable {
     let subtitle: String
     let body: String
     var date = Date()
+    /// The app's own id for this notification (`iden` in Notification Center's record). Apps that update or re-post a
+    /// notification (FaceTime's "move this call" banner, for example) keep the same one.
+    var requestID = ""
 
     var appURL: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) }
     var appName: String {
@@ -34,6 +37,7 @@ final class NotificationWatcher: ObservableObject {
     private var lastID: Int64 = -1
     private var timer: Timer?
     private var tick = 0
+    private var deduper = NotificationDeduper()
 
     init() {
         enabled = UserDefaults.standard.object(forKey: "notificationPreviews") as? Bool ?? true
@@ -84,11 +88,18 @@ final class NotificationWatcher: ObservableObject {
                 guard result.ok else { return }
                 if self.lastID < 0 { // first read: don't pop up old notifications, just list them
                     self.lastID = result.maxID
-                    self.history = result.items.reversed()
+                    // Remember these (by when they were posted) so a re-post doesn't pop up, and list each once.
+                    for item in result.items { self.deduper.remember(item, at: item.date) }
+                    self.history = NotificationDeduper.unique(result.items).reversed()
                     return
                 }
                 self.lastID = max(self.lastID, result.maxID)
-                let fresh = result.items.filter { !self.mutedApps.contains($0.bundleID) }
+                let incoming = result.items.filter { !self.mutedApps.contains($0.bundleID) }
+                // An app that re-posts the same notification shows up as a new record each time; treat it as one.
+                var fresh: [NotificationItem] = []
+                // Each record is judged by when it was posted, so one that arrives late can't silence newer ones.
+                let now = Date()
+                for item in incoming where self.deduper.isNew(item, now: min(item.date, now)) { fresh.append(item) }
                 if !fresh.isEmpty {
                     self.history = Array((fresh.reversed() + self.history).prefix(60))
                 }
@@ -144,8 +155,74 @@ final class NotificationWatcher: ObservableObject {
             if title.isEmpty && body.isEmpty { continue }
             if bundle.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "") == .orderedSame { continue }
             items.append(NotificationItem(id: id, bundleID: bundle, title: title, subtitle: subtitle, body: body,
-                                          date: Date(timeIntervalSinceReferenceDate: date)))
+                                          date: Date(timeIntervalSinceReferenceDate: date),
+                                          requestID: req["iden"] as? String ?? ""))
         }
         return (true, items, maxID)
+    }
+}
+
+/// Decides whether a notification record is really new. macOS writes a fresh record every time an app updates or
+/// re-posts a notification, so without this the same banner (FaceTime's "move this call" offer, say) pops up again
+/// every few minutes even though Notification Center shows it once.
+struct NotificationDeduper {
+    /// The same app + request id is the same notification for this long.
+    static let sameRequestWindow: TimeInterval = 6 * 3600
+    /// The same app + identical text is treated as a repeat for this long.
+    static let sameTextWindow: TimeInterval = 15 * 60
+    /// Expired entries are cleared at most this often, and the tables never grow past `maxEntries`.
+    static let pruneInterval: TimeInterval = 60
+    static let maxEntries = 1000
+
+    private struct RequestKey: Hashable { let bundleID, requestID: String }
+    private struct TextKey: Hashable { let bundleID, title, subtitle, body: String }
+    private var seenRequests: [RequestKey: Date] = [:]
+    private var seenText: [TextKey: Date] = [:]
+    private var lastPrune = Date.distantPast
+
+    /// True the first time a notification is seen; false for a re-post. Remembers it either way.
+    mutating func isNew(_ item: NotificationItem, now: Date = Date()) -> Bool {
+        prune(now: now)
+        let (requestKey, textKey) = Self.keys(for: item)
+        let sameRequest = requestKey.flatMap { seenRequests[$0] }.map { now.timeIntervalSince($0) < Self.sameRequestWindow } ?? false
+        let sameText = seenText[textKey].map { now.timeIntervalSince($0) < Self.sameTextWindow } ?? false
+        // Every sighting resets the clock, so a banner that keeps being re-posted stays quiet while it's around.
+        remember(item, at: now)
+        return !(sameRequest || sameText)
+    }
+
+    /// Records a notification seen at `date` (e.g. one already listed when Notchy starts) without asking whether it's
+    /// new. Never moves a newer sighting back in time.
+    mutating func remember(_ item: NotificationItem, at date: Date) {
+        let (requestKey, textKey) = Self.keys(for: item)
+        if let requestKey { seenRequests[requestKey] = max(seenRequests[requestKey] ?? .distantPast, date) }
+        seenText[textKey] = max(seenText[textKey] ?? .distantPast, date)
+    }
+
+    /// Drops repeats from a list in date order (each judged by when it was posted).
+    static func unique(_ items: [NotificationItem]) -> [NotificationItem] {
+        var d = NotificationDeduper()
+        return items.filter { d.isNew($0, now: $0.date) }
+    }
+
+    private static func keys(for item: NotificationItem) -> (RequestKey?, TextKey) {
+        (item.requestID.isEmpty ? nil : RequestKey(bundleID: item.bundleID, requestID: item.requestID),
+         TextKey(bundleID: item.bundleID, title: item.title, subtitle: item.subtitle, body: item.body))
+    }
+
+    var count: Int { seenRequests.count + seenText.count }
+
+    private mutating func prune(now: Date) {
+        guard now.timeIntervalSince(lastPrune) >= Self.pruneInterval || count > 2 * Self.maxEntries else { return }
+        lastPrune = now
+        seenRequests = seenRequests.filter { now.timeIntervalSince($0.value) < Self.sameRequestWindow }
+        seenText = seenText.filter { now.timeIntervalSince($0.value) < Self.sameTextWindow }
+        // A flood of distinct notifications: keep only the newest.
+        if seenRequests.count > Self.maxEntries {
+            seenRequests = Dictionary(uniqueKeysWithValues: seenRequests.sorted { $0.value > $1.value }.prefix(Self.maxEntries).map { ($0.key, $0.value) })
+        }
+        if seenText.count > Self.maxEntries {
+            seenText = Dictionary(uniqueKeysWithValues: seenText.sorted { $0.value > $1.value }.prefix(Self.maxEntries).map { ($0.key, $0.value) })
+        }
     }
 }
