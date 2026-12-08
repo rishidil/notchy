@@ -10,7 +10,8 @@
 - Past events fade, and **Join** still works on every meeting link in all three views.
 
 **Changed**
-- Notchy only reads the days you're looking at, and refreshes them when your calendar changes.
+- When you browse the calendar, Notchy only reads the days you're looking at, and refreshes them when your calendar
+  changes. (Home still reads today and tomorrow for the next-event line.)
 - Two-finger swipes still switch tabs, even in the Calendar tab, so the arrows are how you move between days.
 
 ## 1.10.0: Developer mode for early testers

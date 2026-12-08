@@ -42,6 +42,8 @@ struct CalendarTitle: Equatable {
     static func make(_ mode: CalendarViewMode, anchor: Date, now: Date = Date(), calendar: Calendar = .current) -> CalendarTitle {
         let range = CalendarRange.visibleRange(mode, anchor: anchor, calendar: calendar)
         let isToday = range.contains(now)
+        // The Month grid also shows a few days of the neighboring months, so "this month" compares months.
+        let isThisMonth = calendar.isDate(anchor, equalTo: now, toGranularity: .month)
         switch mode {
         case .day:
             return CalendarTitle(caption: anchor.formatted(.dateTime.weekday(.wide)).uppercased(),
@@ -55,9 +57,9 @@ struct CalendarTitle: Equatable {
             return CalendarTitle(caption: relative, big: (range.start..<last).formatted(.interval.month(.abbreviated).day()),
                                  detail: last.formatted(.dateTime.year()), captionIsToday: isToday)
         case .month:
-            return CalendarTitle(caption: isToday ? "THIS MONTH" : anchor.formatted(.dateTime.year()),
+            return CalendarTitle(caption: isThisMonth ? "THIS MONTH" : anchor.formatted(.dateTime.year()),
                                  big: anchor.formatted(.dateTime.month(.wide)),
-                                 detail: anchor.formatted(.dateTime.year()), captionIsToday: isToday)
+                                 detail: anchor.formatted(.dateTime.year()), captionIsToday: isThisMonth)
         }
     }
 }
@@ -212,6 +214,7 @@ struct DayList: View {
                 }
             }
             .onAppear { scrollToNext(proxy) }
+            .onChange(of: loaded) { _, nowLoaded in if nowLoaded { scrollToNext(proxy) } } // events arrived after a cache miss
         }
     }
 

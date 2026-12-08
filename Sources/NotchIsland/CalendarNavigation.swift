@@ -7,6 +7,12 @@ struct VisibleEvents: Equatable {
     var events: [CalendarService.EventInfo] = []
 }
 
+/// A range fetch that's running (a stale epoch's result is dropped, so the epoch is part of the key).
+struct PendingFetch: Hashable {
+    let range: DateInterval
+    let epoch: Int
+}
+
 /// Moving around the calendar (day, week, month) and loading only the visible range.
 ///
 /// Loading is lazy: nothing is fetched until the Calendar tab is open, ranges are fetched on a background queue and
@@ -78,8 +84,9 @@ extension CalendarService {
         }
         guard authorized else { return }
         let epoch = rangeEpoch
-        if let running = loading, running.range == range, running.epoch == epoch { return } // already on its way
-        loading = (range, epoch)
+        let key = PendingFetch(range: range, epoch: epoch)
+        if pending.contains(key) { return } // already on its way
+        pending.insert(key)
         let excludedNow = excluded
         fetchQueue.async { [weak self] in
             guard let self else { return }
@@ -90,7 +97,7 @@ extension CalendarService {
                 events = self.store.events(matching: predicate).map(Self.info).sorted(by: CalendarRange.order)
             }
             DispatchQueue.main.async {
-                if let running = self.loading, running.range == range, running.epoch == epoch { self.loading = nil }
+                self.pending.remove(key)
                 guard epoch == self.rangeEpoch else { return } // calendars changed meanwhile; a newer load is on its way
                 self.remember(range, events)
                 if range == self.visibleRange { self.publish(range, events) }

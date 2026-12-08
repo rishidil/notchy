@@ -63,7 +63,7 @@ enum CalendarRange {
         while day < range.end, days.count < 400 {
             days.append(day)
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
-            day = next
+            day = calendar.startOfDay(for: next) // where DST starts at midnight, a day begins at 1 AM
         }
         return days
     }

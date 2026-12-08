@@ -223,6 +223,17 @@ struct CalendarViewTests {
         #expect(Set(byDay.keys) == Set([date(2026, 3, 7, in: cal), date(2026, 3, 8, in: cal)]))
     }
 
+    @Test func daysStartAtTheirFirstMomentWhereDaylightSavingStartsAtMidnight() {
+        let havana = calendar("America/Havana") // clocks jump from 00:00 to 01:00 on March 8, 2026
+        let range = DateInterval(start: date(2026, 3, 6, in: havana), end: date(2026, 3, 14, in: havana))
+        let days = CalendarRange.days(in: range, calendar: havana)
+        #expect(days.count == 8)
+        #expect(days.allSatisfy { havana.startOfDay(for: $0) == $0 })
+        let lunch = event("Lunch", date(2026, 3, 10, 12, in: havana), date(2026, 3, 10, 13, in: havana))
+        let byDay = CalendarRange.group([lunch], days: days, calendar: havana)
+        #expect(days.filter { byDay[$0] != nil }.count == 1) // the grid's own days find it
+    }
+
     @Test func timeLabels() {
         let cal = calendar()
         let meeting = event("Sync", date(2026, 12, 8, 14, 30, in: cal), date(2026, 12, 9, 9, in: cal))
@@ -270,5 +281,9 @@ struct CalendarViewTests {
         #expect(CalendarTitle.make(.week, anchor: date(2026, 12, 1, in: cal), now: now, calendar: cal).caption == "LAST WEEK")
         #expect(CalendarTitle.make(.month, anchor: date(2026, 12, 20, in: cal), now: now, calendar: cal).caption == "THIS MONTH")
         #expect(CalendarTitle.make(.month, anchor: date(2027, 2, 1, in: cal), now: now, calendar: cal).caption == "2027")
+        // On Dec 1, November's grid still shows today in its last row, but November isn't this month.
+        let firstOfDecember = date(2026, 12, 1, 9, in: cal)
+        #expect(CalendarTitle.make(.month, anchor: date(2026, 11, 10, in: cal), now: firstOfDecember, calendar: cal).caption == "2026")
+        #expect(CalendarTitle.make(.month, anchor: date(2026, 12, 10, in: cal), now: firstOfDecember, calendar: cal).caption == "THIS MONTH")
     }
 }

@@ -85,7 +85,7 @@ final class CalendarService: ObservableObject {
     @Published var visible = VisibleEvents()
     var rangeCache: [DateInterval: [EventInfo]] = [:]
     var rangeEpoch = 0 // bumped when calendars change, so a fetch that was already running isn't cached
-    var loading: (range: DateInterval, epoch: Int)? // the fetch already running, so the same range isn't fetched twice
+    var pending: Set<PendingFetch> = [] // fetches already running, so the same range isn't fetched twice
     var tabIsOpen = false
     var demoEvents: [EventInfo] = []
 
