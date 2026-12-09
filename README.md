@@ -31,7 +31,7 @@ volume/brightness, upcoming meetings and notification previews.
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
 | 🏟 **Sports** | Live scores for the teams you follow: NFL, NBA, MLB, NHL, WNBA, college football and basketball, soccer (Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League), Formula 1 and cricket. A one-line live activity while your team plays ("BOS 3 – 2 NYR · 2nd 12:41"), an optional pop-up when they score, and today's games in their own tab. Scores come from ESPN's public scoreboard, no account |
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
-| ✅ **To-Do** | A quick task list in the notch. Flag a to-do as High, Medium or Low and the important ones rise to the top |
+| ✅ **To-Do** | A quick task list in the notch. Flag a to-do as High, Medium or Low and the important ones rise to the top. Optionally in sync with **Google Tasks** |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
 | 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect |
 | 📊 **System monitor** | CPU, memory, network and disk with live graphs |
@@ -263,6 +263,9 @@ Good to know:
   answers only open web and email addresses (never `file://`, `notchy://` or other apps).
 - **Secrets stay put.** The Claude API key and the T3 Code token live in the keychain. The token is limited to reading
   and operating threads, expires after 30 days, is only ever sent to T3 Code on this Mac, and can be revoked in Settings.
+- **Google sign-in is locked down.** It uses the browser, PKCE and a one-time listener on your Mac only; the sign-in is
+  kept in the keychain. To-dos that came from Google count as outside content, so after the AI reads them its actions
+  need your confirmation.
 - **Updates are verified.** An update is installed only if it's signed with the same certificate as the running app.
 
 Found a security problem? Please open an issue on GitHub.
@@ -335,6 +338,30 @@ In the Calendar tab, the arrows move a day, week or month at a time, **Today** b
 switches the view (Notchy remembers your choice). In Week and Month, click a day to open it.
 
 Tip: in Calendar.app → Settings → Accounts, set *Refresh Calendars* to **Push** or **Every 5 minutes** for faster updates.
+
+### Sync to-dos with Google Tasks
+
+If your copy of Notchy has Google Tasks turned on (the release builds do once the maintainer has set up the Google
+client; building from source needs your own, see [CONTRIBUTING](CONTRIBUTING.md#google-tasks-optional)), connect it in
+**Settings → Connections → Google Tasks**:
+
+1. Click **Connect…**. Your browser opens Google's sign-in page; choose your account and allow access to your tasks.
+2. Pick which Google list to sync with (the first one, "My Tasks", is chosen for you).
+
+After that, your To-Do tab and that list stay the same on both sides: new to-dos, finished ones, due dates, notes and
+deletions all travel both ways. If you change the same to-do in both places, the later change wins. The first time,
+to-dos that already exist in both places with the same name are matched up, not duplicated. **Priorities stay on
+your Mac.** It syncs when you open the To-Do tab, a few seconds after you change something, after your Mac wakes and
+every 15 minutes. If Google can't be reached, Notchy tells you and tries again by itself.
+
+- **What goes to Google:** the title, done state, due date and notes of your to-dos, to your own Google account. Nothing
+  else about you or your Mac, and nothing from other tabs.
+- **What Notchy can see:** only your Google Tasks (not Gmail, Drive or anything else in the account).
+- **Where your sign-in lives:** in your Mac's keychain, never in a file.
+- **To stop:** **Settings → Connections → Google Tasks → Disconnect.** It deletes the sign-in from your keychain right
+  away and asks Google to forget Notchy. That request needs the internet: if your Mac is offline, remove Notchy yourself
+  at [myaccount.google.com/permissions](https://myaccount.google.com/permissions). Your to-dos stay on your Mac and in
+  Google Tasks, they just stop following each other.
 
 ### Keep permissions across rebuilds (optional, for developers)
 
@@ -471,7 +498,9 @@ request/response format. More in the [developer docs](https://rishidil.github.io
   chats are kept for the current chat only (nothing is saved after you quit).
 - **Privacy:** notification content, screen time and your files never leave your Mac, except what you choose to send
   to Claude. Weather requests send only
-  approximate coordinates to Open-Meteo; lyrics lookups send the song title and artist to LRCLIB.
+  approximate coordinates to Open-Meteo; lyrics lookups send the song title and artist to LRCLIB. If you connect
+  Google Tasks, your to-dos' titles, done state, due dates and notes are synced with your own Google account
+  (nothing else, and never priorities); Disconnect removes it.
 - **Sports** asks ESPN's public scoreboard (`site.api.espn.com`) for the leagues of the teams you follow, and nothing else
   (no account, and nothing about you is sent). Notchy asks only for the schedule every few hours, once at each start
   time, and every 45 seconds or so while a team you follow is playing; it stops when the game ends and while your Mac

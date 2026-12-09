@@ -14,6 +14,13 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/NotchIsland "$APP/Contents/MacOS/Notchy"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# Google Tasks sync is hidden unless the app has a Google client ID. Pass it in the environment (it is public, not a
+# secret): NOTCHY_GOOGLE_CLIENT_ID=… [NOTCHY_GOOGLE_CLIENT_SECRET=…] ./build.sh   (see CONTRIBUTING.md → Google Tasks)
+if [ -n "${NOTCHY_GOOGLE_CLIENT_ID:-}" ]; then
+  # Through stdin (printf is built in), so the values never appear in a process's arguments.
+  printf 'Set :GoogleClientID %s\nSet :GoogleClientSecret %s\nSave\n' "$NOTCHY_GOOGLE_CLIENT_ID" "${NOTCHY_GOOGLE_CLIENT_SECRET:-}" \
+    | /usr/libexec/PlistBuddy "$APP/Contents/Info.plist" >/dev/null
+fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Use a stable self-signed identity if present so macOS keeps permissions across rebuilds
 # (see README → "Keep permissions across rebuilds"); otherwise sign ad-hoc.

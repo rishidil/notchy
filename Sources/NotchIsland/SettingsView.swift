@@ -521,7 +521,7 @@ private struct ConnectionsPage: View {
 
     var body: some View {
         ConnectionsContent(calendar: vm.calendar, shelf: vm.shelf, files: vm.files, toggles: vm.toggles, music: vm.music,
-                           agents: vm.agents, claude: vm.assistant, voice: vm.voice, brief: vm.brief, agentsTabOn: vm.isTabEnabled(.agents),
+                           agents: vm.agents, claude: vm.assistant, google: vm.google, voice: vm.voice, brief: vm.brief, agentsTabOn: vm.isTabEnabled(.agents),
                            claudeTabOn: vm.isTabEnabled(.claude), enableAssistantTab: { vm.setTab(.claude, enabled: true) }) {
             vm.setTab(.agents, enabled: true)
         }
@@ -536,6 +536,7 @@ private struct ConnectionsContent: View {
     @ObservedObject var music: MusicController
     @ObservedObject var agents: AgentsService
     @ObservedObject var claude: AssistantService
+    let google: GoogleTasksSync
     let voice: VoiceService
     let brief: BriefService
     let agentsTabOn: Bool
@@ -555,6 +556,13 @@ private struct ConnectionsContent: View {
 
             group("AI actions, voice & daily brief", symbol: "wand.and.stars", tint: .indigo) {
                 AIExtrasSection(voice: voice, brief: brief)
+            }
+
+            // Hidden unless this build has a Google client ID (see CONTRIBUTING.md → Google Tasks).
+            if google.isAvailable {
+                group("Google Tasks", symbol: "checklist", tint: .green) {
+                    GoogleTasksSection(google: google)
+                }
             }
 
             group("T3 Code agents", symbol: "sparkles", tint: .purple) {
@@ -835,7 +843,7 @@ private struct ConnectionsContent: View {
         }
         Divider()
         HStack {
-            Label("On-device answers never leave your Mac. With Claude, only what you type in the AI tab and the files you drop on Ask AI are sent to Anthropic.",
+            Label("On-device answers never leave your Mac. With Claude, what you type in the AI tab, the files you drop on Ask AI and anything it looks up on your Mac to answer (like your to-dos or calendar) are sent to Anthropic.",
                   systemImage: "lock.fill")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer()
@@ -1200,6 +1208,63 @@ private struct AboutPage: View {
                 Button("Quit Notchy") { NSApp.terminate(nil) }
             }
         }
+    }
+}
+
+// MARK: - Google Tasks
+
+private struct GoogleTasksSection: View {
+    @ObservedObject var google: GoogleTasksSync
+
+    var body: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Google Tasks").font(.system(size: 13, weight: .semibold))
+                Text("Keep your to-dos in step with Google Tasks, so they're on your phone and in Gmail too.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            switch google.connection {
+            case .off:
+                Button("Connect…") { google.connect() }
+            case .connecting:
+                ProgressView().controlSize(.small)
+                Button("Cancel") { google.cancelConnect() }
+            case .connected:
+                Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 12, weight: .medium))
+            }
+        }
+        .onAppear { google.refreshLists() }
+        if google.connection == .connecting {
+            Text("Finish signing in in your browser. Notchy is waiting.").font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+        if google.isConnected {
+            Divider()
+            Picker("Sync with", selection: Binding(get: { google.listID ?? "" }, set: { google.selectList($0) })) {
+                if google.listID == nil { Text("Choose a list").tag("") }
+                ForEach(google.lists) { Text($0.title).tag($0.id) }
+            }
+            .frame(maxWidth: 360)
+            HStack(spacing: 10) {
+                Button("Sync Now") { google.sync(.manual) }.disabled(google.isSyncing || google.listID == nil)
+                if google.isSyncing {
+                    ProgressView().controlSize(.small)
+                } else if let last = google.lastSynced {
+                    Text("Synced \(last.formatted(.relative(presentation: .named)))").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Disconnect") { google.disconnect() }
+            }
+            Text("Titles, done, due dates and notes sync both ways, and so do deletions. Priorities stay on this Mac. Switching lists adds your to-dos to the new list and brings its tasks in.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        if let message = google.message {
+            Label(message, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11.5)).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        Label("Notchy only sees your tasks, nothing else in your Google account. Your sign-in is kept in your Mac's keychain. Disconnect removes it and tells Google to forget it. Your to-dos stay where they are.",
+              systemImage: "lock.fill")
+            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
