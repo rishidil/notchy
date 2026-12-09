@@ -36,7 +36,7 @@ export const FEATURES: Feature[] = [
     tagline: "Ask anything, from the top of your screen.",
     description:
       "Quick questions are answered free on your Mac. Files and harder ones go to Claude. Close the notch and it pops up when the answer is ready.",
-    note: "Free answers need macOS 26 with Apple Intelligence. Claude works through T3 Code or your own API key.",
+    note: "Free answers need macOS 26 with Apple Intelligence. Claude works through the Claude Code you already have (switch it on in Settings → Connections → AI), T3 Code or your own API key.",
     clip: "claude",
     alt: "Claude works on a question while the notch is closed, pops up when it's done, and opens to the answer.",
   },
@@ -125,13 +125,24 @@ export const FEATURES: Feature[] = [
     alt: "A focus session counting down; the notch closes and the time stays visible beside it.",
   },
   {
+    id: "sports",
+    name: "Sports",
+    category: "everyday",
+    tagline: "Your team's score, always in sight.",
+    description:
+      "Follow your teams and the score sits on one line in the notch while they play, with a short pop-up when they score. Open it for today's games. No account needed.",
+    note: "Choose teams in Settings → Features → Sports. NFL, NBA, MLB, NHL, college sports, soccer, Formula 1 and cricket.",
+    clip: "sports",
+    alt: "The notch shows a live hockey score on one line, then opens to today's games: one live, one coming up, two finished.",
+  },
+  {
     id: "todo",
     name: "To-do",
     category: "everyday",
     tagline: "Capture it before it slips away.",
-    description: "A small task list in the notch. Jot something down and check it off without switching apps.",
+    description: "A small task list in the notch. Jot something down, flag what matters most and check it off without switching apps.",
     clip: "todo",
-    alt: "The to-do list: adding a task and checking one off.",
+    alt: "The to-do list: tasks with priority flags, high priority first, and one being checked off.",
   },
 
   // Your Mac

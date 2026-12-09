@@ -254,6 +254,10 @@ struct CollapsedView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.red)
                 .symbolEffect(.pulse, options: .repeating)
+        case .sports(let line):
+            Image(systemName: line.symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(NotchTab.sports.tint)
         case .notification, .none:
             EmptyView()
         }
@@ -308,6 +312,11 @@ struct CollapsedView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.7))
                 .symbolEffect(.variableColor.iterative, options: .repeating)
+        case .sports(let line):
+            // Several followed games at once: "+1" for the others.
+            if line.others > 0 {
+                Text("+\(line.others)").font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+            }
         case .notification, .none:
             EmptyView()
         }
@@ -348,6 +357,13 @@ struct CollapsedView: View {
             AgentsLiveRow(agents: vm.agents, running: running)
         case .claude:
             AssistantLiveRow(claude: vm.assistant)
+        case .sports(let line):
+            Text(line.text)
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.95))
+                .lineLimit(1).truncationMode(.tail)
+                .padding(.horizontal, 16)
+                .frame(height: 22)
         case .listening:
             Text(vm.voice.transcript.isEmpty ? "Listening… release \(vm.voice.hotkey.keyName) to ask" : vm.voice.transcript)
                 .font(.system(size: 12, weight: .semibold))

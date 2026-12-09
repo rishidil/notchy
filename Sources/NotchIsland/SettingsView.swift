@@ -341,6 +341,7 @@ private struct FeaturesPage: View {
                     .pickerStyle(.segmented)
                     WeatherLocationSettings(weather: vm.weather, rows: $weatherRows)
                 }
+                SportsSettingsSection(sports: vm.sports)
                 Section("Pomodoro") {
                     Stepper("Focus: \(vm.timer.focusMinutes) min", value: Binding(get: { vm.timer.focusMinutes }, set: { vm.timer.focusMinutes = $0 }), in: 5...120, step: 5)
                     Stepper("Short break: \(vm.timer.shortBreakMinutes) min", value: Binding(get: { vm.timer.shortBreakMinutes }, set: { vm.timer.shortBreakMinutes = $0 }), in: 1...30)
@@ -354,7 +355,7 @@ private struct FeaturesPage: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(minHeight: 1140 + CGFloat(weatherRows) * 38 + (vm.isTabEnabled(.home) ? 96 : 0)
+            .frame(minHeight: 1390 + CGFloat(weatherRows) * 38 + (vm.isTabEnabled(.home) ? 96 : 0) // (1390 includes the Sports section)
                    + (BatteryReminderState.isSettingVisible(hasBattery: vm.battery.hasBattery) ? 96 : 0))
             .padding(.horizontal, -20)
         }
@@ -546,6 +547,7 @@ private struct ConnectionsContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Connections", subtitle: "Accounts, apps and services Notchy works with.")
+                .onAppear { claude.refreshAvailability(recheckClaudeCode: true) }
 
             group("AI", symbol: "sparkle", tint: .claude) {
                 claudeSection
@@ -752,7 +754,7 @@ private struct ConnectionsContent: View {
             ForEach(EngineChoice.allCases) { Text($0.title).tag($0) }
         }
         .frame(maxWidth: 360)
-        Text("Automatic answers quick questions on your Mac for free, and sends files and bigger questions to Claude (T3 Code first, then the API).")
+        Text("Automatic answers quick questions on your Mac for free, and sends bigger questions to Claude (Claude Code first, then T3 Code, then the API). Files go to T3 Code or the API when you have one; otherwise Apple's model can read short text files. Claude Code can't open files.")
             .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
         Divider()
@@ -762,6 +764,15 @@ private struct ConnectionsContent: View {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension")!)
             }
             .controlSize(.small)
+        }
+
+        Divider()
+        engineRow(.claudeCode, detail: "Uses the account you signed in to Claude Code with (usually your Claude plan) on this Mac. Best for quick questions: it can't open files, and it never asks you to sign in here.")
+        if claude.claudeCodeStatus.path != nil || !claude.claudeCodeEnabled {
+            Toggle("Use Claude Code for Claude questions", isOn: $claude.claudeCodeEnabled)
+                .font(.system(size: 12))
+        } else {
+            Link("Get Claude Code", destination: URL(string: "https://claude.com/product/claude-code")!).font(.system(size: 12))
         }
 
         Divider()
@@ -828,7 +839,7 @@ private struct ConnectionsContent: View {
                   systemImage: "lock.fill")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer()
-            Button("Refresh") { claude.refreshAvailability() }.controlSize(.small)
+            Button("Refresh") { claude.retryClaudeCode() }.controlSize(.small)
         }
     }
 

@@ -4,9 +4,11 @@ import SQLite3
 import FoundationModels
 #endif
 
-// The AI tab can answer with three engines behind one interface:
+// The AI tab can answer with four engines behind one interface:
 //
 //   • On-device: Apple's built-in model (macOS 26+ with Apple Intelligence). Free, private, works offline; small.
+//   • Claude Code: the user's own `claude` command-line app, for quick questions without T3 Code (no tools, no files;
+//     see ClaudeCodeEngine.swift). Notchy never touches its sign-in.
 //   • Claude via T3 Code: each chat is a T3 Code thread in a dedicated "Notchy" project, so it runs on the user's own
 //     Claude plan through the Claude Code that T3 Code hosts. Notchy never sees Claude credentials.
 //   • Claude API: the Messages API with the user's API key or Anthropic Console sign-in (pay per use).
@@ -14,12 +16,13 @@ import FoundationModels
 // AssistantService picks an engine per question and owns the conversation shown in the notch.
 
 enum ChatEngineKind: String, CaseIterable, Identifiable, Codable {
-    case onDevice, claudeT3, claudeAPI
+    case onDevice, claudeCode, claudeT3, claudeAPI
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .onDevice: "On-device model (Apple)"
+        case .claudeCode: "Claude Code"
         case .claudeT3: "Claude via T3 Code"
         case .claudeAPI: "Claude API"
         }
@@ -28,6 +31,7 @@ enum ChatEngineKind: String, CaseIterable, Identifiable, Codable {
     var shortName: String {
         switch self {
         case .onDevice: "On-device"
+        case .claudeCode: "Claude · Code"
         case .claudeT3: "Claude · T3"
         case .claudeAPI: "Claude · API"
         }
@@ -41,12 +45,13 @@ enum ChatEngineKind: String, CaseIterable, Identifiable, Codable {
 
 /// What the user wants answering their questions.
 enum EngineChoice: String, CaseIterable, Identifiable {
-    case auto, onDevice, claudeT3, claudeAPI
+    case auto, onDevice, claudeCode, claudeT3, claudeAPI
     var id: String { rawValue }
     var title: String {
         switch self {
         case .auto: "Automatic"
         case .onDevice: ChatEngineKind.onDevice.title
+        case .claudeCode: ChatEngineKind.claudeCode.title
         case .claudeT3: ChatEngineKind.claudeT3.title
         case .claudeAPI: ChatEngineKind.claudeAPI.title
         }
@@ -57,18 +62,25 @@ enum EngineChoice: String, CaseIterable, Identifiable {
 /// Picks the engine for one question.
 ///
 /// Automatic: short questions without files go to the on-device model (free and private); files and long questions
-/// go to Claude (T3 Code first, then the API). A chat keeps its engine unless the question needs a different one.
+/// go to Claude. Claude Code (the user's own `claude`) answers Claude questions first; it can't read files, so files go
+/// to T3 Code, then the API. A chat keeps its engine unless the question needs a different one.
 enum EngineRouter {
     static let longQuestion = 600
 
     static func pick(choice: EngineChoice, available: Set<ChatEngineKind>, hasFiles: Bool, questionLength: Int,
                      current: ChatEngineKind?, preferClaude: Bool = false) -> ChatEngineKind? {
-        if let forced = choice.engine { return available.contains(forced) ? forced : nil }
-        let claude: ChatEngineKind? = available.contains(.claudeT3) ? .claudeT3 : (available.contains(.claudeAPI) ? .claudeAPI : nil)
+        if let forced = choice.engine {
+            // Claude Code has no way to open files: picking it for a question with files is an error, not a silent switch.
+            return available.contains(forced) && !(forced == .claudeCode && hasFiles) ? forced : nil
+        }
+        let forFiles: ChatEngineKind? = available.contains(.claudeT3) ? .claudeT3 : (available.contains(.claudeAPI) ? .claudeAPI : nil)
+        let claude: ChatEngineKind? = hasFiles ? forFiles : (available.contains(.claudeCode) ? .claudeCode : forFiles)
         let needsClaude = preferClaude || hasFiles || questionLength > longQuestion
         if needsClaude, let claude { return claude }
         // Stay with the chat's engine when it can handle the question.
-        if let current, available.contains(current), !(current == .onDevice && needsClaude) { return current }
+        if let current, available.contains(current), !(current == .onDevice && needsClaude), !(current == .claudeCode && hasFiles) {
+            return current
+        }
         if available.contains(.onDevice) && !hasFiles { return .onDevice }
         return claude ?? (available.contains(.onDevice) ? .onDevice : nil)
     }
@@ -235,7 +247,12 @@ struct OnDeviceActionTool: Tool {
         let props = spec.params.map { p -> DynamicGenerationSchema.Property in
             let schema = switch p.kind {
             case .integer: DynamicGenerationSchema(type: Int.self)
-            case .string: DynamicGenerationSchema(type: String.self)
+            case .string:
+                if let choices = p.choices {
+                    DynamicGenerationSchema(name: p.name, description: p.description, anyOf: choices)
+                } else {
+                    DynamicGenerationSchema(type: String.self)
+                }
             case .boolean: DynamicGenerationSchema(type: Bool.self)
             }
             return .init(name: p.name, description: p.description, schema: schema, isOptional: p.optional)

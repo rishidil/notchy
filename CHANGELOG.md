@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.17.0: to-do priorities
+
+**New**
+- **Priorities for your to-dos.** Hover over a to-do in the To-Do tab and click its flag to mark it Low, Medium or
+  High (or right-click it to pick). Important to-dos rise to the top, and the flag gets brighter the more important it is.
+  A new to-do you don't flag goes below the flagged ones, at the top of the unflagged group.
+- Ask the AI to set it: "add pay rent, high priority". When you ask what's on your list, it mentions priorities too.
+
+**Good to know**
+- Your existing to-dos load exactly as they were, with no priority.
+
+## 1.16.0: Claude Code for quick questions
+
+**New**
+- **Claude Code for quick questions.** If you have Claude Code installed on your Mac, Notchy now finds it and uses it
+  to answer your questions with the account you already signed in with (usually your Claude plan), so you don't need T3 Code just to ask Claude something.
+  Look for **Claude Code** in **Settings → Connections → AI**: it says *Found* or *Not installed*, and you can switch
+  it off.
+- It only answers questions: it can't open files, run commands or browse the web. Files and coding work still go to
+  T3 Code or your API key. Timers, to-dos and calendar events still work, and always wait for your **Confirm**.
+- Notchy never asks you to sign in to Claude. If Claude Code isn't signed in, Notchy passes that question to T3 Code,
+  your API key or Apple's model (if you have one) and tells you to open Terminal and run `claude` once. Until then,
+  Automatic skips Claude Code. If nothing else is set up, you see the same instruction as an error.
+- Turn it off with **Use Claude Code for Claude questions** in **Settings → Connections → AI**; while it's off, Notchy
+  doesn't run it at all. Your Claude Code settings and hooks aren't used for these questions, and an API key or
+  Bedrock/Vertex setting Notchy inherits is ignored. Questions are billed to whatever you signed in to Claude Code
+  with: a Claude plan, or a Console (pay-as-you-go) account.
+
+## 1.15.0: live sports scores
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**New**
+- **Live sports scores.** Follow your teams in **Settings → Features → Sports → Choose Teams…** (NFL, NBA, MLB, NHL,
+  WNBA, college football and basketball, Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League,
+  Formula 1 and cricket). While one of your teams plays, the notch shows the score on one line, like
+  "BOS 3 – 2 NYR · 2nd 12:41". It sits below agents and the AI, and above music.
+- A new **Sports** tab lists today's games for your teams: live, coming up (in your time zone) and finished.
+- A short pop-up when a team you follow scores. Turn it off in **Settings → Features → Sports**.
+- Notchy only asks ESPN for scores when it matters: the schedule every few hours, once when a game starts, and about
+  every 45 seconds while your team is playing. It never checks scores if you follow no one, and pauses while your Mac
+  sleeps. Opening **Choose Teams…** downloads that league's team list. No account is needed.
+
+## 1.14.1: a brief that sticks to the facts
+
+**Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
+Privacy & Security the first time. On 1.3 or later? Notchy offers this update itself.
+
+**Fixed**
+- The daily brief's summary could mention a meeting, a waiting agent or rain that wasn't there. It now only mentions
+  topics your brief has; if the on-device model brings up something else, Notchy shows the plain summary instead.
+
 ## 1.14.0: fits around Apple's Dynamic Island
 
 **Install:** download **Notchy.dmg**, drag Notchy into Applications, then click **Open Anyway** in System Settings →
