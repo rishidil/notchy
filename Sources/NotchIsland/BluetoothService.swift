@@ -41,6 +41,56 @@ final class BluetoothService: NSObject, ObservableObject {
         var isConnected: Bool
         var kind: Kind
         var battery: Battery?
+        /// Whether the device says it's made by Apple (AirPods and Beats report Apple's vendor ID), whatever the user
+        /// named it. Nil when its maker record couldn't be read, which isn't the same as "not Apple".
+        var isAppleVendor: Bool?
+        /// What the Bluetooth class of device says the audio gear is (never the name). Nil when the class is missing
+        /// or doesn't say, which isn't the same as `.other`.
+        var audioRole: AudioRole?
+    }
+
+    /// The part a piece of Bluetooth audio gear plays, from its class of device.
+    enum AudioRole: Equatable {
+        case headphones // headsets, hands-free, headphones, earbuds
+        case speaker    // loudspeakers, portable and hi-fi audio
+        case other      // not audio, or audio that isn't worn (car audio, set-top boxes...)
+    }
+
+    /// Bluetooth class of device: major 0x04 is Audio/Video, with the minor class below. Zero and 0x1F (uncategorized)
+    /// mean the device didn't say, so the result is nil.
+    /// Minor classes: 0x01 wearable headset, 0x02 hands-free, 0x06 headphones; 0x05 loudspeaker, 0x07 portable audio,
+    /// 0x0A hi-fi audio, 0x0F video display and loudspeaker; everything else (including an unset minor) isn't worn.
+    static func audioRole(major: Int, minor: Int) -> AudioRole? {
+        switch major {
+        case 0, 0x1F: return nil
+        case 0x04:
+            switch minor {
+            case 0x00: return nil
+            case 0x01, 0x02, 0x06: return .headphones
+            case 0x05, 0x07, 0x0A, 0x0F: return .speaker
+            default: return .other
+            }
+        default: return .other
+        }
+    }
+
+    /// Builds a device from what the system reports: class of device, name and maker. The name only picks the icon (and
+    /// is the ownership fallback when the class and the maker are both unknown); the class decides the role.
+    static func makeDevice(id: String, name: String, isConnected: Bool, major: Int, minor: Int,
+                           battery: Battery? = nil, isAppleVendor: Bool? = nil) -> Device {
+        Device(id: id, name: name, isConnected: isConnected, kind: kind(name: name, major: major, minor: minor),
+               battery: battery, isAppleVendor: isAppleVendor, audioRole: audioRole(major: major, minor: minor))
+    }
+
+    /// Apple's vendor ID in the Bluetooth Device ID record (Beats use it too). The record's source says whose
+    /// numbering it is: 1 = Bluetooth SIG, 2 = USB-IF (Apple is 0x05AC there). Nil when the source isn't one we know,
+    /// so the caller falls back to the device's name.
+    static func isAppleVendor(id: Int, source: Int?) -> Bool? {
+        switch source ?? 1 {
+        case 1: return id == 0x004C
+        case 2: return id == 0x05AC
+        default: return nil
+        }
     }
 
     @Published private(set) var devices: [Device] = []
@@ -56,6 +106,9 @@ final class BluetoothService: NSObject, ObservableObject {
     /// Announces each device at most once per ten minutes, however often it drops and rejoins.
     private var announcer = DeviceAnnouncer()
     private var batteries: [String: Battery] = [:]
+    /// Vendor read from each device's Device ID record: true/false once known. Read once off the main thread.
+    private var vendors: [String: Bool] = [:]
+    private var vendorAsked: [String: Date] = [:]
     private var timer: Timer?
     private var startedAt = Date.distantFuture
     private(set) var isRunning = false
@@ -125,12 +178,16 @@ final class BluetoothService: NSObject, ObservableObject {
         // for its battery level, and it only counts as announced if it's still connected when the pop-up shows.
         guard announcer.connected(id, sinceLaunch: Date().timeIntervalSince(startedAt)) == .verify else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-            self?.refreshBatteries(full: true) {
-                guard let self else { return }
-                self.reload() // the state now, not when it connected
-                let device = self.devices.first { $0.id == id && $0.isConnected }
-                guard self.announcer.verified(id, stillConnected: self.isRunning && device != nil), let device else { return }
-                if self.onConnect?(device) == true { self.announcer.shown(id) }
+            // Whose device this is decides whether Apple's island announces it, so a lookup that failed earlier is
+            // tried once more before the pop-up decision. If the record is still missing, the pop-up goes ahead.
+            self?.retryVendor(id: id) {
+                self?.refreshBatteries(full: true) {
+                    guard let self else { return }
+                    self.reload() // the state now, not when it connected
+                    let device = self.devices.first { $0.id == id && $0.isConnected }
+                    guard self.announcer.verified(id, stillConnected: self.isRunning && device != nil), let device else { return }
+                    if self.onConnect?(device) == true { self.announcer.shown(id) }
+                }
             }
         }
     }
@@ -154,10 +211,53 @@ final class BluetoothService: NSObject, ObservableObject {
             guard let address = d.addressString else { return nil }
             let id = Self.normalize(address)
             let name = d.name ?? d.nameOrAddress ?? "Unknown"
-            return Device(id: id, name: name, isConnected: d.isConnected(), kind: Self.kind(of: d, name: name),
-                          battery: batteries[id])
+            requestVendor(id: id)
+            return Self.makeDevice(id: id, name: name, isConnected: d.isConnected(),
+                                   major: Int(d.deviceClassMajor), minor: Int(d.deviceClassMinor),
+                                   battery: batteries[id], isAppleVendor: vendors[id])
         }
         .sorted { ($0.isConnected ? 0 : 1, $0.name.lowercased()) < ($1.isConnected ? 0 : 1, $1.name.lowercased()) }
+    }
+
+    /// Reads who made a device once, on the background queue (no polling). A device whose record isn't available yet
+    /// is asked again at most every 30 s, and only when something else already reloaded the list.
+    private func requestVendor(id: String) {
+        guard vendors[id] == nil, Date().timeIntervalSince(vendorAsked[id] ?? .distantPast) > 30 else { return }
+        vendorAsked[id] = Date()
+        queue.async { [weak self] in
+            guard let known = Self.readVendorIsApple(address: id) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.vendors[id] != known else { return }
+                self.vendors[id] = known
+                self.devices = self.devices.map { var d = $0; if d.id == id { d.isAppleVendor = known }; return d }
+            }
+        }
+    }
+
+    /// A connection asks again for a record that wasn't there before (no 30 s limit; this runs once per genuine
+    /// connection, never on a timer). A known vendor is kept as is. `then` runs on the main thread either way.
+    private func retryVendor(id: String, then: @escaping () -> Void) {
+        guard vendors[id] == nil else { then(); return }
+        vendorAsked[id] = Date()
+        queue.async { [weak self] in
+            let known = Self.readVendorIsApple(address: id)
+            DispatchQueue.main.async {
+                if let self, let known, self.vendors[id] != known {
+                    self.vendors[id] = known
+                    self.devices = self.devices.map { var d = $0; if d.id == id { d.isAppleVendor = known }; return d }
+                }
+                then()
+            }
+        }
+    }
+
+    /// The public Device ID service record (0x1200): VendorID 0x0201, VendorIDSource 0x0205. Nil if the record isn't there.
+    private static func readVendorIsApple(address: String) -> Bool? {
+        guard let device = IOBluetoothDevice(addressString: address),
+              let record = device.getServiceRecord(for: IOBluetoothSDPUUID(uuid16: 0x1200)),
+              let vendor = record.getAttributeDataElement(0x0201)?.getNumberValue()?.intValue else { return nil }
+        let source = record.getAttributeDataElement(0x0205)?.getNumberValue()?.intValue
+        return isAppleVendor(id: vendor, source: source)
     }
 
     private func refreshBatteries(full: Bool, then: (() -> Void)? = nil) {
@@ -216,7 +316,8 @@ final class BluetoothService: NSObject, ObservableObject {
         address.lowercased().replacingOccurrences(of: ":", with: "-")
     }
 
-    private static func kind(of d: IOBluetoothDevice, name: String) -> Kind {
+    /// The icon: the name first (a Magic Mouse says so), then the class of device.
+    static func kind(name: String, major: Int, minor: Int) -> Kind {
         let n = name.lowercased()
         if n.contains("airpods max") { return .airpodsMax }
         if n.contains("airpods pro") { return .airpodsPro }
@@ -225,12 +326,16 @@ final class BluetoothService: NSObject, ObservableObject {
         if n.contains("mouse") { return .mouse }
         if n.contains("keyboard") { return .keyboard }
         if n.contains("controller") || n.contains("dualsense") || n.contains("xbox") { return .controller }
-        switch d.deviceClassMajor {
+        switch major {
         case 0x01: return .computer
         case 0x02: return .phone
-        case 0x04: return d.deviceClassMinor == 0x05 || d.deviceClassMinor == 0x07 ? .speaker : .headphones
+        case 0x04:
+            switch audioRole(major: major, minor: minor) {
+            case .speaker: return .speaker
+            case .other: return .other
+            case .headphones, nil: return .headphones
+            }
         case 0x05:
-            let minor = d.deviceClassMinor
             if minor & 0x10 != 0 { return .keyboard }
             if minor & 0x20 != 0 { return .mouse }
             if minor & 0x0F == 0x01 || minor & 0x0F == 0x02 { return .controller }

@@ -15,9 +15,11 @@ final class NativeIsland: IslandPublishing {
 
     static func connect(to vm: NotchViewModel) -> IslandActivitySession {
         let publisher = NativeIsland()
-        let session = IslandActivitySession(publisher: publisher) { [weak vm] destination in
-            vm?.nativeDestination = destination
-        }
+        let session = IslandActivitySession(publisher: publisher, onChange: { [weak vm] destination in
+            vm?.setNative(live: destination)
+        }, onPending: { [weak vm] destination in
+            vm?.setNativePending(destination)
+        })
         publisher.observe(vm, session: session)
         return session
     }

@@ -107,6 +107,25 @@ enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// What `IslandOwnership` decides for this kind of activity: the items a switch for it would control. Empty for
+    /// kinds that never share the island with Apple's (the table says Notchy always shows them).
+    var ownershipItems: [IslandOwnership.Item] {
+        switch self {
+        case .music: [.music]
+        case .volume: [.volumeHUD, .brightnessHUD]
+        case .devices: [.headphonesConnected, .deviceConnected]
+        case .timer: [.timer]
+        case .agentsNeedYou: [.agentsNeedYou]
+        case .agentsWorking: [.agentsRunning]
+        case .ai: [.aiWorking]
+        case .sports: [.sports]
+        case .meeting: [.meetingSoon]
+        case .notifications: [.notification]
+        case .battery: [.battery]
+        case .updates, .feedback: [.otherPopUp]
+        }
+    }
+
     /// The kind an ongoing live activity belongs to. Nil: always shows (nothing, or you talking to Notchy).
     static func of(_ activity: LiveActivity) -> NotchActivityKind? {
         switch activity {
@@ -199,18 +218,27 @@ struct MinimalConfig: Equatable {
     // MARK: What Settings offers
 
     /// What Apple's own Dynamic Island already shows on a Mac that has one, so Notchy stays out of the way and a switch
-    /// for it here would do nothing (music; volume and brightness). When Notchy takes on more of the island (say,
-    /// headphone connection pop-ups), add the kind here and nowhere else: Settings and the rules both read this.
-    static let coveredByAppleIsland: Set<NotchActivityKind> = [.music, .volume]
+    /// for it here would do nothing: music, and volume and brightness. Read from `IslandOwnership`, the one table
+    /// that decides who shows what, so a kind is covered only when every pop-up or activity in it is Apple's.
+    /// "Devices connecting" is not covered: Apple's island announces AirPods and Beats only, and every other
+    /// device still pops up in Notchy (that switch stays).
+    static var coveredByAppleIsland: Set<NotchActivityKind> {
+        Set(NotchActivityKind.choices.filter { kind in
+            let items = kind.ownershipItems
+            return !items.isEmpty && items.allSatisfy { IslandOwnership.owner(of: $0, hasDynamicIsland: true, native: .init()) == .apple }
+        })
+    }
 
     /// The switches Settings → Notch size lists for the closed notch.
     static func availableActivities(hasDynamicIsland: Bool) -> [NotchActivityKind] {
-        NotchActivityKind.choices.filter { !(hasDynamicIsland && coveredByAppleIsland.contains($0)) }
+        let covered = coveredByAppleIsland
+        return NotchActivityKind.choices.filter { !(hasDynamicIsland && covered.contains($0)) }
     }
 
-    /// The plain line that replaces the hidden switches, or nil when every switch is listed.
+    /// The plain line that replaces the hidden switches, or nil when every switch is listed. It says everything
+    /// `IslandOwnership` gives to Apple's island (a test keeps the two in step).
     static func appleIslandNote(hasDynamicIsland: Bool) -> String? {
-        hasDynamicIsland ? "On this Mac, Apple's Dynamic Island shows music, volume and brightness." : nil
+        hasDynamicIsland ? "On this Mac, Apple's Dynamic Island shows music, volume and brightness, and AirPods or Beats connecting." : nil
     }
 
     /// Settings → Tab buttons does nothing at Medium or Small on a Mac without a Dynamic Island (they use their own
@@ -253,6 +281,7 @@ struct MinimalConfig: Equatable {
             allows(kind, hudReplacesSystem: hudReplacesSystem, largeTabs: largeTabs, hasDynamicIsland: hasDynamicIsland)
         }
         var s = state
+        if !ok(.timer) { s.timer = false }
         if !ok(.agentsNeedYou) { s.agentsWaiting = 0 }
         if !ok(.agentsWorking) { s.agentsRunning = 0 }
         if !ok(.ai) { s.claudeWorking = false }

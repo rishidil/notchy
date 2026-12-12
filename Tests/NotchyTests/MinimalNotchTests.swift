@@ -326,8 +326,102 @@ struct MinimalNotchTests {
         #expect(island == all.filter { !MinimalConfig.coveredByAppleIsland.contains($0) })
         // The rest keep their order, and a plain line explains the missing rows.
         #expect(island.contains(.timer) && island.contains(.battery) && island.contains(.updates))
-        #expect(MinimalConfig.appleIslandNote(hasDynamicIsland: true) == "On this Mac, Apple's Dynamic Island shows music, volume and brightness.")
+        #expect(MinimalConfig.appleIslandNote(hasDynamicIsland: true) == "On this Mac, Apple's Dynamic Island shows music, volume and brightness, and AirPods or Beats connecting.")
         #expect(MinimalConfig.appleIslandNote(hasDynamicIsland: false) == nil)
+    }
+
+    @Test func theChecklistFollowsTheOwnershipTable() {
+        // What the checklist hides is derived from IslandOwnership, not a second list.
+        #expect(MinimalConfig.coveredByAppleIsland == [.music, .volume])
+        // Devices stay a switch: only AirPods and Beats are Apple's, every other device still pops up in Notchy.
+        #expect(MinimalConfig.availableActivities(hasDynamicIsland: true).contains(.devices))
+        // Every item Apple's island owns is named in the note, so the note can't drift from the table.
+        let owned = IslandOwnership.Item.allCases.filter { IslandOwnership.owner(of: $0, hasDynamicIsland: true, native: .init()) == .apple }
+        #expect(Set(owned) == [.music, .volumeHUD, .brightnessHUD, .headphonesConnected])
+        let note = MinimalConfig.appleIslandNote(hasDynamicIsland: true) ?? ""
+        for word in ["music", "volume", "brightness", "AirPods", "Beats"] { #expect(note.contains(word)) }
+        // Every kind maps to table items, so a new item can't be forgotten.
+        for kind in NotchActivityKind.allCases { #expect(!kind.ownershipItems.isEmpty) }
+    }
+
+    // MARK: Apple's island first, then the size
+
+    private func ongoing(_ size: NotchSize, island: Bool, native: IslandOwnership.Native = .init(),
+                         edit: (inout NotchViewModel.ActivityInputs, inout MinimalConfig) -> Void) -> LiveActivity {
+        var config = MinimalConfig()
+        config.size = size
+        var i = NotchViewModel.ActivityInputs(transient: nil, hasDynamicIsland: island)
+        i.native = native
+        edit(&i, &config)
+        i.minimal = config
+        return NotchViewModel.activity(i)
+    }
+
+    @Test func theSizeOnlyHidesWhatAppleIslandLeftToNotchy() {
+        // Timer in Apple's island: Notchy's copy stays hidden even though Small has the timer switched on.
+        #expect(ongoing(.small, island: true, native: .init(live: .timer)) { i, _ in i.timerActive = true } == .none)
+        // Not accepted: Notchy shows it, as long as the size has it.
+        #expect(ongoing(.small, island: true) { i, _ in i.timerActive = true } == .timer)
+        // ... and a size that left the timer out hides it, so the next thing in line shows.
+        #expect(ongoing(.small, island: true) { i, c in
+            i.timerActive = true; i.agentsRunning = 1; c.set(.timer, on: false, for: .small); c.set(.agentsWorking, on: true, for: .small)
+        } == .agents(running: 1, waiting: 0))
+        // Medium without the timer, no Apple's island: the timer is simply gone.
+        #expect(ongoing(.medium, island: false) { i, c in i.timerActive = true; c.set(.timer, on: false, for: .medium) } == .none)
+        // Large is untouched.
+        #expect(ongoing(.large, island: false) { i, _ in i.timerActive = true } == .timer)
+        // An agent that needs you beside a timer that's in Apple's island still shows at Small.
+        #expect(ongoing(.small, island: true, native: .init(live: .timer)) { i, c in
+            i.timerActive = true; i.agentsWaiting = 1; i.agentsRunning = 1; c.setTab(.agents, on: true, for: .small)
+        } == .agents(running: 0, waiting: 1)) // Small leaves "agents working" out
+    }
+
+    @Test func aSizeNeverBringsBackWhatAppleIslandOwns() {
+        // Small and Medium with every switch on: music playing under Apple's island shows only as the lyric line.
+        for size in [NotchSize.small, .medium] {
+            #expect(ongoing(size, island: true) { i, _ in i.musicPlaying = true } == .none) // no lyric: nothing to add
+            #expect(ongoing(size, island: true) { i, _ in i.musicPlaying = true; i.lyricsInNotch = true; i.lyricSynced = true } == .music)
+            // Volume and brightness never show on a Mac with Apple's island, at any size, even when replacing HUDs.
+            for kind in [HUDKind.volume, .brightness] {
+                #expect(ongoing(size, island: true) { i, _ in i.transient = .hud(kind); i.hudReplacesSystem = true } == .none)
+            }
+        }
+    }
+
+    @Test func popUpsGoThroughTheOwnerThenTheSize() {
+        var medium = MinimalConfig()
+        medium.size = .medium
+        let airpods = BluetoothService.Device(id: "aa", name: "AirPods Pro", isConnected: true, kind: .airpodsPro, battery: .init(main: 80),
+                                         isAppleVendor: true, audioRole: .headphones)
+        let keyboard = BluetoothService.Device(id: "bb", name: "Magic Keyboard", isConnected: true, kind: .keyboard, battery: .init(main: 80),
+                                          isAppleVendor: true, audioRole: .other)
+        func outcome(_ t: Transient, island: Bool, _ config: MinimalConfig, kind: NotchActivityKind? = nil) -> NotchViewModel.PopUpOutcome {
+            NotchViewModel.popUpOutcome(t, kind: kind, hasDynamicIsland: island, native: .init(), minimal: config)
+        }
+        // Other devices follow the "Devices connecting" switch (off by default at Medium).
+        #expect(outcome(.device(keyboard), island: true, medium) == .hiddenBySize)
+        #expect(outcome(.device(airpods), island: false, medium) == .hiddenBySize)
+        medium.set(.devices, on: true, for: .medium)
+        // Apple's island first: it owns AirPods, whatever the size says.
+        #expect(outcome(.device(airpods), island: true, medium) == .ownedByAppleIsland)
+        #expect(outcome(.device(airpods), island: false, medium) == .shown)
+        #expect(outcome(.device(keyboard), island: true, medium) == .shown)
+        // A size that turned a kind off hides it; things you just did always show.
+        var small = MinimalConfig()
+        small.size = .small
+        let toast = Transient.toast(symbol: "x", text: "y", tint: .blue)
+        #expect(outcome(toast, island: false, small, kind: .battery) == .hiddenBySize)
+        #expect(outcome(toast, island: false, small, kind: .feedback) == .shown)
+        // Large shows everything Apple's island doesn't own.
+        #expect(outcome(.device(keyboard), island: true, MinimalConfig()) == .shown)
+    }
+
+    @Test func aPopUpHiddenOnPurposeCountsAsHandledButAppleIslandsDoesNot() {
+        // Hidden by the size: handled, so a score or device doesn't repeat (and doesn't pop up late at another size).
+        #expect(NotchViewModel.countsAsHandled(.hiddenBySize))
+        #expect(NotchViewModel.countsAsHandled(.shown))
+        // Apple's island showed it: Notchy announced nothing.
+        #expect(!NotchViewModel.countsAsHandled(.ownedByAppleIsland))
     }
 
     @Test func aHiddenSwitchLeftOffCantHideWhatTheIslandLeavesToNotchy() {

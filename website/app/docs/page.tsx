@@ -152,6 +152,12 @@ export default function DocsPage() {
                 running agents. Only a deadline, paused time, phase or counts reach the extension. Opening the
                 activity takes you to the matching tab. If a background start fails, right-click Notchy and choose{" "}
                 <strong>Show in Dynamic Island</strong>. Older builds and dismissed activities use the local layout.
+                Who shows what lives in one table, <Src file="IslandOwnership.swift" />: Apple’s island owns music,
+                volume and brightness, and AirPods or Beats headphones connecting, so Notchy hides its own (other devices,
+                speakers included, and call banners stay Notchy’s). A Live Activity hides Notchy’s copy while macOS has it or is being
+                handed it (<Src file="IslandActivity.swift" /> reports the one in flight, for at most three
+                seconds), and a rejected or dismissed one falls back to Notchy. macOS doesn’t report whether an
+                accepted activity is really visible. Without Apple’s island nothing changes.
               </li>
               <li>
                 Apple’s APIs don’t report the bounds of the island.{" "}
@@ -213,9 +219,13 @@ export default function DocsPage() {
               only for notifications, pop-ups, scores, lyrics and what you&apos;re saying) and the open panel with a
               narrower width, less padding, a compact Home and Timer and, at Small, a single column with the tabs in a
               row of their own. <C>MinimalConfig</C> (pure and tested) holds the size and, per size, which{" "}
-              <C>NotchActivityKind</C>s may show and which tabs appear. <C>NotchViewModel.activity</C> removes a hidden
-              kind before choosing by priority, so the next one in line shows, and <C>show(_:for:)</C> drops a hidden
-              pop-up; activities that need a tab (agents, scores) need that tab on, and turning one on adds the tab. Hold-to-talk
+              <C>NotchActivityKind</C>s may show and which tabs appear. <C>NotchViewModel.activity</C> first applies <C>IslandOwnership</C> (nothing
+              Apple&apos;s island shows appears here, at any size), then removes the kinds the size hides before choosing by
+              priority, so the next one in line shows. <C>show(_:for:)</C> checks the same two things in that order; it returns{" "}
+              <C>true</C> for a pop-up that was shown or that the size hides on purpose (so a score or device doesn&apos;t keep
+              coming back), and <C>false</C> only when Apple&apos;s island owns it. Settings lists no switch for a kind that
+              <C>IslandOwnership</C> gives entirely to Apple&apos;s island (<C>MinimalConfig.coveredByAppleIsland</C>: music, volume
+              and brightness), while Devices connecting stays because other devices still pop up in Notchy; activities that need a tab (agents, scores) need that tab on, and turning one on adds the tab. Hold-to-talk
               always shows, and so do pop-ups that answer something you just did (<C>NotchActivityKind.feedback</C>, no switch in
               Settings) and volume and brightness while Notchy replaces Apple&apos;s own pop-up. The AI tab is on by default
               at every size; with it off, <C>VoiceService.canListen</C> stops hold-to-talk before it listens and{" "}

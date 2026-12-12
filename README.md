@@ -77,7 +77,10 @@ the AI tells you it's off instead of doing nothing. Hold-to-talk always shows, s
 short confirmations of things you just did ("Path copied", "Compressing…", "Low Power Mode is on") always show too.
 Activities that need a tab (agents, scores) turn that tab on for you. While Medium or Small is on, **Settings → Tabs**
 says so and points you to **Notch size**. While **Replace Apple's volume & brightness pop-up** is on, volume
-and brightness always show, so you never lose that feedback. Switching size animates, and your choices are saved.
+and brightness always show, so you never lose that feedback. On a MacBook with Apple's Dynamic Island, the sizes follow
+the same rule as Large: Apple's island keeps music, volume and brightness, and AirPods or Beats connecting, so those
+have no switch (Settings says so) and never show twice. Other devices still pop up in Notchy, and **Devices connecting**
+controls them. Switching size animates, and your choices are saved.
 
 ### MacBook Pro with a Dynamic Island
 
@@ -97,10 +100,16 @@ external display layout.
   the whole panel moves below it, including pop-ups, scores and their buttons.
 - On macOS 27.3 or later, builds with Live Activities can show a timer, AI progress or agent counts inside
   Apple’s island. Open the activity to go to the matching tab. Only one status appears at a time, with timers
-  first. No prompts, answers or thread titles appear in it. Apple decides which apps share the island.
+  first. No prompts, answers or thread titles appear in it. Apple decides which apps share the island. While one
+  is showing there, Notchy hides its own copy; anything else that needs you (an agent, while your timer is in
+  Apple’s island) still shows beside it, as do scores, your next meeting and lyrics.
 - If macOS needs Notchy in front, right-click Notchy and choose **Show in Dynamic Island**. If Live Activities
-  are unavailable or dismissed, Notchy keeps its usual status beside the island.
-- Apple handles music, volume and brightness. Home keeps your other controls in one column.
+  are unavailable or dismissed, Notchy keeps its usual status beside the island. macOS doesn’t say whether an
+  accepted activity is really showing. If macOS stops responding, Notchy shows the item itself, so both may
+  briefly show.
+- Apple handles what macOS shows itself: music, volume and brightness, and AirPods or Beats headphones connecting.
+  Notchy hides its own pop-ups for those. Other devices (keyboards, mice, speakers and so on) and call banners
+  still get Notchy’s pop-up. Home keeps your other controls in one column.
 
 If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running
 macOS 27 or later. Choose **Automatic** to reset it. Changes take effect immediately on the built-in screen.

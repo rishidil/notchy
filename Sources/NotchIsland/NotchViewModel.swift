@@ -75,7 +75,8 @@ final class NotchViewModel: ObservableObject {
             guard hasDynamicIsland != oldValue else { return }
             // Apple's island shows volume and brightness itself; intercepting the keys would only show them twice.
             if hasDynamicIsland { stopKeyTap() } else if replaceSystemHUD { enableKeyTap() }
-            if hasDynamicIsland, case .hud = transient { dismissTransient() }
+            // Whatever Apple's island owns (volume, a connected device, a call) isn't shown here as well.
+            if let transient, !Self.admits(transient, hasDynamicIsland: hasDynamicIsland, native: native) { dismissTransient() }
         }
     }
     @Published var islandMode = DynamicIsland.Mode.load() {
@@ -94,7 +95,22 @@ final class NotchViewModel: ObservableObject {
         }
     }
     private(set) var openedFromMenuBar = false
-    @Published var nativeDestination: IslandStatus.Destination?
+    /// The Live Activity macOS is showing for Notchy, and the one being handed over right now (see `IslandOwnership.Native`).
+    @Published private(set) var nativeDestination: IslandStatus.Destination?
+    @Published private(set) var nativePending: IslandStatus.Destination?
+    var native: IslandOwnership.Native { .init(live: nativeDestination, pending: nativePending) }
+
+    /// Called by the Live Activity session. Both change with the same spring as everything else at the island, so a
+    /// hand-over slides instead of snapping.
+    func setNative(live: IslandStatus.Destination?) {
+        guard live != nativeDestination else { return }
+        withAnimation(Self.spring) { nativeDestination = live }
+    }
+
+    func setNativePending(_ pending: IslandStatus.Destination?) {
+        guard pending != nativePending else { return }
+        withAnimation(Self.spring) { nativePending = pending }
+    }
     @Published var showInIsland: (() -> Void)?
     /// The gap Notchy leaves for Apple's island (its current width plus a margin).
     @Published private(set) var islandGap: CGFloat = 0
@@ -260,10 +276,11 @@ final class NotchViewModel: ObservableObject {
         }
         notifications.onNotification = { [weak self] item in self?.show(.notification(item), for: 5) }
         bluetooth.onConnect = { [weak self] device in
-            // Only counts as announced if it's on screen: the open island has no room for this pop-up.
-            guard let self, Self.canShowDevicePopup(isExpanded: self.isExpanded) else { return false }
-            self.show(.device(device), for: 3.5)
-            return true
+            // Only counts as announced if it's on screen: the open island has no room for this pop-up, and Apple's
+            // island shows AirPods and Beats connections itself.
+            guard let self, Self.showsDevicePopup(device, isExpanded: self.isExpanded, hasDynamicIsland: self.hasDynamicIsland,
+                                                  native: self.native) else { return false }
+            return self.show(.device(device), for: 3.5)
         }
         updater.onUpdateAvailable = { [weak self] release in
             self?.show(.toast(symbol: "arrow.down.circle.fill", text: "Notchy \(release.version) is available · Click to update", tint: .blue),
@@ -581,43 +598,106 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Activity & geometry
 
+    /// Whether Notchy shows this itself right now, or leaves it to Apple's island (IslandOwnership).
+    func shows(_ item: IslandOwnership.Item) -> Bool {
+        IslandOwnership.shows(item, hasDynamicIsland: hasDynamicIsland, native: native)
+    }
+
+    static func admits(_ t: Transient, hasDynamicIsland: Bool, native: IslandOwnership.Native) -> Bool {
+        IslandOwnership.admits(t, hasDynamicIsland: hasDynamicIsland, native: native)
+    }
+
+    /// Everything `activity` reads, so what shows can be tested without a running notch.
+    struct ActivityInputs {
+        var transient: Transient?
+        var batteryLevel = 100
+        var batteryOnAC = false
+        var listening = false
+        var hasNotch = true
+        var showMenuBarActivities = true
+        var hasDynamicIsland = false
+        var native = IslandOwnership.Native()
+        var timerActive = false
+        var agentsWaiting = 0
+        var agentsRunning = 0
+        var claudeWorking = false
+        var sports: SportsLine?
+        var musicPlaying = false
+        var lyricsInNotch = false
+        var lyricSynced = false
+        var eventMinutes: Int?
+        /// The notch's size and what Medium and Small show. Applied after Apple's island takes its share.
+        var minimal = MinimalConfig()
+        var hudReplacesSystem = false
+        var largeTabs: Set<NotchTab> = []
+    }
+
     var activity: LiveActivity {
-        switch transient {
-        case .notification(let n): return .notification(n)
-        case .hud(let kind): return .hud(kind)
-        case .battery: return .battery(level: battery.level, onAC: battery.onAC)
-        case .timerDone: return .timerDone
-        case .device(let d): return .device(d)
-        case .toast(let s, let t, let c): return .toast(symbol: s, text: t, tint: c)
-        case nil: break
-        }
-        // Talking to the notch beats everything else that's ongoing.
-        if voice.isListening { return .listening }
-        // Only hide the local status once macOS has accepted this Live Activity.
-        if hasDynamicIsland, let nativeDestination, nativeDestination == islandStatus?.destination { return .none }
-        // Without a notch, persistent activities sit in the menu bar; the user can turn that off.
-        if !hasNotch && !showMenuBarActivities { return .none }
-        if timer.isActive && allowsActivity(.timer) { return .timer }
-        var state = OngoingState()
+        var i = ActivityInputs(transient: transient, batteryLevel: battery.level, batteryOnAC: battery.onAC,
+                               listening: voice.isListening, hasNotch: hasNotch, showMenuBarActivities: showMenuBarActivities,
+                               hasDynamicIsland: hasDynamicIsland, native: native)
+        i.timerActive = timer.isActive
+        i.minimal = minimal
+        i.hudReplacesSystem = usesHUDReplacement
+        i.largeTabs = Set(largeNotchTabs)
         if isTabEnabled(.agents) {
-            state.agentsWaiting = agents.attentionCount
-            state.agentsRunning = agents.runningCount
+            i.agentsWaiting = agents.attentionCount
+            i.agentsRunning = agents.runningCount
         }
         // Claude working on an answer you're not looking at.
-        state.claudeWorking = assistant.isStreaming && !(isExpanded && tab == .claude)
+        i.claudeWorking = assistant.isStreaming && !(isExpanded && tab == .claude)
         if isTabEnabled(.sports), let live = sports.liveGame, let league = sports.league(of: live.game) {
-            state.sports = SportsLine(symbol: league.symbol, text: live.game.liveLine, others: live.others)
+            i.sports = SportsLine(symbol: league.symbol, text: live.game.liveLine, others: live.others)
         }
-        state.music = Self.showsMusicActivity(playing: music.isPlaying && music.hasTrack, dynamicIsland: hasDynamicIsland,
-                                              lyricsInNotch: lyricsInNotch, lyricSynced: lyrics.state == .synced)
-        if let e = calendar.nextEvent { state.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
-        // Medium and Small leave out what the user didn't pick (the next activity in line shows instead).
-        if minimal.size.isMinimal { state = minimal.visible(state, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs), hasDynamicIsland: hasDynamicIsland) }
-        return Self.ongoingActivity(state)
+        i.musicPlaying = music.isPlaying && music.hasTrack
+        i.lyricsInNotch = lyricsInNotch
+        i.lyricSynced = lyrics.state == .synced
+        if let e = calendar.nextEvent { i.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
+        return Self.activity(i)
+    }
+
+    /// What the collapsed island shows, in two layers. First Apple's island takes its share (IslandOwnership): a Live
+    /// Activity hides Notchy's copy while macOS has it or is being handed it, and a rejected or dismissed one falls back
+    /// to Notchy. Then, at Medium and Small, whatever the user left out of that size is dropped (`MinimalConfig.visible`)
+    /// and the next activity in line takes its place. So nothing Apple's island shows ever appears here, at any size,
+    /// and a size can only hide things, never bring back what Apple's island owns.
+    static func activity(_ i: ActivityInputs) -> LiveActivity {
+        func shows(_ item: IslandOwnership.Item) -> Bool {
+            IslandOwnership.shows(item, hasDynamicIsland: i.hasDynamicIsland, native: i.native)
+        }
+        if let t = i.transient, admits(t, hasDynamicIsland: i.hasDynamicIsland, native: i.native) {
+            switch t {
+            case .notification(let n): return .notification(n)
+            case .hud(let kind): return .hud(kind)
+            case .battery: return .battery(level: i.batteryLevel, onAC: i.batteryOnAC)
+            case .timerDone: return .timerDone
+            case .device(let d): return .device(d)
+            case .toast(let s, let t, let c): return .toast(symbol: s, text: t, tint: c)
+            }
+        }
+        // Talking to the notch beats everything else that's ongoing.
+        if i.listening && shows(.voice) { return .listening }
+        // Without a notch, persistent activities sit in the menu bar; the user can turn that off.
+        if !i.hasNotch && !i.showMenuBarActivities { return .none }
+        var state = OngoingState()
+        state.timer = i.timerActive && shows(.timer)
+        if shows(.agentsNeedYou) { state.agentsWaiting = i.agentsWaiting }
+        if shows(.agentsRunning) { state.agentsRunning = i.agentsRunning }
+        state.claudeWorking = i.claudeWorking && shows(.aiWorking)
+        if shows(.sports) { state.sports = i.sports }
+        state.music = showsMusicActivity(playing: i.musicPlaying, dynamicIsland: i.hasDynamicIsland,
+                                         lyricsInNotch: i.lyricsInNotch, lyricSynced: i.lyricSynced)
+        if shows(.meetingSoon) { state.eventMinutes = i.eventMinutes }
+        if i.minimal.size.isMinimal {
+            state = i.minimal.visible(state, hudReplacesSystem: i.hudReplacesSystem, largeTabs: i.largeTabs,
+                                      hasDynamicIsland: i.hasDynamicIsland)
+        }
+        return ongoingActivity(state)
     }
 
     /// What's going on beyond pop-ups, voice and the timer.
     struct OngoingState {
+        var timer = false
         var agentsWaiting = 0
         var agentsRunning = 0
         var claudeWorking = false
@@ -633,6 +713,7 @@ final class NotchViewModel: ObservableObject {
     /// a game that's happening now is time-sensitive and what you chose to follow, while a song is background and
     /// Now Playing is on Home anyway. It stays one line tall.
     static func ongoingActivity(_ s: OngoingState) -> LiveActivity {
+        if s.timer { return .timer }
         // Agents working in the background are a live activity (like T3 Code's on iOS), ahead of music.
         if s.agentsWaiting > 0 { return .agents(running: s.agentsRunning, waiting: s.agentsWaiting) }
         if s.claudeWorking { return .claude }
@@ -650,7 +731,8 @@ final class NotchViewModel: ObservableObject {
     /// shows to put the current lyric under it (without Notchy's own artwork and equalizer).
     static func showsMusicActivity(playing: Bool, dynamicIsland: Bool, lyricsInNotch: Bool, lyricSynced: Bool) -> Bool {
         guard playing else { return false }
-        return !dynamicIsland || (lyricsInNotch && lyricSynced)
+        if IslandOwnership.shows(.music, hasDynamicIsland: dynamicIsland) { return true }
+        return IslandOwnership.shows(.lyricLine, hasDynamicIsland: dynamicIsland) && lyricsInNotch && lyricSynced
     }
 
     /// The Claude tab is taller, so answers have room to breathe.
@@ -1057,20 +1139,56 @@ final class NotchViewModel: ObservableObject {
     /// What `notchy://ask` does: open the AI tab (and only pre-fill it) when it's on; otherwise just the notice.
     static func askLinkAction(aiOn: Bool) -> AskLinkAction { aiOn ? .open : .showNotice }
 
-    /// `kind`: what this pop-up is about, when its tab doesn't say (see `NotchActivityKind.of`). At Medium and Small,
-    /// a pop-up the user left out of that size isn't shown.
-    func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, kind: NotchActivityKind? = nil, action: (() -> Void)? = nil) {
-        if case .hud = t, hasDynamicIsland { return } // Apple's island shows volume and brightness
-        guard allowsActivity(NotchActivityKind.of(t, tab: tab, explicit: kind)) else { return }
+    /// What becomes of a pop-up, in two layers: Apple's island takes its share first (IslandOwnership), then, at Medium
+    /// and Small, the size's choices (a kind the user left out there isn't shown). A size can only hide things; it never
+    /// turns on something Apple's island owns, because the ownership check comes first.
+    enum PopUpOutcome: Equatable {
+        case shown
+        /// Apple's island shows it instead.
+        case ownedByAppleIsland
+        /// The person turned this kind off at this size.
+        case hiddenBySize
+    }
+
+    static func popUpOutcome(_ t: Transient, tab: NotchTab? = nil, kind: NotchActivityKind? = nil, hasDynamicIsland: Bool,
+                             native: IslandOwnership.Native, minimal: MinimalConfig, hudReplacesSystem: Bool = false,
+                             largeTabs: Set<NotchTab> = []) -> PopUpOutcome {
+        guard admits(t, hasDynamicIsland: hasDynamicIsland, native: native) else { return .ownedByAppleIsland }
+        guard minimal.allows(NotchActivityKind.of(t, tab: tab, explicit: kind), hudReplacesSystem: hudReplacesSystem,
+                             largeTabs: largeTabs, hasDynamicIsland: hasDynamicIsland) else { return .hiddenBySize }
+        return .shown
+    }
+
+    /// Whether a pop-up counts as *handled*, which is what lets a device or a score count as announced:
+    /// - shown: yes, it went on screen.
+    /// - hidden by the size: yes. The person turned that kind off, so trying again would hide it again, and a score
+    ///   or device that kept coming back would pop up late the moment they changed size.
+    /// - Apple's island owns it: no. Apple's island shows it, so Notchy never announced anything.
+    static func countsAsHandled(_ outcome: PopUpOutcome) -> Bool { outcome != .ownedByAppleIsland }
+
+    /// Puts a pop-up on screen unless Apple's island shows it or this size leaves it out. Returns whether it counts
+    /// as handled (see `countsAsHandled`).
+    @discardableResult
+    func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, kind: NotchActivityKind? = nil, action: (() -> Void)? = nil) -> Bool {
+        let outcome = Self.popUpOutcome(t, tab: tab, kind: kind, hasDynamicIsland: hasDynamicIsland, native: native,
+                                        minimal: minimal, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs))
+        guard outcome == .shown else { return Self.countsAsHandled(outcome) }
         Self.log.info("show transient: \(String(describing: t), privacy: .private)")
         tabForTransient = tab
         actionForTransient = action
         withAnimation(Self.spring) { transient = t }
         scheduleTransientDismiss(after: seconds)
+        return true
     }
 
     /// The device pop-up only exists on the closed island.
     static func canShowDevicePopup(isExpanded: Bool) -> Bool { !isExpanded }
+
+    /// Whether a connection pop-up for this device would really be shown, which is what lets it count as announced.
+    static func showsDevicePopup(_ device: BluetoothService.Device, isExpanded: Bool, hasDynamicIsland: Bool,
+                                 native: IslandOwnership.Native) -> Bool {
+        canShowDevicePopup(isExpanded: isExpanded) && admits(.device(device), hasDynamicIsland: hasDynamicIsland, native: native)
+    }
 
     /// Score pop-ups need the closed island too: no tab shows a toast while open, so one "accepted" then would
     /// expire unseen and be recorded as announced.
@@ -1079,7 +1197,7 @@ final class NotchViewModel: ObservableObject {
     /// Volume/brightness feedback: brief pop-up when closed; when open, the level line lingers a little longer.
     func showHUD(_ kind: HUDKind, up: Bool? = nil) {
         // Apple's Dynamic Island shows volume and brightness; showing them here too would double up.
-        guard !hasDynamicIsland else { return }
+        guard shows(kind == .volume ? .volumeHUD : .brightnessHUD) else { return }
         let level = hudLevel(kind)
         if let up {
             hudUp = up

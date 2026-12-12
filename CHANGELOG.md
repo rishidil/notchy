@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.21.0: a smaller notch
+## 1.22.0: a smaller notch
 
 - **Pick a notch size.** Open **Settings → Notch size** and choose **Large** (the notch you know), **Medium** or
   **Small**. Medium and Small aren't just scaled down: they're rebuilt to show only the essentials.
@@ -14,11 +14,39 @@
 - The AI tab is on at every size, so hold-to-talk, `notchy://ask` and "Ask Claude" on a dropped file work out of the
   box. If you turn it off at a size, hold-to-talk stops listening there (it says so in Settings) and a question that
   needs the AI tells you it's off.
-- Medium and Small also open on a MacBook with a Dynamic Island, below Apple's island, and follow the tab order you
-  set in **Settings → Tabs**, which now tells you when Medium or Small is the one in use.
+- Medium and Small also work on a MacBook with Apple's Dynamic Island, and follow the tab order you set in
+  **Settings → Tabs**, which now tells you when Medium or Small is the one in use. Apple's island still keeps what it
+  shows (music, volume and brightness, AirPods and Beats connecting), so Notchy never shows those twice, whatever
+  the size, and music and volume have no switch on that Mac.
 - Pop-ups about something you just did ("Path copied", "Compressing…") always show, and Notchy updates are their own
   switch, on by default. Live scores work at Small too.
 - Switching size animates, and Large works exactly as before. Changing the size never changes your Large tabs.
+
+## 1.21.0: one island, never twice
+
+On a MacBook Pro with Apple's Dynamic Island, Notchy now works with it instead of beside it, and doesn't show the
+same thing twice.
+
+- **Apple's island keeps what macOS shows there.** Music, volume and brightness, and AirPods or Beats headphones
+  connecting appear only in Apple's island. Notchy hides its connection pop-up for headphones it identifies as
+  AirPods or Beats, even if you renamed them. Other headphones keep Notchy's pop-up.
+  Notchy still adds the current lyric under the island if you turned lyrics on.
+- **Other devices still get their pop-up.** Keyboards, mice, trackpads, speakers (Beats speakers too),
+  controllers and other headphones aren't announced in Apple's island, so Notchy still shows them (with their
+  battery level).
+- **Your timer, AI and agents can move into Apple's island** on macOS 27.3 or later, in builds with Live Activities.
+  When macOS accepts them, Notchy hides its own copy while they're there. Notchy holds its copy back from the
+  moment it asks, so there's no flash of both. If macOS doesn't accept one, or you dismiss it, Notchy shows it
+  itself again. (macOS doesn't tell Notchy whether an accepted activity is really on screen.)
+- **Something else that needs you still shows.** In those builds, if your timer is in Apple's island and an agent
+  needs you, Notchy shows the agent beside the island, instead of hiding it.
+- **Scores, your next meeting and lyrics show beside Apple's island** even while your timer, AI or agents are in it
+  (in builds with Live Activities). Before, Notchy's own bar stayed empty whenever anything was in Apple's island.
+- If macOS never answers a request, Notchy stops holding its copy back and shows it itself, so both may briefly show
+  until macOS answers.
+- FaceTime and call banners are ordinary notification previews (a ringing call looks the same as a missed one), so
+  they still show in Notchy.
+- Nothing changes on Macs without Apple's island.
 
 ## 1.20.1: no more repeat pop-ups
 
