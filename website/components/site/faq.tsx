@@ -36,6 +36,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
       <p>
         Yes. On a MacBook Pro with a PROLED XDR display, tap the laptop icon in the menu bar or push the pointer
         to the very top center to open Notchy. Tap a tab or slide across adjacent icons and lift to choose one.
+        Want the same big tab buttons on another Mac? Choose <strong>Settings → Features → Notch → Tab
+        buttons → Large</strong>.
         Notchy moves below an expanded card. On macOS 27.3 or later, builds with Live Activities can show
         your timer, AI progress or agent counts inside Apple’s island. Open the activity to return to its tab.
         If macOS needs Notchy in front, right-click Notchy and choose <strong>Show in Dynamic Island</strong>.

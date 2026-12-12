@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.20.0: bigger tabs on any Mac
+
+- **Bigger tab buttons for everyone.** The large tab buttons that Macs with a Dynamic Island already had (easier to
+  see and click, with a slide-across-and-lift way to switch tabs) now work on every Mac. Turn them on in
+  **Settings → Features → Notch → Tab buttons**: **Automatic** (the default), **Large** or **Standard**.
+  Automatic uses Large on a Mac with a Dynamic Island and Standard on every other Mac, so nothing changes unless you
+  choose it.
+- On a Mac with a notch or without one, Large buttons sit on either side of the notch. If you have so many tabs on
+  that they won't all fit there, they move to a row of their own under the top bar, so nothing is cut off.
+- Standard is also available on a Mac with a Dynamic Island, if you prefer the smaller buttons there.
+- On a Mac without a Dynamic Island, nothing changes while the setting is on Automatic: the open island and its window
+  stay exactly the size they were.
+- Fixed: pressing a tab right after you dropped files could show the drop tiles again.
+
 ## 1.19.1: clicks stay where you are
 
 - Fixed: after an agent pop-up (like "Agent finished") had come and gone, clicking any empty spot in the notch

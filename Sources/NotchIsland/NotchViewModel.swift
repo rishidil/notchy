@@ -63,6 +63,8 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var replaceSystemHUD = UserDefaults.standard.bool(forKey: "replaceSystemHUD")
     /// What the Home tab's shortcut button does (Settings → Features → Home).
     @Published private(set) var homeShortcut = HomeShortcut.load()
+    /// How big the tab buttons are (Settings → Features → Notch → Tab buttons).
+    @Published private(set) var tabStyle = isDemoMode ? TabStyle.automatic : TabStyle.load()
     @Published private(set) var showIdleBadge = UserDefaults.standard.object(forKey: "showIdleBadge") as? Bool ?? true
     /// False on Macs/displays without a camera notch: the island then hides until it has something to show.
     @Published var hasNotch = true
@@ -617,7 +619,8 @@ final class NotchViewModel: ObservableObject {
         if hasDynamicIsland { return islandExpandedSize }
         // The brief card's chips wrap onto up to two lines (then scroll), so Home makes room for both.
         let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && brief.isVisible ? 290 : 162)))
-        return CGSize(width: expandedWidth, height: notchSize.height + extra)
+        // Large tabs are taller than the notch's top band: the header grows, and the tabs may get a row of their own.
+        return CGSize(width: expandedWidth, height: NotchSizing.height(headerHeight: headerHeight, tabsInOwnRow: tabsInOwnRow, body: extra))
     }
 
     /// With a Dynamic Island the open island hugs its content: Home is exactly as tall as it is, and everything slides
@@ -629,7 +632,7 @@ final class NotchViewModel: ObservableObject {
         } else {
             body = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : 162)) // a six-week month needs the extra
         }
-        let row = tabsBesideIsland || isFloating ? 0 : Self.islandTabRowHeight
+        let row = tabsInOwnRow ? Self.islandTabRowHeight : 0
         // Never taller than the window it's drawn in (leaving room for the shadow); the tab's content scrolls instead.
         let height = min(bandHeight + row + body, Self.islandCanvasHeight - panelOffsetY - 24)
         return CGSize(width: expandedWidth, height: height)
@@ -639,6 +642,10 @@ final class NotchViewModel: ObservableObject {
     /// tallest Home.
     static let islandCanvasHeight: CGFloat = 900
     static let canvasWidth: CGFloat = 780
+    /// The panel's height: fixed with a Dynamic Island. Without one it's 370 pt, unless large tabs get a row of their own.
+    var canvasHeight: CGFloat {
+        hasDynamicIsland ? Self.islandCanvasHeight : NotchSizing.canvasHeight(headerHeight: headerHeight, tabsInOwnRow: tabsInOwnRow)
+    }
 
     /// The padding the open island puts around a tab's content (top 10, bottom 14).
     static let expandedContentPadding: CGFloat = 24
@@ -666,6 +673,23 @@ final class NotchViewModel: ObservableObject {
             && IslandLayout.tabsFitBeside(tabCount: tabs.count, slot: headerTabWidth + 2, gap: centerGap, maxWidth: Self.maxExpandedWidth)
     }
 
+    /// Whether the open island shows the big tab buttons (Settings → Features → Notch → Tab buttons): on by default with
+    /// a Dynamic Island, off otherwise. Only the tab bar follows this; the island's shape and position follow
+    /// `hasDynamicIsland`.
+    var largeTabs: Bool { tabStyle.isLarge(dynamicIsland: hasDynamicIsland) }
+
+    /// Do the tabs get a row of their own, under the top band? With a Dynamic Island: when they don't fit beside Apple's
+    /// island (or it has grown below the band). Otherwise: only large tabs that don't all fit beside the notch.
+    var tabsInOwnRow: Bool {
+        if hasDynamicIsland { return !(tabsBesideIsland || isFloating) }
+        return NotchSizing.tabsInOwnRow(largeTabs: largeTabs, tabCount: tabs.count, notchWidth: notchSize.width)
+    }
+
+    /// The height of the header when the tabs sit in the top band (large tabs need more than the notch's own height).
+    var headerHeight: CGFloat {
+        NotchSizing.headerHeight(hasDynamicIsland: hasDynamicIsland, largeTabs: largeTabs, bandHeight: bandHeight)
+    }
+
     /// With a Dynamic Island the tabs sit in their own row under Apple's island, so they're never covered by it.
     static let islandTabRowHeight: CGFloat = 40
     static let islandButtonSize: CGFloat = 38
@@ -686,19 +710,17 @@ final class NotchViewModel: ObservableObject {
     // MARK: Header layout (tabs either side of the notch, battery + ⚙︎ always visible on the right)
 
     var headerTabWidth: CGFloat {
-        if hasDynamicIsland { return Self.islandButtonSize }
-        return tabs.count > 9 ? 25 : (tabs.count > 7 ? 27 : 30)
+        NotchSizing.buttonWidth(largeTabs: largeTabs, tabCount: tabs.count)
     }
     /// Space reserved on the right of the header for the battery readout and the gear.
     static let headerTrailingReserve: CGFloat = 96
     /// The island grows a little wider when many tabs are on, instead of hiding the battery.
     var expandedWidth: CGFloat {
         if hasDynamicIsland {
-            return IslandLayout.panelWidth(tabs: tabs, gap: centerGap, floating: isFloating, dropActions: showsDropActions)
+            return IslandLayout.panelWidth(tabs: tabs, gap: centerGap, floating: isFloating, dropActions: showsDropActions,
+                                           slot: headerTabWidth + 2)
         }
-        let slot = headerTabWidth + 2
-        let side = ceil((CGFloat(tabs.count) * slot + Self.headerTrailingReserve) / 2) + slot
-        return min(Self.maxExpandedWidth, max(640, notchSize.width + 2 * (side + 34)))
+        return NotchSizing.width(largeTabs: largeTabs, tabCount: tabs.count, notchWidth: notchSize.width)
     }
     var sideWidth: CGFloat { notchSize.height + 14 }
 
@@ -1222,6 +1244,11 @@ final class NotchViewModel: ObservableObject {
     func setHomeShortcut(_ s: HomeShortcut) {
         UserDefaults.standard.set(s.rawValue, forKey: HomeShortcut.defaultsKey)
         withAnimation(Self.spring) { homeShortcut = s }
+    }
+
+    func setTabStyle(_ style: TabStyle) {
+        if !isDemoMode { UserDefaults.standard.set(style.rawValue, forKey: TabStyle.defaultsKey) }
+        withAnimation(Self.spring) { tabStyle = style }
     }
 
     func setShowIdleBadge(_ on: Bool) {
