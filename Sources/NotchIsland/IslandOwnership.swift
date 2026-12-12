@@ -79,10 +79,14 @@ enum IslandOwnership {
 
     /// Apple's island announces AirPods and Beats. Other Bluetooth devices (keyboards, mice, trackpads, speakers,
     /// controllers, phones, computers, other headphones) don't get an announcement there, so their pop-up is Notchy's.
+    /// The device's own maker ID decides, so a renamed pair ("Sam's Earbuds") is still recognised; the name is only
+    /// the fallback when that ID couldn't be read.
     static func item(for device: BluetoothService.Device) -> Item {
         switch device.kind {
         case .airpods, .airpodsPro, .airpodsMax: return .headphonesConnected
-        case .headphones where device.name.localizedCaseInsensitiveContains("beats"): return .headphonesConnected
+        case .headphones, .speaker:
+            let beats = device.name.localizedCaseInsensitiveContains("beats")
+            return device.isAppleVendor || beats ? .headphonesConnected : .deviceConnected
         default: return .deviceConnected
         }
     }

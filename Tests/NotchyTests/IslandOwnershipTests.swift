@@ -11,8 +11,40 @@ struct IslandOwnershipTests {
     }
     private static let destinations: [IslandStatus.Destination?] = [nil, .timer, .claude, .agents]
 
-    private func device(_ kind: BluetoothService.Kind, _ name: String = "Thing") -> BluetoothService.Device {
-        .init(id: "aa", name: name, isConnected: true, kind: kind, battery: .init(main: 80))
+    private func device(_ kind: BluetoothService.Kind, _ name: String = "Thing", apple: Bool = false) -> BluetoothService.Device {
+        .init(id: "aa", name: name, isConnected: true, kind: kind, battery: .init(main: 80), isAppleVendor: apple)
+    }
+
+    @Test func theMakersIDDecidesNotTheName() {
+        // Renamed AirPods and Beats still come from Apple, so Apple's island announces them.
+        for kind in [BluetoothService.Kind.headphones, .speaker, .airpods, .airpodsPro, .airpodsMax] {
+            #expect(IslandOwnership.item(for: device(kind, "Sam's Earbuds", apple: true)) == .headphonesConnected)
+        }
+        // Without the ID, the name still works.
+        #expect(IslandOwnership.item(for: device(.headphones, "Beats Studio Pro")) == .headphonesConnected)
+        #expect(IslandOwnership.item(for: device(.speaker, "Beats Pill")) == .headphonesConnected)
+        #expect(IslandOwnership.item(for: device(.airpodsPro, "AirPods Pro")) == .headphonesConnected)
+        // Not Apple: Notchy announces them.
+        #expect(IslandOwnership.item(for: device(.headphones, "Sony WH-1000XM5")) == .deviceConnected)
+        #expect(IslandOwnership.item(for: device(.speaker, "JBL Flip")) == .deviceConnected)
+        // Apple's other gear isn't announced in Apple's island either, so it stays with Notchy.
+        for kind in [BluetoothService.Kind.keyboard, .mouse, .trackpad, .phone, .computer, .controller, .other] {
+            #expect(IslandOwnership.item(for: device(kind, "Apple thing", apple: true)) == .deviceConnected)
+        }
+        // A renamed pair is hidden at the notch, a renamed non-Apple one is shown.
+        #expect(!NotchViewModel.admits(.device(device(.headphones, "Earbuds", apple: true)), hasDynamicIsland: true, native: .init()))
+        #expect(NotchViewModel.admits(.device(device(.headphones, "Earbuds")), hasDynamicIsland: true, native: .init()))
+        #expect(NotchViewModel.admits(.device(device(.headphones, "Earbuds", apple: true)), hasDynamicIsland: false, native: .init()))
+    }
+
+    @Test func vendorIDsAreReadByTheirSource() {
+        #expect(BluetoothService.isAppleVendor(id: 0x004C, source: 1))
+        #expect(BluetoothService.isAppleVendor(id: 0x004C, source: nil))
+        #expect(BluetoothService.isAppleVendor(id: 0x05AC, source: 2))
+        #expect(!BluetoothService.isAppleVendor(id: 0x05AC, source: 1))
+        #expect(!BluetoothService.isAppleVendor(id: 0x004C, source: 2))
+        #expect(!BluetoothService.isAppleVendor(id: 0x054C, source: 2)) // Sony
+        #expect(!BluetoothService.isAppleVendor(id: 0x004C, source: 7))
     }
 
     @Test func withoutAppleIslandNotchyOwnsEverything() {
@@ -273,8 +305,8 @@ struct IslandOwnershipTests {
         await fake.waitForGate()
         #expect(mirror.native.pending == .timer)
         for _ in 0..<100 where mirror.native.pending != nil { try? await Task.sleep(for: .milliseconds(10)) }
-        // macOS hasn't answered: Notchy shows its own timer again.
-        #expect(mirror.native == .init(live: .agents))
+        // macOS hasn't answered: Notchy shows its own timer again, and no longer counts the old activity as current.
+        #expect(mirror.native == .init())
         #expect(band(mirror.native, timer: true) == .timer)
         fake.release()
         await mirror.session.settle()
@@ -303,5 +335,156 @@ struct IslandOwnershipTests {
             #expect(owner(.timer, native: mirror.native) == .notchy)
             await mirror.session.stop()
         }
+    }
+
+    // MARK: Pending bookkeeping
+
+    /// Records every callback, in order.
+    @MainActor
+    private final class Log {
+        var pending: [IslandStatus.Destination?] = []
+        var live: [IslandStatus.Destination?] = []
+        let session: IslandActivitySession
+        init(_ fake: Fake, limit: Duration = .seconds(3)) {
+            var box: Log?
+            session = IslandActivitySession(publisher: fake, pendingLimit: limit,
+                                            onChange: { box?.live.append($0) }, onPending: { box?.pending.append($0) })
+            box = self
+        }
+    }
+
+    private let end = Date().addingTimeInterval(300)
+
+    @MainActor @Test func aNewDestinationAfterARejectionReportsOnlyTheNewOne() async {
+        let fake = Fake()
+        fake.reject = true
+        let log = Log(fake)
+        log.session.set(.timer(.timer, end: end), timerID: UUID())
+        await log.session.settle()
+        #expect(log.pending == [.timer, nil])
+        fake.reject = false
+        log.pending = []
+        log.session.set(.agents(running: 1, waiting: 0))
+        // One report, straight to the new destination: never the old one again first.
+        #expect(log.pending == [.agents])
+        await log.session.settle()
+        #expect(log.pending == [.agents, nil])
+        #expect(log.live == [.agents])
+        await log.session.stop()
+    }
+
+    @MainActor @Test func aNewDestinationAfterADismissalReportsOnlyTheNewOne() async {
+        let fake = Fake()
+        let log = Log(fake)
+        log.session.set(.timer(.timer, end: end), timerID: UUID())
+        await log.session.settle()
+        fake.onDismiss?()
+        await log.session.settle()
+        log.pending = []
+        log.session.set(.agents(running: 1, waiting: 0))
+        #expect(log.pending == [.agents])
+        await log.session.stop()
+    }
+
+    @MainActor @Test func aDestinationChangeStartsTheHoldAgain() async {
+        let fake = Fake()
+        fake.holdUpdate = true
+        let mirror = Mirror(fake, limit: .milliseconds(80))
+        mirror.session.set(.agents(running: 1, waiting: 0))
+        await mirror.session.settle()
+        mirror.session.set(.timer(.timer, end: end), timerID: UUID())
+        await fake.waitForGate()
+        for _ in 0..<100 where mirror.native.pending != nil { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(mirror.native.pending == nil) // gave up on the timer
+        fake.release()
+        await mirror.session.settle()
+        // A later, different request is held back for a fresh period.
+        fake.holdUpdate = false
+        mirror.session.set(.paused(.timer, seconds: 5), timerID: nil)
+        mirror.session.set(.agents(running: 2, waiting: 0))
+        #expect(mirror.native.pending == .agents)
+        await mirror.session.stop()
+    }
+
+    @MainActor @Test func aNewTimerReplacingAPendingOneRestartsItsHold() async {
+        let fake = Fake()
+        fake.holdUpdate = true
+        let log = Log(fake, limit: .milliseconds(150))
+        log.session.set(.agents(running: 1, waiting: 0))
+        await log.session.settle()
+        log.session.set(.timer(.timer, end: end), timerID: UUID())
+        await fake.waitForGate()
+        try? await Task.sleep(for: .milliseconds(100)) // most of the first hold used up
+        log.session.set(.timer(.focus, end: end.addingTimeInterval(60)), timerID: UUID())
+        try? await Task.sleep(for: .milliseconds(100)) // past the first hold, inside the new one
+        #expect(log.session.pending == .timer)
+        for _ in 0..<100 where log.session.pending != nil { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(log.session.pending == nil)
+        fake.release()
+        await log.session.stop()
+    }
+
+    @MainActor @Test func rapidAThenBThenAEndsOnAWithNothingLeftPending() async {
+        let fake = Fake()
+        fake.holdUpdate = true
+        let mirror = Mirror(fake)
+        mirror.session.set(.agents(running: 1, waiting: 0))
+        await mirror.session.settle()
+        #expect(mirror.native == .init(live: .agents))
+        mirror.session.set(.timer(.timer, end: end), timerID: UUID()) // A -> B
+        await fake.waitForGate()
+        mirror.session.set(.agents(running: 2, waiting: 0)) // B -> A while B is still in flight
+        // Wanted is the same as what's showing again, so nothing is held back.
+        #expect(mirror.native == .init(live: .agents))
+        fake.holdUpdate = false
+        fake.release()
+        await mirror.session.settle()
+        #expect(mirror.native == .init(live: .agents))
+        #expect(mirror.session.pending == nil)
+        await mirror.session.stop()
+    }
+
+    @MainActor @Test func stoppingWhileARequestIsPendingClearsEverything() async {
+        let fake = Fake()
+        fake.holdUpdate = true
+        let mirror = Mirror(fake)
+        mirror.session.set(.agents(running: 1, waiting: 0))
+        await mirror.session.settle()
+        mirror.session.set(.timer(.timer, end: end), timerID: UUID())
+        await fake.waitForGate()
+        #expect(mirror.native.pending == .timer)
+        fake.holdUpdate = false
+        fake.release()
+        await mirror.session.stop()
+        #expect(mirror.native == .init())
+        #expect(mirror.session.pending == nil)
+    }
+
+    @MainActor @Test func aCallThatNeverReturnsDoesNotHoldNotchyBackForever() async {
+        let fake = Fake()
+        let log = Log(fake, limit: .milliseconds(40))
+        log.session.set(.agents(running: 1, waiting: 0))
+        await log.session.settle()
+        fake.holdUpdate = true
+        log.pending = []
+        log.live = []
+        log.session.set(.timer(.timer, end: end), timerID: UUID())
+        await fake.waitForGate() // the update to the timer never comes back
+        for _ in 0..<200 where log.session.pending != nil { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(log.pending == [.timer, nil])
+        #expect(log.live == [nil]) // the stale activity is no longer treated as current
+        // Further changes while stuck are not held back again and again.
+        log.session.set(.agents(running: 3, waiting: 1))
+        log.session.set(.timer(.focus, end: end), timerID: UUID())
+        #expect(log.session.pending == nil)
+        try? await Task.sleep(for: .milliseconds(120))
+        #expect(log.pending == [.timer, nil])
+        // Quitting doesn't wait for the stuck call.
+        await log.session.stop()
+        // When the platform finally answers, everything settles.
+        fake.holdUpdate = false
+        fake.release()
+        await log.session.settle()
+        #expect(log.session.pending == nil)
     }
 }

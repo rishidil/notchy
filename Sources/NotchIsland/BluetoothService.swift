@@ -41,6 +41,18 @@ final class BluetoothService: NSObject, ObservableObject {
         var isConnected: Bool
         var kind: Kind
         var battery: Battery?
+        /// The device says it's made by Apple (AirPods and Beats report Apple's vendor ID), whatever the user named it.
+        var isAppleVendor = false
+    }
+
+    /// Apple's vendor ID in the Bluetooth Device ID record (Beats use it too). The record's source says whose
+    /// numbering it is: 1 = Bluetooth SIG, 2 = USB-IF (Apple is 0x05AC there).
+    static func isAppleVendor(id: Int, source: Int?) -> Bool {
+        switch source ?? 1 {
+        case 1: return id == 0x004C
+        case 2: return id == 0x05AC
+        default: return false
+        }
     }
 
     @Published private(set) var devices: [Device] = []
@@ -51,6 +63,9 @@ final class BluetoothService: NSObject, ObservableObject {
 
     private var connectNote: IOBluetoothUserNotification?
     private var batteries: [String: Battery] = [:]
+    /// Vendor read from each device's Device ID record: true/false once known. Read once off the main thread.
+    private var vendors: [String: Bool] = [:]
+    private var vendorAsked: [String: Date] = [:]
     private var timer: Timer?
     private var startedAt = Date.distantFuture
     private(set) var isRunning = false
@@ -134,10 +149,35 @@ final class BluetoothService: NSObject, ObservableObject {
             guard let address = d.addressString else { return nil }
             let id = Self.normalize(address)
             let name = d.name ?? d.nameOrAddress ?? "Unknown"
+            requestVendor(id: id)
             return Device(id: id, name: name, isConnected: d.isConnected(), kind: Self.kind(of: d, name: name),
-                          battery: batteries[id])
+                          battery: batteries[id], isAppleVendor: vendors[id] ?? false)
         }
         .sorted { ($0.isConnected ? 0 : 1, $0.name.lowercased()) < ($1.isConnected ? 0 : 1, $1.name.lowercased()) }
+    }
+
+    /// Reads who made a device once, on the background queue (no polling). A device whose record isn't available yet
+    /// is asked again at most every 30 s, and only when something else already reloaded the list.
+    private func requestVendor(id: String) {
+        guard vendors[id] == nil, Date().timeIntervalSince(vendorAsked[id] ?? .distantPast) > 30 else { return }
+        vendorAsked[id] = Date()
+        queue.async { [weak self] in
+            guard let known = Self.readVendorIsApple(address: id) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.vendors[id] != known else { return }
+                self.vendors[id] = known
+                self.devices = self.devices.map { var d = $0; if d.id == id { d.isAppleVendor = known }; return d }
+            }
+        }
+    }
+
+    /// The public Device ID service record (0x1200): VendorID 0x0201, VendorIDSource 0x0205. Nil if the record isn't there.
+    private static func readVendorIsApple(address: String) -> Bool? {
+        guard let device = IOBluetoothDevice(addressString: address),
+              let record = device.getServiceRecord(for: IOBluetoothSDPUUID(uuid16: 0x1200)),
+              let vendor = record.getAttributeDataElement(0x0201)?.getNumberValue()?.intValue else { return nil }
+        let source = record.getAttributeDataElement(0x0205)?.getNumberValue()?.intValue
+        return isAppleVendor(id: vendor, source: source)
     }
 
     private func refreshBatteries(full: Bool, then: (() -> Void)? = nil) {
