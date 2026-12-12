@@ -925,7 +925,8 @@ struct AgentsTab: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(m.isUser ? 0.6 : 0.9))
                     .lineLimit(request != nil ? 1 : (isLast ? 3 : 1))
-                    .truncationMode(isLast && request == nil ? .head : .tail)
+                    // A long reply at Large shows its end; at Medium and Small the message starts at its beginning and loses its end.
+                    .truncationMode(isLast && request == nil && !vm.minimal.size.isMinimal ? .head : .tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

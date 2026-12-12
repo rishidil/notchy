@@ -42,6 +42,8 @@ final class VoiceService: ObservableObject {
     /// Asked before listening starts. When there's nowhere for what you say to go (the AI tab is off at this notch
     /// size), Notchy doesn't listen at all, rather than hear you and drop it.
     var canListen: (() -> Bool)?
+    /// Called when the hotkey was held but `canListen` said no, so the person hears why instead of getting nothing.
+    var onBlocked: (() -> Void)?
     var isListening: Bool { state == .listening }
 
     /// How long the key must be held alone before listening starts (so ⌘-shortcuts never trigger it).
@@ -108,10 +110,16 @@ final class VoiceService: ObservableObject {
         keyIsDown = true
         holdWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            // Already listening (the mic or Home button started it): this hold doesn't take that recording over.
-            guard let self, self.keyIsDown, !self.isListening, self.canListen?() ?? true, Self.onlyHotkeyHeld(self.hotkey) else { return }
-            self.startedByHotkey = true
-            self.start()
+            guard let self else { return }
+            let decision = Self.holdDecision(keyIsDown: self.keyIsDown, isListening: self.isListening,
+                                             onlyHotkeyHeld: Self.onlyHotkeyHeld(self.hotkey), canListen: self.canListen?() ?? true)
+            switch decision {
+            case .ignore: break
+            case .blocked: self.onBlocked?()
+            case .start:
+                self.startedByHotkey = true
+                self.start()
+            }
         }
         holdWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdDelay, execute: work)
@@ -122,6 +130,16 @@ final class VoiceService: ObservableObject {
         holdWork?.cancel()
         if startedByHotkey && isListening { finish() }
         else if startedByHotkey { attempt &+= 1; startedByHotkey = false } // invalidate a start still waiting on permission
+    }
+
+    enum HoldDecision: Equatable { case ignore, blocked, start }
+
+    /// What a finished hold means (it runs once per press). Already listening (the mic or Home button started it): the
+    /// hold doesn't take that recording over. Another key held: a shortcut, not a voice request. Nowhere for the words
+    /// to go (the AI tab is off at this size): `blocked`, so Notchy says so rather than doing nothing.
+    static func holdDecision(keyIsDown: Bool, isListening: Bool, onlyHotkeyHeld: Bool, canListen: Bool) -> HoldDecision {
+        guard keyIsDown, !isListening, onlyHotkeyHeld else { return .ignore }
+        return canListen ? .start : .blocked
     }
 
     /// True when no other key is held with the hotkey (checked once, when the hold delay ends).

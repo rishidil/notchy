@@ -196,6 +196,29 @@ struct MinimalConfig: Equatable {
         return known + NotchTab.allCases.filter { tabs.contains($0) && !known.contains($0) }
     }
 
+    // MARK: What Settings offers
+
+    /// What Apple's own Dynamic Island already shows on a Mac that has one, so Notchy stays out of the way and a switch
+    /// for it here would do nothing (music; volume and brightness). When Notchy takes on more of the island (say,
+    /// headphone connection pop-ups), add the kind here and nowhere else: Settings and the rules both read this.
+    static let coveredByAppleIsland: Set<NotchActivityKind> = [.music, .volume]
+
+    /// The switches Settings → Notch size lists for the closed notch.
+    static func availableActivities(hasDynamicIsland: Bool) -> [NotchActivityKind] {
+        NotchActivityKind.choices.filter { !(hasDynamicIsland && coveredByAppleIsland.contains($0)) }
+    }
+
+    /// The plain line that replaces the hidden switches, or nil when every switch is listed.
+    static func appleIslandNote(hasDynamicIsland: Bool) -> String? {
+        hasDynamicIsland ? "On this Mac, Apple's Dynamic Island shows music, volume and brightness." : nil
+    }
+
+    /// Settings → Tab buttons does nothing at Medium or Small on a Mac without a Dynamic Island (they use their own
+    /// compact tabs); this is the line that says so.
+    static func tabButtonsNote(size: NotchSize, hasDynamicIsland: Bool) -> String? {
+        size.isMinimal && !hasDynamicIsland ? "Medium and Small use their own compact tabs, so this only changes Large." : nil
+    }
+
     // MARK: Reading
 
     func activities(for size: NotchSize) -> Set<NotchActivityKind> {
@@ -209,10 +232,14 @@ struct MinimalConfig: Equatable {
 
     /// Whether this kind of live activity may appear in the closed notch right now. Volume and brightness always show
     /// while Notchy replaces Apple's own pop-up, since hiding them would leave no feedback at all.
-    func allows(_ kind: NotchActivityKind?, hudReplacesSystem: Bool = false, largeTabs: Set<NotchTab> = []) -> Bool {
+    func allows(_ kind: NotchActivityKind?, hudReplacesSystem: Bool = false, largeTabs: Set<NotchTab> = [],
+                hasDynamicIsland: Bool = false) -> Bool {
         guard let kind, kind != .feedback else { return true }
         guard size.isMinimal else { return true }
         if kind == .volume && hudReplacesSystem { return true }
+        // Not a choice on a Mac with a Dynamic Island (Settings doesn't list it), so a switch left off earlier can't
+        // hide, say, the lyric line under Apple's island.
+        if hasDynamicIsland && Self.coveredByAppleIsland.contains(kind) { return true }
         guard activities(for: size).contains(kind) else { return false }
         if let tab = kind.requiredTab { return tabs(for: size, largeTabs: largeTabs).contains(tab) }
         return true
@@ -221,8 +248,10 @@ struct MinimalConfig: Equatable {
     /// What's going on, minus what this size leaves out. The next activity in line takes its place: with the timer and
     /// agents hidden, music shows instead.
     func visible(_ state: NotchViewModel.OngoingState, hudReplacesSystem: Bool = false,
-                 largeTabs: Set<NotchTab> = []) -> NotchViewModel.OngoingState {
-        func ok(_ kind: NotchActivityKind) -> Bool { allows(kind, hudReplacesSystem: hudReplacesSystem, largeTabs: largeTabs) }
+                 largeTabs: Set<NotchTab> = [], hasDynamicIsland: Bool = false) -> NotchViewModel.OngoingState {
+        func ok(_ kind: NotchActivityKind) -> Bool {
+            allows(kind, hudReplacesSystem: hudReplacesSystem, largeTabs: largeTabs, hasDynamicIsland: hasDynamicIsland)
+        }
         var s = state
         if !ok(.agentsNeedYou) { s.agentsWaiting = 0 }
         if !ok(.agentsWorking) { s.agentsRunning = 0 }
@@ -318,17 +347,26 @@ enum MinimalLayout {
 
     /// The height of the line under the notch for an activity, or 0 when everything fits beside the notch.
     /// Medium keeps a slim line only where words are the point (a pop-up's text, the score, the lyric, what you're saying).
-    /// Small never drops down: icons and numbers only.
+    /// Small keeps icons and numbers, except for the pop-ups whose words are the point (a toast, "Timer finished"): an
+    /// icon alone can't tell "Path copied" from "AI is answering", and some of them are buttons.
     static func rowHeight(_ size: NotchSize, activity: LiveActivity, showsLyric: Bool = false) -> CGFloat {
-        guard size == .medium else { return 0 }
-        switch activity {
-        case .notification: return 44
-        case .timerDone: return 34
-        case .toast: return 24
-        case .device: return 22
-        case .sports, .listening: return 22
-        case .music: return showsLyric ? 22 : 0
-        default: return 0
+        switch size {
+        case .large: return 0
+        case .small:
+            switch activity {
+            case .toast, .timerDone: return 20
+            default: return 0
+            }
+        case .medium:
+            switch activity {
+            case .notification: return 44
+            case .timerDone: return 34
+            case .toast: return 24
+            case .device: return 22
+            case .sports, .listening: return 22
+            case .music: return showsLyric ? 22 : 0
+            default: return 0
+            }
         }
     }
 
@@ -341,8 +379,10 @@ enum MinimalLayout {
         let width: CGFloat
         switch activity {
         case .notification: width = 340
-        case .timerDone: width = 300
-        case .toast(_, let text, _): width = text.count > 40 ? 380 : 300
+        case .timerDone: width = size == .small ? 240 : 300
+        case .toast(_, let text, _):
+            // Small's line is one short sentence at 10 pt: as wide as the words need, no wider than the small panel.
+            width = size == .small ? min(300, max(240, CGFloat(text.count) * 5.5 + 64)) : (text.count > 40 ? 380 : 300)
         case .device: width = 240
         case .sports, .music: width = 320
         default: width = 340 // listening

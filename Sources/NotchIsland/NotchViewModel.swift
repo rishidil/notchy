@@ -292,6 +292,7 @@ final class NotchViewModel: ObservableObject {
             return true
         }
         voice.canListen = { [weak self] in self?.isTabEnabled(.claude) ?? true }
+        voice.onBlocked = { [weak self] in self?.showAIOffNotice() }
         voice.onTranscript = { [weak self] text in
             guard let self else { return }
             // The AI tab was turned off while you spoke: say so, instead of dropping what you said.
@@ -611,7 +612,7 @@ final class NotchViewModel: ObservableObject {
                                               lyricsInNotch: lyricsInNotch, lyricSynced: lyrics.state == .synced)
         if let e = calendar.nextEvent { state.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
         // Medium and Small leave out what the user didn't pick (the next activity in line shows instead).
-        if minimal.size.isMinimal { state = minimal.visible(state, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs)) }
+        if minimal.size.isMinimal { state = minimal.visible(state, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs), hasDynamicIsland: hasDynamicIsland) }
         return Self.ongoingActivity(state)
     }
 
@@ -1041,10 +1042,20 @@ final class NotchViewModel: ObservableObject {
     /// Something asked for the AI (a `notchy://ask` link, a spoken question) while the AI tab is off. Say so and where
     /// to turn it on, never nothing.
     func showAIOffNotice() {
-        let page: SettingsPage = minimal.size.isMinimal ? .size : .tabs
-        show(.toast(symbol: "sparkle", text: "The AI tab is off · Click to turn it on", tint: .claude), for: 6, kind: .feedback,
+        let page = Self.aiOffSettingsPage(minimal: minimal.size.isMinimal)
+        show(.toast(symbol: "sparkle", text: Self.aiOffNoticeText, tint: .claude), for: 6, kind: .feedback,
              action: { [weak self] in self?.openSettings(page: page) })
     }
+
+    /// The notice's words. A constant on purpose: nothing a link or a voice recording said ever goes into it.
+    static let aiOffNoticeText = "The AI tab is off · Click to turn it on"
+
+    static func aiOffSettingsPage(minimal: Bool) -> SettingsPage { minimal ? .size : .tabs }
+
+    enum AskLinkAction: Equatable { case open, showNotice }
+
+    /// What `notchy://ask` does: open the AI tab (and only pre-fill it) when it's on; otherwise just the notice.
+    static func askLinkAction(aiOn: Bool) -> AskLinkAction { aiOn ? .open : .showNotice }
 
     /// `kind`: what this pop-up is about, when its tab doesn't say (see `NotchActivityKind.of`). At Medium and Small,
     /// a pop-up the user left out of that size isn't shown.
@@ -1390,7 +1401,8 @@ final class NotchViewModel: ObservableObject {
         case "ask":
             // notchy://ask?q=… opens the AI tab with the question filled in. It never sends by itself: any website can
             // open a notchy:// link, so a person has to read the text and press Send (see AssistantService.prefill).
-            guard isTabEnabled(.claude) else { showAIOffNotice(); return }
+            // With the AI tab off it only shows the notice: the link's text is never used.
+            guard Self.askLinkAction(aiOn: isTabEnabled(.claude)) == .open else { showAIOffNotice(); return }
             tab = .claude
             expand()
             if let question = q("q"), !question.isEmpty { assistant.prefill(fromLink: question) } else { assistant.focusRequest &+= 1 }

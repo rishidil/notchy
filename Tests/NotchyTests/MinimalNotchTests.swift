@@ -275,15 +275,32 @@ struct MinimalNotchTests {
         #expect(MinimalLayout.sideWidth(.large, notchHeight: 32) == 46)
     }
 
-    @Test func smallNeverDropsDownAndMediumOnlyWhenWordsAreThePoint() {
+    @Test func smallDropsDownOnlyForPopUpsThatAreWordsAndMediumWhenWordsAreThePoint() {
         let popUps: [LiveActivity] = [.notification(DemoData.messageItem), .timerDone, .toast(symbol: "x", text: "Hello", tint: .blue),
                                       .sports(SportsLine(symbol: "x", text: "BOS 3 – 2 NYR")), .listening]
         for activity in popUps {
-            #expect(MinimalLayout.rowHeight(.small, activity: activity) == 0)
             #expect(MinimalLayout.rowHeight(.medium, activity: activity) > 0)
             let small = MinimalLayout.collapsedSize(.small, activity: activity, notch: notch, centerGap: notch.width)
-            #expect(small.height == notch.height)
+            // At Small, a toast and "Timer finished" get one slim line (an icon alone can't say what happened, and some
+            // of them are buttons); everything else stays icons and numbers.
+            switch activity {
+            case .toast, .timerDone:
+                #expect(MinimalLayout.rowHeight(.small, activity: activity) > 0)
+                #expect(MinimalLayout.rowHeight(.small, activity: activity) < MinimalLayout.rowHeight(.medium, activity: .notification(DemoData.messageItem)))
+                #expect(small.height > notch.height)
+            default:
+                #expect(MinimalLayout.rowHeight(.small, activity: activity) == 0)
+                #expect(small.height == notch.height)
+            }
         }
+        // The AI-off notice, "Path copied" and low battery are all toasts: they get words at Small.
+        for text in [NotchViewModel.aiOffNoticeText, "Path copied", "Battery at 20%"] {
+            #expect(MinimalLayout.rowHeight(.small, activity: .toast(symbol: "sparkle", text: text, tint: .blue)) > 0)
+        }
+        // A long line stays inside the small panel's width.
+        let long = MinimalLayout.collapsedSize(.small, activity: .toast(symbol: "x", text: String(repeating: "word ", count: 20), tint: .blue),
+                                               notch: notch, centerGap: notch.width)
+        #expect(long.width <= 300)
         // Medium's slim line is shorter than Large's (Large: toast +34, notification +62).
         #expect(MinimalLayout.rowHeight(.medium, activity: popUps[0]) < 62)
         #expect(MinimalLayout.rowHeight(.medium, activity: popUps[2]) < 34)
@@ -296,6 +313,61 @@ struct MinimalNotchTests {
         // A lyric under the notch is words too.
         #expect(MinimalLayout.rowHeight(.medium, activity: .music, showsLyric: true) > 0)
         #expect(MinimalLayout.rowHeight(.small, activity: .music, showsLyric: true) == 0)
+    }
+
+    // MARK: Apple's Dynamic Island
+
+    @Test func theChecklistLeavesOutWhatAppleIslandAlreadyShows() {
+        let all = NotchActivityKind.choices
+        #expect(MinimalConfig.availableActivities(hasDynamicIsland: false) == all)
+        let island = MinimalConfig.availableActivities(hasDynamicIsland: true)
+        #expect(!island.contains(.music) && !island.contains(.volume))
+        #expect(island.count == all.count - MinimalConfig.coveredByAppleIsland.count)
+        #expect(island == all.filter { !MinimalConfig.coveredByAppleIsland.contains($0) })
+        // The rest keep their order, and a plain line explains the missing rows.
+        #expect(island.contains(.timer) && island.contains(.battery) && island.contains(.updates))
+        #expect(MinimalConfig.appleIslandNote(hasDynamicIsland: true) == "On this Mac, Apple's Dynamic Island shows music, volume and brightness.")
+        #expect(MinimalConfig.appleIslandNote(hasDynamicIsland: false) == nil)
+    }
+
+    @Test func aHiddenSwitchLeftOffCantHideWhatTheIslandLeavesToNotchy() {
+        var config = MinimalConfig()
+        config.size = .medium
+        config.set(.music, on: false, for: .medium)
+        #expect(!config.allows(.music))
+        #expect(config.allows(.music, hasDynamicIsland: true)) // the lyric line under Apple's island
+        #expect(!config.allows(.sports, hasDynamicIsland: true)) // other kinds still follow the checklist
+        var state = NotchViewModel.OngoingState()
+        state.music = true
+        #expect(!config.visible(state).music)
+        #expect(config.visible(state, hasDynamicIsland: true).music)
+    }
+
+    @Test func tabButtonsOnlyNeedANoteWhereTheyDoNothing() {
+        #expect(MinimalConfig.tabButtonsNote(size: .large, hasDynamicIsland: false) == nil)
+        #expect(MinimalConfig.tabButtonsNote(size: .medium, hasDynamicIsland: true) == nil)
+        #expect(MinimalConfig.tabButtonsNote(size: .small, hasDynamicIsland: true) == nil)
+        for size in [NotchSize.medium, .small] {
+            #expect(MinimalConfig.tabButtonsNote(size: size, hasDynamicIsland: false)?.hasPrefix("Medium and Small use their own compact tabs") == true)
+        }
+    }
+
+    // MARK: When the AI tab is off
+
+    @Test func holdingTheTalkKeyWithAIOffSaysSoInsteadOfDoingNothing() {
+        typealias V = VoiceService
+        #expect(V.holdDecision(keyIsDown: true, isListening: false, onlyHotkeyHeld: true, canListen: false) == .blocked)
+        #expect(V.holdDecision(keyIsDown: true, isListening: false, onlyHotkeyHeld: true, canListen: true) == .start)
+        // Not a voice request: released early, already listening, or part of a shortcut such as ⌘C.
+        #expect(V.holdDecision(keyIsDown: false, isListening: false, onlyHotkeyHeld: true, canListen: false) == .ignore)
+        #expect(V.holdDecision(keyIsDown: true, isListening: true, onlyHotkeyHeld: true, canListen: false) == .ignore)
+        #expect(V.holdDecision(keyIsDown: true, isListening: false, onlyHotkeyHeld: false, canListen: false) == .ignore)
+    }
+
+    @Test func theNoticeLeadsToWhereTheAIGetsTurnedOn() {
+        #expect(NotchViewModel.aiOffSettingsPage(minimal: true) == .size)
+        #expect(NotchViewModel.aiOffSettingsPage(minimal: false) == .tabs)
+        #expect(NotchViewModel.aiOffNoticeText.count <= 45) // a pop-up is one short line
     }
 
     @Test func popUpsAreNarrowerAtMediumThanAtLarge() {

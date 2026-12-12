@@ -5,7 +5,7 @@ extension NotchViewModel {
     /// Whether a kind of live activity may show at the size that's on (always true at Large).
     func allowsActivity(_ kind: NotchActivityKind?) -> Bool {
         guard minimal.size.isMinimal else { return true }
-        return minimal.allows(kind, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs))
+        return minimal.allows(kind, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs), hasDynamicIsland: hasDynamicIsland)
     }
 
     /// Switches size with the island spring. The tabs and services follow the new size's choices.

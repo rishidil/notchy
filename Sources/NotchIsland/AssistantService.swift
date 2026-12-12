@@ -606,8 +606,10 @@ final class AssistantService: ObservableObject {
 
     func demoStreaming() {
         activeEngine = .claudeT3
-        messages.append(ChatMessage(role: .user, text: "What's the weather looking like for the Tahoe trip this weekend?"))
-        messages.append(ChatMessage(role: .assistant, text: "", engine: .claudeT3))
+        attachments = []
+        // Replaces the conversation, so a second pass (one per notch size in `--sizes`) doesn't pile up questions.
+        messages = [ChatMessage(role: .user, text: "What's the weather looking like for the Tahoe trip this weekend?"),
+                    ChatMessage(role: .assistant, text: "", engine: .claudeT3)]
         isStreaming = true
         activity = .searching("Lake Tahoe weather this weekend")
     }

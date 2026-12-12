@@ -139,6 +139,7 @@ enum DemoData {
             vm.collapse()
             vm.showBatteryReminder(.init(severity: low ? .low : .critical, level: low ? 20 : 10, lowPowerModeOn: false))
         case "notification": vm.collapse(); vm.show(.notification(messageItem), for: 60)
+        case "ai-off": vm.collapse(); vm.showAIOffNotice() // what holding the talk key says when the AI tab is off
         case "device":
             vm.collapse()
             if let d = vm.bluetooth.devices.first { vm.show(.device(d), for: 60) }
@@ -225,6 +226,7 @@ enum DemoData {
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
+            if t == .claude { vm.assistant.demoQuick() } // one question with its answer, not what an earlier shot left
             vm.tab = t
             vm.expand()
         case "voice":

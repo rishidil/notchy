@@ -538,6 +538,9 @@ private struct TabStylePicker: View {
             Text("Tab buttons")
             Text("Automatic uses Large on a MacBook Pro with a Dynamic Island and Standard on other Macs. Large buttons are easier to see and click; slide across them and lift on the one you want.")
         }
+        if let note = MinimalConfig.tabButtonsNote(size: vm.minimal.size, hasDynamicIsland: vm.hasDynamicIsland) {
+            Text(note).font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 

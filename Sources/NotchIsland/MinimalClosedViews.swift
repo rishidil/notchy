@@ -233,18 +233,27 @@ struct MinimalRing: View {
 
 // MARK: - The slim line under the notch (Medium)
 
-/// Medium's one line under the notch, only where words are the point.
+/// The one line under the notch, only where words are the point. Medium has several; Small has just the pop-ups that
+/// are words (a toast, "Timer finished"), in a slimmer line.
 struct MinimalRow: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        if vm.minimal.size == .medium {
+        switch vm.minimal.size {
+        case .large: EmptyView()
+        case .small:
+            switch vm.activity {
+            case .toast(_, let text, _): lineText(text, size: 10, weight: .semibold, height: MinimalLayout.rowHeight(.small, activity: vm.activity))
+            case .timerDone: lineText("Timer finished", size: 10, weight: .semibold, height: MinimalLayout.rowHeight(.small, activity: vm.activity))
+            default: EmptyView()
+            }
+        case .medium:
             switch vm.activity {
             case .notification(let n): MinimalNotificationRow(item: n)
             case .timerDone: MinimalTimerDoneRow()
-            case .toast(_, let text, _): lineText(text, weight: .semibold, height: 24)
+            case .toast(_, let text, _): lineText(text, size: 11.5, weight: .semibold, height: 24)
             case .device(let d): MinimalDeviceRow(device: d)
-            case .sports(let line): lineText(line.text, weight: .semibold, height: 22).monospacedDigit()
+            case .sports(let line): lineText(line.text, size: 11.5, weight: .semibold, height: 22).monospacedDigit()
             case .listening: listeningText
             case .music where vm.showsLyricLine: MinimalLyricRow()
             default: EmptyView()
@@ -252,11 +261,12 @@ struct MinimalRow: View {
         }
     }
 
-    private func lineText(_ text: String, weight: Font.Weight, height: CGFloat) -> some View {
+    private func lineText(_ text: String, size: CGFloat, weight: Font.Weight, height: CGFloat) -> some View {
         Text(text)
-            .font(.system(size: 11.5, weight: weight))
+            .font(.system(size: size, weight: weight))
             .lineLimit(1).truncationMode(.tail)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
             .frame(height: height)
     }
 

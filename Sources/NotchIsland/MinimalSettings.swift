@@ -195,12 +195,22 @@ private struct ActivityChecklist: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
+        let kinds = MinimalConfig.availableActivities(hasDynamicIsland: vm.hasDynamicIsland)
         ChecklistCard(title: "Show in \(size.title) · closed notch",
                       subtitle: "What may appear in the notch while you're doing something else.") {
-            ForEach(NotchActivityKind.choices) { kind in
+            ForEach(kinds) { kind in
                 ChecklistRow(symbol: kind.symbol, tint: kind.tint, title: kind.title, detail: kind.detail,
                              isOn: vm.showsActivity(kind, at: size)) { vm.setMinimalActivity(kind, on: $0, for: size) }
-                if kind != NotchActivityKind.choices.last { Divider().padding(.leading, 52) }
+                if kind != kinds.last { Divider().padding(.leading, 52) }
+            }
+            if let note = MinimalConfig.appleIslandNote(hasDynamicIsland: vm.hasDynamicIsland) {
+                Divider().padding(.leading, 12)
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle.fill").foregroundStyle(.secondary)
+                    Text(note).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
             }
         }
     }
