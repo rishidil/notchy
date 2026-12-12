@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.20.0: one island, never twice
+
+On a MacBook Pro with Apple's Dynamic Island, Notchy now works with it instead of beside it. Nothing shows twice.
+
+- **Apple's island keeps what macOS shows there.** Music, volume and brightness, calls (FaceTime and Phone) and
+  AirPods or other devices connecting appear only in Apple's island. Notchy no longer adds its own pop-up for them.
+  Notchy still adds the current lyric under the island if you turned lyrics on.
+- **Your timer, AI and agents move into Apple's island** when macOS accepts them, and leave Notchy's own bar while
+  they're there. If macOS doesn't show one, or you dismiss it, Notchy shows it itself right away, so you never lose it.
+- **Something else that needs you still shows.** If your timer is in Apple's island and an agent needs you, Notchy
+  shows the agent beside the island, instead of hiding it.
+- Smoother hand-offs: things slide in and out with the same motion as the rest of Notchy.
+- Nothing changes on Macs without Apple's island.
+
 ## 1.19.0: one Notchy after every update
 
 - **Old copies go to the Trash.** After an update, any older Notchy left directly in Applications (for example

@@ -38,6 +38,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         to the very top center to open Notchy. Tap a tab or slide across adjacent icons and lift to choose one.
         Notchy moves below an expanded card. On macOS 27.3 or later, builds with Live Activities can show
         your timer, AI progress or agent counts inside Apple’s island. Open the activity to return to its tab.
+        Apple’s island keeps music, volume, calls and devices connecting, so Notchy doesn’t show them twice.
         If macOS needs Notchy in front, right-click Notchy and choose <strong>Show in Dynamic Island</strong>.
         To hide the laptop icon, turn
         off <strong>Settings → Features → Show Notchy in the menu bar</strong>. If Notchy misses your

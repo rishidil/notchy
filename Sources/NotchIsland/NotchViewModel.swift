@@ -67,7 +67,8 @@ final class NotchViewModel: ObservableObject {
             guard hasDynamicIsland != oldValue else { return }
             // Apple's island shows volume and brightness itself; intercepting the keys would only show them twice.
             if hasDynamicIsland { stopKeyTap() } else if replaceSystemHUD { enableKeyTap() }
-            if hasDynamicIsland, case .hud = transient { dismissTransient() }
+            // Whatever Apple's island owns (volume, a connected device, a call) isn't shown here as well.
+            if let transient, !shows(IslandOwnership.item(for: transient)) { dismissTransient() }
         }
     }
     @Published var islandMode = DynamicIsland.Mode.load() {
@@ -536,6 +537,11 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Activity & geometry
 
+    /// Whether Notchy shows this itself right now, or leaves it to Apple's island (IslandOwnership).
+    func shows(_ item: IslandOwnership.Item) -> Bool {
+        IslandOwnership.shows(item, hasDynamicIsland: hasDynamicIsland, native: nativeDestination)
+    }
+
     var activity: LiveActivity {
         switch transient {
         case .notification(let n): return .notification(n)
@@ -548,29 +554,30 @@ final class NotchViewModel: ObservableObject {
         }
         // Talking to the notch beats everything else that's ongoing.
         if voice.isListening { return .listening }
-        // Only hide the local status once macOS has accepted this Live Activity.
-        if hasDynamicIsland, let nativeDestination, nativeDestination == islandStatus?.destination { return .none }
         // Without a notch, persistent activities sit in the menu bar; the user can turn that off.
         if !hasNotch && !showMenuBarActivities { return .none }
-        if timer.isActive { return .timer }
+        // What's left after Apple's island takes its share (IslandOwnership): a Live Activity hides Notchy's copy only
+        // while macOS is really showing it, so a rejected or dismissed one falls back to Notchy.
         var state = OngoingState()
+        state.timer = timer.isActive && shows(.timer)
         if isTabEnabled(.agents) {
-            state.agentsWaiting = agents.attentionCount
-            state.agentsRunning = agents.runningCount
+            if shows(.agentsNeedYou) { state.agentsWaiting = agents.attentionCount }
+            if shows(.agentsRunning) { state.agentsRunning = agents.runningCount }
         }
         // Claude working on an answer you're not looking at.
-        state.claudeWorking = assistant.isStreaming && !(isExpanded && tab == .claude)
-        if isTabEnabled(.sports), let live = sports.liveGame, let league = sports.league(of: live.game) {
+        state.claudeWorking = assistant.isStreaming && !(isExpanded && tab == .claude) && shows(.aiWorking)
+        if isTabEnabled(.sports), shows(.sports), let live = sports.liveGame, let league = sports.league(of: live.game) {
             state.sports = SportsLine(symbol: league.symbol, text: live.game.liveLine, others: live.others)
         }
         state.music = Self.showsMusicActivity(playing: music.isPlaying && music.hasTrack, dynamicIsland: hasDynamicIsland,
                                               lyricsInNotch: lyricsInNotch, lyricSynced: lyrics.state == .synced)
-        if let e = calendar.nextEvent { state.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
+        if shows(.meetingSoon), let e = calendar.nextEvent { state.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
         return Self.ongoingActivity(state)
     }
 
     /// What's going on beyond pop-ups, voice and the timer.
     struct OngoingState {
+        var timer = false
         var agentsWaiting = 0
         var agentsRunning = 0
         var claudeWorking = false
@@ -586,6 +593,7 @@ final class NotchViewModel: ObservableObject {
     /// a game that's happening now is time-sensitive and what you chose to follow, while a song is background and
     /// Now Playing is on Home anyway. It stays one line tall.
     static func ongoingActivity(_ s: OngoingState) -> LiveActivity {
+        if s.timer { return .timer }
         // Agents working in the background are a live activity (like T3 Code's on iOS), ahead of music.
         if s.agentsWaiting > 0 { return .agents(running: s.agentsRunning, waiting: s.agentsWaiting) }
         if s.claudeWorking { return .claude }
@@ -603,7 +611,8 @@ final class NotchViewModel: ObservableObject {
     /// shows to put the current lyric under it (without Notchy's own artwork and equalizer).
     static func showsMusicActivity(playing: Bool, dynamicIsland: Bool, lyricsInNotch: Bool, lyricSynced: Bool) -> Bool {
         guard playing else { return false }
-        return !dynamicIsland || (lyricsInNotch && lyricSynced)
+        if IslandOwnership.shows(.music, hasDynamicIsland: dynamicIsland, native: nil) { return true }
+        return IslandOwnership.shows(.lyricLine, hasDynamicIsland: dynamicIsland, native: nil) && lyricsInNotch && lyricSynced
     }
 
     /// The Claude tab is taller, so answers have room to breathe.
@@ -948,7 +957,7 @@ final class NotchViewModel: ObservableObject {
     // MARK: Transients
 
     func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, action: (() -> Void)? = nil) {
-        if case .hud = t, hasDynamicIsland { return } // Apple's island shows volume and brightness
+        guard shows(IslandOwnership.item(for: t)) else { return } // Apple's island shows it (see IslandOwnership)
         Self.log.info("show transient: \(String(describing: t), privacy: .private)")
         tabForTransient = tab
         actionForTransient = action
@@ -959,7 +968,7 @@ final class NotchViewModel: ObservableObject {
     /// Volume/brightness feedback: brief pop-up when closed; when open, the level line lingers a little longer.
     func showHUD(_ kind: HUDKind, up: Bool? = nil) {
         // Apple's Dynamic Island shows volume and brightness; showing them here too would double up.
-        guard !hasDynamicIsland else { return }
+        guard shows(kind == .volume ? .volumeHUD : .brightnessHUD) else { return }
         let level = hudLevel(kind)
         if let up {
             hudUp = up

@@ -66,10 +66,13 @@ external display layout.
   the whole panel moves below it, including pop-ups, scores and their buttons.
 - On macOS 27.3 or later, builds with Live Activities can show a timer, AI progress or agent counts inside
   Apple’s island. Open the activity to go to the matching tab. Only one status appears at a time, with timers
-  first. No prompts, answers or thread titles appear in it. Apple decides which apps share the island.
+  first. No prompts, answers or thread titles appear in it. Apple decides which apps share the island. While one
+  is showing there, Notchy hides its own copy; anything else that needs you (an agent, while your timer is in
+  Apple’s island) still shows beside it.
 - If macOS needs Notchy in front, right-click Notchy and choose **Show in Dynamic Island**. If Live Activities
   are unavailable or dismissed, Notchy keeps its usual status beside the island.
-- Apple handles music, volume and brightness. Home keeps your other controls in one column.
+- Apple handles what macOS shows itself: music, volume and brightness, calls, and devices like AirPods connecting.
+  Notchy hides its own pop-ups for those, so nothing shows twice. Home keeps your other controls in one column.
 
 If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running
 macOS 27 or later. Choose **Automatic** to reset it. Changes take effect immediately on the built-in screen.
