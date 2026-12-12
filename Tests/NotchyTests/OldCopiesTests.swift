@@ -71,6 +71,27 @@ struct OldCopiesTests {
         #expect(unreadable)
     }
 
+    @Test func craftedVersionsNeverCrashOrCount() {
+        #expect(UpdateService.compare("-9223372036854775808", "1.0") < 0) // used to overflow
+        #expect(UpdateService.compare("1.0", "-9223372036854775808") > 0)
+        let gone = OldCopies.toRemove([found("/Applications/Evil.app", "-9223372036854775808")], running: running,
+                                      bundleID: id, currentVersion: "1.19.0", open: [])
+        #expect(gone.isEmpty)
+    }
+
+    @Test func aLinkedApplicationsFolderIsNeverFollowed() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("notchy-linked-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        let real = root.appendingPathComponent("Elsewhere/Notchy.app/Contents")
+        try fm.createDirectory(at: real, withIntermediateDirectories: true)
+        let plist: NSDictionary = ["CFBundleIdentifier": id, "CFBundleShortVersionString": "1.0"]
+        plist.write(to: real.appendingPathComponent("Info.plist"), atomically: true)
+        let link = root.appendingPathComponent("Applications")
+        try fm.createSymbolicLink(at: link, withDestinationURL: root.appendingPathComponent("Elsewhere"))
+        #expect(OldCopies.scan(folders: [link], running: running).isEmpty)
+    }
+
     @Test func onlyRunsFromApplications() {
         #expect(OldCopies.isInstalled(URL(fileURLWithPath: "/Applications/Notchy.app"), home: "/Users/x"))
         #expect(OldCopies.isInstalled(URL(fileURLWithPath: "/Users/x/Applications/Notchy.app"), home: "/Users/x"))

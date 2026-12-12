@@ -41,7 +41,7 @@ enum OldCopies {
             let path = f.url.standardizedFileURL.resolvingSymlinksInPath().path
             guard path != me, !open.contains(path), f.bundleID == bundleID else { return false }
             if isUpdateLeftover(f.url, running: running) { return true }
-            guard let v = f.version else { return false }
+            guard let v = f.version, !v.isEmpty, v.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }) else { return false }
             return UpdateService.compare(v, currentVersion) < 0
         }.map(\.url)
     }
@@ -63,6 +63,8 @@ enum OldCopies {
         var out: [Found] = []
         for folder in folders {
             guard fm.fileExists(atPath: folder.path) else { continue }
+            // A linked folder (~/Applications pointing somewhere else) is never followed.
+            if (try? fm.destinationOfSymbolicLink(atPath: folder.path)) != nil { continue }
             guard let items = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey],
                                                           options: [.skipsHiddenFiles]) else {
                 unreadable?.pointee = true

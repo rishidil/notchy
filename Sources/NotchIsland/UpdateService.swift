@@ -240,7 +240,7 @@ final class UpdateService: ObservableObject {
         let pa = a.split(separator: ".").map { Int($0) ?? 0 }, pb = b.split(separator: ".").map { Int($0) ?? 0 }
         for i in 0..<max(pa.count, pb.count) {
             let x = i < pa.count ? pa[i] : 0, y = i < pb.count ? pb[i] : 0
-            if x != y { return x - y }
+            if x != y { return x < y ? -1 : 1 } // never subtract: a crafted version string could overflow
         }
         return 0
     }
