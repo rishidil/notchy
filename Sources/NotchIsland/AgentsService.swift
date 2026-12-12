@@ -616,7 +616,9 @@ final class AgentsService: ObservableObject {
         let cli = cliPath
         queue.async { [weak self] in
             T3Remote.shared.disconnect(cli: cli)
-            DispatchQueue.main.async { self?.remoteConnected = false }
+            // A chat may have saved a fresh session while this one was revoked; that one is kept, so show it.
+            let stillConnected = T3Remote.shared.isConnected
+            DispatchQueue.main.async { self?.remoteConnected = stillConnected }
         }
     }
 

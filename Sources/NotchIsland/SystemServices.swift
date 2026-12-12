@@ -237,11 +237,15 @@ final class CalendarService: ObservableObject {
 
     /// Finds a Meet / Zoom / Teams link in the event's URL, location or notes.
     static func meetingURL(_ e: EKEvent) -> URL? {
-        let texts = [e.url?.absoluteString, e.location, e.notes].compactMap { $0 }
+        meetingURL(in: [e.url?.absoluteString, e.location, e.notes].compactMap { $0 })
+    }
+
+    static func meetingURL(in texts: [String]) -> URL? {
         for text in texts {
             let matches = linkDetector?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
             for m in matches {
-                guard let url = m.url, let host = url.host?.lowercased() else { continue }
+                // Invite text is untrusted: only an https link to a known meeting service is ever opened.
+                guard let url = m.url, url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { continue }
                 if meetingHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return url }
             }
         }

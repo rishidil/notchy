@@ -14,7 +14,15 @@ APP="${1:-build/Notchy.app}"
 
 [ -d "$APP" ] || { echo "Can't find $APP. Build it first with ./build.sh dmg." >&2; exit 1; }
 
-if codesign --verify --strict \
+# Nested code (the Live Activity extension) must carry the same certificate as the app around it.
+EXTENSION="$APP/Contents/PlugIns/NotchyLiveActivity.appex"
+if [ -d "$EXTENSION" ] && ! codesign --verify --strict \
+    -R="certificate leaf = H\"$RELEASE_CERT_SHA1\"" "$EXTENSION"; then
+  echo "$EXTENSION isn't signed with the Notchy release certificate (SHA-1 $RELEASE_CERT_SHA1). Don't publish it." >&2
+  exit 1
+fi
+
+if codesign --verify --deep --strict \
     -R="identifier \"dev.notchisland.app\" and certificate leaf = H\"$RELEASE_CERT_SHA1\"" "$APP"; then
   echo "$APP is signed with the Notchy release certificate."
 else
