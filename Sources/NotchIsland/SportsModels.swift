@@ -425,6 +425,24 @@ enum SportsPlan: Equatable {
         }
     }
 
+    /// The pop-up for this refresh: the first followed team that scored since `old`, unless that same score in that
+    /// game was already announced (a feed that corrects a score and puts it back, or a game that drops out of the
+    /// results and returns, would otherwise announce the same goal again). At most one per call. `deliver` shows the
+    /// pop-up and says whether it did; the score only counts as announced if it did (the pop-up can be refused, say
+    /// while the Sports tab is open), so it can still announce later.
+    static func nextScoreToast(old: [String: SportsGame], new: [String: SportsGame], followed: [String: Set<String>],
+                               gate: inout RepeatGate, now: Date = Date(), deliver: (String) -> Bool = { _ in true }) -> String? {
+        for (id, game) in new {
+            guard let before = old[id], let text = scoreToast(old: before, new: game, followed: followed[game.leagueID] ?? []) else { continue }
+            let key = "\(id)|\(text)"
+            if gate.isQuiet(key, now: now) { continue }
+            guard deliver(text) else { return nil }
+            gate.record(key, now: now)
+            return text
+        }
+        return nil
+    }
+
     /// The short pop-up when a followed team scores ("BOS scores · BOS 3 – 2 NYR"), if `new` has a goal or point `old`
     /// didn't. Only for sports with whole-number scores.
     static func scoreToast(old: SportsGame, new: SportsGame, followed: Set<String>) -> String? {

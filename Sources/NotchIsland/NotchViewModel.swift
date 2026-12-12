@@ -123,7 +123,8 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var dropActionsEnabled = UserDefaults.standard.object(forKey: "dropActions") as? Bool ?? true
     /// Pop-ups at 20% and 10% battery (on by default; the setting only shows on Macs with a battery).
     @Published private(set) var batteryRemindersEnabled = UserDefaults.standard.object(forKey: "batteryReminders") as? Bool ?? true
-    private var batteryReminder = BatteryReminderState()
+    private var batteryReminder = BatteryReminderPolicy()
+    private var powerPopup = PowerPopupPolicy()
     private var lowPowerRequestPending = false
     /// A reminder that came due while the island was open (the open island has no pop-ups); shown when it closes.
     private var pendingBatteryReminder: BatteryReminderState.Reminder?
@@ -231,7 +232,15 @@ final class NotchViewModel: ObservableObject {
             }
             .store(in: &bag)
 
-        battery.onPowerSourceChange = { [weak self] in self?.show(.battery, for: 3) }
+        battery.onPowerSourceChange = { [weak self] in
+            // A loose cable flaps; the open pop-up shows the live state, so one per burst is enough.
+            guard let self else { return }
+            // Combine only into a charger pop-up that is still on screen (the volume HUD may have replaced it).
+            var open = false
+            if case .battery = self.transient { open = true }
+            guard self.powerPopup.shouldShow(onAC: self.battery.onAC, popUpOpen: open) else { return }
+            self.show(.battery, for: 3)
+        }
         // Event-driven (IOKit power notifications): nothing runs between battery changes.
         battery.onReading = { [weak self] in self?.checkBatteryReminder() }
         checkBatteryReminder() // opening Notchy below 20% reminds once
@@ -248,7 +257,12 @@ final class NotchViewModel: ObservableObject {
             self?.show(.toast(symbol: phase.symbol, text: text, tint: phase.color), for: 4)
         }
         notifications.onNotification = { [weak self] item in self?.show(.notification(item), for: 5) }
-        bluetooth.onConnect = { [weak self] device in self?.show(.device(device), for: 3.5) }
+        bluetooth.onConnect = { [weak self] device in
+            // Only counts as announced if it's on screen: the open island has no room for this pop-up.
+            guard let self, Self.canShowDevicePopup(isExpanded: self.isExpanded) else { return false }
+            self.show(.device(device), for: 3.5)
+            return true
+        }
         updater.onUpdateAvailable = { [weak self] release in
             self?.show(.toast(symbol: "arrow.down.circle.fill", text: "Notchy \(release.version) is available · Click to update", tint: .blue),
                        for: 10, action: { [weak self] in self?.openSettings(page: .about) })
@@ -270,8 +284,10 @@ final class NotchViewModel: ObservableObject {
             NSSound(named: "Tink")?.play()
         }
         sports.onScore = { [weak self] text in
-            guard let self, self.isTabEnabled(.sports), !(self.isExpanded && self.tab == .sports) else { return }
+            // False when it isn't shown, so that score isn't counted as announced.
+            guard let self, self.isTabEnabled(.sports), Self.canShowScorePopup(isExpanded: self.isExpanded) else { return false }
             self.show(.toast(symbol: "sportscourt.fill", text: text, tint: NotchTab.sports.tint), for: 5, tab: .sports)
+            return true
         }
         voice.onTranscript = { [weak self] text in
             guard let self, self.isTabEnabled(.claude) else { return }
@@ -516,6 +532,7 @@ final class NotchViewModel: ObservableObject {
     /// just dismisses it.
     func showBatteryReminder(_ r: BatteryReminderState.Reminder) {
         pendingBatteryReminder = nil // this one is newer than anything held
+        if !isDemoMode { batteryReminder.displayed(r) } // its quiet period starts now that it's really shown
         show(.toast(symbol: r.symbol, text: r.text, tint: r.tint), for: 10,
              action: r.offersLowPowerMode ? { [weak self] in self?.turnOnLowPowerMode() } : {})
     }
@@ -989,6 +1006,13 @@ final class NotchViewModel: ObservableObject {
         withAnimation(Self.spring) { transient = t }
         scheduleTransientDismiss(after: seconds)
     }
+
+    /// The device pop-up only exists on the closed island.
+    static func canShowDevicePopup(isExpanded: Bool) -> Bool { !isExpanded }
+
+    /// Score pop-ups need the closed island too: no tab shows a toast while open, so one "accepted" then would
+    /// expire unseen and be recorded as announced.
+    static func canShowScorePopup(isExpanded: Bool) -> Bool { !isExpanded }
 
     /// Volume/brightness feedback: brief pop-up when closed; when open, the level line lingers a little longer.
     func showHUD(_ kind: HUDKind, up: Bool? = nil) {

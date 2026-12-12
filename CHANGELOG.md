@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.20.1: no more repeat pop-ups
+
+- **A device pops up once, not every time it reconnects.** iPhones drop off Bluetooth and rejoin all the time (that's
+  Handoff at work), and each rejoin showed "iPhone connected" again, sometimes six times in two minutes. Each device now
+  pops up at most once every ten minutes, and one that drops and comes straight back is the same visit.
+- **AirPods that drop a moment after connecting no longer use up the next pop-up.** Take them out of the case, put
+  them back a second later, and the next time you use them they still pop up. The same is true when a pop-up couldn't
+  show (the notch was open): it only counts once you've actually seen it.
+- **The same goes for everything else that pops up.** Plugging and unplugging the charger quickly combines into one
+  pop-up showing where it ended up (and changes a few seconds apart still show each time). An agent that needs you pops
+  up for every new approval or question, but not again when the same one flickers, and an agent that finishes a
+  follow-up (or a retry) pops up again. A low battery reminder for the same level stays quiet for 30 minutes, even if
+  you plug in briefly. A score the feed corrects and re-sends is announced once. "Agent finished" no longer pops
+  up while an agent is still working.
+- Disconnecting a Bluetooth device no longer triggers extra work in the background.
+
 ## 1.20.0: bigger tabs on any Mac
 
 - **Bigger tab buttons for everyone.** The large tab buttons that Macs with a Dynamic Island already had (easier to
