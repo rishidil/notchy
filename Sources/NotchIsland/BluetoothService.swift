@@ -178,12 +178,16 @@ final class BluetoothService: NSObject, ObservableObject {
         // for its battery level, and it only counts as announced if it's still connected when the pop-up shows.
         guard announcer.connected(id, sinceLaunch: Date().timeIntervalSince(startedAt)) == .verify else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-            self?.refreshBatteries(full: true) {
-                guard let self else { return }
-                self.reload() // the state now, not when it connected
-                let device = self.devices.first { $0.id == id && $0.isConnected }
-                guard self.announcer.verified(id, stillConnected: self.isRunning && device != nil), let device else { return }
-                if self.onConnect?(device) == true { self.announcer.shown(id) }
+            // Whose device this is decides whether Apple's island announces it, so a lookup that failed earlier is
+            // tried once more before the pop-up decision. If the record is still missing, the pop-up goes ahead.
+            self?.retryVendor(id: id) {
+                self?.refreshBatteries(full: true) {
+                    guard let self else { return }
+                    self.reload() // the state now, not when it connected
+                    let device = self.devices.first { $0.id == id && $0.isConnected }
+                    guard self.announcer.verified(id, stillConnected: self.isRunning && device != nil), let device else { return }
+                    if self.onConnect?(device) == true { self.announcer.shown(id) }
+                }
             }
         }
     }
@@ -226,6 +230,23 @@ final class BluetoothService: NSObject, ObservableObject {
                 guard let self, self.vendors[id] != known else { return }
                 self.vendors[id] = known
                 self.devices = self.devices.map { var d = $0; if d.id == id { d.isAppleVendor = known }; return d }
+            }
+        }
+    }
+
+    /// A connection asks again for a record that wasn't there before (no 30 s limit; this runs once per genuine
+    /// connection, never on a timer). A known vendor is kept as is. `then` runs on the main thread either way.
+    private func retryVendor(id: String, then: @escaping () -> Void) {
+        guard vendors[id] == nil else { then(); return }
+        vendorAsked[id] = Date()
+        queue.async { [weak self] in
+            let known = Self.readVendorIsApple(address: id)
+            DispatchQueue.main.async {
+                if let self, let known, self.vendors[id] != known {
+                    self.vendors[id] = known
+                    self.devices = self.devices.map { var d = $0; if d.id == id { d.isAppleVendor = known }; return d }
+                }
+                then()
             }
         }
     }

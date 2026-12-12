@@ -92,11 +92,25 @@ enum IslandOwnership {
             return .deviceConnected
         case nil:
             guard device.isAppleVendor == nil else { return .deviceConnected }
-            switch device.kind {
-            case .airpods, .airpodsPro, .airpodsMax: return .headphonesConnected
-            default: return device.name.localizedCaseInsensitiveContains("beats") ? .headphonesConnected : .deviceConnected
-            }
+            return isRecognizedAppleHeadphoneName(device.name) ? .headphonesConnected : .deviceConnected
         }
+    }
+
+    /// The last-resort name check, for a device that gave neither a class nor a maker ID. Only names that are plainly
+    /// AirPods or a Beats headphone line count; anything that could be a speaker, or that just contains "beats"
+    /// ("Heartbeats Speaker"), stays Notchy's, so the pop-up is never lost.
+    static func isRecognizedAppleHeadphoneName(_ name: String) -> Bool {
+        let words = name.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let speakerWords = ["pill", "speaker", "boom", "soundbar", "homepod"]
+        if words.contains(where: { word in speakerWords.contains { word.hasPrefix($0) } }) { return false }
+        if words.contains(where: { $0.hasPrefix("airpods") || $0.hasPrefix("powerbeats") }) { return true }
+        let lines = ["studio", "solo", "fit", "flex"]
+        for (index, word) in words.enumerated() where word == "beats" {
+            guard index + 1 < words.count else { continue }
+            let next = words[index + 1]
+            if next == "x" || lines.contains(where: { next.hasPrefix($0) }) { return true }
+        }
+        return false
     }
 
     static func item(for transient: Transient) -> Item {

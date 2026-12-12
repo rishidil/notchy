@@ -154,6 +154,36 @@ struct IslandOwnershipTests {
         #expect(owned("AirPods Pro", major: 0, minor: 0, vendor: sony) == .deviceConnected)
     }
 
+    @Test func theNameFallbackOnlyRecognizesAirPodsAndBeatsHeadphones() {
+        for name in ["Sam's AirPods Pro", "AirPods", "AirPods Max", "Beats Studio Pro", "Beats Solo 3", "Beats Fit Pro",
+                     "Beats Flex", "Powerbeats Pro", "Beats Studio Buds", "Beats X", "beats solo4"] {
+            #expect(owned(name, major: 0, minor: 0, vendor: nil) == .headphonesConnected, "\(name)")
+        }
+        // Anything that could be a speaker, or only contains "beats", keeps Notchy's pop-up.
+        for name in ["Heartbeats Speaker", "Beats Pill", "Beats Pill+", "Beats Pill AirPods", "Heartbeats", "Beats",
+                     "Beats Speaker", "Drumbeats", "Beatsmith", "Sam's Earbuds", "JBL Flip"] {
+            #expect(owned(name, major: 0, minor: 0, vendor: nil) == .deviceConnected, "\(name)")
+        }
+    }
+
+    @Test func aHeadphoneConnectionThatAppleShowsIsNeverRecordedAsAnnounced() {
+        let airpods = device(.airpodsPro, "AirPods Pro", apple: true)
+        let sony = device(.headphones, "Sony WH-1000XM5")
+        // On a Mac with Apple's island, Apple's island shows AirPods: Notchy shows nothing, so it's not announced.
+        #expect(!NotchViewModel.showsDevicePopup(airpods, isExpanded: false, hasDynamicIsland: true, native: .init()))
+        #expect(NotchViewModel.showsDevicePopup(sony, isExpanded: false, hasDynamicIsland: true, native: .init()))
+        // Without Apple's island Notchy shows it, unless the open island has no room.
+        #expect(NotchViewModel.showsDevicePopup(airpods, isExpanded: false, hasDynamicIsland: false, native: .init()))
+        #expect(!NotchViewModel.showsDevicePopup(airpods, isExpanded: true, hasDynamicIsland: false, native: .init()))
+        // A pop-up that never showed leaves the connection free to be announced when it really can be.
+        var announcer = DeviceAnnouncer()
+        #expect(announcer.connected("aa", sinceLaunch: 60) == .verify)
+        let stillThere = announcer.verified("aa", stillConnected: true)
+        #expect(stillThere)
+        if NotchViewModel.showsDevicePopup(airpods, isExpanded: false, hasDynamicIsland: true, native: .init()) { announcer.shown("aa") }
+        #expect(announcer.connected("aa", sinceLaunch: 60) == .verify)
+    }
+
     @Test func audioRolesFollowTheBluetoothClass() {
         let roles: [(Int, Int, BluetoothService.AudioRole?)] = [
             (0x04, 0x01, .headphones), (0x04, 0x02, .headphones), (0x04, 0x06, .headphones),
@@ -321,6 +351,7 @@ struct IslandOwnershipTests {
         var holdUpdate = false
         var gate: CheckedContinuation<Void, Never>?
         var onDismiss: (() -> Void)?
+        var ended = 0
         enum Rejected: Error { case no }
         func start(_ status: IslandStatus, dismissed: @escaping () -> Void) throws {
             if reject { throw Rejected.no }
@@ -329,7 +360,7 @@ struct IslandOwnershipTests {
         func update(_ status: IslandStatus) async {
             if holdUpdate { await withCheckedContinuation { gate = $0 } }
         }
-        func end() async {}
+        func end() async { ended += 1 }
         func release() { holdUpdate = false; gate?.resume(); gate = nil }
         func waitForGate() async {
             // Only waits for the call to begin (no timing is being tested); generous, so a loaded machine can't trip it.
@@ -610,11 +641,12 @@ struct IslandOwnershipTests {
         #expect(log.session.pending == nil)
         await log.clock.advance(.seconds(30))
         #expect(log.pending == [.timer, nil])
-        // Quitting doesn't wait for the stuck call.
-        await log.session.stop()
+        // Quitting still queues the end behind the stuck call (the app bounds how long it waits).
+        let quit = Task { @MainActor in await log.session.stop() }
         // When the platform finally answers, everything settles.
         fake.holdUpdate = false
         fake.release()
+        await quit.value
         await log.session.settle()
         #expect(log.session.pending == nil)
     }
@@ -643,7 +675,9 @@ struct IslandOwnershipTests {
         await log.session.stop()
     }
 
-    @MainActor @Test func quittingDoesNotWaitForAStuckCall() async {
+    @MainActor @Test func quittingBehindAStuckCallStillSendsTheEndWhenItReturns() async {
+        // The app gives stop() 2 s, less than the 3 s stall limit, so a call can be late (stalled) when the user quits.
+        // stop() must still wait for the end, so a call that returns inside the app's grace gets cleaned up.
         let fake = Fake()
         let log = Log(fake)
         log.session.set(.agents(running: 1, waiting: 0))
@@ -651,13 +685,20 @@ struct IslandOwnershipTests {
         fake.holdUpdate = true
         log.session.set(.agents(running: 2, waiting: 0))
         await fake.waitForGate()
-        // Quitting right away waits only until the call is known to be stuck.
-        let quit = Task { @MainActor in await log.session.stop() }
-        await log.clock.advance(.seconds(1))
-        await log.clock.advance(.seconds(2))
-        await quit.value
+        await log.clock.advance(.seconds(3)) // the call is now late: the session is stalled
+        var finished = false
+        let quit = Task { @MainActor in
+            await log.session.stop()
+            finished = true
+        }
+        await Task.yield()
+        #expect(!finished) // still waiting for the end behind the stuck call
+        fake.holdUpdate = false
         fake.release()
-        await log.session.settle()
+        await quit.value
+        #expect(finished)
+        #expect(log.live.last == .some(nil)) // Apple's island no longer holds an activity
+        #expect(fake.ended > 0)
     }
 
     @MainActor @Test func aSlowSessionStaysStalledUntilACallComesBackInTime() async {

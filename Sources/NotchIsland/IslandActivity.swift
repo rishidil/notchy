@@ -53,7 +53,8 @@ protocol IslandPublishing: AnyObject {
 /// changes (one hold per stall, not one per change), and stops claiming the old activity is still current, so Notchy
 /// shows its own up-to-date copy. It stays that way, even as late calls return, until a call comes back within the limit
 /// or the last late call returns with nothing queued behind it (so the copy doesn't blink on and off when macOS is
-/// persistently slow). Quitting never waits for a stuck call.
+/// persistently slow). `stop()` waits for the end to be sent, even behind a late call, so its caller must bound the wait
+/// (the app gives it 2 s): quitting never waits for a stuck call.
 @MainActor
 final class IslandActivitySession {
     /// Waits for a duration. Tests pass their own, so no test depends on real time.
@@ -175,7 +176,6 @@ final class IslandActivitySession {
             self.pendingExpired = true
             self.announceLive()
             self.updatePending()
-            self.wakeQuitWaiters()
         }
     }
 
@@ -244,8 +244,9 @@ final class IslandActivitySession {
         set(nil)
         stopped = true
         updatePending()
-        // A stuck call may never return: wait for the work to finish, but only until a call is known to be stuck.
-        guard work != nil, !stalled else { return }
+        // Wait for the serialized end to run, even if an earlier call is late: it may still return in time to clean up.
+        // A call that never returns must not hold up quitting, so the caller bounds this wait (the app gives it 2 s).
+        guard work != nil else { return }
         await withCheckedContinuation { quitWaiters.append($0) }
     }
 }

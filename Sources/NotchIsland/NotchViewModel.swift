@@ -274,10 +274,11 @@ final class NotchViewModel: ObservableObject {
         }
         notifications.onNotification = { [weak self] item in self?.show(.notification(item), for: 5) }
         bluetooth.onConnect = { [weak self] device in
-            // Only counts as announced if it's on screen: the open island has no room for this pop-up.
-            guard let self, Self.canShowDevicePopup(isExpanded: self.isExpanded) else { return false }
-            self.show(.device(device), for: 3.5)
-            return true
+            // Only counts as announced if it's on screen: the open island has no room for this pop-up, and Apple's
+            // island shows AirPods and Beats connections itself.
+            guard let self, Self.showsDevicePopup(device, isExpanded: self.isExpanded, hasDynamicIsland: self.hasDynamicIsland,
+                                                  native: self.native) else { return false }
+            return self.show(.device(device), for: 3.5)
         }
         updater.onUpdateAvailable = { [weak self] release in
             self?.show(.toast(symbol: "arrow.down.circle.fill", text: "Notchy \(release.version) is available · Click to update", tint: .blue),
@@ -1067,17 +1068,26 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Transients
 
-    func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, action: (() -> Void)? = nil) {
-        guard Self.admits(t, hasDynamicIsland: hasDynamicIsland, native: native) else { return } // Apple's island shows it (see IslandOwnership)
+    /// Returns whether the pop-up was put on screen (false when Apple's island shows it instead).
+    @discardableResult
+    func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, action: (() -> Void)? = nil) -> Bool {
+        guard Self.admits(t, hasDynamicIsland: hasDynamicIsland, native: native) else { return false } // Apple's island shows it (see IslandOwnership)
         Self.log.info("show transient: \(String(describing: t), privacy: .private)")
         tabForTransient = tab
         actionForTransient = action
         withAnimation(Self.spring) { transient = t }
         scheduleTransientDismiss(after: seconds)
+        return true
     }
 
     /// The device pop-up only exists on the closed island.
     static func canShowDevicePopup(isExpanded: Bool) -> Bool { !isExpanded }
+
+    /// Whether a connection pop-up for this device would really be shown, which is what lets it count as announced.
+    static func showsDevicePopup(_ device: BluetoothService.Device, isExpanded: Bool, hasDynamicIsland: Bool,
+                                 native: IslandOwnership.Native) -> Bool {
+        canShowDevicePopup(isExpanded: isExpanded) && admits(.device(device), hasDynamicIsland: hasDynamicIsland, native: native)
+    }
 
     /// Score pop-ups need the closed island too: no tab shows a toast while open, so one "accepted" then would
     /// expire unseen and be recorded as announced.

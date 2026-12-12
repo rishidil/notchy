@@ -100,7 +100,7 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Now playing, even when it's closed.",
     description:
-      "Album art and a live equalizer sit beside the notch while music plays. Open it for time-synced lyrics from Spotify or Apple Music. (On Macs with Apple’s Dynamic Island, Apple’s island shows the music itself.)",
+      "Album art and a live equalizer sit beside the notch while music plays. Open it for time-synced lyrics from Spotify or Apple Music. (On Macs with Apple’s Dynamic Island, Notchy leaves out the album art and equalizer, and Apple’s island shows the music.)",
     clip: "music",
     alt: "The music live activity opens to Home, then to lyrics scrolling with the song.",
   },

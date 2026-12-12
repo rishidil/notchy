@@ -6,8 +6,9 @@ On a MacBook Pro with Apple's Dynamic Island, Notchy now works with it instead o
 same thing twice.
 
 - **Apple's island keeps what macOS shows there.** Music, volume and brightness, and AirPods or Beats headphones
-  connecting appear only in Apple's island. Notchy no longer adds its own pop-up for them, even if you renamed
-  them. Notchy still adds the current lyric under the island if you turned lyrics on.
+  connecting appear only in Apple's island. Notchy hides its connection pop-up for headphones it identifies as
+  AirPods or Beats, even if you renamed them. Other headphones keep Notchy's pop-up.
+  Notchy still adds the current lyric under the island if you turned lyrics on.
 - **Other devices still get their pop-up.** Keyboards, mice, trackpads, speakers (Beats speakers too),
   controllers and other headphones aren't announced in Apple's island, so Notchy still shows them (with their
   battery level).
