@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import NotchIsland
 
@@ -301,6 +302,109 @@ struct AgentAnnouncerTests {
         let t = snapshot("running", requests: ["b", "a"], run: "r9")[0]
         #expect(t.requestKey == "a,b")
         #expect(t.runKey == "r9")
+    }
+
+    /// Real-shaped ids: a delegated-task thread id is ~180 characters, so the run id's distinguishing `:ordinal:N`
+    /// and the request ids' differing tail sit far past any short prefix.
+    private static let longThread = "thread:delegated-task:command%3Amcp%3A" + String(repeating: "x7f3a9c2e41b8", count: 14)
+    private func longRun(_ n: Int) -> String { "run:thread:\(Self.longThread):ordinal:\(n)" }
+
+    @Test func longRunIdsThatDifferOnlyAtTheEndAnnounceEachFinish() {
+        var a = AgentAnnouncer()
+        let r1Done = snapshot("completed", running: false, run: longRun(1))
+        let r2Running = snapshot("running", run: longRun(2))
+        let r2Done = snapshot("completed", running: false, run: longRun(2))
+        #expect(longRun(1).count > 100)
+        #expect(announce(&a, snapshot("running", run: longRun(1)), r1Done, now: at(0)) == [.finished])
+        #expect(announce(&a, r1Done, r2Running, now: at(5)).isEmpty)
+        #expect(announce(&a, r2Running, r2Done, now: at(30)) == [.finished])
+    }
+
+    @Test func longRequestIdsThatDifferAfterTheFirstThreeHundredCharactersAnnounceEach() {
+        var a = AgentAnnouncer()
+        let head = String(repeating: "r", count: 320)
+        let first = [head + "-1"], second = [head + "-2"]
+        let working = snapshot("running")
+        let askA = snapshot("running", requests: first)
+        let askB = snapshot("running", requests: second)
+        #expect(announce(&a, working, askA, now: at(0)) == [.needsInput])
+        #expect(announce(&a, askA, working, now: at(4)).isEmpty)
+        #expect(announce(&a, working, askB, now: at(8)) == [.needsInput])
+        // Two open at once: the second is part of the key too, not cut off.
+        let both = snapshot("running", requests: [head + "-3", head + "-4"])
+        let bothLater = snapshot("running", requests: [head + "-3", head + "-5"])
+        #expect(announce(&a, working, both, now: at(12)) == [.needsInput])
+        #expect(announce(&a, both, working, now: at(13)).isEmpty)
+        #expect(announce(&a, working, bothLater, now: at(14)) == [.needsInput])
+    }
+
+    @Test func aRetryOfTheSameRunAnnouncesButTheSameCompletionDoesNot() throws {
+        // run id + completion time: a failed attempt then a successful retry are different completions.
+        var a = AgentAnnouncer()
+        let running = snapshot("running", run: "r1@")
+        let failed = snapshot("failed", running: false, run: "r1@2026-01-01T10:00:00.000Z")
+        let retrying = snapshot("running", run: "r1@")
+        let done = snapshot("completed", running: false, run: "r1@2026-01-01T10:05:00.000Z")
+        #expect(announce(&a, running, failed, now: at(0)) == [.finished])
+        #expect(announce(&a, failed, retrying, now: at(5)).isEmpty)
+        #expect(announce(&a, retrying, done, now: at(300)) == [.finished])
+        #expect(announce(&a, done, retrying, now: at(301)).isEmpty)
+        #expect(announce(&a, retrying, done, now: at(302)).isEmpty) // the same completion again
+    }
+
+    // MARK: the database query, on a throwaway in-memory database with T3 Code's table shapes
+
+    private func statuses(_ rows: [(id: String, thread: String, ordinal: Int, status: String, completed: String?)],
+                          requests: [(id: String, thread: String, kind: String, status: String)] = [])
+        throws -> [String: AgentsService.FastStatus] {
+        var db: OpaquePointer?
+        #expect(sqlite3_open_v2(":memory:", &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        var sql = """
+        CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, deleted_at TEXT, archived_at TEXT);
+        CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+            status TEXT NOT NULL, completed_at TEXT);
+        CREATE TABLE orchestration_v2_projection_runtime_requests (runtime_request_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
+            kind TEXT, status TEXT NOT NULL);
+        """
+        for t in Set(rows.map(\.thread)).union(requests.map(\.thread)) {
+            sql += "INSERT INTO orchestration_v2_projection_threads VALUES ('\(t)', NULL, NULL);"
+        }
+        for r in rows {
+            sql += "INSERT INTO orchestration_v2_projection_runs VALUES ('\(r.id)', '\(r.thread)', \(r.ordinal), '\(r.status)', \(r.completed.map { "'\($0)'" } ?? "NULL"));"
+        }
+        for q in requests {
+            sql += "INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('\(q.id)', '\(q.thread)', '\(q.kind)', '\(q.status)');"
+        }
+        #expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        return try #require(AgentsService.fastStatus(in: db))
+    }
+
+    @Test func aQueuedFollowUpIsNeverTheLatestRun() throws {
+        // Run A (ordinal 1) is running and B (ordinal 2) is queued behind it: the thread is running, and keyed on A.
+        let running = try statuses([("A", "t", 1, "running", nil), ("B", "t", 2, "queued", nil)])
+        #expect(running["t"]?.running == true)
+        #expect(running["t"]?.runID == "A@")
+        // A finishes, B still queued: keyed on A and its completion, not on B.
+        let done = try statuses([("A", "t", 1, "completed", "2026-01-01T10:00:00.000Z"), ("B", "t", 2, "queued", nil)])
+        #expect(done["t"]?.running == false)
+        #expect(done["t"]?.runID == "A@2026-01-01T10:00:00.000Z")
+        // B starts: now it's the latest.
+        let next = try statuses([("A", "t", 1, "completed", "2026-01-01T10:00:00.000Z"), ("B", "t", 2, "running", nil)])
+        #expect(next["t"]?.runID == "B@")
+    }
+
+    @Test func theQueryKeepsFullLengthIdsAndOnlyPendingRequests() throws {
+        let rows = [(longRun(1), "t", 1, "completed", "2026-01-01T10:00:00.000Z" as String?),
+                    (longRun(2), "t", 2, "completed", "2026-01-01T11:00:00.000Z" as String?)]
+        let head = String(repeating: "q", count: 320)
+        let s = try statuses(rows.map { (id: $0.0, thread: $0.1, ordinal: $0.2, status: $0.3, completed: $0.4) },
+                             requests: [(head + "-b", "t", "approval", "pending"), (head + "-a", "t", "user_input", "pending"),
+                                        (head + "-c", "t", "approval", "resolved")])
+        #expect(s["t"]?.runID == longRun(2) + "@2026-01-01T11:00:00.000Z")
+        #expect(s["t"]?.requestIDs == head + "-a," + head + "-b")
+        #expect(s["t"]?.pending == 2)
+        #expect(s["t"]?.questions == 1)
     }
 }
 

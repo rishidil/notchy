@@ -296,7 +296,8 @@ final class AgentsService: ObservableObject {
         var running: Bool
         var pending: Int
         var questions: Int
-        /// The open requests' ids (sorted, joined) and the latest run's id.
+        /// The open requests' ids (sorted, joined), and the latest started run's id plus when it completed.
+        /// Never truncated: real ids are long and differ only at the end (`…:ordinal:2`).
         var requestIDs = ""
         var runID = ""
     }
@@ -307,14 +308,23 @@ final class AgentsService: ObservableObject {
         guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return nil }
         defer { sqlite3_close(db) }
         sqlite3_busy_timeout(db, 200)
+        return fastStatus(in: db)
+    }
+
+    /// The status query on an open database. A queued follow-up hasn't started, so it never counts as the latest run
+    /// (T3 Code's own "last executed" index skips status 'queued' too). The run key is the run's id plus its completion
+    /// time: the same completion read twice matches, a retry or a new run doesn't.
+    static func fastStatus(in db: OpaquePointer?) -> [String: FastStatus]? {
         let sql = """
         SELECT t.thread_id,
-               (SELECT r.status FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id ORDER BY r.ordinal DESC LIMIT 1),
+               (SELECT r.status FROM orchestration_v2_projection_runs r
+                    WHERE r.thread_id = t.thread_id AND r.status <> 'queued' ORDER BY r.ordinal DESC LIMIT 1),
                (SELECT COUNT(*) FROM orchestration_v2_projection_runtime_requests q WHERE q.thread_id = t.thread_id AND q.status = 'pending'),
                (SELECT COUNT(*) FROM orchestration_v2_projection_runtime_requests q WHERE q.thread_id = t.thread_id AND q.status = 'pending' AND q.kind = 'user_input'),
                (SELECT group_concat(runtime_request_id, ',') FROM (SELECT q.runtime_request_id FROM orchestration_v2_projection_runtime_requests q
                     WHERE q.thread_id = t.thread_id AND q.status = 'pending' ORDER BY q.runtime_request_id)),
-               (SELECT r.run_id FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id ORDER BY r.ordinal DESC LIMIT 1)
+               (SELECT r.run_id || '@' || COALESCE(r.completed_at, '') FROM orchestration_v2_projection_runs r
+                    WHERE r.thread_id = t.thread_id AND r.status <> 'queued' ORDER BY r.ordinal DESC LIMIT 1)
         FROM orchestration_v2_projection_threads t
         WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
         """
@@ -327,8 +337,8 @@ final class AgentsService: ObservableObject {
             let run = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
             result[id] = FastStatus(running: run == "running", pending: Int(sqlite3_column_int(stmt, 2)),
                                     questions: Int(sqlite3_column_int(stmt, 3)),
-                                    requestIDs: String((sqlite3_column_text(stmt, 4).map { String(cString: $0) } ?? "").prefix(300)),
-                                    runID: String((sqlite3_column_text(stmt, 5).map { String(cString: $0) } ?? "").prefix(100)))
+                                    requestIDs: sqlite3_column_text(stmt, 4).map { String(cString: $0) } ?? "",
+                                    runID: sqlite3_column_text(stmt, 5).map { String(cString: $0) } ?? "")
         }
         return result
     }
