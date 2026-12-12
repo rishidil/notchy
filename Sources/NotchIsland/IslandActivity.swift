@@ -48,16 +48,21 @@ protocol IslandPublishing: AnyObject {
 /// (one one-shot timer, never repeating), so the local panel can hold its own copy back without losing it if macOS
 /// never answers.
 ///
-/// If a request is still unanswered when that time passes (an ActivityKit call that never returns keeps the queue
-/// busy), the session is `stalled`: it stops holding Notchy's copies back for later changes (one hold per stall, not
-/// one per change), and stops claiming the old activity is still current, so Notchy shows its own up-to-date copy. When
-/// the stuck call finally returns, the session goes back to normal.
+/// If any ActivityKit call (an update or an end, whatever it changes) is still unanswered after `pendingLimit` (one
+/// one-shot timer per call, never repeating), the session is `stalled`: it stops holding Notchy's copies back for later
+/// changes (one hold per stall, not one per change), and stops claiming the old activity is still current, so Notchy
+/// shows its own up-to-date copy. The moment the stuck call returns, the session goes back to normal, even while it
+/// keeps processing newer changes. Quitting never waits for a stuck call.
 @MainActor
 final class IslandActivitySession {
+    /// Waits for a duration. Tests pass their own, so no test depends on real time.
+    typealias Sleeper = @MainActor (Duration) async throws -> Void
+
     private let publisher: IslandPublishing
     private let onChange: (IslandStatus.Destination?) -> Void
     private let onPending: (IslandStatus.Destination?) -> Void
     private let pendingLimit: Duration
+    private let sleeper: Sleeper
     private(set) var pending: IslandStatus.Destination?
     private var pendingExpired = false
     private var stalled = false
@@ -77,12 +82,15 @@ final class IslandActivitySession {
     private var rejected = false
     private var stopped = false
     private var work: Task<Void, Never>?
+    private var quitWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(publisher: IslandPublishing, pendingLimit: Duration = .seconds(3),
          onChange: @escaping (IslandStatus.Destination?) -> Void,
-         onPending: @escaping (IslandStatus.Destination?) -> Void = { _ in }) {
+         onPending: @escaping (IslandStatus.Destination?) -> Void = { _ in },
+         sleeper: @escaping Sleeper = { try await Task.sleep(for: $0) }) {
         self.publisher = publisher
         self.pendingLimit = pendingLimit
+        self.sleeper = sleeper
         self.onChange = onChange
         self.onPending = onPending
     }
@@ -102,29 +110,23 @@ final class IslandActivitySession {
         onChange(live)
     }
 
-    /// `rearm` restarts the hold for a request that is still pending but is a new one (a new timer replacing a pending
-    /// timer): same destination, so nothing is reported, but the clock starts over.
-    private func updatePending(rearm: Bool = false) {
+    private func updatePending() {
         let new = computePending()
-        let changed = new != pending
-        guard changed || (rearm && new != nil) else { return }
+        guard new != pending else { return }
         pending = new
         expiry?.cancel()
         expiry = nil
         if new != nil {
             let limit = pendingLimit
+            let sleeper = sleeper
             expiry = Task { [weak self] in
-                try? await Task.sleep(for: limit)
+                try? await sleeper(limit)
                 guard !Task.isCancelled, let self else { return }
                 self.pendingExpired = true
-                // Still busy after the limit: the platform call is stuck. Don't hold Notchy's copies back again for
-                // every later change; wait for the call to return.
-                if self.work != nil { self.stalled = true }
-                self.announceLive()
                 self.updatePending()
             }
         }
-        if changed { onPending(new) }
+        onPending(new)
     }
 
     func set(_ status: IslandStatus?, timerID: UUID? = nil) {
@@ -138,7 +140,7 @@ final class IslandActivitySession {
         }
         self.timerID = status?.destination == .timer ? timerID : nil
         desired = status
-        updatePending(rearm: fresh && !stalled)
+        updatePending()
         schedule()
     }
 
@@ -156,20 +158,50 @@ final class IslandActivitySession {
         work = Task { [weak self] in await self?.drain() }
     }
 
+    /// Watches one platform call. If it's still unanswered after the limit, the call is stuck: stop claiming the old
+    /// activity is current and stop holding Notchy's copies back, until the call returns.
+    private func watch() -> Task<Void, Never> {
+        let limit = pendingLimit
+        let sleeper = sleeper
+        return Task { [weak self] in
+            try? await sleeper(limit)
+            guard !Task.isCancelled, let self else { return }
+            self.stalled = true
+            self.pendingExpired = true
+            self.announceLive()
+            self.updatePending()
+            self.wakeQuitWaiters()
+        }
+    }
+
+    /// The call returned: back to normal straight away, even if newer changes keep arriving.
+    private func answered(_ watch: Task<Void, Never>) {
+        watch.cancel()
+        guard stalled else { return }
+        stalled = false
+        pendingExpired = false
+        announceLive()
+        updatePending()
+    }
+
+    private func wakeQuitWaiters() {
+        let waiters = quitWaiters
+        quitWaiters = []
+        for waiter in waiters { waiter.resume() }
+    }
+
     private func drain() async {
         defer {
             work = nil
-            if stalled {
-                stalled = false
-                pendingExpired = false
-                announceLive()
-                updatePending()
-            }
+            stalled = false
+            wakeQuitWaiters()
         }
         while desired != displayed && !dismissed && !rejected {
             guard let next = desired else {
                 displayed = nil
+                let guarded = watch()
                 await publisher.end()
+                answered(guarded)
                 continue
             }
             if displayed == nil {
@@ -186,8 +218,10 @@ final class IslandActivitySession {
                     updatePending()
                 }
             } else {
+                let guarded = watch()
                 await publisher.update(next)
                 if displayed != nil { displayed = next }
+                answered(guarded)
             }
         }
     }
@@ -198,7 +232,8 @@ final class IslandActivitySession {
         set(nil)
         stopped = true
         updatePending()
-        // A stuck call never returns; don't hold up quitting for it.
-        if !stalled { await settle() }
+        // A stuck call may never return: wait for the work to finish, but only until a call is known to be stuck.
+        guard work != nil, !stalled else { return }
+        await withCheckedContinuation { quitWaiters.append($0) }
     }
 }

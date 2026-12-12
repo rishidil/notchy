@@ -5,15 +5,16 @@
 On a MacBook Pro with Apple's Dynamic Island, Notchy now works with it instead of beside it, and doesn't show the
 same thing twice.
 
-- **Apple's island keeps what macOS shows there.** Music, volume and brightness, and AirPods or Beats connecting
-  appear only in Apple's island. Notchy no longer adds its own pop-up for them, even if you renamed your AirPods
-  or Beats. Notchy still adds the current lyric under the island if you turned lyrics on.
-- **Other devices still get their pop-up.** Keyboards, mice, trackpads, speakers, controllers and other headphones
-  don't get an announcement in Apple's island, so Notchy still shows them (with their battery level).
+- **Apple's island keeps what macOS shows there.** Music, volume and brightness, and AirPods or Beats headphones
+  connecting appear only in Apple's island. Notchy no longer adds its own pop-up for them, even if you renamed
+  them. Notchy still adds the current lyric under the island if you turned lyrics on.
+- **Other devices still get their pop-up.** Keyboards, mice, trackpads, speakers (Beats speakers too),
+  controllers and other headphones aren't announced in Apple's island, so Notchy still shows them (with their
+  battery level).
 - **Your timer, AI and agents can move into Apple's island** on macOS 27.3 or later, in builds with Live Activities.
-  When macOS accepts them, Notchy hides its own copy while they're there. Notchy holds its copy back from the moment it asks, so there's no flash of both. If macOS
-  doesn't accept one, or you dismiss it, Notchy shows it itself again. (macOS doesn't tell Notchy whether an accepted
-  activity is really on screen.)
+  When macOS accepts them, Notchy hides its own copy while they're there. Notchy holds its copy back from the
+  moment it asks, so there's no flash of both. If macOS doesn't accept one, or you dismiss it, Notchy shows it
+  itself again. (macOS doesn't tell Notchy whether an accepted activity is really on screen.)
 - **Something else that needs you still shows.** In those builds, if your timer is in Apple's island and an agent
   needs you, Notchy shows the agent beside the island, instead of hiding it.
 - **Scores, your next meeting and lyrics show beside Apple's island** even while your timer, AI or agents are in it

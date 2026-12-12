@@ -41,8 +41,9 @@ final class BluetoothService: NSObject, ObservableObject {
         var isConnected: Bool
         var kind: Kind
         var battery: Battery?
-        /// The device says it's made by Apple (AirPods and Beats report Apple's vendor ID), whatever the user named it.
-        var isAppleVendor = false
+        /// Whether the device says it's made by Apple (AirPods and Beats report Apple's vendor ID), whatever the user
+        /// named it. Nil when its maker record couldn't be read, which isn't the same as "not Apple".
+        var isAppleVendor: Bool?
     }
 
     /// Apple's vendor ID in the Bluetooth Device ID record (Beats use it too). The record's source says whose
@@ -151,7 +152,7 @@ final class BluetoothService: NSObject, ObservableObject {
             let name = d.name ?? d.nameOrAddress ?? "Unknown"
             requestVendor(id: id)
             return Device(id: id, name: name, isConnected: d.isConnected(), kind: Self.kind(of: d, name: name),
-                          battery: batteries[id], isAppleVendor: vendors[id] ?? false)
+                          battery: batteries[id], isAppleVendor: vendors[id])
         }
         .sorted { ($0.isConnected ? 0 : 1, $0.name.lowercased()) < ($1.isConnected ? 0 : 1, $1.name.lowercased()) }
     }
