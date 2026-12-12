@@ -253,7 +253,7 @@ enum DemoData {
             vm.assistant.demoStreaming()
         case "claude-done":
             vm.collapse()
-            vm.show(.toast(symbol: "sparkle", text: "Claude · Q3 plan in one line: ship onboarding by Aug 15", tint: .claude), for: 60, tab: .claude)
+            vm.show(.toast(symbol: "sparkle", text: "Claude · Q3 plan in one line: ship onboarding by Aug 15", tint: .claude), for: 60, tab: .claude, kind: NotchViewModel.answerPopUpKind)
         case "approval", "question":
             vm.agents.applyDemoWaiting(question: state == "question")
             vm.tab = .agents

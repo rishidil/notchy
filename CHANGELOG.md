@@ -10,7 +10,7 @@
   time runs out. The open panel is one small column with only the tabs you choose.
 - **You decide what shows.** For Medium and Small, tick the live activities you want in the closed notch (timer,
   agents, AI, meeting, music, scores, notifications, battery, devices, volume, updates) and the tabs you want in the
-  open panel. Small starts with your timer, agents that need you, meetings about to start and music; Medium adds a few more.
+  open panel. Small starts with your timer, agents that need you, the AI answering, meetings about to start and music; Medium adds a few more.
 - The AI tab is on at every size, so hold-to-talk, `notchy://ask` and "Ask Claude" on a dropped file work out of the
   box. If you turn it off at a size, hold-to-talk stops listening there (it says so in Settings) and a question that
   needs the AI tells you it's off.
@@ -20,7 +20,8 @@
   the size, and music and volume have no switch on that Mac.
 - Pop-ups about something you just did ("Path copied", "Compressing…") always show, and Notchy updates are their own
   switch, on by default. Live scores work at Small too.
-- Switching size animates, and Large works exactly as before. Changing the size never changes your Large tabs.
+- Switching size animates. Large looks and works as before; at any size, holding the talk key or opening an Ask link
+  while the AI tab is off now shows a short notice. Changing the size never changes your Large tabs.
 
 ## 1.21.0: one island, never twice
 

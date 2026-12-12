@@ -70,8 +70,8 @@ unless a Dynamic Island is in use.)
 Under **Show in Medium** and **Show in Small**, tick the live activities you want in the closed notch (timer, an
 agent needs you, agents working or done, AI answering, a meeting about to start, music, live scores, notifications,
 battery and charging, devices connecting, volume and brightness, updates and notices) and the tabs you want in the
-open panel, in the order you set in **Settings → Tabs**. Small starts with the timer, agents that need you, meetings,
-music and updates; Medium adds AI, agents at work, notifications and battery. The AI tab is on at every size: turn it
+open panel, in the order you set in **Settings → Tabs**. Small starts with the timer, agents that need you, the AI
+answering, meetings, music and updates; Medium adds agents at work, notifications and battery. The AI tab is on at every size: turn it
 off and hold-to-talk stops at that size too (Settings says so next to the switch), and a link or a question that needs
 the AI tells you it's off instead of doing nothing. Hold-to-talk always shows, since it's you talking to Notchy, and
 short confirmations of things you just did ("Path copied", "Compressing…", "Low Power Mode is on") always show too.

@@ -142,6 +142,10 @@ final class VoiceService: ObservableObject {
         return canListen ? .start : .blocked
     }
 
+    /// The one check every way of listening goes through (the hotkey, the mic button): not when already listening, and
+    /// never when there's nowhere for the words to go. The microphone and speech permissions aren't touched before it passes.
+    static func mayStart(isListening: Bool, canListen: Bool) -> Bool { !isListening && canListen }
+
     /// True when no other key is held with the hotkey (checked once, when the hold delay ends).
     static func onlyHotkeyHeld(_ hotkey: Hotkey) -> Bool {
         let flags = CGEventSource.flagsState(.combinedSessionState)
@@ -157,7 +161,7 @@ final class VoiceService: ObservableObject {
     /// Starts listening (hotkey, or the mic button in the AI tab). `stillWanted` is checked again after any permission
     /// prompt, so a press whose moment has passed (the island closed, the tab changed) doesn't start the mic later.
     func start(stillWanted: (() -> Bool)? = nil) {
-        guard state != .listening, canListen?() ?? true else { return }
+        guard Self.mayStart(isListening: isListening, canListen: canListen?() ?? true) else { return }
         transcript = ""
         attempt &+= 1
         let thisAttempt = attempt

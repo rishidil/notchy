@@ -30,8 +30,8 @@ struct MinimalNotchTests {
         #expect(changed == config)
     }
 
-    @Test func smallDefaultsAreTimerAgentsMeetingMusicAndUpdates() {
-        #expect(MinimalConfig.defaultActivities(for: .small) == [.timer, .agentsNeedYou, .meeting, .music, .updates])
+    @Test func smallDefaultsAreTimerAgentsAIMeetingMusicAndUpdates() {
+        #expect(MinimalConfig.defaultActivities(for: .small) == [.timer, .agentsNeedYou, .ai, .meeting, .music, .updates])
         #expect(MinimalConfig.defaultTabs(for: .small) == [.home, .claude, .calendar, .timer])
     }
 
@@ -78,10 +78,12 @@ struct MinimalNotchTests {
         var config = MinimalConfig()
         config.size = .small
         #expect(config.allows(.timer))
-        #expect(!config.allows(.ai))
+        #expect(config.allows(.ai)) // AI is on at every size, so "AI is answering" shows at Small too
         #expect(!config.allows(.notifications))
         #expect(!config.allows(.volume))
-        // Music is on, but the AI is off: with both going, music is what shows.
+        // With the AI switched off at Small, music is what shows.
+        config.set(.ai, on: false, for: .small)
+        #expect(!config.allows(.ai))
         let state = NotchViewModel.OngoingState(claudeWorking: true, music: true)
         let shown = config.visible(state)
         #expect(!shown.claudeWorking)
@@ -95,7 +97,8 @@ struct MinimalNotchTests {
         config.size = .small
         let line = SportsLine(symbol: "sportscourt.fill", text: "BOS 3 – 2 NYR")
         let all = NotchViewModel.OngoingState(agentsWaiting: 1, agentsRunning: 2, claudeWorking: true, sports: line, music: true, eventMinutes: 5)
-        // Small keeps agents that need you, and drops the rest of the agents' states, the AI and scores.
+        // Small keeps agents that need you and the AI, and drops the rest of the agents' states and scores.
+        config.set(.ai, on: false, for: .small)
         #expect(NotchViewModel.ongoingActivity(config.visible(all, largeTabs: [.agents])) == .agents(running: 0, waiting: 1))
         var working = all
         working.agentsWaiting = 0
@@ -125,6 +128,60 @@ struct MinimalNotchTests {
         #expect(config.allows(.sports) && config.tabs(for: .medium).contains(.sports))
     }
 
+    @Test func turningOnAgentsOrScoresAtLargeKeepsThemAtMediumAndSmall() {
+        // Small and Medium saved their own tabs (the person added To-Do), with no Agents tab.
+        var config = MinimalConfig()
+        config.size = .small
+        config.setTab(.todo, on: true, for: .small)
+        config.setTab(.todo, on: true, for: .medium)
+        #expect(!config.tabs(for: .small).contains(.agents) && !config.allows(.agentsNeedYou, largeTabs: []))
+        // Agents is turned on at Large: "an agent needs you" must keep working at both sizes, without them touching anything.
+        config.largeTabTurnedOn(.agents)
+        config.largeTabTurnedOn(.sports)
+        for size in [NotchSize.medium, .small] {
+            #expect(config.tabs(for: size).contains(.agents), "\(size)")
+            #expect(config.tabs(for: size).contains(.sports), "\(size)")
+        }
+        #expect(config.allows(.agentsNeedYou)) // no largeTabs needed: the tab is saved at Small
+        // Tabs that no activity needs aren't pushed to Medium or Small.
+        config.largeTabTurnedOn(.weather)
+        #expect(!config.tabs(for: .small).contains(.weather) && !config.tabs(for: .medium).contains(.weather))
+    }
+
+    @Test func aTabTheyTurnedOffAtASizeStaysOffWhenLargeTurnsItOn() {
+        var config = MinimalConfig()
+        config.setTab(.agents, on: true, for: .small)
+        config.setTab(.agents, on: false, for: .small) // their choice
+        config.largeTabTurnedOn(.agents)
+        #expect(!config.tabs(for: .small).contains(.agents))
+        // Turning it back on at Small clears the choice; the choice survives saving and loading.
+        let d = scratchDefaults()
+        config.save(to: d)
+        var loaded = MinimalConfig.load(from: d)
+        loaded.largeTabTurnedOn(.agents)
+        #expect(!loaded.tabs(for: .small).contains(.agents))
+        loaded.setTab(.agents, on: true, for: .small)
+        loaded.setTab(.agents, on: false, for: .medium)
+        #expect(loaded.tabs(for: .small).contains(.agents))
+        // A size still on its starting tabs follows Large by itself (the existing rule), and reset forgets the choice.
+        loaded.reset(.small)
+        loaded.setTab(.todo, on: true, for: .small)
+        loaded.largeTabTurnedOn(.agents)
+        #expect(loaded.tabs(for: .small).contains(.agents))
+    }
+
+    @Test func settingsShowsAnActivityOnOnceLargeTurnsItsTabOn() {
+        // The activity is ticked, but its tab was missing at Small: Settings drew it off. After Large turns Agents on, it's on.
+        var config = MinimalConfig()
+        config.setTab(.todo, on: true, for: .small)
+        func shows(_ kind: NotchActivityKind) -> Bool {
+            config.activities(for: .small).contains(kind) && (kind.requiredTab.map { config.tabs(for: .small).contains($0) } ?? true)
+        }
+        #expect(!shows(.agentsNeedYou))
+        config.largeTabTurnedOn(.agents)
+        #expect(shows(.agentsNeedYou))
+    }
+
     @Test func volumeAndBrightnessShowWhileNotchyReplacesApplesPopUp() {
         var config = MinimalConfig()
         config.size = .small
@@ -146,11 +203,6 @@ struct MinimalNotchTests {
         #expect(NotchActivityKind.of(toast(.blue), tab: nil) == .feedback) // answers something you did: always shows
         #expect(NotchActivityKind.of(toast(.blue), tab: nil, explicit: .updates) == .updates) // "an update is available"
         #expect(NotchActivityKind.of(toast(.red), tab: nil, explicit: .battery) == .battery) // a battery reminder
-        // Ongoing ones, and the two that always show.
-        #expect(NotchActivityKind.of(.timer) == .timer && NotchActivityKind.of(.event(minutes: 3)) == .meeting)
-        #expect(NotchActivityKind.of(.agents(running: 1, waiting: 1)) == .agentsNeedYou)
-        #expect(NotchActivityKind.of(.agents(running: 1, waiting: 0)) == .agentsWorking)
-        #expect(NotchActivityKind.of(.listening) == nil && NotchActivityKind.of(.none) == nil)
     }
 
     @Test func everySwitchInSettingsCanTurnOn() {
@@ -577,6 +629,57 @@ struct MinimalNotchTests {
         let tabs = MinimalConfig.defaultTabs(for: .small)
         let width = IslandLayout.panelWidth(tabs: tabs, gap: 320, floating: true, dropActions: false, size: .small)
         #expect(width >= CGFloat(tabs.count) * (NotchViewModel.islandButtonSize + 2) + IslandLayout.controlsWidth)
+    }
+
+    // MARK: The AI's answer pop-up
+
+    private func outcome(_ t: Transient, tab: NotchTab?, kind: NotchActivityKind?, size: NotchSize, dynamicIsland: Bool = false) -> NotchViewModel.PopUpOutcome {
+        var config = MinimalConfig()
+        config.size = size
+        return NotchViewModel.popUpOutcome(t, tab: tab, kind: kind, hasDynamicIsland: dynamicIsland, native: .init(), minimal: config)
+    }
+
+    @Test func aSpokenQuestionsAnswerShowsAtEverySizeEvenWithAIAnsweringOff() {
+        let answer = NotchViewModel.answerToast(onDevice: false, firstLine: "Ship onboarding by Aug 15")
+        #expect(NotchViewModel.answerPopUpKind == .feedback)
+        for size in NotchSize.allCases {
+            #expect(outcome(answer, tab: .claude, kind: NotchViewModel.answerPopUpKind, size: size) == .shown, "\(size)")
+            #expect(outcome(answer, tab: .claude, kind: NotchViewModel.answerPopUpKind, size: size, dynamicIsland: true) == .shown, "\(size)")
+        }
+        // Even with every switch off at Small, the answer to what you asked still shows.
+        var config = MinimalConfig()
+        config.size = .small
+        for kind in NotchActivityKind.choices { config.set(kind, on: false, for: .small) }
+        #expect(NotchViewModel.popUpOutcome(answer, tab: .claude, kind: NotchViewModel.answerPopUpKind, hasDynamicIsland: false,
+                                            native: .init(), minimal: config) == .shown)
+        // The same pop-up counted as "AI is answering" would be hidden there: that's the bug this prevents.
+        #expect(NotchViewModel.popUpOutcome(answer, tab: .claude, hasDynamicIsland: false, native: .init(), minimal: config) == .hiddenBySize)
+    }
+
+    @Test func smallsDefaultsShowAIAnsweringAndItsAnswer() {
+        var config = MinimalConfig()
+        config.size = .small
+        #expect(config.allows(.ai))
+        // While it's thinking, the closed notch shows it (and the island Activity, which asks the same question).
+        let working = config.visible(NotchViewModel.OngoingState(claudeWorking: true))
+        #expect(NotchViewModel.ongoingActivity(working) == .claude)
+        let answer = NotchViewModel.answerToast(onDevice: true, firstLine: "")
+        #expect(NotchViewModel.popUpOutcome(answer, tab: .claude, kind: NotchViewModel.answerPopUpKind, hasDynamicIsland: false,
+                                            native: .init(), minimal: config) == .shown)
+        #expect(NotchViewModel.answerToast(onDevice: true, firstLine: "") == .toast(symbol: "sparkle", text: "AI · Answer ready", tint: .claude))
+    }
+
+    @Test func theNeedsYouSoundPlaysOnlyWhenThePopUpShows() {
+        let toast = Transient.toast(symbol: "hand.raised.fill", text: "T3 is waiting for your approval · X", tint: .orange)
+        var small = MinimalConfig()
+        small.size = .small
+        small.setTab(.agents, on: true, for: .small)
+        let shown = NotchViewModel.popUpOutcome(toast, tab: .agents, hasDynamicIsland: false, native: .init(), minimal: small, largeTabs: [.agents])
+        #expect(shown == .shown && NotchViewModel.playsSound(shown))
+        small.set(.agentsNeedYou, on: false, for: .small)
+        let hidden = NotchViewModel.popUpOutcome(toast, tab: .agents, hasDynamicIsland: false, native: .init(), minimal: small, largeTabs: [.agents])
+        #expect(hidden == .hiddenBySize && !NotchViewModel.playsSound(hidden))
+        #expect(!NotchViewModel.playsSound(.ownedByAppleIsland))
     }
 
     // MARK: Hold-to-talk

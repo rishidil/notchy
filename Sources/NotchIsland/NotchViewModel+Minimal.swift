@@ -54,7 +54,7 @@ extension NotchViewModel {
 
     func minimalTabs(for size: NotchSize) -> [NotchTab] { minimal.tabs(for: size, largeTabs: Set(largeNotchTabs), order: tabOrder) }
 
-    private func saveMinimal() {
+    func saveMinimal() {
         guard !isDemoMode else { return }
         minimal.save()
     }

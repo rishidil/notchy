@@ -126,24 +126,6 @@ enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// The kind an ongoing live activity belongs to. Nil: always shows (nothing, or you talking to Notchy).
-    static func of(_ activity: LiveActivity) -> NotchActivityKind? {
-        switch activity {
-        case .none, .listening: nil
-        case .music: .music
-        case .battery: .battery
-        case .event: .meeting
-        case .timer, .timerDone: .timer
-        case .hud: .volume
-        case .notification: .notifications
-        case .device: .devices
-        case .toast: .updates
-        case .agents(_, let waiting): waiting > 0 ? .agentsNeedYou : .agentsWorking
-        case .claude: .ai
-        case .sports: .sports
-        }
-    }
-
     /// The kind of a pop-up. `explicit` is set where a pop-up is raised for a known reason (battery reminders, timer
     /// phases, notices about Notchy). Otherwise a pop-up that opens a tab belongs to that tab's feature, and anything
     /// else answers something you just did, so it always shows.
@@ -175,6 +157,8 @@ struct MinimalConfig: Equatable {
     var size: NotchSize = .large
     private var activitiesBySize: [NotchSize: Set<NotchActivityKind>] = [:]
     private var tabsBySize: [NotchSize: [NotchTab]] = [:]
+    /// Tabs the person switched off themselves at a size, so turning the same tab on at Large later doesn't bring it back.
+    private var tabsTurnedOff: [NotchSize: Set<NotchTab>] = [:]
 
     // MARK: Defaults
 
@@ -183,7 +167,7 @@ struct MinimalConfig: Equatable {
         switch size {
         case .large: Set(NotchActivityKind.allCases)
         case .medium: [.timer, .agentsNeedYou, .agentsWorking, .ai, .meeting, .music, .notifications, .battery, .updates]
-        case .small: [.timer, .agentsNeedYou, .meeting, .music, .updates]
+        case .small: [.timer, .agentsNeedYou, .ai, .meeting, .music, .updates]
         }
     }
 
@@ -308,14 +292,39 @@ struct MinimalConfig: Equatable {
     mutating func setTab(_ tab: NotchTab, on: Bool, for size: NotchSize, largeTabs: Set<NotchTab> = []) {
         guard size.isMinimal, Self.availableTabs(for: size).contains(tab) else { return }
         var current = tabs(for: size, largeTabs: largeTabs)
-        if on { if !current.contains(tab) { current.append(tab) } } else if current.count > 1 { current.removeAll { $0 == tab } }
+        if on {
+            if !current.contains(tab) { current.append(tab) }
+            tabsTurnedOff[size]?.remove(tab)
+        } else if current.count > 1, current.contains(tab) {
+            current.removeAll { $0 == tab }
+            tabsTurnedOff[size, default: []].insert(tab)
+        }
         tabsBySize[size] = Self.ordered(current)
+    }
+
+    /// The tabs an activity can need (what starts the agents and sports services).
+    static var tabsActivitiesNeed: Set<NotchTab> { Set(NotchActivityKind.allCases.compactMap(\.requiredTab)) }
+
+    /// Called when a tab is turned on at Large (Settings → Tabs). Medium and Small that already keep their own tab list
+    /// get the tab too, if they offer it and the person hasn't switched it off there. Without this, turning on Agents
+    /// or Sports at Large would leave an "agent needs you" activity ticked at Small with no Agents tab behind it, so
+    /// the agents service would stay off and approvals would never show. (A size still on its starting tabs follows
+    /// Large by itself, see `defaultTabs`.)
+    mutating func largeTabTurnedOn(_ tab: NotchTab) {
+        guard Self.tabsActivitiesNeed.contains(tab) else { return }
+        for size in [NotchSize.medium, .small] {
+            guard Self.availableTabs(for: size).contains(tab), var saved = tabsBySize[size], !saved.contains(tab),
+                  !(tabsTurnedOff[size] ?? []).contains(tab) else { continue }
+            saved.append(tab)
+            tabsBySize[size] = Self.ordered(saved)
+        }
     }
 
     /// Back to the starting choices for one size.
     mutating func reset(_ size: NotchSize) {
         activitiesBySize[size] = nil
         tabsBySize[size] = nil
+        tabsTurnedOff[size] = nil
     }
 
     // MARK: Saving
@@ -323,6 +332,7 @@ struct MinimalConfig: Equatable {
     static let sizeKey = "notchSize"
     static func activitiesKey(_ size: NotchSize) -> String { "minimalActivities.\(size.rawValue)" }
     static func tabsKey(_ size: NotchSize) -> String { "minimalTabs.\(size.rawValue)" }
+    static func tabsOffKey(_ size: NotchSize) -> String { "minimalTabsOff.\(size.rawValue)" }
 
     static func load(from defaults: UserDefaults = .standard) -> MinimalConfig {
         var config = MinimalConfig()
@@ -335,6 +345,9 @@ struct MinimalConfig: Equatable {
             if let saved = defaults.stringArray(forKey: tabsKey(size)) {
                 let tabs = ordered(saved.compactMap(NotchTab.init(rawValue:)).filter { availableTabs(for: size).contains($0) })
                 if !tabs.isEmpty { config.tabsBySize[size] = tabs }
+            }
+            if let off = defaults.stringArray(forKey: tabsOffKey(size)) {
+                config.tabsTurnedOff[size] = Set(off.compactMap(NotchTab.init(rawValue:)))
             }
         }
         return config
@@ -353,6 +366,11 @@ struct MinimalConfig: Equatable {
                 defaults.set(tabs.map(\.rawValue), forKey: Self.tabsKey(size))
             } else {
                 defaults.removeObject(forKey: Self.tabsKey(size))
+            }
+            if let off = tabsTurnedOff[size], !off.isEmpty {
+                defaults.set(NotchTab.allCases.filter { off.contains($0) }.map(\.rawValue), forKey: Self.tabsOffKey(size))
+            } else {
+                defaults.removeObject(forKey: Self.tabsOffKey(size))
             }
         }
     }

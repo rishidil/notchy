@@ -299,8 +299,10 @@ final class NotchViewModel: ObservableObject {
             guard let self else { return }
             self.agents.selectedID = t.id // so clicking the pop-up opens the thread that needs you
             let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
-            self.show(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents)
-            NSSound(named: "Tink")?.play()
+            let outcome = self.present(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents)
+            if Self.playsSound(outcome) {
+                NSSound(named: "Tink")?.play()
+            }
         }
         sports.onScore = { [weak self] text in
             // False when it isn't shown, so that score isn't counted as announced.
@@ -324,7 +326,8 @@ final class NotchViewModel: ObservableObject {
         }
         assistant.onAnswer = { [weak self] firstLine in
             guard let self, !(self.isExpanded && self.tab == .claude) else { return }
-            self.show(.toast(symbol: "sparkle", text: "\(self.assistant.activeEngine == .onDevice ? "AI" : "Claude") · \(firstLine.isEmpty ? "Answer ready" : firstLine)", tint: .claude), for: 6, tab: .claude)
+            self.show(Self.answerToast(onDevice: self.assistant.activeEngine == .onDevice, firstLine: firstLine), for: 6, tab: .claude,
+                      kind: Self.answerPopUpKind)
         }
         keyTap.handler = { [weak self] key, fine, isDown, isRepeat in
             self?.handleMediaKey(key, fine: fine, isDown: isDown, isRepeat: isRepeat) ?? false
@@ -419,8 +422,14 @@ final class NotchViewModel: ObservableObject {
 
     /// Turns a tab on or off for the Large notch (Settings → Tabs).
     func setLargeTab(_ t: NotchTab, enabled: Bool) {
+        let wasOn = enabledTabs.contains(t)
         if enabled { enabledTabs.insert(t) } else if enabledTabs.count > 1 { enabledTabs.remove(t) }
         saveTabs()
+        // Agents and Sports feed activities at Medium and Small too: keep them there so those never silently stop.
+        if enabled, !wasOn, MinimalConfig.tabsActivitiesNeed.contains(t) {
+            minimal.largeTabTurnedOn(t)
+            saveMinimal()
+        }
         if !tabs.contains(tab) { tab = tabs.first ?? .home }
         applyFeatureState()
     }
@@ -1134,10 +1143,28 @@ final class NotchViewModel: ObservableObject {
 
     static func aiOffSettingsPage(minimal: Bool) -> SettingsPage { minimal ? .size : .tabs }
 
-    enum AskLinkAction: Equatable { case open, showNotice }
+    /// What a `notchy://ask` link does. `open` carries the only text that may reach the composer (to be reviewed, never
+    /// sent); `showNotice` carries nothing: with the AI tab off the link's text is never read, and the tab isn't opened.
+    enum AskLinkAction: Equatable {
+        case open(prefill: String?)
+        case showNotice
+    }
 
-    /// What `notchy://ask` does: open the AI tab (and only pre-fill it) when it's on; otherwise just the notice.
-    static func askLinkAction(aiOn: Bool) -> AskLinkAction { aiOn ? .open : .showNotice }
+    /// Decides what `notchy://ask?q=…` does, from the link and whether the AI tab is on. Any website can open this link,
+    /// so with the AI tab off the answer is the notice and the question is never looked at.
+    static func askLinkAction(for url: URL, aiOn: Bool) -> AskLinkAction {
+        guard aiOn else { return .showNotice }
+        let question = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value
+        return .open(prefill: question?.isEmpty == false ? question : nil)
+    }
+
+    /// The pop-up that shows an AI answer when the AI tab isn't open. It answers a question you just asked (spoken, typed,
+    /// or from a dropped file), so it's `feedback`: it shows at every size, even if "AI is answering" is switched off.
+    static let answerPopUpKind: NotchActivityKind = .feedback
+
+    static func answerToast(onDevice: Bool, firstLine: String) -> Transient {
+        .toast(symbol: "sparkle", text: "\(onDevice ? "AI" : "Claude") · \(firstLine.isEmpty ? "Answer ready" : firstLine)", tint: .claude)
+    }
 
     /// What becomes of a pop-up, in two layers: Apple's island takes its share first (IslandOwnership), then, at Medium
     /// and Small, the size's choices (a kind the user left out there isn't shown). A size can only hide things; it never
@@ -1161,8 +1188,8 @@ final class NotchViewModel: ObservableObject {
 
     /// Whether a pop-up counts as *handled*, which is what lets a device or a score count as announced:
     /// - shown: yes, it went on screen.
-    /// - hidden by the size: yes. The person turned that kind off, so trying again would hide it again, and a score
-    ///   or device that kept coming back would pop up late the moment they changed size.
+    /// - hidden by the size: yes. The person turned that kind off, so it isn't retried: a score or device that kept
+    ///   coming back would be announced again and again for something they chose not to see.
     /// - Apple's island owns it: no. Apple's island shows it, so Notchy never announced anything.
     static func countsAsHandled(_ outcome: PopUpOutcome) -> Bool { outcome != .ownedByAppleIsland }
 
@@ -1170,16 +1197,27 @@ final class NotchViewModel: ObservableObject {
     /// as handled (see `countsAsHandled`).
     @discardableResult
     func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, kind: NotchActivityKind? = nil, action: (() -> Void)? = nil) -> Bool {
+        Self.countsAsHandled(present(t, for: seconds, tab: tab, kind: kind, action: action))
+    }
+
+    /// Same as `show`, but says what happened, for the few callers that must know whether it really appeared.
+    @discardableResult
+    func present(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, kind: NotchActivityKind? = nil,
+                 action: (() -> Void)? = nil) -> PopUpOutcome {
         let outcome = Self.popUpOutcome(t, tab: tab, kind: kind, hasDynamicIsland: hasDynamicIsland, native: native,
                                         minimal: minimal, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs))
-        guard outcome == .shown else { return Self.countsAsHandled(outcome) }
+        guard outcome == .shown else { return outcome }
         Self.log.info("show transient: \(String(describing: t), privacy: .private)")
         tabForTransient = tab
         actionForTransient = action
         withAnimation(Self.spring) { transient = t }
         scheduleTransientDismiss(after: seconds)
-        return true
+        return outcome
     }
+
+    /// A sound goes with a pop-up only when the pop-up really appeared: not when this size hides it or Apple's island
+    /// shows it.
+    static func playsSound(_ outcome: PopUpOutcome) -> Bool { outcome == .shown }
 
     /// The device pop-up only exists on the closed island.
     static func canShowDevicePopup(isExpanded: Bool) -> Bool { !isExpanded }
@@ -1520,10 +1558,10 @@ final class NotchViewModel: ObservableObject {
             // notchy://ask?q=… opens the AI tab with the question filled in. It never sends by itself: any website can
             // open a notchy:// link, so a person has to read the text and press Send (see AssistantService.prefill).
             // With the AI tab off it only shows the notice: the link's text is never used.
-            guard Self.askLinkAction(aiOn: isTabEnabled(.claude)) == .open else { showAIOffNotice(); return }
+            guard case .open(let prefill) = Self.askLinkAction(for: url, aiOn: isTabEnabled(.claude)) else { showAIOffNotice(); return }
             tab = .claude
             expand()
-            if let question = q("q"), !question.isEmpty { assistant.prefill(fromLink: question) } else { assistant.focusRequest &+= 1 }
+            if let question = prefill { assistant.prefill(fromLink: question) } else { assistant.focusRequest &+= 1 }
         case "demo":
             DemoData.showState(q("state") ?? "", on: self, path: q("path"))
         default:
