@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.20.0: bigger tabs on any Mac
+
+- **Bigger tab buttons for everyone.** The large tab buttons that Macs with a Dynamic Island already had (easier to
+  see and tap, with a slide-across-and-lift way to switch tabs) now work on every Mac. Turn them on in
+  **Settings → Features → Notch → Tab buttons**: **Automatic** (the default), **Large** or **Standard**.
+  Automatic uses Large on a Mac with a Dynamic Island and Standard on every other Mac, so nothing changes unless you
+  choose it.
+- On a Mac with a notch or without one, Large buttons sit on either side of the notch. If you have so many tabs on
+  that they won't all fit there, they move to a row of their own under the top bar, so nothing is cut off.
+- Standard is also available on a Mac with a Dynamic Island, if you prefer the smaller buttons there.
+
 ## 1.19.0: one Notchy after every update
 
 - **Old copies go to the Trash.** After an update, any older Notchy left directly in Applications (for example

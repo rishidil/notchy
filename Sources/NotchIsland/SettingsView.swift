@@ -295,6 +295,7 @@ private struct FeaturesPage: View {
                         Toggle("Always show a small Notchy logo to click", isOn: Binding(get: { vm.showIdleLogoNoNotch }, set: { vm.setShowIdleLogoNoNotch($0) }))
                         Toggle("Show music & timer in the menu bar", isOn: Binding(get: { vm.showMenuBarActivities }, set: { vm.setShowMenuBarActivities($0) }))
                     }
+                    TabStylePicker()
                     Toggle("Show the current lyric under the notch", isOn: Binding(get: { vm.lyricsInNotch }, set: { vm.setLyricsInNotch($0) }))
                     if vm.isTabEnabled(.agents) {
                         Toggle(isOn: Binding(get: { vm.agentsCompact }, set: { vm.setAgentsCompact($0) })) {
@@ -366,7 +367,7 @@ private struct FeaturesPage: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(minHeight: 1390 + CGFloat(weatherRows) * 38 + (vm.isTabEnabled(.home) ? 96 : 0) // (1390 includes the Sports section)
+            .frame(minHeight: 1430 + CGFloat(weatherRows) * 38 + (vm.isTabEnabled(.home) ? 96 : 0) // (1430 includes the Sports section and the tab buttons row)
                    + (BatteryReminderState.isSettingVisible(hasBattery: vm.battery.hasBattery) ? 96 : 0))
             .padding(.horizontal, -20)
         }
@@ -499,6 +500,22 @@ struct CitySearch {
         results = []
         noResults = false
         searching = false
+    }
+}
+
+/// Settings → Features → Notch → Tab buttons.
+private struct TabStylePicker: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        Picker(selection: Binding(get: { vm.tabStyle }, set: { vm.setTabStyle($0) })) {
+            ForEach(TabStyle.allCases) { style in
+                Text(style.title).tag(style)
+            }
+        } label: {
+            Text("Tab buttons")
+            Text("Large buttons are easier to see and tap. Slide across them to switch tabs.")
+        }
     }
 }
 
