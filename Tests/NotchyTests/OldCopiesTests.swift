@@ -43,6 +43,34 @@ struct OldCopiesTests {
         #expect(!OldCopies.isUpdateFolder("Other-\(UUID().uuidString)"))
     }
 
+    @Test func staleCleanupRemovesOnlyOldUpdateFolders() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("notchy-stale-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmp) }
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        let folder = tmp.appendingPathComponent("NotchyUpdate-\(UUID().uuidString)")
+        let file = tmp.appendingPathComponent("NotchyUpdate-\(UUID().uuidString)")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: file) // a file with a valid name: never removed
+        OldCopies.removeStaleDownloads(in: tmp, now: Date().addingTimeInterval(2 * 86_400))
+        #expect(!fm.fileExists(atPath: folder.path))
+        #expect(fm.fileExists(atPath: file.path))
+    }
+
+    @Test func aMissingFolderIsEmptyButAnUnreadableOneIsReported() throws {
+        var unreadable = false
+        _ = OldCopies.scan(folders: [URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)")], running: running,
+                           unreadable: &unreadable)
+        #expect(!unreadable)
+        let fm = FileManager.default
+        let locked = fm.temporaryDirectory.appendingPathComponent("notchy-locked-\(UUID().uuidString)")
+        try fm.createDirectory(at: locked, withIntermediateDirectories: true)
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path); try? fm.removeItem(at: locked) }
+        _ = OldCopies.scan(folders: [locked], running: running, unreadable: &unreadable)
+        #expect(unreadable)
+    }
+
     @Test func onlyRunsFromApplications() {
         #expect(OldCopies.isInstalled(URL(fileURLWithPath: "/Applications/Notchy.app"), home: "/Users/x"))
         #expect(OldCopies.isInstalled(URL(fileURLWithPath: "/Users/x/Applications/Notchy.app"), home: "/Users/x"))

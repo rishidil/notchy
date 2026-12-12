@@ -56,12 +56,18 @@ enum OldCopies {
     }
 
     /// Lists every app bundle directly inside the folders (including update leftovers, which don't end in .app).
-    static func scan(folders: [URL], running: URL) -> [Found] {
+    /// `unreadable` is set if a folder that exists couldn't be read (a missing ~/Applications is just empty), so the
+    /// cleanup isn't marked done and the next launch tries again.
+    static func scan(folders: [URL], running: URL, unreadable: UnsafeMutablePointer<Bool>? = nil) -> [Found] {
         let fm = FileManager.default
         var out: [Found] = []
         for folder in folders {
+            guard fm.fileExists(atPath: folder.path) else { continue }
             guard let items = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey],
-                                                          options: [.skipsHiddenFiles]) else { continue }
+                                                          options: [.skipsHiddenFiles]) else {
+                unreadable?.pointee = true
+                continue
+            }
             for url in items where url.pathExtension == "app" || isUpdateLeftover(url, running: running) {
                 // A link (an alias someone made) is never followed into: only real bundles.
                 if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { continue }
@@ -87,8 +93,9 @@ enum OldCopies {
         }
         let open = openApps()
         DispatchQueue.global(qos: .utility).async {
-            let found = scan(folders: folders(), running: running)
-            var moved = 0, failed = false
+            var failed = false
+            let found = scan(folders: folders(), running: running, unreadable: &failed)
+            var moved = 0
             for url in toRemove(found, running: running, bundleID: bundleID, currentVersion: version, open: open)
             where UpdateService.isSignedLikeMe(url) {
                 // Checked again right before moving it: a copy someone opened after the scan started stays.
@@ -113,14 +120,16 @@ enum OldCopies {
     }
 
     /// Unpacked updates are normally removed by the updater; one left by an interrupted install is removed here.
-    static func removeStaleDownloads() {
+    static func removeStaleDownloads(in tmp: URL = FileManager.default.temporaryDirectory, now: Date = Date()) {
         let fm = FileManager.default
-        let tmp = fm.temporaryDirectory
-        let dayAgo = Date().addingTimeInterval(-86_400)
-        for url in (try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let dayAgo = now.addingTimeInterval(-86_400)
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey]
+        for url in (try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: Array(keys))) ?? []
         where isUpdateFolder(url.lastPathComponent) {
-            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-            if let modified, modified < dayAgo { try? fm.removeItem(at: url) }
+            // Only a real folder (never a file or a link with that name), last changed over a day ago.
+            guard let v = try? url.resourceValues(forKeys: keys), v.isDirectory == true, v.isSymbolicLink != true,
+                  let modified = v.contentModificationDate, modified < dayAgo else { continue }
+            try? fm.removeItem(at: url)
         }
     }
 }
