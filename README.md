@@ -64,6 +64,11 @@ external display layout.
 - Tabs share a rounded black panel with the compact island. If they need more room, they get their own row
   with a preview of the tab name as you slide. When Notchy detects a larger card, like Now Playing,
   the whole panel moves below it, including pop-ups, scores and their buttons.
+- On macOS 27.3 or later, builds with Live Activities can show a timer, AI progress or agent counts inside
+  Apple’s island. Open the activity to go to the matching tab. Only one status appears at a time, with timers
+  first. No prompts, answers or thread titles appear in it. Apple decides which apps share the island.
+- If macOS needs Notchy in front, right-click Notchy and choose **Show in Dynamic Island**. If Live Activities
+  are unavailable or dismissed, Notchy keeps its usual status beside the island.
 - Apple handles music, volume and brightness. Home keeps your other controls in one column.
 
 If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running
@@ -104,6 +109,9 @@ git clone https://github.com/rishidil/notchy.git
 cd notchy
 ./build.sh install     # builds, copies to /Applications and launches
 ```
+
+With the macOS 27.3 SDK or newer, `./build.sh` embeds and signs the WidgetKit extension. The app still runs on
+macOS 14 and later. Earlier SDKs build the local layout only. Plain `swift build` builds the executable alone.
 
 Other commands: `./build.sh` (just build into `build/`), `./build.sh run` (build + relaunch from `build/`) and `./build.sh dmg` (make the installer disk image).
 

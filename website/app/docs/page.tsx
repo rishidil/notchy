@@ -146,7 +146,15 @@ export default function DocsPage() {
               </li>
               <li>
                 Apple’s <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111467/">Live
-                Activities APIs</a> let apps publish an activity. They don’t report the bounds of Apple’s island.
+                Activities APIs</a> let Mac apps publish an activity on macOS 27.3 and later. With the 27.3 SDK
+                or newer, <C>./build.sh</C> signs and embeds a WidgetKit extension. <Src file="NativeIsland.swift" />{" "}
+                publishes one status at a time. A timer comes first, then agents waiting for you, AI progress and
+                running agents. Only a deadline, paused time, phase or counts reach the extension. Opening the
+                activity takes you to the matching tab. If a background start fails, right-click Notchy and choose{" "}
+                <strong>Show in Dynamic Island</strong>. Older builds and dismissed activities use the local layout.
+              </li>
+              <li>
+                Apple’s APIs don’t report the bounds of the island.{" "}
                 <Src file="DynamicIsland.swift" /> checks visible window positions and sizes. When macOS draws the
                 island inside a transparent window covering the display, Notchy uses{" "}
                 <a className="underline" href="https://developer.apple.com/documentation/appkit/nswindow/windownumber(at:belowwindowwithwindownumber:)">AppKit hit testing</a>{" "}

@@ -4,6 +4,8 @@
 
 - On a MacBook Pro with a PROLED XDR display, push the pointer to the very top center to open Notchy,
   even when a Live Activity is showing. You can still click the activity to use Apple’s controls.
+- With macOS 27.3 and a build that includes Live Activities, the island can show a countdown, what AI is
+  doing or how many agents need you. Open the activity to go straight to that tab. Chat text stays out of it.
 - Tap the laptop icon in the menu bar to open or close Notchy without a mouse. To hide the icon, turn off
   **Settings → Features → Show Notchy in the menu bar**.
 - Tabs share a rounded black panel with the compact island. The buttons are easier to tap and stay in place

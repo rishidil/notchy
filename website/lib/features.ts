@@ -121,6 +121,7 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Focus, with the clock in plain sight.",
     description: "Start a timer or a Pomodoro focus session. Close the notch and it keeps counting down beside it.",
+    note: "On PROLED MacBooks with macOS 27.3 or later, builds with Live Activities can count down inside Apple’s Dynamic Island. Open the activity to return to Timer.",
     clip: "timer",
     alt: "A focus session counting down; the notch closes and the time stays visible beside it.",
   },

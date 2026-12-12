@@ -219,7 +219,9 @@ struct SettingsMenuItems: View {
             }
         }
         if vm.hasDynamicIsland {
-            // Apple's island is the idle state; nothing to toggle.
+            if let show = vm.showInIsland, vm.nativeDestination == nil, vm.islandStatus != nil {
+                Button("Show in Dynamic Island", action: show)
+            }
         } else if vm.hasNotch {
             Toggle("Show Logo When Idle", isOn: Binding(get: { vm.showIdleBadge }, set: { vm.setShowIdleBadge($0) }))
         } else {

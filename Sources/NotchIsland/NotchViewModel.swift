@@ -86,6 +86,8 @@ final class NotchViewModel: ObservableObject {
         }
     }
     private(set) var openedFromMenuBar = false
+    @Published var nativeDestination: IslandStatus.Destination?
+    @Published var showInIsland: (() -> Void)?
     /// The gap Notchy leaves for Apple's island (its current width plus a margin).
     @Published private(set) var islandGap: CGFloat = 0
     /// Where Apple's island ends, measured down from the top of the screen.
@@ -523,6 +525,8 @@ final class NotchViewModel: ObservableObject {
         }
         // Talking to the notch beats everything else that's ongoing.
         if voice.isListening { return .listening }
+        // Only hide the local status once macOS has accepted this Live Activity.
+        if hasDynamicIsland, let nativeDestination, nativeDestination == islandStatus?.destination { return .none }
         // Without a notch, persistent activities sit in the menu bar; the user can turn that off.
         if !hasNotch && !showMenuBarActivities { return .none }
         if timer.isActive { return .timer }
@@ -834,7 +838,7 @@ final class NotchViewModel: ObservableObject {
     /// Counts opens, so delayed work from an earlier open (like the daily brief) can't act on a later one.
     private(set) var openCount = 0
 
-    func expand(jumpToWaitingAgent: Bool = false) {
+    func expand(jumpToWaitingAgent: Bool = false, allowBrief: Bool = true) {
         guard !isExpanded else { return }
         let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity,
                                   transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount)
@@ -854,7 +858,7 @@ final class NotchViewModel: ObservableObject {
             self.tabDidChange()
             // First open of the day: the daily brief (after calendar and weather have had a moment to refresh).
             // (Not when this open went to an agent's request: the brief waits for the next open.)
-            if !jumped && self.brief.shouldShowAutomatically() && self.isTabEnabled(.home) && !self.showsDropActions {
+            if allowBrief && !jumped && self.brief.shouldShowAutomatically() && self.isTabEnabled(.home) && !self.showsDropActions {
                 self.weather.refreshIfStale()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                     guard let self, self.isExpanded, self.openCount == thisOpen else { return }
@@ -1221,6 +1225,16 @@ final class NotchViewModel: ObservableObject {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func q(_ name: String) -> String? { items.first { $0.name == name }?.value }
         switch url.host {
+        case "activity":
+            guard let destination = IslandStatus.destination(for: url),
+                  let target = NotchTab(rawValue: destination.rawValue), isTabEnabled(target) else { return }
+            dropPreview = false
+            hoverWork?.cancel()
+            openedFromMenuBar = true
+            if isExpanded { openCount += 1 } // Cancel a scheduled daily brief that could replace this tab.
+            tab = target
+            if target == .agents { showWaitingAgent() }
+            expand(allowBrief: false)
         case "open":
             dropPreview = false
             if let t = q("tab").flatMap(NotchTab.init(rawValue:)) { tab = t }
