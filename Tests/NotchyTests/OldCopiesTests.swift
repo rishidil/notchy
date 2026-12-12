@@ -30,9 +30,17 @@ struct OldCopiesTests {
     @Test func aLeftoverFromAnInterruptedUpdateGoes() {
         #expect(OldCopies.isUpdateLeftover(URL(fileURLWithPath: "/Applications/Notchy.app.old-4242"), running: running))
         #expect(!OldCopies.isUpdateLeftover(URL(fileURLWithPath: "/Applications/Notchy 2.app"), running: running))
+        #expect(!OldCopies.isUpdateLeftover(URL(fileURLWithPath: "/Applications/Notchy.app.old-backup"), running: running))
+        #expect(!OldCopies.isUpdateLeftover(URL(fileURLWithPath: "/Applications/Notchy.app.old-"), running: running))
         let gone = OldCopies.toRemove([found("/Applications/Notchy.app.old-4242", "1.19.0")], running: running,
                                       bundleID: id, currentVersion: "1.19.0", open: [])
         #expect(gone.count == 1)
+    }
+
+    @Test func onlyTheUpdatersOwnTempFoldersAreRemoved() {
+        #expect(OldCopies.isUpdateFolder("NotchyUpdate-\(UUID().uuidString)"))
+        #expect(!OldCopies.isUpdateFolder("NotchyUpdate-notes"))
+        #expect(!OldCopies.isUpdateFolder("Other-\(UUID().uuidString)"))
     }
 
     @Test func onlyRunsFromApplications() {

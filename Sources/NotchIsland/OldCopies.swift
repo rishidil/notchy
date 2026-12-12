@@ -48,7 +48,11 @@ enum OldCopies {
 
     /// The updater renames the old app to "<name>.old-<pid>" while swapping; if it was interrupted, that stays behind.
     static func isUpdateLeftover(_ url: URL, running: URL) -> Bool {
-        url.lastPathComponent.hasPrefix(running.lastPathComponent + ".old-")
+        let prefix = running.lastPathComponent + ".old-"
+        let name = url.lastPathComponent
+        guard name.hasPrefix(prefix) else { return false }
+        let pid = name.dropFirst(prefix.count)
+        return !pid.isEmpty && pid.allSatisfy(\.isASCII) && pid.allSatisfy(\.isNumber) // "<name>.old-<process id>" only
     }
 
     /// Lists every app bundle directly inside the folders (including update leftovers, which don't end in .app).
@@ -76,20 +80,35 @@ enum OldCopies {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         // Run from a disk image or Downloads: wait until it's in Applications (the version isn't marked done yet).
         guard isInstalled(running), defaults.string(forKey: doneKey) != version else { return }
-        defaults.set(version, forKey: doneKey)
-        let open = Set(NSWorkspace.shared.runningApplications.compactMap {
-            $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath().path
-        })
+        func openApps() -> Set<String> {
+            Set(NSWorkspace.shared.runningApplications.compactMap {
+                $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath().path
+            })
+        }
+        let open = openApps()
         DispatchQueue.global(qos: .utility).async {
             let found = scan(folders: folders(), running: running)
-            var moved = 0
+            var moved = 0, failed = false
             for url in toRemove(found, running: running, bundleID: bundleID, currentVersion: version, open: open)
             where UpdateService.isSignedLikeMe(url) {
-                if (try? FileManager.default.trashItem(at: url, resultingItemURL: nil)) != nil { moved += 1 }
+                // Checked again right before moving it: a copy someone opened after the scan started stays.
+                let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+                if DispatchQueue.main.sync(execute: openApps).contains(path) { continue }
+                if (try? FileManager.default.trashItem(at: url, resultingItemURL: nil)) != nil { moved += 1 } else { failed = true }
             }
             removeStaleDownloads()
-            DispatchQueue.main.async { done(moved) }
+            DispatchQueue.main.async {
+                // Done for this version only if nothing failed; otherwise the next launch tries again.
+                if !failed { defaults.set(version, forKey: doneKey) }
+                done(moved)
+            }
         }
+    }
+
+    /// Only the updater's own "NotchyUpdate-<UUID>" folders are ever removed.
+    static func isUpdateFolder(_ name: String) -> Bool {
+        guard name.hasPrefix("NotchyUpdate-") else { return false }
+        return UUID(uuidString: String(name.dropFirst("NotchyUpdate-".count))) != nil
     }
 
     /// Unpacked updates are normally removed by the updater; one left by an interrupted install is removed here.
@@ -98,7 +117,7 @@ enum OldCopies {
         let tmp = fm.temporaryDirectory
         let dayAgo = Date().addingTimeInterval(-86_400)
         for url in (try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        where url.lastPathComponent.hasPrefix("NotchyUpdate-") {
+        where isUpdateFolder(url.lastPathComponent) {
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             if let modified, modified < dayAgo { try? fm.removeItem(at: url) }
         }

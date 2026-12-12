@@ -119,6 +119,8 @@ final class NotchViewModel: ObservableObject {
     private var lowPowerRequestPending = false
     /// A reminder that came due while the island was open (the open island has no pop-ups); shown when it closes.
     private var pendingBatteryReminder: BatteryReminderState.Reminder?
+    /// Copies moved to the Trash after an update, held until the island is closed and free so the pop-up is seen.
+    private var pendingCleanupNotice: Int?
     /// All tabs in the user's order, and which of them are switched on.
     @Published private(set) var tabOrder: [NotchTab]
     @Published private(set) var enabledTabs: Set<NotchTab>
@@ -246,11 +248,7 @@ final class NotchViewModel: ObservableObject {
         // After an update: older copies of Notchy in Applications go to the Trash (once per version, see OldCopies).
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
             OldCopies.cleanUpOnce { [weak self] moved in
-                guard moved > 0 else { return }
-                let text = moved == 1 ? "Moved an older Notchy to the Trash" : "Moved \(moved) older Notchys to the Trash"
-                self?.show(.toast(symbol: "trash.fill", text: text, tint: .blue), for: 6, action: {
-                    NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash", isDirectory: true))
-                })
+                if moved > 0 { self?.showCleanupNotice(moved) }
             }
         }
         agents.onFinished = { [weak self] t in
@@ -477,18 +475,33 @@ final class NotchViewModel: ObservableObject {
     /// Shows a held reminder once there's room for it, if it still holds (Low Power Mode may have been turned on, or
     /// the Mac plugged in, meanwhile).
     private func releaseHeldBatteryReminder() {
-        guard pendingBatteryReminder != nil else { return }
+        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil else { return }
         // On the next turn of the run loop, so whatever closed the island or the pop-up can finish first (a drop
         // that shows its own "Copied" pop-up, say); the reminder only shows if there's still room for it.
         DispatchQueue.main.async { [weak self] in self?.showHeldBatteryReminderIfRoom() }
     }
 
     private func showHeldBatteryReminderIfRoom() {
-        guard let reminder = pendingBatteryReminder, !isExpanded, transient == nil else { return }
+        guard !isExpanded, transient == nil else { return }
+        guard let reminder = pendingBatteryReminder else {
+            if let moved = pendingCleanupNotice { showCleanupNotice(moved) }
+            return
+        }
         pendingBatteryReminder = nil
         if !battery.onAC, batteryRemindersEnabled {
             showBatteryReminder(.init(severity: reminder.severity, level: battery.level, lowPowerModeOn: LowPowerMode.isOn))
         }
+    }
+
+    /// "Moved an older Notchy to the Trash", shown once the island is closed and no other pop-up is up. Clicking it
+    /// opens the Trash, where the copy can be dragged back out.
+    private func showCleanupNotice(_ moved: Int) {
+        guard !isExpanded, transient == nil else { pendingCleanupNotice = moved; return }
+        pendingCleanupNotice = nil
+        let text = moved == 1 ? "Moved an older Notchy to the Trash" : "Moved \(moved) older Notchys to the Trash"
+        show(.toast(symbol: "trash.fill", text: text, tint: .blue), for: 6, action: {
+            NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash", isDirectory: true))
+        })
     }
 
     /// The pop-up (also used by demo mode). Clicking it turns on Low Power Mode; if that's already on, a click
