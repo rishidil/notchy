@@ -71,7 +71,8 @@ external display layout.
   Apple’s island) still shows beside it, as do scores, your next meeting and lyrics.
 - If macOS needs Notchy in front, right-click Notchy and choose **Show in Dynamic Island**. If Live Activities
   are unavailable or dismissed, Notchy keeps its usual status beside the island. macOS doesn’t say whether an
-  accepted activity is really showing.
+  accepted activity is really showing. If macOS stops responding, Notchy shows the item itself, so both may
+  briefly show.
 - Apple handles what macOS shows itself: music, volume and brightness, and AirPods or Beats headphones connecting.
   Notchy hides its own pop-ups for those. Other devices (keyboards, mice, speakers and so on) and call banners
   still get Notchy’s pop-up. Home keeps your other controls in one column.

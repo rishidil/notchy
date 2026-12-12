@@ -49,13 +49,13 @@ struct IslandOwnershipTests {
     }
 
     @Test func vendorIDsAreReadByTheirSource() {
-        #expect(BluetoothService.isAppleVendor(id: 0x004C, source: 1))
-        #expect(BluetoothService.isAppleVendor(id: 0x004C, source: nil))
-        #expect(BluetoothService.isAppleVendor(id: 0x05AC, source: 2))
-        #expect(!BluetoothService.isAppleVendor(id: 0x05AC, source: 1))
-        #expect(!BluetoothService.isAppleVendor(id: 0x004C, source: 2))
-        #expect(!BluetoothService.isAppleVendor(id: 0x054C, source: 2)) // Sony
-        #expect(!BluetoothService.isAppleVendor(id: 0x004C, source: 7))
+        #expect(BluetoothService.isAppleVendor(id: 0x004C, source: 1) == true)
+        #expect(BluetoothService.isAppleVendor(id: 0x004C, source: nil) == true)
+        #expect(BluetoothService.isAppleVendor(id: 0x05AC, source: 2) == true)
+        #expect(BluetoothService.isAppleVendor(id: 0x05AC, source: 1) == false)
+        #expect(BluetoothService.isAppleVendor(id: 0x004C, source: 2) == false)
+        #expect(BluetoothService.isAppleVendor(id: 0x054C, source: 2) == false) // Sony
+        #expect(BluetoothService.isAppleVendor(id: 0x004C, source: 7) == nil) // unknown numbering: ask the name
     }
 
     @Test func withoutAppleIslandNotchyOwnsEverything() {
@@ -266,6 +266,7 @@ struct IslandOwnershipTests {
         func waitForGate() async {
             // Only waits for the call to begin (no timing is being tested); generous, so a loaded machine can't trip it.
             for _ in 0..<2000 where gate == nil { await Task.yield(); try? await Task.sleep(for: .milliseconds(5)) }
+            #expect(gate != nil, "the call never began")
         }
     }
 
@@ -591,8 +592,9 @@ struct IslandOwnershipTests {
         await log.session.settle()
     }
 
-    @MainActor @Test func theSessionRecoversTheMomentAStuckCallReturnsEvenWhileItKeepsChanging() async {
-        // The AI streams thinking, searching, writing: `desired` keeps changing while the loop works.
+    @MainActor @Test func aSlowSessionStaysStalledUntilACallComesBackInTime() async {
+        // The AI streams thinking, searching, writing while macOS is persistently slow. Notchy's own copy must not
+        // blink back off each time a late call returns and the next one starts.
         let fake = Fake()
         let log = Log(fake)
         log.session.set(.ai(.thinking))
@@ -603,11 +605,47 @@ struct IslandOwnershipTests {
         await log.clock.advance(.seconds(3))
         #expect(log.live == [.claude, nil])
         log.session.set(.ai(.writing))
-        fake.release() // the first stuck call returns; the loop moves on to the next update...
-        fake.holdUpdate = true // ...which gets stuck too, so the loop is still running when we look
+        fake.release() // the late call returns; the next update starts and is slow too
+        fake.holdUpdate = true
         await fake.waitForGate()
-        // The session isn't finished (the next call is in flight), yet Apple's island is trusted again.
+        #expect(log.live == [.claude, nil]) // still stalled: no blink back on
+        await log.clock.advance(.seconds(3))
+        #expect(log.live == [.claude, nil]) // and the second late call doesn't change that
+        fake.holdUpdate = false
+        fake.release() // the last call returns with nothing behind it
+        await log.session.settle()
         #expect(log.live == [.claude, nil, .claude])
+        await log.session.stop()
+    }
+
+    @MainActor @Test func aCallThatAnswersInTimeEndsTheStall() async {
+        let fake = Fake()
+        let log = Log(fake)
+        log.session.set(.ai(.thinking))
+        await log.session.settle()
+        fake.holdUpdate = true
+        log.session.set(.ai(.searching))
+        await fake.waitForGate()
+        await log.clock.advance(.seconds(3))
+        #expect(log.live == [.claude, nil])
+        log.session.set(.ai(.writing))
+        fake.release() // late call returns; a fast one follows
+        fake.holdUpdate = false
+        await log.session.settle()
+        #expect(log.live == [.claude, nil, .claude])
+        await log.session.stop()
+    }
+
+    @MainActor @Test func aSingleLateCallThenQuietRecovers() async {
+        let fake = Fake()
+        let log = Log(fake)
+        log.session.set(.ai(.thinking))
+        await log.session.settle()
+        fake.holdUpdate = true
+        log.session.set(.ai(.searching))
+        await fake.waitForGate()
+        await log.clock.advance(.seconds(3))
+        #expect(log.live == [.claude, nil])
         fake.holdUpdate = false
         fake.release()
         await log.session.settle()

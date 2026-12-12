@@ -19,7 +19,8 @@ same thing twice.
   needs you, Notchy shows the agent beside the island, instead of hiding it.
 - **Scores, your next meeting and lyrics show beside Apple's island** even while your timer, AI or agents are in it
   (in builds with Live Activities). Before, Notchy's own bar stayed empty whenever anything was in Apple's island.
-- If macOS never answers a request, Notchy stops holding its copy back and shows it itself.
+- If macOS never answers a request, Notchy stops holding its copy back and shows it itself, so both may briefly show
+  until macOS answers.
 - FaceTime and call banners are ordinary notification previews (a ringing call looks the same as a missed one), so
   they still show in Notchy.
 - Nothing changes on Macs without Apple's island.

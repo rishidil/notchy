@@ -47,12 +47,13 @@ final class BluetoothService: NSObject, ObservableObject {
     }
 
     /// Apple's vendor ID in the Bluetooth Device ID record (Beats use it too). The record's source says whose
-    /// numbering it is: 1 = Bluetooth SIG, 2 = USB-IF (Apple is 0x05AC there).
-    static func isAppleVendor(id: Int, source: Int?) -> Bool {
+    /// numbering it is: 1 = Bluetooth SIG, 2 = USB-IF (Apple is 0x05AC there). Nil when the source isn't one we know,
+    /// so the caller falls back to the device's name.
+    static func isAppleVendor(id: Int, source: Int?) -> Bool? {
         switch source ?? 1 {
         case 1: return id == 0x004C
         case 2: return id == 0x05AC
-        default: return false
+        default: return nil
         }
     }
 

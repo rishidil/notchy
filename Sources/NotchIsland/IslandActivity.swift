@@ -51,8 +51,9 @@ protocol IslandPublishing: AnyObject {
 /// If any ActivityKit call (an update or an end, whatever it changes) is still unanswered after `pendingLimit` (one
 /// one-shot timer per call, never repeating), the session is `stalled`: it stops holding Notchy's copies back for later
 /// changes (one hold per stall, not one per change), and stops claiming the old activity is still current, so Notchy
-/// shows its own up-to-date copy. The moment the stuck call returns, the session goes back to normal, even while it
-/// keeps processing newer changes. Quitting never waits for a stuck call.
+/// shows its own up-to-date copy. It stays that way, even as late calls return, until a call comes back within the limit
+/// or the last late call returns with nothing queued behind it (so the copy doesn't blink on and off when macOS is
+/// persistently slow). Quitting never waits for a stuck call.
 @MainActor
 final class IslandActivitySession {
     /// Waits for a duration. Tests pass their own, so no test depends on real time.
@@ -66,6 +67,8 @@ final class IslandActivitySession {
     private(set) var pending: IslandStatus.Destination?
     private var pendingExpired = false
     private var stalled = false
+    /// Whether the call being watched right now has already outlasted the limit.
+    private var callRanLate = false
     private var announced: IslandStatus.Destination?
     private var expiry: Task<Void, Never>?
     private var desired: IslandStatus?
@@ -163,9 +166,11 @@ final class IslandActivitySession {
     private func watch() -> Task<Void, Never> {
         let limit = pendingLimit
         let sleeper = sleeper
+        callRanLate = false
         return Task { [weak self] in
             try? await sleeper(limit)
             guard !Task.isCancelled, let self else { return }
+            self.callRanLate = true
             self.stalled = true
             self.pendingExpired = true
             self.announceLive()
@@ -174,9 +179,16 @@ final class IslandActivitySession {
         }
     }
 
-    /// The call returned: back to normal straight away, even if newer changes keep arriving.
+    /// The call returned. Once stalled, the session stays stalled (so Notchy's own copy doesn't blink on and off while
+    /// every call is slow) until a call comes back within the limit, or the last late call returns with nothing queued.
     private func answered(_ watch: Task<Void, Never>) {
         watch.cancel()
+        let anotherCallFollows = desired != displayed && !dismissed && !rejected
+        if callRanLate && anotherCallFollows { return }
+        recover()
+    }
+
+    private func recover() {
         guard stalled else { return }
         stalled = false
         pendingExpired = false
@@ -193,7 +205,7 @@ final class IslandActivitySession {
     private func drain() async {
         defer {
             work = nil
-            stalled = false
+            recover()
             wakeQuitWaiters()
         }
         while desired != displayed && !dismissed && !rejected {
