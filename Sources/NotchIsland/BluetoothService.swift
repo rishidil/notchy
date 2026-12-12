@@ -50,6 +50,11 @@ final class BluetoothService: NSObject, ObservableObject {
     var onConnect: ((Device) -> Void)?
 
     private var connectNote: IOBluetoothUserNotification?
+    /// One disconnect registration per device: macOS reports the same connection more than once (and again on every
+    /// reconnect), and unregistered extras would pile up and fire `deviceDisconnected` several times per disconnect.
+    private var disconnectNotes: [String: IOBluetoothUserNotification] = [:]
+    /// Announces each device at most once per ten minutes, however often it drops and rejoins.
+    private var announcer = DeviceAnnouncer()
     private var batteries: [String: Battery] = [:]
     private var timer: Timer?
     private var startedAt = Date.distantFuture
@@ -72,6 +77,8 @@ final class BluetoothService: NSObject, ObservableObject {
         isRunning = false
         connectNote?.unregister()
         connectNote = nil
+        disconnectNotes.values.forEach { $0.unregister() }
+        disconnectNotes = [:]
         timer?.invalidate()
         timer = nil
     }
@@ -107,14 +114,22 @@ final class BluetoothService: NSObject, ObservableObject {
     // MARK: Notifications
 
     @objc private func deviceConnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        device.register(forDisconnectNotification: self, selector: #selector(deviceDisconnected(_:device:)))
-        reload()
-        // Registration reports already-connected devices too; only announce genuinely new connections.
-        guard Date().timeIntervalSince(startedAt) > 4, let address = device.addressString else { return }
+        guard let address = device.addressString else { reload(); return }
         let id = Self.normalize(address)
+        disconnectNotes[id]?.unregister() // replace, never add: one registration per device
+        disconnectNotes[id] = device.register(forDisconnectNotification: self, selector: #selector(deviceDisconnected(_:device:)))
+        reload()
+        // Registration reports already-connected devices too; only announce genuinely new connections. A device that
+        // just dropped and rejoined (iPhones do, for Handoff) was already announced, so it stays quiet. Decided right
+        // away, so a reconnect never costs another battery lookup either.
+        let sweep = Date().timeIntervalSince(startedAt) <= 4
+        guard announcer.connected(id, initialSweep: sweep) else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
             self?.refreshBatteries(full: true) {
-                guard let self, let d = self.devices.first(where: { $0.id == id }) else { return }
+                // Gone again during the wait (a flap): nothing to announce.
+                guard let self else { return }
+                self.reload() // the state now, not when it connected
+                guard let d = self.devices.first(where: { $0.id == id }), d.isConnected else { return }
                 self.onConnect?(d)
             }
         }
@@ -122,6 +137,11 @@ final class BluetoothService: NSObject, ObservableObject {
 
     @objc private func deviceDisconnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
         note.unregister()
+        if let address = device.addressString {
+            let id = Self.normalize(address)
+            if disconnectNotes[id] === note { disconnectNotes[id] = nil }
+            announcer.disconnected(id)
+        }
         reload()
     }
 

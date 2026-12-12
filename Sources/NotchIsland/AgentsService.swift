@@ -446,15 +446,18 @@ final class AgentsService: ObservableObject {
         }
     }
 
+    /// A thread whose status flickers announces once, not every flicker.
+    private var announcer = AgentAnnouncer()
+
     private func detectTransitions(from old: [AgentThread], to new: [AgentThread]) {
         guard loaded else { return } // don't announce what was already going on at launch
         let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for t in new {
             guard let prev = before[t.id] else { continue }
-            switch Self.transition(from: prev, to: t) {
+            guard let transition = Self.transition(from: prev, to: t), announcer.allow(transition, threadID: t.id) else { continue }
+            switch transition {
             case .needsInput: onNeedsInput?(t)
             case .finished: onFinished?(t)
-            case nil: break
             }
         }
     }

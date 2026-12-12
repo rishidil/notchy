@@ -43,6 +43,21 @@ struct BatteryReminderState: Equatable {
     static func isSettingVisible(hasBattery: Bool) -> Bool { hasBattery }
 }
 
+/// The reminder state plus a guard against a flapping charger. Plugging in starts a new discharge (so the same level can
+/// fire again), which is right for a real charge but not for a cable that keeps dropping out at 19%.
+struct BatteryReminderPolicy {
+    /// The same reminder level stays quiet for this long, even across plug and unplug.
+    static let cooldown: TimeInterval = 30 * 60
+    private(set) var state = BatteryReminderState()
+    private var gate = RepeatGate(cooldown: BatteryReminderPolicy.cooldown)
+
+    mutating func update(level: Int, onAC: Bool, hasBattery: Bool, lowPowerModeOn: Bool,
+                         now: Date = Date()) -> BatteryReminderState.Reminder? {
+        guard let reminder = state.update(level: level, onAC: onAC, hasBattery: hasBattery, lowPowerModeOn: lowPowerModeOn) else { return nil }
+        return gate.pass("battery.\(reminder.severity.rawValue)", now: now) ? reminder : nil
+    }
+}
+
 /// Turns on macOS Low Power Mode. macOS only lets administrators change it (`pmset`), so Notchy asks through
 /// the standard macOS password prompt. The command is a fixed string: nothing typed by the user, read from a
 /// file, or produced by an AI ever reaches it.

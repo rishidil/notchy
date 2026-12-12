@@ -33,7 +33,7 @@ volume/brightness, upcoming meetings and notification previews.
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
 | ✅ **To-Do** | A quick task list in the notch. Flag a to-do as High, Medium or Low and the important ones rise to the top |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
-| 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect |
+| 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect (once per device every ten minutes, so an iPhone that drops and rejoins doesn't pop up again and again) |
 | 📊 **System monitor** | CPU, memory, network and disk with live graphs |
 | ⏳ **Screen Time** | Today's usage and top apps, tracked privately on your Mac |
 | 🔔 **Notification history** | Recent notifications in their own tab |

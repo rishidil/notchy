@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.19.1: no more repeat pop-ups
+
+- **A device pops up once, not every time it reconnects.** iPhones drop off Bluetooth and rejoin all the time (that's
+  Handoff at work), and each rejoin showed "iPhone connected" again, sometimes six times in two minutes. Each device now
+  pops up at most once every ten minutes, and one that drops and comes straight back is the same visit.
+- **The same goes for everything else that pops up.** A loose charger cable shows one pop-up instead of a burst, a low
+  battery reminder doesn't repeat when the charger flickers, an agent whose status flickers is announced once, and a
+  score the feed corrects and re-sends is announced once.
+- Notchy also keeps one Bluetooth "disconnected" listener per device now, instead of letting them pile up.
+
 ## 1.19.0: one Notchy after every update
 
 - **Old copies go to the Trash.** After an update, any older Notchy left directly in Applications (for example
