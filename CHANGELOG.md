@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.0: one Notchy after every update
+
+- **Old copies go to the Trash.** After an update, any older Notchy left directly in Applications (for example
+  "Notchy 2.app" from dragging a new download next to the old one) moves to the Trash, and a pop-up tells you.
+  Click it to open the Trash; drag the app out to undo. Backups in a subfolder are never touched.
+- Leftovers from an interrupted update are cleaned up too.
+- Updates keep your settings, saved Claude key, T3 Code sign-in and permissions, as before.
+
 ## 1.18.1: security fixes
 
 - **Removing a saved key really removes it.** After an update, macOS wouldn't let the new version delete an API key or

@@ -300,6 +300,12 @@ From version 1.3, Notchy updates itself. It checks GitHub once a day (turn this 
 *"Notchy 1.x is available"* in the notch, and updates in a few seconds when you click it, keeping your settings and
 permissions. Before installing, it verifies the download is signed with the same certificate as the app you're running.
 
+**What carries over:** your settings, your saved Claude API key and T3 Code sign-in (in the Keychain), and the
+permissions you gave (Accessibility, Calendar and so on). Every version is signed with the same certificate, which is
+how macOS knows the new version is the same app. **Old copies are cleaned up:** after an update, any older Notchy left
+directly in Applications (such as "Notchy 2.app") moves to the Trash, and a pop-up tells you. Drag it out of the Trash
+to undo. Backups in a subfolder, and copies elsewhere, are never touched.
+
 > Coming from 1.2.1 or earlier? Download 1.3 once from the website; after that, updates are automatic.
 
 ### Developer mode (early testers)
@@ -447,6 +453,7 @@ asked for permissions one more time.
 | `T3Remote.swift` | Answers T3 Code approvals/questions over T3 Code's local server API with a scoped token |
 | `Keychain.swift` | Stores the Claude API key and the T3 Code token |
 | `UpdateService.swift` | In-app updates from GitHub Releases, with signature verification; version list, rollback and betas |
+| `OldCopies.swift` | After an update, moves older Notchy copies in Applications to the Trash (once per version) |
 | `DeveloperMode.swift`, `DeveloperView.swift` | Settings → Developer: members password check, Versions, Leave |
 | `Efficiency.swift` | Low-power timers, CPU self-monitoring / efficiency mode, anonymous diagnostics |
 | `DemoData.swift` | Sample data for screenshots (`--demo`; nothing saved) |
