@@ -100,7 +100,7 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Now playing, even when it's closed.",
     description:
-      "Album art and a live equalizer sit beside the notch while music plays. Open it for time-synced lyrics from Spotify or Apple Music.",
+      "Album art and a live equalizer sit beside the notch while music plays. Open it for time-synced lyrics from Spotify or Apple Music. (On Macs with Apple’s Dynamic Island, Notchy leaves out the album art and equalizer, and Apple’s island shows the music.)",
     clip: "music",
     alt: "The music live activity opens to Home, then to lyrics scrolling with the song.",
   },
@@ -121,7 +121,7 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Focus, with the clock in plain sight.",
     description: "Start a timer or a Pomodoro focus session. Close the notch and it keeps counting down beside it.",
-    note: "On PROLED MacBooks with macOS 27.3 or later, builds with Live Activities can count down inside Apple’s Dynamic Island. Open the activity to return to Timer.",
+    note: "On PROLED MacBooks with macOS 27.3 or later, builds with Live Activities can count down inside Apple’s Dynamic Island. Notchy hides its own copy while it’s there, and shows it again if you dismiss it. Open the activity to return to Timer.",
     clip: "timer",
     alt: "A focus session counting down; the notch closes and the time stays visible beside it.",
   },
@@ -173,7 +173,7 @@ export const FEATURES: Feature[] = [
     category: "mac",
     tagline: "Your Mac's vitals, and a volume bar that fits.",
     description:
-      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them, and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
+      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them (on Macs with Apple’s Dynamic Island, Apple’s island shows those), and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
     clip: "system",
     note: "Battery reminders are on by default; switch them off in Settings → Features → Battery reminders.",
     alt: "Volume and brightness bars pop out of the notch, a low-battery reminder offers Low Power Mode, then the system tab shows CPU, memory, network and disk.",

@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.21.0: one island, never twice
+
+On a MacBook Pro with Apple's Dynamic Island, Notchy now works with it instead of beside it, and doesn't show the
+same thing twice.
+
+- **Apple's island keeps what macOS shows there.** Music, volume and brightness, and AirPods or Beats headphones
+  connecting appear only in Apple's island. Notchy hides its connection pop-up for headphones it identifies as
+  AirPods or Beats, even if you renamed them. Other headphones keep Notchy's pop-up.
+  Notchy still adds the current lyric under the island if you turned lyrics on.
+- **Other devices still get their pop-up.** Keyboards, mice, trackpads, speakers (Beats speakers too),
+  controllers and other headphones aren't announced in Apple's island, so Notchy still shows them (with their
+  battery level).
+- **Your timer, AI and agents can move into Apple's island** on macOS 27.3 or later, in builds with Live Activities.
+  When macOS accepts them, Notchy hides its own copy while they're there. Notchy holds its copy back from the
+  moment it asks, so there's no flash of both. If macOS doesn't accept one, or you dismiss it, Notchy shows it
+  itself again. (macOS doesn't tell Notchy whether an accepted activity is really on screen.)
+- **Something else that needs you still shows.** In those builds, if your timer is in Apple's island and an agent
+  needs you, Notchy shows the agent beside the island, instead of hiding it.
+- **Scores, your next meeting and lyrics show beside Apple's island** even while your timer, AI or agents are in it
+  (in builds with Live Activities). Before, Notchy's own bar stayed empty whenever anything was in Apple's island.
+- If macOS never answers a request, Notchy stops holding its copy back and shows it itself, so both may briefly show
+  until macOS answers.
+- FaceTime and call banners are ordinary notification previews (a ringing call looks the same as a missed one), so
+  they still show in Notchy.
+- Nothing changes on Macs without Apple's island.
+
 ## 1.20.1: no more repeat pop-ups
 
 - **A device pops up once, not every time it reconnects.** iPhones drop off Bluetooth and rejoin all the time (that's
