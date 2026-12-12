@@ -78,6 +78,14 @@ final class NotchViewModel: ObservableObject {
         }
     }
     var onDisplayModeChange: (() -> Void)?
+    @Published var showIslandButton = UserDefaults.standard.object(forKey: "showIslandButton") as? Bool ?? true {
+        didSet {
+            guard showIslandButton != oldValue, !isDemoMode else { return }
+            UserDefaults.standard.set(showIslandButton, forKey: "showIslandButton")
+            onDisplayModeChange?()
+        }
+    }
+    private(set) var openedFromMenuBar = false
     /// The gap Notchy leaves for Apple's island (its current width plus a margin).
     @Published private(set) var islandGap: CGFloat = 0
     /// Where Apple's island ends, measured down from the top of the screen.
@@ -623,7 +631,8 @@ final class NotchViewModel: ObservableObject {
     }
 
     /// With a Dynamic Island the tabs sit in their own row under Apple's island, so they're never covered by it.
-    static let islandTabRowHeight: CGFloat = 30
+    static let islandTabRowHeight: CGFloat = 40
+    static let islandButtonSize: CGFloat = 38
     /// The space in the middle of the top band that Notchy keeps clear: the notch, or Apple's island.
     var centerGap: CGFloat { Self.centerGap(islandGap: islandGap, notchWidth: notchSize.width, dynamicIsland: hasDynamicIsland) }
 
@@ -640,7 +649,10 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Header layout (tabs either side of the notch, battery + ⚙︎ always visible on the right)
 
-    var headerTabWidth: CGFloat { tabs.count > 9 ? 25 : (tabs.count > 7 ? 27 : 30) }
+    var headerTabWidth: CGFloat {
+        if hasDynamicIsland { return Self.islandButtonSize }
+        return tabs.count > 9 ? 25 : (tabs.count > 7 ? 27 : 30)
+    }
     /// Space reserved on the right of the header for the battery readout and the gear.
     static let headerTrailingReserve: CGFloat = 96
     /// The island grows a little wider when many tabs are on, instead of hiding the battery.
@@ -726,17 +738,16 @@ final class NotchViewModel: ObservableObject {
         tab = .agents
     }
 
-    /// Visible and interactive clearance use the same bounds, even when a system pill is slightly taller
-    /// than the camera band. A detached panel has no controls at all above its top edge.
+    /// The background continues under the native pill. Controls and drop targets stay outside this area.
     var systemClearance: CGSize {
         guard hasDynamicIsland else { return .zero }
         return CGSize(width: isFloating ? Self.canvasWidth : centerGap, height: max(notchSize.height, islandBottom))
     }
 
     var bodySize: CGSize { isExpanded ? expandedSize : collapsedSize }
-    var topRadius: CGFloat { isFloating ? 0 : (isExpanded ? 14 : 6) }
+    var topRadius: CGFloat { hasDynamicIsland ? 0 : (isExpanded ? 14 : 6) }
     var bottomRadius: CGFloat {
-        if isFloating { return isExpanded ? 22 : min(20, collapsedSize.height / 2) }
+        if hasDynamicIsland { return isExpanded ? 22 : min(20, collapsedSize.height / 2) }
         return isExpanded ? 26 : (collapsedSize.height > notchSize.height ? 20 : 10)
     }
     var shapeSize: CGSize { CGSize(width: bodySize.width + 2 * topRadius, height: bodySize.height) }
@@ -799,6 +810,7 @@ final class NotchViewModel: ObservableObject {
 
     private func scheduleHover(_ hovering: Bool) {
         hoverWork?.cancel()
+        guard !openedFromMenuBar else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             if hovering {
@@ -863,7 +875,19 @@ final class NotchViewModel: ObservableObject {
         if !isHovering { scheduleHover(false) }
     }
 
+    /// A finger has no hover position. Keep the panel open until a second tap or a click elsewhere.
+    func toggleFromMenuBar() {
+        hoverWork?.cancel()
+        if isExpanded {
+            collapse()
+        } else {
+            openedFromMenuBar = true
+            expand()
+        }
+    }
+
     func collapse() {
+        openedFromMenuBar = false
         guard isExpanded else { return }
         withAnimation(Self.spring) { isExpanded = false }
         updateSystemMonitor()

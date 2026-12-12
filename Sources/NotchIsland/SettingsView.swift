@@ -285,8 +285,10 @@ private struct FeaturesPage: View {
                         }
                     }
                     if vm.hasDynamicIsland {
-                        Text("Push the pointer to the very top center to open Notchy. Click the Live Activity below it to use Apple’s controls.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                        Toggle(isOn: $vm.showIslandButton) {
+                            Text("Show Notchy in the menu bar")
+                            Text("Tap the laptop icon to open or close Notchy. You can also push the pointer to the very top center.")
+                        }
                     } else if vm.hasNotch {
                         Toggle("Show logo next to the notch when idle", isOn: Binding(get: { vm.showIdleBadge }, set: { vm.setShowIdleBadge($0) }))
                     } else {

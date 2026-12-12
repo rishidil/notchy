@@ -183,8 +183,17 @@ enum DynamicIsland {
         guard let bottom = edge(from: middle, through: Int(maxIslandHeight), contains: { hit(0, $0) }) else { return nil }
         // Measure across the body of an expanded card, away from its rounded top corners.
         let row = max(middle, Int(bottom / 2))
-        guard let radius = edge(from: 0, through: Int(maxIslandWidth / 2), contains: { hit($0, row) || hit(-$0, row) }),
+        let limit = Int(maxIslandWidth / 2)
+        func occupied(_ x: Int) -> Bool { hit(x, row) || hit(-x, row) }
+        guard var radius = edge(from: 0, through: limit, contains: occupied),
               radius >= 20 else { return nil }
+        // A detached minimal activity can share this same window with the pill. A search that
+        // lands in the transparent gap would otherwise put the first tab on top of the bubble.
+        let neighbor = Int(radius) + 16
+        if bottom <= bandHeight + slideTolerance, neighbor < limit, occupied(neighbor),
+           let outer = edge(from: neighbor, through: limit, contains: occupied) {
+            radius = outer
+        }
         return Measurement(width: 2 * radius, bottom: bottom)
     }
 
@@ -269,7 +278,7 @@ enum IslandLayout {
     }
 
     /// Do the tabs fit beside Apple's island at its current width (`gap`), without making the open island wider than it
-    /// can be? If not, they get their own 30 pt row under it.
+    /// can be? If not, they get their own row under it.
     static func tabsFitBeside(tabCount: Int, slot: CGFloat, gap: CGFloat, maxWidth: CGFloat) -> Bool {
         besideWidth(tabCount: tabCount, slot: slot, gap: gap) <= maxWidth
     }

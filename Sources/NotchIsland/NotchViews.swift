@@ -43,7 +43,8 @@ struct IslandDropDelegate: DropDelegate {
 struct NotchShape: Shape {
     var topRadius: CGFloat
     var bottomRadius: CGFloat
-    var splitGap: CGFloat = 0
+    var islandInset: CGFloat = 0
+    var compact = false
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { .init(topRadius, bottomRadius) }
@@ -52,15 +53,13 @@ struct NotchShape: Shape {
 
     func path(in rect: CGRect) -> Path {
         let t = topRadius, b = min(bottomRadius, rect.height / 2)
-        if splitGap > 0 {
-            // Two compact indicators beside the system pill, with no connecting strip behind it.
-            let width = max(0, (rect.width - splitGap) / 2)
-            let side = CGRect(x: rect.minX, y: rect.minY + 3, width: width, height: max(0, rect.height - 6))
-            var pair = Capsule().path(in: side)
-            pair.addPath(Capsule().path(in: side.offsetBy(dx: width + splitGap, dy: 0)))
-            return pair
+        if t == 0 {
+            // Keep one continuous black surface under the system pill. Only its controls are reserved.
+            let inset = compact ? islandInset : 0
+            let body = CGRect(x: rect.minX, y: rect.minY + islandInset, width: rect.width,
+                              height: max(0, rect.height - islandInset - inset))
+            return Path(roundedRect: body, cornerRadius: compact ? body.height / 2 : b, style: .continuous)
         }
-        if t == 0 { return Path(roundedRect: rect, cornerRadius: b, style: .continuous) }
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.minY))
         p.addQuadCurve(to: CGPoint(x: rect.minX + t, y: rect.minY + t), control: CGPoint(x: rect.minX + t, y: rect.minY))
@@ -75,26 +74,18 @@ struct NotchShape: Shape {
     }
 }
 
-/// Cut through the surface and its shadow, including during spring animations. Keep the area transparent
-/// even when macOS draws its own controls at or below the level of the Notchy window.
+/// Exclude the native controls from SwiftUI hit testing without cutting through the black background.
 struct SystemIslandClearance: Shape {
     let size: CGSize
 
     func path(in rect: CGRect) -> Path {
         let left = rect.midX - size.width / 2, right = rect.midX + size.width / 2
         let bottom = rect.minY + size.height
-        let radius = min(DynamicIsland.margin, size.height / 2)
         var path = Path()
-        path.move(to: rect.origin)
-        path.addLine(to: CGPoint(x: left, y: rect.minY))
-        path.addLine(to: CGPoint(x: left, y: bottom - radius))
-        path.addQuadCurve(to: CGPoint(x: left + radius, y: bottom), control: CGPoint(x: left, y: bottom))
-        path.addLine(to: CGPoint(x: right - radius, y: bottom))
-        path.addQuadCurve(to: CGPoint(x: right, y: bottom - radius), control: CGPoint(x: right, y: bottom))
-        path.addLine(to: CGPoint(x: right, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLines([rect.origin, CGPoint(x: left, y: rect.minY), CGPoint(x: left, y: bottom),
+                       CGPoint(x: right, y: bottom), CGPoint(x: right, y: rect.minY),
+                       CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY),
+                       CGPoint(x: rect.minX, y: rect.maxY)])
         path.closeSubpath()
         return path
     }
@@ -107,8 +98,9 @@ struct NotchRootView: View {
 
     var body: some View {
         let raised = vm.isExpanded || vm.collapsedSize.height > vm.bandHeight
-        let split = vm.hasDynamicIsland && !vm.isFloating && !raised && !vm.isHiddenIdle
-        let shape = NotchShape(topRadius: vm.topRadius, bottomRadius: vm.bottomRadius, splitGap: split ? vm.centerGap : 0)
+        let shape = NotchShape(topRadius: vm.topRadius, bottomRadius: vm.bottomRadius,
+                               islandInset: vm.hasDynamicIsland && !vm.isFloating ? 3 : 0,
+                               compact: vm.hasDynamicIsland && !raised)
         ZStack(alignment: .top) {
             shape.fill(Color.black)
             if vm.isExpanded {
@@ -127,9 +119,12 @@ struct NotchRootView: View {
         .frame(width: vm.shapeSize.width, height: vm.shapeSize.height)
         .coordinateSpace(name: "island")
         .clipShape(shape)
-        // Shadow drawn from a plain shape behind the island (shadowing the clipped content forced an
-        // offscreen render of everything on every animation frame).
-        .background(shape.fill(Color.black).shadow(color: .black.opacity(raised ? 0.5 : 0), radius: 16, y: 6))
+        // A drawn shadow adds nontransparent pixels that intercept taps outside a touch-enabled panel.
+        .background {
+            if !vm.hasDynamicIsland {
+                shape.fill(Color.black).shadow(color: .black.opacity(raised ? 0.5 : 0), radius: 16, y: 6)
+            }
+        }
         .contentShape(shape)
         .opacity(vm.isHiddenIdle ? 0 : 1)
         .onTapGesture { vm.handleTap() }
@@ -168,7 +163,7 @@ private struct IslandClearanceModifier: ViewModifier {
             content
         } else {
             let mask = SystemIslandClearance(size: clearance)
-            content.clipShape(mask).contentShape(mask)
+            content.contentShape(mask)
         }
     }
 }

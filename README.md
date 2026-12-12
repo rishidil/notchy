@@ -55,9 +55,12 @@ Notchy automatically recognizes the [14-inch and 16-inch MacBook Pro with PROLED
 It stays on the built-in screen even if another monitor has focus. Close the lid and Notchy uses the regular
 external display layout.
 
-- **To open Notchy**, push the pointer to the very top center of the screen, even during a Live Activity.
+- **With a finger**, tap the laptop icon in the menu bar to open or close Notchy. To hide that button, turn off
+  **Settings → Features → Show Notchy in the menu bar**.
+- **With a pointer**, push to the very top center of the screen, even during a Live Activity.
   You can also use the top edge on either side of the island. Click the activity itself to use Apple’s controls.
-- Tabs and live activities fit beside the compact island. When Notchy detects a larger card, like Now Playing,
+- Tabs share a rounded black panel with the compact island. If they need more room, they get their own row
+  so you can tap each one. When Notchy detects a larger card, like Now Playing,
   the whole panel moves below it. This includes pop-ups, scores and their buttons.
 - Apple handles music, volume and brightness. Home keeps your other controls in one column.
 

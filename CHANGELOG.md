@@ -4,6 +4,8 @@
 
 - On a MacBook Pro with a PROLED XDR display, push the pointer to the very top center to open Notchy,
   even when a Live Activity is showing. You can still click the activity to use Apple’s controls.
+- Tap the laptop icon in the menu bar to open or close Notchy without a mouse. Tabs have larger tap targets
+  and share one rounded black panel with the compact island. The menu bar button is optional in Settings → Features.
 - When a system card expands, Notchy can detect its clickable area even inside the menu bar. The whole panel
   moves below it, including pop-ups and live scores.
 - Notchy finds the built-in display even when you’re working on another monitor. On a MacBook running macOS 27

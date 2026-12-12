@@ -249,6 +249,19 @@ struct IslandFitTests {
         #expect(DynamicIsland.island(in: found, screenTopCG: 0, screenMidX: mid)?.width == 256)
     }
 
+    @Test func aSecondPillInTheMenuBarOverlayAlsoGetsSpace() {
+        let frame = CGRect(x: 0, y: 0, width: 1736, height: 1133)
+        let overlay = DynamicIsland.WindowInfo(pid: 7, layer: 26, bounds: frame, alpha: 1, number: 42)
+        for direction: CGFloat in [-1, 1] {
+            let result = DynamicIsland.measuredFrame(frame: frame, screenTopCG: 0, bandHeight: 45, windows: [overlay]) { p in
+                let x = (p.x - frame.midX) * direction
+                let y = frame.maxY - p.y
+                return (5..<41).contains(y) && (abs(x) < 55 || (64..<100).contains(x)) ? 42 : 31
+            }
+            #expect(result == .init(width: 200, bottom: 41))
+        }
+    }
+
     @Test func holdsThroughOneMissingMeasurementThenRecovers() {
         let card = DynamicIsland.Measurement(width: 346, bottom: 208)
         var tracker = DynamicIsland.Tracker()
@@ -291,7 +304,7 @@ struct IslandFitTests {
         #expect(target(154, 20, expanded: true) == .panel)
     }
 
-    @Test func theSurfaceAndHitMaskLeaveAppleClear() {
+    @Test func theHitMaskLeavesAppleClear() {
         let canvas = CGRect(x: 0, y: 0, width: NotchViewModel.canvasWidth, height: NotchViewModel.islandCanvasHeight)
         let mask = SystemIslandClearance(size: CGSize(width: 256, height: 37)).path(in: canvas)
         for x: CGFloat in [-118, 0, 118] {
@@ -306,12 +319,27 @@ struct IslandFitTests {
         #expect(floating.contains(CGPoint(x: canvas.midX, y: 202)))
     }
 
-    @Test func compactIndicatorsOnlyDrawBesideTheIsland() {
-        let rect = CGRect(x: 0, y: 0, width: 360, height: 38)
-        let shape = NotchShape(topRadius: 6, bottomRadius: 10, splitGap: 256).path(in: rect)
-        #expect(shape.contains(CGPoint(x: 26, y: 19)))
-        #expect(shape.contains(CGPoint(x: 334, y: 19)))
-        #expect(!shape.contains(CGPoint(x: rect.midX, y: 19)))
+    @Test func compactAndOpenIslandsHaveOneRoundedBackground() {
+        for compact in [false, true] {
+            let rect = CGRect(x: 0, y: 0, width: 360, height: compact ? 45 : 240)
+            let shape = NotchShape(topRadius: 0, bottomRadius: 22, islandInset: 3, compact: compact).path(in: rect)
+            for x: CGFloat in [26, 105, 180, 255, 334] {
+                #expect(shape.contains(CGPoint(x: x, y: 22)))
+            }
+            #expect(!shape.contains(CGPoint(x: rect.midX, y: 1)))
+            #expect(!shape.contains(CGPoint(x: 1, y: 4)))
+        }
+    }
+
+    @Test func buttonsSitAboveTheMenuBarAndFitWithoutShrinking() {
+        #expect(NotchWindowController.panelLevel(dynamicIsland: true) == .statusBar)
+        #expect(NotchWindowController.panelLevel(dynamicIsland: true).rawValue > NSWindow.Level.mainMenu.rawValue)
+        let slot = NotchViewModel.islandButtonSize + 2
+        let count = NotchTab.allCases.count
+        #expect(NotchViewModel.islandButtonSize >= 38)
+        #expect(NotchViewModel.islandTabRowHeight >= NotchViewModel.islandButtonSize)
+        #expect(!IslandLayout.tabsFitBeside(tabCount: count, slot: slot, gap: 140, maxWidth: NotchViewModel.maxExpandedWidth))
+        #expect(CGFloat(count) * slot + NotchViewModel.headerTrailingReserve + 52 <= NotchViewModel.maxExpandedWidth)
     }
 
     @Test func anExpandedCardAndTheGapBelowItNeverTakeClicksOrDrops() {
@@ -368,9 +396,9 @@ struct IslandFitTests {
     }
 
     @Test func tabsBesideAlwaysGetASeatLeftOrRight() {
-        for count in 1...13 {
+        for count in 1...NotchTab.allCases.count {
             for gap: CGFloat in [146, 256, 350] {
-                let slot: CGFloat = count > 9 ? 27 : (count > 7 ? 29 : 32)
+                let slot = NotchViewModel.islandButtonSize + 2
                 guard IslandLayout.tabsFitBeside(tabCount: count, slot: slot, gap: gap, maxWidth: NotchViewModel.maxExpandedWidth) else { continue }
                 let width = IslandLayout.width(contentMin: IslandLayout.minWidth, tabCount: count, slot: slot, gap: gap,
                                                tabsBeside: true, maxWidth: NotchViewModel.maxExpandedWidth)

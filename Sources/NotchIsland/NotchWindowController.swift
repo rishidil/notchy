@@ -37,27 +37,6 @@ final class NotchPanel: NSPanel {
 /// Lets clicks register even though our app is never the active app.
 final class NotchHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    private var systemArea: NSTrackingArea?
-
-    /// Relinquish clicks on entry, without waiting for the next pointer sample or monitoring every mouse move.
-    func protectSystemIsland(_ size: CGSize) {
-        let rect = CGRect(x: bounds.midX - size.width / 2, y: isFlipped ? bounds.minY : bounds.maxY - size.height,
-                          width: size.width, height: size.height)
-        guard rect != systemArea?.rect else { return }
-        if let systemArea { removeTrackingArea(systemArea) }
-        systemArea = nil
-        guard !rect.isEmpty else { return }
-        let area = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeAlways, .enabledDuringMouseDrag],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        systemArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        guard let systemArea, event.trackingArea === systemArea else { super.mouseEntered(with: event); return }
-        window?.ignoresMouseEvents = true
-    }
 }
 
 final class NotchWindowController {
@@ -67,6 +46,7 @@ final class NotchWindowController {
     private var monitors: [Any] = []
     private var pollTimer: Timer?
     private var screenObserver: NSObjectProtocol?
+    private var menuButton: NSStatusItem?
     private var bag = Set<AnyCancellable>()
     var viewModel: NotchViewModel { vm }
 
@@ -130,16 +110,6 @@ final class NotchWindowController {
         panel.onTabSwipe = { [weak vm] in vm?.swipeTabs($0) }
         panel.tabSwipeEnabled = { [weak vm] in vm?.isExpanded ?? false }
 
-        if !rendersHidden {
-            vm.$islandGap.combineLatest(vm.$islandBottom, vm.$hasDynamicIsland, vm.$notchSize)
-                .receive(on: DispatchQueue.main)
-                .sink { [weak host, weak vm] _ in
-                    guard let vm else { return }
-                    host?.protectSystemIsland(vm.systemClearance)
-                }
-                .store(in: &bag)
-        }
-
         // Activity is computed from several services. Read it after the published change lands and only
         // restart measurements when the panel switches between hidden, compact and open.
         vm.objectWillChange
@@ -153,6 +123,9 @@ final class NotchWindowController {
             .removeDuplicates()
             .sink { [weak self] interval in
                 guard let self else { return }
+                if self.vm.hasDynamicIsland {
+                    self.panel.ignoresMouseEvents = rendersHidden || interval == nil || self.screenFrame.isEmpty
+                }
                 self.islandTimer?.invalidate()
                 self.islandTimer = nil
                 guard let interval else { return }
@@ -217,6 +190,7 @@ final class NotchWindowController {
     }
 
     private func layout(_ target: (screen: NSScreen, placement: DynamicIsland.Placement)? = DynamicIsland.targetScreen()) {
+        updateMenuButton(visible: target?.placement.hasDynamicIsland == true && vm.showIslandButton && !isDemoMode)
         guard let (screen, placement) = target else {
             panel.ignoresMouseEvents = true
             vm.measureIsland = nil
@@ -240,15 +214,37 @@ final class NotchWindowController {
             if isDemoMode { return nil }
             return DynamicIsland.measuredFrame(frame: frame, screenTopCG: topCG, bandHeight: placement.size.height)
         }
-        // Stay below system windows above the menu bar even before their new geometry is available.
-        let level = placement.hasDynamicIsland ? NSWindow.Level.mainMenu : NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
-        if panel.level != level { panel.level = level }
+        // At .mainMenu the system menu bar takes presses meant for the tabs. The status bar level
+        // sits above it and below the native island. WindowServer passes transparent pixels through.
+        panel.level = Self.panelLevel(dynamicIsland: placement.hasDynamicIsland)
         if vm.hasDynamicIsland != placement.hasDynamicIsland { vm.hasDynamicIsland = placement.hasDynamicIsland }
         vm.updateIsland()
+        panel.ignoresMouseEvents = rendersHidden || !vm.hasDynamicIsland || vm.isHiddenIdle || !Efficiency.shared.isAwake
 
         panel.setFrame(CGRect(x: screenFrame.midX - canvas.width / 2, y: screenFrame.maxY - canvas.height,
                               width: canvas.width, height: canvas.height), display: true)
     }
+
+    static func panelLevel(dynamicIsland: Bool) -> NSWindow.Level {
+        dynamicIsland ? .statusBar : NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+    }
+
+    private func updateMenuButton(visible: Bool) {
+        if visible && menuButton == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = NSImage(systemSymbolName: "macbook", accessibilityDescription: "Notchy")
+            item.button?.toolTip = "Open or close Notchy"
+            item.button?.target = self
+            item.button?.action = #selector(toggleFromMenuBar)
+            menuButton = item
+        } else if !visible, let item = menuButton {
+            NSStatusBar.system.removeStatusItem(item)
+            menuButton = nil
+            if vm.openedFromMenuBar { vm.collapse() }
+        }
+    }
+
+    @objc private func toggleFromMenuBar() { vm.toggleFromMenuBar() }
 
     // MARK: Mouse
 
@@ -258,6 +254,7 @@ final class NotchWindowController {
         // Clicks are rare: remember the drag pasteboard at mouse-down to tell file drags from window drags.
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
             self?.dragBaseline = NSPasteboard(name: .drag).changeCount
+            if self?.vm.openedFromMenuBar == true { self?.vm.collapse() }
         }) {
             monitors.append(m)
         }
@@ -355,10 +352,12 @@ final class NotchWindowController {
             }
         }
 
-        // Only capture the mouse over the island; everywhere else clicks pass through to the menu bar.
-        // While hidden (no notch, idle) never capture it, so menu-bar clicks still work.
-        let capture = inside && target == .panel && !vm.isHiddenIdle
-        if panel.ignoresMouseEvents == capture { panel.ignoresMouseEvents = !capture }
+        // Touch can arrive anywhere while the pointer is stationary. On island displays visibility
+        // controls input above, independently of the pointer. Other screens retain pointer gating.
+        if !vm.hasDynamicIsland {
+            let capture = inside && !vm.isHiddenIdle
+            if panel.ignoresMouseEvents == capture { panel.ignoresMouseEvents = !capture }
+        }
         // The notch itself is the top strip; a pop-up hangs below it. Pointing at the notch opens the island even
         // while a notification is showing.
         let overNotch = inside && NotchViewModel.isInNotchBand(location, screenFrame: screenFrame, notchHeight: vm.bandHeight)

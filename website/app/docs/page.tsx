@@ -154,6 +154,14 @@ export default function DocsPage() {
                 neither measurement is available, it allows for a compact island or a wider Now Playing pill.
               </li>
               <li>
+                On a Dynamic Island display, the panel uses the status bar window level so the menu bar doesn’t
+                intercept its buttons. Visible controls accept taps regardless of pointer position. The native island
+                stays above the black background. Tabs have 38-point targets and move to a second row when needed.
+                The laptop button opens Notchy without hovering. Hide it in <strong>Settings → Features → Show Notchy
+                in the menu bar</strong>. See Apple’s{" "}
+                <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111456/">Design for touch on Mac</a>.
+              </li>
+              <li>
                 Pushing the pointer into the top four points above the island opens Notchy even during a Live
                 Activity. Clicks and drops in the middle pass through to macOS. Notchy moves its panel
                 8 points below the detected bottom edge. It checks the window list on display changes, when the

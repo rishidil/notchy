@@ -111,13 +111,17 @@ struct HeaderBar: View {
                     withAnimation(.easeInOut(duration: 0.15)) { vm.tab = t }
                 } label: {
                     Image(systemName: t.symbol)
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: width, height: 22)
+                        .font(.system(size: vm.hasDynamicIsland ? 13 : 11, weight: .semibold))
+                        .frame(width: width, height: vm.hasDynamicIsland ? 30 : 22)
                         .background(Capsule().fill(vm.tab == t && !vm.showsDropActions ? Color.white.opacity(0.16) : .clear))
                         .foregroundStyle(vm.tab == t ? Color.white : Color.white.opacity(0.5))
                         .overlay(alignment: .topTrailing) { badge(for: t) }
+                        .frame(height: vm.hasDynamicIsland ? NotchViewModel.islandButtonSize : 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
+                .accessibilityLabel(t.title)
+                .accessibilityAddTraits(vm.tab == t ? .isSelected : [])
                 .help(t.title)
             }
         }
@@ -146,16 +150,18 @@ struct HeaderTrailing: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
+        let gearSize: CGFloat = vm.hasDynamicIsland ? NotchViewModel.islandButtonSize : 22
         HStack(spacing: 8) {
             BatteryBadge(battery: vm.battery).fixedSize()
             Button { vm.openSettings() } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 13))
-                    .frame(width: 22, height: 22)
+                    .frame(width: gearSize, height: gearSize)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
             .opacity(0.6)
+            .accessibilityLabel("Settings")
             .help("Settings")
         }
     }
@@ -167,6 +173,10 @@ struct IslandTopBand: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            Text(vm.tab.title)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .frame(maxWidth: NotchViewModel.headerTrailingReserve, alignment: .leading)
             Spacer(minLength: Self.gap(centerGap: vm.centerGap, width: vm.expandedWidth))
             HeaderTrailing()
         }
