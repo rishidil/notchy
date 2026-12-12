@@ -26,6 +26,10 @@ final class AgentsService: ObservableObject {
         var pendingRequests: Int = 0
         /// How many of those are questions (the rest are approvals).
         var pendingQuestions: Int = 0
+        /// Identity of what the thread is waiting on (its open request ids) and of its latest run, from T3 Code's database.
+        /// Pop-ups use them to tell a flicker of the same event from a new one. Empty when unknown.
+        var requestKey = ""
+        var runKey = ""
         var isWaitingOnQuestion: Bool { pendingRequests > 0 && pendingQuestions == pendingRequests }
 
         /// Working, and not blocked on the user.
@@ -288,7 +292,14 @@ final class AgentsService: ObservableObject {
         }
     }
 
-    struct FastStatus { var running: Bool; var pending: Int; var questions: Int }
+    struct FastStatus {
+        var running: Bool
+        var pending: Int
+        var questions: Int
+        /// The open requests' ids (sorted, joined) and the latest run's id.
+        var requestIDs = ""
+        var runID = ""
+    }
 
     /// Thread status from T3 Code's database: is the latest run going, and are requests waiting on the user?
     private static func fastStatus() -> [String: FastStatus]? {
@@ -300,7 +311,10 @@ final class AgentsService: ObservableObject {
         SELECT t.thread_id,
                (SELECT r.status FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id ORDER BY r.ordinal DESC LIMIT 1),
                (SELECT COUNT(*) FROM orchestration_v2_projection_runtime_requests q WHERE q.thread_id = t.thread_id AND q.status = 'pending'),
-               (SELECT COUNT(*) FROM orchestration_v2_projection_runtime_requests q WHERE q.thread_id = t.thread_id AND q.status = 'pending' AND q.kind = 'user_input')
+               (SELECT COUNT(*) FROM orchestration_v2_projection_runtime_requests q WHERE q.thread_id = t.thread_id AND q.status = 'pending' AND q.kind = 'user_input'),
+               (SELECT group_concat(runtime_request_id, ',') FROM (SELECT q.runtime_request_id FROM orchestration_v2_projection_runtime_requests q
+                    WHERE q.thread_id = t.thread_id AND q.status = 'pending' ORDER BY q.runtime_request_id)),
+               (SELECT r.run_id FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id ORDER BY r.ordinal DESC LIMIT 1)
         FROM orchestration_v2_projection_threads t
         WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
         """
@@ -312,7 +326,9 @@ final class AgentsService: ObservableObject {
             guard let id = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
             let run = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
             result[id] = FastStatus(running: run == "running", pending: Int(sqlite3_column_int(stmt, 2)),
-                                    questions: Int(sqlite3_column_int(stmt, 3)))
+                                    questions: Int(sqlite3_column_int(stmt, 3)),
+                                    requestIDs: String((sqlite3_column_text(stmt, 4).map { String(cString: $0) } ?? "").prefix(300)),
+                                    runID: String((sqlite3_column_text(stmt, 5).map { String(cString: $0) } ?? "").prefix(100)))
         }
         return result
     }
@@ -356,6 +372,8 @@ final class AgentsService: ObservableObject {
             var t = t
             t.pendingRequests = f.pending
             t.pendingQuestions = f.questions
+            t.requestKey = f.requestIDs
+            t.runKey = f.runID
             if f.running { t.status = "running" }
             else if guessFinished && t.status == "running" { t.status = "completed"; t.settled = false } // just finished
             return t
@@ -446,15 +464,12 @@ final class AgentsService: ObservableObject {
         }
     }
 
-    /// A thread whose status flickers announces once, not every flicker.
+    /// A thread whose status flickers announces the same request or run once, not every flicker.
     private var announcer = AgentAnnouncer()
 
     private func detectTransitions(from old: [AgentThread], to new: [AgentThread]) {
         guard loaded else { return } // don't announce what was already going on at launch
-        let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for t in new {
-            guard let prev = before[t.id] else { continue }
-            guard let transition = Self.transition(from: prev, to: t), announcer.allow(transition, threadID: t.id) else { continue }
+        for (transition, t) in announcer.announcements(from: old, to: new) {
             switch transition {
             case .needsInput: onNeedsInput?(t)
             case .finished: onFinished?(t)

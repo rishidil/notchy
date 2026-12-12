@@ -116,7 +116,7 @@ final class NotchViewModel: ObservableObject {
     /// Pop-ups at 20% and 10% battery (on by default; the setting only shows on Macs with a battery).
     @Published private(set) var batteryRemindersEnabled = UserDefaults.standard.object(forKey: "batteryReminders") as? Bool ?? true
     private var batteryReminder = BatteryReminderPolicy()
-    private var powerGate = PowerPopup.makeGate()
+    private var powerPopup = PowerPopupPolicy()
     private var lowPowerRequestPending = false
     /// A reminder that came due while the island was open (the open island has no pop-ups); shown when it closes.
     private var pendingBatteryReminder: BatteryReminderState.Reminder?
@@ -225,8 +225,8 @@ final class NotchViewModel: ObservableObject {
             .store(in: &bag)
 
         battery.onPowerSourceChange = { [weak self] in
-            // A loose cable flaps; the pop-up shows the live state, so one per burst is enough.
-            guard let self, self.powerGate.pass(PowerPopup.key) else { return }
+            // A loose cable flaps; the open pop-up shows the live state, so one per burst is enough.
+            guard let self, self.powerPopup.shouldShow(onAC: self.battery.onAC) else { return }
             self.show(.battery, for: 3)
         }
         // Event-driven (IOKit power notifications): nothing runs between battery changes.

@@ -79,6 +79,7 @@ final class BluetoothService: NSObject, ObservableObject {
         connectNote = nil
         disconnectNotes.values.forEach { $0.unregister() }
         disconnectNotes = [:]
+        announcer.cancelChecks()
         timer?.invalidate()
         timer = nil
     }
@@ -119,18 +120,17 @@ final class BluetoothService: NSObject, ObservableObject {
         disconnectNotes[id]?.unregister() // replace, never add: one registration per device
         disconnectNotes[id] = device.register(forDisconnectNotification: self, selector: #selector(deviceDisconnected(_:device:)))
         reload()
-        // Registration reports already-connected devices too; only announce genuinely new connections. A device that
-        // just dropped and rejoined (iPhones do, for Handoff) was already announced, so it stays quiet. Decided right
-        // away, so a reconnect never costs another battery lookup either.
-        let sweep = Date().timeIntervalSince(startedAt) <= 4
-        guard announcer.connected(id, initialSweep: sweep) else { return }
+        // Registration reports already-connected devices too (the first seconds after launch), and a device that just
+        // dropped and rejoined (iPhones do, for Handoff) was already announced. Only a genuinely new connection waits
+        // for its battery level, and it only counts as announced if it's still connected when the pop-up shows.
+        guard announcer.connected(id, sinceLaunch: Date().timeIntervalSince(startedAt)) == .verify else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
             self?.refreshBatteries(full: true) {
-                // Gone again during the wait (a flap): nothing to announce.
                 guard let self else { return }
                 self.reload() // the state now, not when it connected
-                guard let d = self.devices.first(where: { $0.id == id }), d.isConnected else { return }
-                self.onConnect?(d)
+                let device = self.devices.first { $0.id == id && $0.isConnected }
+                guard self.announcer.verified(id, stillConnected: self.isRunning && device != nil), let device else { return }
+                self.onConnect?(device)
             }
         }
     }

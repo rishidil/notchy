@@ -9,12 +9,6 @@ private func at(_ seconds: TimeInterval) -> Date { t0.addingTimeInterval(seconds
 private func pass(_ g: inout RepeatGate, _ key: String, cooldown: TimeInterval? = nil, now: Date) -> Bool {
     g.pass(key, cooldown: cooldown, now: now)
 }
-private func connected(_ a: inout DeviceAnnouncer, _ id: String, sweep: Bool = false, now: Date) -> Bool {
-    a.connected(id, initialSweep: sweep, now: now)
-}
-private func allow(_ a: inout AgentAnnouncer, _ t: AgentsService.Transition, _ id: String, now: Date) -> Bool {
-    a.allow(t, threadID: id, now: now)
-}
 private func remind(_ p: inout BatteryReminderPolicy, _ level: Int, ac: Bool = false, now: Date) -> BatteryReminderState.Reminder? {
     p.update(level: level, onAC: ac, hasBattery: true, lowPowerModeOn: false, now: now)
 }
@@ -71,6 +65,30 @@ struct RepeatGateTests {
     }
 }
 
+/// Plays Bluetooth events through `DeviceAnnouncer` the way `BluetoothService` does and counts the pop-ups.
+private struct BluetoothScript {
+    var announcer = DeviceAnnouncer()
+    var popUps: [(id: String, at: TimeInterval)] = []
+    var launchedAt = 0.0
+
+    /// A connect notification; the battery check ends 2.5 s later and finds the device connected (or not).
+    mutating func connect(_ id: String, at t: TimeInterval, stillThereAfterWait: Bool = true) {
+        guard announcer.connected(id, sinceLaunch: t - launchedAt, now: at(t)) == .verify else { return }
+        if announcer.verified(id, stillConnected: stillThereAfterWait, now: at(t + 2.5)) { popUps.append((id, t + 2.5)) }
+    }
+
+    /// A connect whose check is still waiting while other events arrive.
+    mutating func startCheck(_ id: String, at t: TimeInterval) -> Bool {
+        announcer.connected(id, sinceLaunch: t - launchedAt, now: at(t)) == .verify
+    }
+
+    mutating func finishCheck(_ id: String, at t: TimeInterval, stillThere: Bool) {
+        if announcer.verified(id, stillConnected: stillThere, now: at(t)) { popUps.append((id, t)) }
+    }
+
+    mutating func disconnect(_ id: String, at t: TimeInterval) { announcer.disconnected(id, now: at(t)) }
+}
+
 @Suite("Pop-ups: Bluetooth devices")
 struct DeviceAnnouncerTests {
     private let iPhone = "aa-bb-cc-dd-ee-01"
@@ -78,85 +96,254 @@ struct DeviceAnnouncerTests {
 
     @Test func sixReconnectsInTwoMinutesPopUpOnce() {
         // The reported bug: an iPhone drops and rejoins Bluetooth every ~20 seconds for Handoff.
-        var a = DeviceAnnouncer()
-        var popUps = 0
+        var s = BluetoothScript()
         for i in 0..<6 {
-            if connected(&a, iPhone, now: at(Double(i) * 20)) { popUps += 1 }
-            a.disconnected(iPhone, now: at(Double(i) * 20 + 10))
+            s.connect(iPhone, at: 100 + Double(i) * 20)
+            s.disconnect(iPhone, at: 100 + Double(i) * 20 + 10)
         }
-        #expect(popUps == 1)
+        #expect(s.popUps.count == 1)
+    }
+
+    @Test func aDeviceThatLeavesDuringTheBatteryWaitStillAnnouncesWhenItComesBack() {
+        // AirPods out of the case: connect, drop a second later, the check at +2.5 s finds them gone, they rejoin.
+        var s = BluetoothScript()
+        s.launchedAt = -100
+        let started = s.startCheck(airpods, at: 0)
+        #expect(started)
+        s.disconnect(airpods, at: 1)
+        s.finishCheck(airpods, at: 2.5, stillThere: false)
+        #expect(s.popUps.isEmpty)
+        s.connect(airpods, at: 3)
+        #expect(s.popUps.count == 1)
+        // From here on it's announced, so flapping stays quiet.
+        s.disconnect(airpods, at: 20)
+        s.connect(airpods, at: 25)
+        #expect(s.popUps.count == 1)
+    }
+
+    @Test func aFlapDuringTheWaitThatSettlesConnectedAnnouncesOnce() {
+        var s = BluetoothScript()
+        s.launchedAt = -100
+        let started = s.startCheck(airpods, at: 0)
+        #expect(started)
+        s.disconnect(airpods, at: 0.5)
+        let again = s.startCheck(airpods, at: 1) // macOS reports the rejoin; the check is already running
+        #expect(!again)
+        s.finishCheck(airpods, at: 2.5, stillThere: true)
+        #expect(s.popUps.count == 1)
+    }
+
+    @Test func aDeviceAlreadyConnectedAtLaunchIsNeverAnnounced() {
+        var s = BluetoothScript()
+        s.connect(iPhone, at: 1)   // inside the 4 s launch sweep
+        s.connect(airpods, at: 3.9)
+        #expect(s.popUps.isEmpty)
+        s.disconnect(iPhone, at: 40)
+        s.connect(iPhone, at: 45)  // dropped and rejoined
+        #expect(s.popUps.isEmpty)
+        s.connect("aa-bb-cc-dd-ee-03", at: 50) // a device that wasn't there pops up
+        #expect(s.popUps.count == 1)
+    }
+
+    @Test func theLaunchSweepEndsAfterFourSeconds() {
+        var s = BluetoothScript()
+        s.connect(iPhone, at: 4.5)
+        #expect(s.popUps.count == 1)
     }
 
     @Test func aDifferentDeviceStillPopsUp() {
-        var a = DeviceAnnouncer()
-        #expect(connected(&a, iPhone, now: at(0)))
-        #expect(connected(&a, airpods, now: at(5)))
-        #expect(!connected(&a, iPhone, now: at(30)))
-        #expect(!connected(&a, airpods, now: at(30)))
+        var s = BluetoothScript()
+        s.launchedAt = -100
+        s.connect(iPhone, at: 0)
+        s.connect(airpods, at: 5)
+        s.connect(iPhone, at: 30)
+        s.connect(airpods, at: 30)
+        #expect(s.popUps.map(\.id) == [iPhone, airpods])
     }
 
     @Test func itPopsUpAgainOnceTheCooldownHasPassed() {
-        var a = DeviceAnnouncer()
-        #expect(connected(&a, iPhone, now: at(0)))
-        a.disconnected(iPhone, now: at(60))
-        #expect(!connected(&a, iPhone, now: at(90)))
+        var s = BluetoothScript()
+        s.launchedAt = -100
+        s.connect(iPhone, at: 0)
+        s.disconnect(iPhone, at: 60)
+        s.connect(iPhone, at: 90)
+        #expect(s.popUps.count == 1)
         // Away for a while (ten quiet minutes after the last sighting), then back: a real new connection.
-        #expect(connected(&a, iPhone, now: at(90 + DeviceAnnouncer.cooldown + 1)))
+        s.connect(iPhone, at: 90 + DeviceAnnouncer.cooldown + 1)
+        #expect(s.popUps.count == 2)
     }
 
     @Test func aDeviceThatFlapsForAnHourNeverRepeats() {
-        var a = DeviceAnnouncer()
-        var popUps = 0
+        var s = BluetoothScript()
+        s.launchedAt = -100
         for minute in 0..<60 {
-            if connected(&a, iPhone, now: at(Double(minute) * 60)) { popUps += 1 }
-            a.disconnected(iPhone, now: at(Double(minute) * 60 + 20))
+            s.connect(iPhone, at: Double(minute) * 60)
+            s.disconnect(iPhone, at: Double(minute) * 60 + 20)
         }
-        #expect(popUps == 1)
+        #expect(s.popUps.count == 1)
     }
 
-    @Test func aDeviceAlreadyConnectedAtLaunchIsNotAnnouncedEvenIfItRejoins() {
+    @Test func aCheckThatNeverReportsBackDoesNotBlockForever() {
         var a = DeviceAnnouncer()
-        #expect(!connected(&a, iPhone, sweep: true, now: at(0))) // reported at launch
-        #expect(!connected(&a, iPhone, now: at(30)))                    // dropped and rejoined
-        #expect(connected(&a, airpods, now: at(31)))                    // a device that wasn't there pops up
+        let first = a.connected(iPhone, now: at(0))
+        let during = a.connected(iPhone, now: at(10))
+        let after = a.connected(iPhone, now: at(DeviceAnnouncer.pendingTimeout + 1))
+        #expect(first == .verify)
+        #expect(during == .quiet)
+        #expect(after == .verify)
     }
 
-    @Test func aQuickDisconnectAndReconnectIsTheSameSession() {
+    @Test func stoppingMonitoringDropsChecksInFlight() {
         var a = DeviceAnnouncer()
-        #expect(!connected(&a, airpods, sweep: true, now: at(0)))
-        a.disconnected(airpods, now: at(3600))                          // connected for an hour, then drops
-        #expect(!connected(&a, airpods, now: at(3605)))                   // back five seconds later
+        let first = a.connected(iPhone, now: at(0))
+        a.cancelChecks()
+        let late = a.verified(iPhone, stillConnected: true, now: at(2.5))
+        let next = a.connected(iPhone, now: at(3))
+        #expect(first == .verify)
+        #expect(!late)
+        #expect(next == .verify)
     }
+}
+
+// MARK: Agents, through the same transition detection the service uses
+
+private func thread(_ status: String, id: String = "t1") -> AgentsService.AgentThread {
+    AgentsService.AgentThread(id: id, projectID: "p", projectTitle: "p", projectPath: "/p", title: "T", status: status,
+                              model: "", updatedAt: at(0), settled: false)
+}
+
+/// One refresh as the service builds it: the CLI's status with T3 Code's database on top.
+private func snapshot(_ cli: String, running: Bool = true, requests: [String] = [], run: String = "r1",
+                      questions: Int = 0, id: String = "t1") -> [AgentsService.AgentThread] {
+    let fast = [id: AgentsService.FastStatus(running: running, pending: requests.count, questions: questions,
+                                             requestIDs: requests.sorted().joined(separator: ","), runID: run)]
+    return AgentsService.overlay(fast, on: [thread(cli, id: id)], guessFinished: false)
+}
+
+private func announce(_ a: inout AgentAnnouncer, _ old: [AgentsService.AgentThread], _ new: [AgentsService.AgentThread],
+                      now: Date) -> [AgentsService.Transition] {
+    a.announcements(from: old, to: new, now: now).map(\.0)
 }
 
 @Suite("Pop-ups: agents")
 struct AgentAnnouncerTests {
-    @Test func aFlickeringThreadAnnouncesOnce() {
+    @Test func aSecondRealApprovalOnTheSameThreadAnnouncesEvenSecondsLater() {
         var a = AgentAnnouncer()
-        #expect(allow(&a, .needsInput, "t1", now: at(0)))
-        #expect(!allow(&a, .needsInput, "t1", now: at(5)))
-        #expect(!allow(&a, .needsInput, "t1", now: at(15)))
-        #expect(allow(&a, .finished, "t1", now: at(16)))
-        #expect(!allow(&a, .finished, "t1", now: at(40)))
+        let working = snapshot("running")
+        let askA = snapshot("running", requests: ["A"])
+        let answered = snapshot("running")
+        let askB = snapshot("running", requests: ["B"])
+        #expect(announce(&a, working, askA, now: at(0)) == [.needsInput])
+        #expect(announce(&a, askA, answered, now: at(4)).isEmpty)   // approved
+        #expect(announce(&a, answered, askB, now: at(8)) == [.needsInput]) // the agent asks again
     }
 
-    @Test func anotherThreadAndALaterNeedStillAnnounce() {
+    @Test func aFlickerOfTheSameRequestAnnouncesOnce() {
         var a = AgentAnnouncer()
-        #expect(allow(&a, .needsInput, "t1", now: at(0)))
-        #expect(allow(&a, .needsInput, "t2", now: at(1)))
-        #expect(allow(&a, .needsInput, "t1", now: at(AgentAnnouncer.needsYouCooldown + 1)))
-        #expect(allow(&a, .finished, "t1", now: at(AgentAnnouncer.needsYouCooldown + 2)))
+        let working = snapshot("running")
+        let askA = snapshot("running", requests: ["A"])
+        #expect(announce(&a, working, askA, now: at(0)) == [.needsInput])
+        #expect(announce(&a, askA, working, now: at(2)).isEmpty)          // the database blinks
+        #expect(announce(&a, working, askA, now: at(3)).isEmpty)          // the same request is back
+        #expect(announce(&a, askA, working, now: at(30)).isEmpty)
+        #expect(announce(&a, working, askA, now: at(31)).isEmpty)         // still the same request, however much later
+    }
+
+    @Test func aQuestionAndAnApprovalAtTheSameTimeAnnounceOnce() {
+        var a = AgentAnnouncer()
+        #expect(announce(&a, snapshot("running"), snapshot("running", requests: ["A", "B"], questions: 1), now: at(0)) == [.needsInput])
+        // One answered, the other still open: no change to announce.
+        #expect(announce(&a, snapshot("running", requests: ["A", "B"]), snapshot("running", requests: ["B"]), now: at(5)).isEmpty)
+    }
+
+    @Test func aFollowUpThatFinishesAgainWithinAMinuteAnnounces() {
+        var a = AgentAnnouncer()
+        let r1Running = snapshot("running", run: "r1")
+        let r1Done = snapshot("completed", running: false, run: "r1")
+        let r2Running = snapshot("running", run: "r2")
+        let r2Done = snapshot("completed", running: false, run: "r2")
+        #expect(announce(&a, r1Running, r1Done, now: at(0)) == [.finished])
+        #expect(announce(&a, r1Done, r2Running, now: at(5)).isEmpty)
+        #expect(announce(&a, r2Running, r2Done, now: at(30)) == [.finished])
+    }
+
+    @Test func theSameRunFlickeringFinishedAnnouncesOnce() {
+        var a = AgentAnnouncer()
+        let running = snapshot("running")
+        let done = snapshot("completed", running: false)
+        #expect(announce(&a, running, done, now: at(0)) == [.finished])
+        #expect(announce(&a, done, running, now: at(10)).isEmpty)
+        #expect(announce(&a, running, done, now: at(11)).isEmpty)
+    }
+
+    @Test func aThreadWithoutDatabaseIdsFallsBackToItsStatus() {
+        // T3 Code changed its database layout: no ids, so the same thread stays quiet for a short while only.
+        var a = AgentAnnouncer()
+        let working = [thread("running")]
+        let waiting = [thread("waiting_for_approval")]
+        #expect(announce(&a, working, waiting, now: at(0)) == [.needsInput])
+        #expect(announce(&a, waiting, working, now: at(5)).isEmpty)
+        #expect(announce(&a, working, waiting, now: at(10)).isEmpty)
+        #expect(announce(&a, waiting, working, now: at(11)).isEmpty)
+        #expect(announce(&a, working, waiting, now: at(AgentAnnouncer.statusOnlyCooldown + 1)) == [.needsInput])
+    }
+
+    @Test func anotherThreadAnnouncesIndependently() {
+        var a = AgentAnnouncer()
+        let one = snapshot("running", requests: ["A"], id: "t1")
+        let two = snapshot("running", requests: ["A"], id: "t2") // same request id text, other thread
+        #expect(announce(&a, snapshot("running", id: "t1"), one, now: at(0)) == [.needsInput])
+        #expect(announce(&a, snapshot("running", id: "t2"), two, now: at(1)) == [.needsInput])
+    }
+
+    @Test func theDatabaseIdentifiesRequestsAndRuns() throws {
+        // The overlay carries ids from T3 Code's database into the thread the announcer looks at.
+        let t = snapshot("running", requests: ["b", "a"], run: "r9")[0]
+        #expect(t.requestKey == "a,b")
+        #expect(t.runKey == "r9")
     }
 }
 
 @Suite("Pop-ups: charger")
 struct PowerPopupTests {
+    private func change(_ p: inout PowerPopupPolicy, _ onAC: Bool, at t: TimeInterval) -> Bool {
+        p.shouldShow(onAC: onAC, now: at(t))
+    }
+
     @Test func aLooseCableFlappingPopsUpOnce() {
-        var gate = PowerPopup.makeGate()
+        var p = PowerPopupPolicy()
         var popUps = 0
-        for i in 0..<20 where pass(&gate, PowerPopup.key, now: at(Double(i) * 0.5)) { popUps += 1 }
+        for i in 0..<5 where change(&p, i % 2 == 0, at: Double(i) * 0.5) { popUps += 1 } // plug, unplug, plug... inside 3 s
         #expect(popUps == 1)
-        #expect(pass(&gate, PowerPopup.key, now: at(10 + 6))) // a real change later
+    }
+
+    @Test func aDeliberateReplugAfterThePopUpClosedIsShown() {
+        var p = PowerPopupPolicy()
+        #expect(change(&p, true, at: 0))    // plugged in
+        #expect(change(&p, false, at: 4))   // unplugged 4 s later (the first pop-up has closed)
+        #expect(change(&p, true, at: 8))    // plugged into another charger
+    }
+
+    @Test func aBurstShowsTheFinalStateThenTheNextRealChangeStillShows() {
+        var p = PowerPopupPolicy()
+        #expect(change(&p, true, at: 0))
+        #expect(!change(&p, false, at: 1))  // inside the open pop-up (it shows the live state)
+        #expect(!change(&p, true, at: 2))
+        #expect(!change(&p, true, at: 5))   // a duplicate of what's shown
+        #expect(change(&p, false, at: 10))
+    }
+
+    @Test func aBurstThatEndsUnpluggedIsFollowedByAShownReplug() {
+        var p = PowerPopupPolicy()
+        #expect(change(&p, true, at: 0))
+        #expect(!change(&p, false, at: 1))  // the open pop-up now shows "on battery"
+        #expect(change(&p, true, at: 10))   // a real re-plug later is not mistaken for a duplicate
+    }
+
+    @Test func aClockSetBackNeverHidesAChange() {
+        var p = PowerPopupPolicy()
+        #expect(change(&p, true, at: 1000))
+        #expect(change(&p, false, at: 0))
     }
 }
 
