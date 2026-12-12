@@ -5,7 +5,7 @@ extension NotchViewModel {
     /// Whether a kind of live activity may show at the size that's on (always true at Large).
     func allowsActivity(_ kind: NotchActivityKind?) -> Bool {
         guard minimal.size.isMinimal else { return true }
-        return minimal.allows(kind, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeTabs))
+        return minimal.allows(kind, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs))
     }
 
     /// Switches size with the island spring. The tabs and services follow the new size's choices.
@@ -21,14 +21,14 @@ extension NotchViewModel {
     }
 
     func setMinimalActivity(_ kind: NotchActivityKind, on: Bool, for size: NotchSize) {
-        minimal.set(kind, on: on, for: size, largeTabs: Set(largeTabs))
+        minimal.set(kind, on: on, for: size, largeTabs: Set(largeNotchTabs))
         saveMinimal()
         if size == minimal.size { applyFeatureState() }
     }
 
     func setMinimalTab(_ tab: NotchTab, on: Bool, for size: NotchSize) {
         withAnimation(Self.spring) {
-            minimal.setTab(tab, on: on, for: size, largeTabs: Set(largeTabs))
+            minimal.setTab(tab, on: on, for: size, largeTabs: Set(largeNotchTabs))
             if size == minimal.size, !tabs.contains(self.tab) { self.tab = tabs.first ?? .home }
         }
         saveMinimal()
@@ -52,7 +52,7 @@ extension NotchViewModel {
         return true
     }
 
-    func minimalTabs(for size: NotchSize) -> [NotchTab] { minimal.tabs(for: size, largeTabs: Set(largeTabs), order: tabOrder) }
+    func minimalTabs(for size: NotchSize) -> [NotchTab] { minimal.tabs(for: size, largeTabs: Set(largeNotchTabs), order: tabOrder) }
 
     private func saveMinimal() {
         guard !isDemoMode else { return }

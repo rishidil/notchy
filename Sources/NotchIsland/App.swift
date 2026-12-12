@@ -59,6 +59,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shots.append(("home-default-tabs", "home-default-tabs"))
             // `--sizes`: only the Medium and Small notch (see `NotchSize`): closed activities and the open panel.
             if CommandLine.arguments.contains("--sizes") { shots = Self.sizeShots }
+            // `--tab-styles` renders just the Tab buttons setting (Standard, then Large with six and with every tab).
+            if CommandLine.arguments.contains("--tab-styles") {
+                shots = [("home", "warmup"), ("tabs-standard", "tabs-standard"), ("tabs-large", "tabs-large"),
+                         ("tabs-large-all", "tabs-large-all")]
+            }
             // One shot at a time: each state starts only after the previous snapshot is written, and gets 1.8 s to settle.
             // (Fixed start times drifted when a big `--transparent` snapshot held the main thread, so a state and its
             // snapshot ran back to back and caught the previous screen.)

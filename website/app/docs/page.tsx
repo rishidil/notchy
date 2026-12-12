@@ -164,7 +164,8 @@ export default function DocsPage() {
               <li>
                 On a Dynamic Island display, the panel uses the status bar window level so the menu bar doesn’t
                 intercept its buttons. Visible controls accept taps regardless of pointer position. The native island
-                stays above the black background. Tabs have 38-point targets and move to a second row when needed.
+                stays above the black background. With <strong>Large</strong> tab buttons (the Automatic choice here), tabs have
+                38-point targets and move to a second row when needed.
                 The enabled tabs determine the width so changing tabs leaves the buttons in place. Sliding across
                 adjacent icons previews a tab until you lift. Lifting outside the group cancels the gesture.
                 The laptop button opens Notchy without hovering. Hide it in <strong>Settings → Features → Show Notchy
@@ -190,7 +191,7 @@ export default function DocsPage() {
               rows={[
                 ["Window", "A borderless, non-activating panel above the menu bar. Samples the pointer on a light timer (not every mouse event), passes clicks through outside the island, detects file drags.", <Src key="w" file="NotchWindowController.swift" />],
                 ["View model", "One ObservableObject: expanded/collapsed state, which live activity wins, tabs, sizes, drop actions, URL commands. Merges every service's changes into one publisher.", <Src key="v" file="NotchViewModel.swift" />],
-                ["Views", "The notch shape, collapsed live activities, the expanded tabs and Settings.", <span key="s"><Src file="NotchViews.swift" />, <Src file="ExpandedViews.swift" />, <Src file="HomeShortcut.swift" /> (the Home button; set in Settings → Features → Home → Shortcut button), <Src file="FeatureTabs.swift" />, <Src file="AssistantTab.swift" />, <Src file="SettingsView.swift" /></span>],
+                ["Views", "The notch shape, collapsed live activities, the expanded tabs and Settings.", <span key="s"><Src file="NotchViews.swift" />, <Src file="ExpandedViews.swift" />, <Src file="HomeShortcut.swift" /> (the Home button; set in Settings → Features → Home → Shortcut button), <Src file="TabStyle.swift" /> (tab button size; set in Settings → Features → Notch → Tab buttons), <Src file="FeatureTabs.swift" />, <Src file="AssistantTab.swift" />, <Src file="SettingsView.swift" /></span>],
                 ["Services", "One class per feature (music, calendar, weather, timers, Bluetooth, agents, AI…), each an ObservableObject started and stopped by the view model.", <span key="x"><Src file="AssistantService.swift" />, <Src file="AgentsService.swift" />, <Src file="MusicController.swift" />, …</span>],
               ]}
             />

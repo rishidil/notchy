@@ -111,12 +111,12 @@ enum DemoData {
                     let agentState = rest.hasPrefix("agent") || rest.hasPrefix("approval")
                     let scoreState = rest.hasPrefix("sports")
                     for kind in NotchActivityKind.choices where (agentState || kind.requiredTab != .agents) && (scoreState || kind != .sports) {
-                        config.set(kind, on: true, for: size, largeTabs: Set(vm.largeTabs))
+                        config.set(kind, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
                     }
                 }
                 // A tab that's being shown is on at this size (To-Do, Notifications and Sports aren't there by default).
                 if rest.hasPrefix("tab-"), let t = NotchTab(rawValue: String(rest.dropFirst(4))) {
-                    config.setTab(t, on: true, for: size, largeTabs: Set(vm.largeTabs))
+                    config.setTab(t, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
                 }
                 vm.minimal = config
                 vm.demoSetSize(size)
@@ -202,6 +202,15 @@ enum DemoData {
             vm.setDemoTabs(NotchTab.defaultTabs)
             vm.brief.dismiss()
             vm.dropPreview = false
+            vm.tab = .home
+            vm.expand()
+        case "tabs-standard", "tabs-large", "tabs-large-all":
+            // The Tab buttons setting on a regular notch Mac: Standard, Large with the default tabs, Large with every tab on.
+            vm.setTabStyle(state == "tabs-standard" ? .standard : .large)
+            if state == "tabs-large-all" { vm.setDemoTabs(NotchTab.allCases) } else { vm.setDemoTabs(NotchTab.defaultTabs) } // all: the widest case
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
             vm.tab = .home
             vm.expand()
         case let s where s.hasPrefix("tab-") || s.hasPrefix("calendar-"):

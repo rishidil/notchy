@@ -337,9 +337,9 @@ enum IslandLayout {
     }
 
     /// Base the width on the enabled tabs. Opening Home mustn't pull the next button away during a tap.
-    static func panelWidth(tabs: [NotchTab], gap: CGFloat, floating: Bool, dropActions: Bool, size: NotchSize = .large) -> CGFloat {
+    static func panelWidth(tabs: [NotchTab], gap: CGFloat, floating: Bool, dropActions: Bool, size: NotchSize = .large,
+                           slot: CGFloat = NotchViewModel.islandButtonSize + 2) -> CGFloat {
         let minimum = contentMin(size, tabs: tabs, dropActions: dropActions)
-        let slot = NotchViewModel.islandButtonSize + 2
         if floating {
             return max(minimum, CGFloat(tabs.count) * slot + controlsWidth + 2 * (22 + controlsSpacing))
         }

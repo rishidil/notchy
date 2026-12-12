@@ -50,10 +50,11 @@ final class NotchWindowController {
     private var bag = Set<AnyCancellable>()
     var viewModel: NotchViewModel { vm }
 
-    /// Fixed canvas size; SwiftUI draws the island at its top-center. With a Dynamic Island it's taller, so the open
-    /// island has room to slide down below an open Apple island (the panel only takes the mouse over the island itself).
+    /// Canvas size; SwiftUI draws the island at its top-center. With a Dynamic Island it's taller, so the open island has
+    /// room to slide down below an open Apple island (the panel only takes the mouse over the island itself). Without
+    /// one it's 370 pt, and only taller when large tabs get a row of their own (see `NotchSizing.canvasHeight`).
     private var canvas: CGSize {
-        CGSize(width: NotchViewModel.canvasWidth, height: vm.hasDynamicIsland ? NotchViewModel.islandCanvasHeight : 370)
+        CGSize(width: NotchViewModel.canvasWidth, height: vm.canvasHeight)
     }
 
     init() {
@@ -103,6 +104,17 @@ final class NotchWindowController {
                     self.panel.resignKey()
                     NSWorkspace.shared.frontmostApplication?.activate()
                 }
+            }
+            .store(in: &bag)
+
+        // The panel is taller only while large tabs have a row of their own: follow the setting, the tabs and the notch.
+        vm.$tabStyle.map { _ in () }
+            .merge(with: vm.$enabledTabs.map { _ in () }, vm.$notchSize.map { _ in () })
+            .receive(on: DispatchQueue.main) // after the change lands
+            .sink { [weak self] in
+                // Compare with the window itself, not the last value seen here: layout() also runs on screen changes.
+                guard let self, self.panel.frame.height != self.vm.canvasHeight else { return }
+                self.layout()
             }
             .store(in: &bag)
 
@@ -253,8 +265,16 @@ final class NotchWindowController {
     private func installMouseMonitors() {
         // Clicks are rare: remember the drag pasteboard at mouse-down to tell file drags from window drags.
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
-            self?.dragBaseline = NSPasteboard(name: .drag).changeCount
+            self?.drag.reset(to: NSPasteboard(name: .drag).changeCount)
             if self?.vm.openedFromMenuBar == true { self?.vm.collapse() }
+        }) {
+            monitors.append(m)
+        }
+        // The global monitor never sees presses in Notchy's own panel. Without this, files from the last drop would look
+        // like a new drag when you press a tab and slide across the tab bar.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
+            self?.drag.reset(to: NSPasteboard(name: .drag).changeCount)
+            return event
         }) {
             monitors.append(m)
         }
@@ -278,7 +298,7 @@ final class NotchWindowController {
             .store(in: &bag)
     }
 
-    private var dragBaseline = NSPasteboard(name: .drag).changeCount
+    private var drag = DragClassifier(baseline: NSPasteboard(name: .drag).changeCount)
     private var pollInterval: TimeInterval = 0
 
     private func schedulePoll(engaged: Bool) {
@@ -292,9 +312,6 @@ final class NotchWindowController {
         pollTimer = t
     }
 
-    /// Drag pasteboard generation we've already classified, and whether it holds files.
-    private var classifiedDrag = -1
-    private var dragHasFiles = false
     private var fileDragInside = false
     private var lastIslandPoint = CGPoint.zero
 
@@ -325,13 +342,7 @@ final class NotchWindowController {
         var fileDrag = false
         if buttonDown {
             let pb = NSPasteboard(name: .drag)
-            if pb.changeCount != dragBaseline {
-                if pb.changeCount != classifiedDrag {
-                    classifiedDrag = pb.changeCount
-                    dragHasFiles = pb.types?.contains(.fileURL) ?? false
-                }
-                fileDrag = dragHasFiles
-            }
+            fileDrag = drag.isFileDrag(count: pb.changeCount) { pb.types?.contains(.fileURL) ?? false }
             // Window moves / text selections passing over the collapsed island shouldn't open it.
             if inside && !fileDrag && !vm.isExpanded { inside = false }
         }
@@ -347,6 +358,7 @@ final class NotchWindowController {
             fileDragInside = false
             if !buttonDown && (!vm.hasDynamicIsland || target == .panel) {
                 vm.fileDragReleased(at: lastIslandPoint)
+                drag.reset(to: NSPasteboard(name: .drag).changeCount) // that drop is handled; it isn't a new drag
             } else {
                 vm.fileDragLeft()
             }
