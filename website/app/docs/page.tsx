@@ -137,18 +137,29 @@ export default function DocsPage() {
               <li>Requires Apple silicon and macOS 14+. The on-device AI engine needs macOS 26 with Apple Intelligence.</li>
               <li>Each feature only starts the services it needs, and only asks for permissions when you turn it on.</li>
               <li>
-                On MacBook Pros with Apple&apos;s Dynamic Island (PROLED XDR, <C>Mac17,10</C>–<C>Mac17,13</C>), Notchy builds
-                around it: the tabs sit beside Apple&apos;s island in the top band (in their own row only when they don&apos;t
-                fit there), live activities sit on either side of it, and music, volume and brightness are left to Apple.
-                The open island hugs its content (Home is one column, measured with a <C>PreferenceKey</C>, and as narrow
-                as the tabs and Apple&apos;s island allow). When Apple&apos;s island grows, everything slides down to start
-                8 pt below it and moves back when it shrinks. There&apos;s no public API for the island, so its frame
-                (width and bottom edge) is read from the window list when Notchy opens, every 0.4 s while it stays
-                open (stopped on collapse and while the display sleeps), and when something changes what Apple shows,
-                never while idle (<Src file="DynamicIsland.swift" />). To try it on any Mac: <C>defaults write
-                dev.notchisland.app simulateDynamicIsland -bool YES</C> draws a stand-in for Apple&apos;s island, and{" "}
-                <C>simulateDynamicIslandExpanded -bool YES</C> makes it 330×190 pt like an open Now Playing; both go through
-                the same measuring path, so <C>--demo --snapshots</C> shows the slide-below layout.
+                <Src file="IslandDisplay.swift" /> checks the built-in display first, even when another screen has
+                focus. It recognizes the <a className="underline" href="https://support.apple.com/en-us/108052">PROLED XDR
+                models</a> (<C>Mac17,10</C> through <C>Mac17,13</C>). For unlisted models, it checks for both Multi-Touch
+                and a camera cutout using <a className="underline" href="https://developer.apple.com/documentation/appkit/nsscreen">NSScreen</a>.
+                On MacBooks with macOS 27 or later, <strong>Settings → Features → Dynamic Island</strong> lets you
+                override Automatic with On or Off. The override only applies to the built-in screen.
+              </li>
+              <li>
+                Apple’s <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111467/">Live
+                Activities APIs</a> let apps publish an activity. They don’t report the bounds of Apple’s island.
+                <Src file="DynamicIsland.swift" /> checks visible window positions and sizes. When macOS draws the
+                island inside a transparent window covering the display, Notchy uses{" "}
+                <a className="underline" href="https://developer.apple.com/documentation/appkit/nswindow/windownumber(at:belowwindowwithwindownumber:)">AppKit hit testing</a>{" "}
+                to find the clickable edges without sending clicks, reading titles or capturing the screen. If
+                neither measurement is available, it allows for a compact island or a wider Now Playing pill.
+              </li>
+              <li>
+                The middle passes clicks through to macOS. When a system card expands, Notchy moves its panel
+                8 points below the detected bottom edge. It checks the window list on display changes, when the
+                pointer reaches the top edge, and while visible (every 0.4 seconds when open or 0.8 seconds for a
+                live activity). Polling stops when hidden or asleep. To try the layout, run{" "}
+                <C>Notchy --demo --snapshots /tmp/shots -simulateDynamicIsland YES</C> with an existing output folder.
+                Add <C>-simulateDynamicIslandExpanded YES</C> for a simulated 330 × 190 point card.
               </li>
               <li>Background work is coalesced and pauses while the display sleeps; an efficiency mode halves it if CPU use climbs.</li>
             </UL>

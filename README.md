@@ -51,20 +51,23 @@ order, toggle features, and grant only the permissions you need. Reopen it from 
 
 ### MacBook Pro with a Dynamic Island
 
-On the MacBook Pro with a PROLED XDR display, Notchy works alongside Apple's Dynamic Island:
+Notchy automatically recognizes the [14-inch and 16-inch MacBook Pro with PROLED XDR](https://support.apple.com/en-us/108052).
+It stays on the built-in screen even if another monitor has focus. Close the lid and Notchy uses the regular
+external display layout.
 
-- Push the pointer to the top center of the screen to open Notchy. Its tabs sit on either side of Apple's island,
-  and it's only as wide and as tall as it needs to be (Home is a single column, without a second Now Playing).
-- When Apple's island grows (an open Now Playing, a call), Notchy's tabs and content slide down to start just below
-  it, and move back up when it shrinks.
-- Notchy's live activities (timers, agents, AI, pop-ups) appear on either side of Apple's island and make room
-  when it grows (for example while music plays).
-- Apple's island keeps showing music, volume and brightness, so Notchy doesn't show them a second time.
+- **To open Notchy**, push the pointer to the top edge just to the left or right of Apple’s Dynamic Island.
+  The middle stays available for Apple’s controls.
+- Tabs and live activities fit beside the compact island. When Notchy detects a larger card, like Now Playing,
+  the whole panel moves below it. This includes pop-ups, scores and their buttons.
+- Apple handles music, volume and brightness. Home keeps your other controls in one column.
 
-If a newer Mac with a Dynamic Island isn't recognized yet, run
-`defaults write dev.notchisland.app dynamicIsland -string on` and restart Notchy (`-string off` turns it off again).
-**Copy Diagnostics** (right-click the island) includes the positions and sizes of the windows at the top of the
-screen (no app names or titles), which helps us support new models.
+If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running
+macOS 27 or later. Choose **Automatic** to reset it. Changes take effect immediately on the built-in screen.
+
+When macOS draws the island inside the menu bar, Notchy checks where it accepts clicks without clicking
+anything or recording your screen. If macOS doesn’t report the area, Notchy estimates its size.
+If something overlaps, right-click Notchy and choose **Copy Diagnostics**. The Dynamic Island lines include
+the detection method, display number and window sizes and positions, without window titles or contents.
 
 ## Download (no Terminal needed)
 
@@ -81,8 +84,8 @@ Works on any Mac with Apple silicon (M1 or newer) running macOS 14 Sonoma or lat
    Accessibility for the talk key), so no feature stops to ask later. Updating from an older version? Notchy shows a
    *"finish setup"* pop-up once that opens the same page.
 
-That's it. The island now lives in your notch. Hover over it to open it (no notch? push the cursor to the top center
-of the screen). You only do step 4 once.
+To open Notchy, hover over the notch. On a PROLED MacBook Pro, move the pointer to the top edge just beside
+Apple’s Dynamic Island. On other screens without a notch, aim for the top center. You only do step 4 once.
 
 To quit or change settings, right-click the island or use the ⚙︎ in the expanded view.
 Turn on **Launch at Login** there so it starts with your Mac.

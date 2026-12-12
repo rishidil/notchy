@@ -157,7 +157,9 @@ struct SettingsView: View {
             NotchLogo(size: 44)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Welcome to Notchy").font(.system(size: 20, weight: .bold))
-                Text("Pick what your notch shows. Hover over the notch any time to open it. You can come back here from ⚙︎ → Settings.")
+                Text(vm.hasDynamicIsland
+                     ? "Move the pointer to the top edge just left or right of Apple’s Dynamic Island to open Notchy. You can come back here from ⚙︎ → Settings."
+                     : "Pick what your notch shows. Hover over the notch any time to open it. You can come back here from ⚙︎ → Settings.")
                     .font(.system(size: 12.5)).foregroundStyle(.secondary)
             }
         }
@@ -275,8 +277,15 @@ private struct FeaturesPage: View {
             PageHeader(title: "Features", subtitle: "Fine-tune how the island behaves.")
             Form {
                 Section("Notch") {
+                    if #available(macOS 27, *), vm.battery.hasBattery {
+                        Picker("Dynamic Island", selection: $vm.islandMode) {
+                            Text("Automatic").tag(DynamicIsland.Mode.auto)
+                            Text("On").tag(DynamicIsland.Mode.on)
+                            Text("Off").tag(DynamicIsland.Mode.off)
+                        }
+                    }
                     if vm.hasDynamicIsland {
-                        Text("Your Mac has a Dynamic Island. Notchy works around it: push the pointer to the top of the screen to open Notchy, and its live activities appear beside Apple's island.")
+                        Text("Move the pointer to the top edge beside Apple’s island to open Notchy. Click the middle to use Apple’s controls.")
                             .font(.system(size: 12)).foregroundStyle(.secondary)
                     } else if vm.hasNotch {
                         Toggle("Show logo next to the notch when idle", isOn: Binding(get: { vm.showIdleBadge }, set: { vm.setShowIdleBadge($0) }))

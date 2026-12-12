@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
+import SwiftUI
 @testable import NotchIsland
 
 @Suite("Dynamic Island Macs")
@@ -12,25 +13,66 @@ struct DynamicIslandTests {
         return d
     }
 
-    @Test func detectsThePROLEDMacBookPros() {
+    private let external = DynamicIsland.Display(builtIn: false, menuBar: 24)
+    private let builtIn = DynamicIsland.Display(builtIn: true)
+
+    @Test func detectsThePROLEDMacBookPros() throws {
         let d = defaults()
         for model in ["Mac17,10", "Mac17,11", "Mac17,12", "Mac17,13"] {
-            #expect(DynamicIsland.isPresent(model: model, defaults: d), "\(model)")
+            // The external screen is primary and has keyboard focus. AppKit reports no safe area on the laptop.
+            let p = try #require(DynamicIsland.placement(displays: [external, builtIn], mainIndex: 0, model: model, defaults: d))
+            #expect(p.index == 1 && p.detection == .model && p.hasNotch)
+            #expect(p.size == CGSize(width: 126, height: 32))
         }
-        // Notch Macs, including the 2026 M5 Pro/Max (non-PROLED) and the M6 14-inch.
-        for model in ["MacBookPro18,3", "Mac17,6", "Mac17,7", "Mac17,9", "Mac18,1", "Mac15,3", ""] {
-            #expect(!DynamicIsland.isPresent(model: model, defaults: d), "\(model)")
+        let notch = DynamicIsland.Display(builtIn: true, safeTop: 32, cameraWidth: 185)
+        for model in ["MacBookPro18,3", "Mac17,6", "Mac17,7", "Mac17,8", "Mac17,9", "Mac18,1", "Mac15,3", ""] {
+            let p = try #require(DynamicIsland.placement(displays: [external, notch], mainIndex: 0, model: model, defaults: d))
+            #expect(p.index == 1 && p.detection == .none && p.hasNotch)
+            #expect(p.size == CGSize(width: 185, height: 32))
         }
     }
 
-    @Test func overrideWinsOverTheModel() {
+    @Test func unlistedHardwareRequiresBuiltInTouchAndACameraBand() throws {
+        let d = defaults()
+        var panel = DynamicIsland.Display(builtIn: true, multiTouch: true, safeTop: 37, cameraWidth: 24, menuBar: 41)
+        let p = try #require(DynamicIsland.placement(displays: [external, panel], mainIndex: 0, model: "new", defaults: d))
+        #expect(p.index == 1 && p.detection == .touchAndCamera)
+        #expect(p.size == CGSize(width: 126, height: 41))
+        panel.builtIn = false
+        #expect(panel.detection(model: "new", mode: .auto) == .none)
+        panel.builtIn = true
+        panel.cameraWidth = 0
+        #expect(panel.detection(model: "new", mode: .auto) == .none)
+        panel.cameraWidth = 24
+        panel.multiTouch = false
+        #expect(panel.detection(model: "new", mode: .auto) == .none)
+    }
+
+    @Test func lidClosedAndTransientlyEmptyDisplayList() throws {
+        let d = defaults()
+        #expect(DynamicIsland.placement(displays: [], mainIndex: nil, model: "Mac17,11", defaults: d) == nil)
+        for mode in ["auto", "on", "off"] {
+            d.set(mode, forKey: "dynamicIsland")
+            let p = try #require(DynamicIsland.placement(displays: [external, external], mainIndex: 1, model: "Mac17,11", defaults: d))
+            #expect(p.index == 1 && p.detection == .none && !p.hasNotch)
+            #expect(p.size == CGSize(width: 36, height: 24))
+        }
+    }
+
+    @Test func overrideWinsOverTheModel() throws {
         let d = defaults()
         d.set("on", forKey: "dynamicIsland")
-        #expect(DynamicIsland.isPresent(model: "MacBookPro18,3", defaults: d))
+        #expect(builtIn.detection(model: "MacBookPro18,3", mode: .load(d)) == .manual)
         d.set("off", forKey: "dynamicIsland")
-        #expect(!DynamicIsland.isPresent(model: "Mac17,11", defaults: d))
+        #expect(builtIn.detection(model: "Mac17,11", mode: .load(d)) == .none)
         d.set("auto", forKey: "dynamicIsland")
-        #expect(DynamicIsland.isPresent(model: "Mac17,11", defaults: d))
+        #expect(builtIn.detection(model: "Mac17,11", mode: .load(d)) == .model)
+        d.set(true, forKey: "simulateDynamicIsland")
+        let simulated = try #require(DynamicIsland.placement(displays: [external], mainIndex: 0, defaults: d))
+        #expect(simulated.detection == .simulated)
+        d.set(true, forKey: "simulateNoNotch")
+        let plain = try #require(DynamicIsland.placement(displays: [builtIn], mainIndex: nil, model: "Mac17,13", defaults: d))
+        #expect(plain.detection == .none && !plain.hasNotch)
     }
 
     @Test func gapFollowsTheMeasuredIsland() {
@@ -38,8 +80,9 @@ struct DynamicIslandTests {
         #expect(DynamicIsland.reservedWidth(cutout: 120, measured: 260, musicPlaying: false) == 260 + 2 * DynamicIsland.margin)
         // Never narrower than the cutout, even if a measurement comes back small.
         #expect(DynamicIsland.reservedWidth(cutout: 120, measured: 80, musicPlaying: false) == 120 + 2 * DynamicIsland.margin)
-        // Not found: the cutout, or Apple's wider Now Playing island while music plays.
-        #expect(DynamicIsland.reservedWidth(cutout: 120, measured: nil, musicPlaying: false) == 120 + 2 * DynamicIsland.margin)
+        // With no measurement reserve at least a closed pill, even if the camera is narrower.
+        #expect(DynamicIsland.reservedWidth(cutout: 59, measured: nil, musicPlaying: false)
+                == DynamicIsland.closedWidth + 2 * DynamicIsland.margin)
         #expect(DynamicIsland.reservedWidth(cutout: 120, measured: nil, musicPlaying: true)
                 == DynamicIsland.estimatedNowPlayingWidth + 2 * DynamicIsland.margin)
     }
@@ -145,28 +188,156 @@ struct IslandFitTests {
         #expect(DynamicIsland.maxIslandHeight >= 190 && DynamicIsland.maxIslandHeight <= 320)
     }
 
-    @Test func measuresWidthAndBottomOfTheWidestWindow() {
+    @Test func measuresWidthAndBottomFromTheDisplayOrigin() {
         let pill = window(236, 37), open = window(330, 190, y: 2)
-        let m = DynamicIsland.island(in: [pill, open], screenTopCG: 0)
+        let m = DynamicIsland.island(in: [pill, open], screenTopCG: 0, screenMidX: mid)
         #expect(m == DynamicIsland.Measurement(width: 330, bottom: 192))
         // Another screen's top edge is the origin.
-        #expect(DynamicIsland.island(in: [window(236, 37, y: 1080)], screenTopCG: 1080)?.bottom == 37)
-        #expect(DynamicIsland.island(in: [], screenTopCG: 0) == nil)
+        #expect(DynamicIsland.island(in: [window(236, 37, y: 1080)], screenTopCG: 1080, screenMidX: mid)?.bottom == 37)
+        #expect(DynamicIsland.island(in: [], screenTopCG: 0, screenMidX: mid) == nil)
+    }
+
+    @Test func coversAnOffsetPillAndASeparateTallerWindow() {
+        var pill = window(330, 37)
+        pill.bounds.origin.x -= 18
+        let card = window(300, 196, y: 4)
+        let measured = DynamicIsland.measuredFrame(frame: CGRect(x: 0, y: 0, width: screenWidth, height: 982),
+                                                    screenTopCG: 0, bandHeight: 37, windows: [pill, card])
+        #expect(measured == .init(width: 366, bottom: 200))
+    }
+
+    @Test func measuresTheClickableIslandInsideATransparentMenuBarWindow() throws {
+        let display = DynamicIsland.Display(builtIn: true, multiTouch: true, safeTop: 40, cameraWidth: 59, menuBar: 45)
+        let placement = try #require(DynamicIsland.placement(displays: [display], mainIndex: 0, model: "Mac17,12",
+                                                             defaults: UserDefaults(suiteName: UUID().uuidString)!))
+        #expect(placement.size == CGSize(width: 59, height: 45))
+        // AppKit and Core Graphics use opposite origins. Exercise a screen below and to the left of the primary.
+        let frame = CGRect(x: -800, y: -1133, width: 1736, height: 1133)
+        let overlay = DynamicIsland.WindowInfo(pid: 7, layer: 26,
+            bounds: CGRect(x: -800, y: 1080, width: 1736, height: 1133), alpha: 1, number: 42)
+        func measure(_ area: CGRect, rounded: Bool = false) -> DynamicIsland.Measurement? {
+            var probes = 0
+            let value = DynamicIsland.measuredFrame(frame: frame, screenTopCG: 1080, bandHeight: 45, windows: [overlay]) { point in
+                probes += 1
+                if rounded && point.y > -30 && abs(point.x - frame.midX) > 145 { return 19 }
+                return area.contains(point) ? 42 : 19
+            }
+            #expect(probes <= 30)
+            return value
+        }
+        let compact = measure(CGRect(x: frame.midX - 29.5, y: -39.5, width: 59, height: 32))
+        #expect(compact == .init(width: 60, bottom: 40))
+        let expanded = measure(CGRect(x: frame.midX - 151.5, y: -99.5, width: 303, height: 94), rounded: true)
+        #expect(expanded == .init(width: 304, bottom: 100))
+        #expect(DynamicIsland.panelOffset(islandBottom: try #require(expanded).bottom, bandHeight: 45) == 108)
+        #expect(measure(frame) == nil)
+        #expect(measure(.zero) == nil)
+        #expect(measure(CGRect(x: frame.minX, y: -45, width: frame.width, height: 45)) == nil)
+    }
+
+    @Test func includesAnAdjacentMinimalActivityButNotOtherMenuExtras() {
+        let main = window(180, 32)
+        var small = window(32, 32)
+        small.bounds.origin.x = main.bounds.maxX + 6
+        var unrelated = small
+        unrelated.pid += 1
+        var distant = small
+        distant.bounds.origin.x += 60
+        let found = DynamicIsland.islandCandidates([main, small, unrelated, distant], screenTopCG: 0,
+                                                   screenMidX: mid, screenWidth: screenWidth, ownPID: 42)
+        #expect(found == [main, small])
+        #expect(DynamicIsland.island(in: found, screenTopCG: 0, screenMidX: mid)?.width == 256)
+    }
+
+    @Test func holdsThroughOneMissingMeasurementThenRecovers() {
+        let card = DynamicIsland.Measurement(width: 346, bottom: 208)
+        var tracker = DynamicIsland.Tracker()
+        #expect(tracker.sample(nil) == nil)
+        #expect(tracker.sample(card) == card)
+        #expect(tracker.sample(nil) == card)
+        #expect(tracker.sample(nil) == nil)
+        #expect(tracker.sample(card) == card)
+        let pill = DynamicIsland.Measurement(width: 126, bottom: 30)
+        #expect(tracker.sample(pill) == pill)
+    }
+
+    @Test func onlyMeasuresWhileVisibleAndAwake() {
+        #expect(DynamicIsland.refreshInterval(awake: true, island: true, expanded: false, activity: false) == nil)
+        #expect(DynamicIsland.refreshInterval(awake: false, island: true, expanded: true, activity: true) == nil)
+        #expect(DynamicIsland.refreshInterval(awake: true, island: false, expanded: true, activity: true) == nil)
+        #expect(DynamicIsland.refreshInterval(awake: true, island: true, expanded: true, activity: false) == 0.4)
+        #expect(DynamicIsland.refreshInterval(awake: true, island: true, expanded: false, activity: true) == 0.8)
+    }
+
+    @Test func theCenterBelongsToAppleAndEitherEdgeOpensNotchy() {
+        func target(_ x: CGFloat, _ y: CGFloat, hidden: Bool = false, expanded: Bool = false) -> DynamicIsland.PointerTarget {
+            DynamicIsland.pointerTarget(at: CGPoint(x: x, y: y), gap: 256, bottom: 33, bandHeight: 37,
+                                        hidden: hidden, expanded: expanded, overPanel: true)
+        }
+        #expect(target(0, 0, hidden: true) == .outside)
+        #expect(target(120, 1, hidden: true) == .outside)
+        #expect(target(-145, 0, hidden: true) == .edge)
+        #expect(target(145, 3, hidden: true) == .edge)
+        #expect(target(145, 4, hidden: true) == .outside)
+        #expect(target(230, 0, hidden: true) == .outside)
+        #expect(target(145, -1, hidden: true) == .outside)
+        #expect(target(0, 22) == .outside)
+        #expect(target(0, 22, expanded: true) == .passThrough)
+        #expect(target(0, 43, expanded: true) == .panel)
+        #expect(target(-154, 20) == .panel)
+        #expect(target(154, 20, expanded: true) == .panel)
+    }
+
+    @Test func theSurfaceAndHitMaskLeaveAppleClear() {
+        let canvas = CGRect(x: 0, y: 0, width: NotchViewModel.canvasWidth, height: NotchViewModel.islandCanvasHeight)
+        let mask = SystemIslandClearance(size: CGSize(width: 256, height: 37)).path(in: canvas)
+        for x: CGFloat in [-118, 0, 118] {
+            for y: CGFloat in [1, 16, 36] {
+                #expect(!mask.contains(CGPoint(x: canvas.midX + x, y: y)))
+            }
+        }
+        #expect(mask.contains(CGPoint(x: canvas.midX + 160, y: 16)))
+        #expect(mask.contains(CGPoint(x: canvas.midX, y: 40)))
+        let floating = SystemIslandClearance(size: CGSize(width: canvas.width, height: 193)).path(in: canvas)
+        #expect(!floating.contains(CGPoint(x: canvas.midX, y: 192)))
+        #expect(floating.contains(CGPoint(x: canvas.midX, y: 202)))
+    }
+
+    @Test func compactIndicatorsOnlyDrawBesideTheIsland() {
+        let rect = CGRect(x: 0, y: 0, width: 360, height: 38)
+        let shape = NotchShape(topRadius: 6, bottomRadius: 10, splitGap: 256).path(in: rect)
+        #expect(shape.contains(CGPoint(x: 26, y: 19)))
+        #expect(shape.contains(CGPoint(x: 334, y: 19)))
+        #expect(!shape.contains(CGPoint(x: rect.midX, y: 19)))
+    }
+
+    @Test func anExpandedCardAndTheGapBelowItNeverTakeClicksOrDrops() {
+        func target(_ x: CGFloat, _ y: CGFloat, expanded: Bool) -> DynamicIsland.PointerTarget {
+            DynamicIsland.pointerTarget(at: CGPoint(x: x, y: y), gap: 350, bottom: 193, bandHeight: 37,
+                                        hidden: false, expanded: expanded, overPanel: true)
+        }
+        for y: CGFloat in [0, 20, 192, 193, 200] {
+            #expect(target(100, y, expanded: true) == .passThrough)
+            #expect(target(-100, y, expanded: false) == .outside)
+        }
+        #expect(target(185, 0, expanded: false) == .edge)
+        #expect(target(0, 201, expanded: true) == .panel)
+        #expect(target(0, 221, expanded: false) == .panel)
     }
 
     @Test func contentSlidesBelowAGrowingIslandAndBackUp() {
         let band: CGFloat = 32
         // A closed pill, or one a few points taller than the band: nothing moves.
-        #expect(DynamicIsland.contentInset(islandBottom: 0, bandHeight: band) == 0)
-        #expect(DynamicIsland.contentInset(islandBottom: 29, bandHeight: band) == 0)
-        #expect(DynamicIsland.contentInset(islandBottom: 38, bandHeight: band) == 0)
-        #expect(DynamicIsland.contentInset(islandBottom: band + DynamicIsland.slideTolerance, bandHeight: band) == 0)
+        #expect(DynamicIsland.panelOffset(islandBottom: 0, bandHeight: band) == 0)
+        #expect(DynamicIsland.panelOffset(islandBottom: 29, bandHeight: band) == 0)
+        #expect(DynamicIsland.panelOffset(islandBottom: 38, bandHeight: band) == 0)
+        #expect(DynamicIsland.panelOffset(islandBottom: band + DynamicIsland.slideTolerance, bandHeight: band) == 0)
         // Open Now Playing (about 190 pt tall): the tabs start 8 pt under its bottom edge.
-        let inset = DynamicIsland.contentInset(islandBottom: 192, bandHeight: band)
-        #expect(band + inset == 192 + DynamicIsland.slideGap)
+        let offset = DynamicIsland.panelOffset(islandBottom: 192, bandHeight: band)
+        #expect(offset == 192 + DynamicIsland.slideGap)
         // Taller island, bigger slide; shrinking brings it back.
-        #expect(DynamicIsland.contentInset(islandBottom: 250, bandHeight: band) > inset)
-        #expect(DynamicIsland.contentInset(islandBottom: 36, bandHeight: band) == 0)
+        #expect(DynamicIsland.panelOffset(islandBottom: 250, bandHeight: band) > offset)
+        #expect(DynamicIsland.panelOffset(islandBottom: 36, bandHeight: band) == 0)
     }
 
     @Test func standInGrowsToANowPlayingCard() {

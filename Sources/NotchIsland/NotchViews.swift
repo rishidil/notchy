@@ -8,18 +8,32 @@ import UniformTypeIdentifiers
 struct IslandDropDelegate: DropDelegate {
     let vm: NotchViewModel
 
-    func validateDrop(info: DropInfo) -> Bool { vm.acceptsDrops && info.hasItemsConforming(to: [.fileURL]) }
+    private func overNotchy(_ info: DropInfo) -> Bool {
+        guard vm.hasDynamicIsland else { return true }
+        // DropInfo is local to the surface, after its offset. A drag can cross into the system gap after
+        // AppKit validated the drop but before the next pointer sample.
+        let point = CGPoint(x: info.location.x - vm.shapeSize.width / 2, y: info.location.y + vm.panelOffsetY)
+        return DynamicIsland.pointerTarget(at: point, gap: vm.centerGap, bottom: vm.islandBottom,
+                                           bandHeight: vm.notchSize.height, hidden: vm.isHiddenIdle,
+                                           expanded: vm.isExpanded, overPanel: true) == .panel
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        vm.acceptsDrops && overNotchy(info) && info.hasItemsConforming(to: [.fileURL])
+    }
     func dropEntered(info: DropInfo) {
         vm.dropTargetChanged(true)
         vm.updateDropHover(info.location)
     }
     func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard overNotchy(info) else { return DropProposal(operation: .cancel) }
         vm.updateDropHover(info.location)
         return DropProposal(operation: .copy)
     }
     func dropExited(info: DropInfo) { vm.dropTargetChanged(false) }
     func performDrop(info: DropInfo) -> Bool {
-        vm.performDrop(info.itemProviders(for: [.fileURL]), at: info.location)
+        guard overNotchy(info) else { vm.dropTargetChanged(false); return false }
+        return vm.performDrop(info.itemProviders(for: [.fileURL]), at: info.location)
     }
 }
 
@@ -29,6 +43,7 @@ struct IslandDropDelegate: DropDelegate {
 struct NotchShape: Shape {
     var topRadius: CGFloat
     var bottomRadius: CGFloat
+    var splitGap: CGFloat = 0
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { .init(topRadius, bottomRadius) }
@@ -37,6 +52,15 @@ struct NotchShape: Shape {
 
     func path(in rect: CGRect) -> Path {
         let t = topRadius, b = min(bottomRadius, rect.height / 2)
+        if splitGap > 0 {
+            // Two compact indicators beside the system pill, with no connecting strip behind it.
+            let width = max(0, (rect.width - splitGap) / 2)
+            let side = CGRect(x: rect.minX, y: rect.minY + 3, width: width, height: max(0, rect.height - 6))
+            var pair = Capsule().path(in: side)
+            pair.addPath(Capsule().path(in: side.offsetBy(dx: width + splitGap, dy: 0)))
+            return pair
+        }
+        if t == 0 { return Path(roundedRect: rect, cornerRadius: b, style: .continuous) }
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.minY))
         p.addQuadCurve(to: CGPoint(x: rect.minX + t, y: rect.minY + t), control: CGPoint(x: rect.minX + t, y: rect.minY))
@@ -51,14 +75,40 @@ struct NotchShape: Shape {
     }
 }
 
+/// Cut through the surface and its shadow, including during spring animations. Keep the area transparent
+/// even when macOS draws its own controls at or below the level of the Notchy window.
+struct SystemIslandClearance: Shape {
+    let size: CGSize
+
+    func path(in rect: CGRect) -> Path {
+        let left = rect.midX - size.width / 2, right = rect.midX + size.width / 2
+        let bottom = rect.minY + size.height
+        let radius = min(DynamicIsland.margin, size.height / 2)
+        var path = Path()
+        path.move(to: rect.origin)
+        path.addLine(to: CGPoint(x: left, y: rect.minY))
+        path.addLine(to: CGPoint(x: left, y: bottom - radius))
+        path.addQuadCurve(to: CGPoint(x: left + radius, y: bottom), control: CGPoint(x: left, y: bottom))
+        path.addLine(to: CGPoint(x: right - radius, y: bottom))
+        path.addQuadCurve(to: CGPoint(x: right, y: bottom - radius), control: CGPoint(x: right, y: bottom))
+        path.addLine(to: CGPoint(x: right, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
 // MARK: - Root
 
 struct NotchRootView: View {
     @ObservedObject var vm: NotchViewModel
 
     var body: some View {
-        let shape = NotchShape(topRadius: vm.topRadius, bottomRadius: vm.bottomRadius)
-        let raised = vm.isExpanded || vm.collapsedSize.height > vm.notchSize.height
+        let raised = vm.isExpanded || vm.collapsedSize.height > vm.bandHeight
+        let split = vm.hasDynamicIsland && !vm.isFloating && !raised && !vm.isHiddenIdle
+        let shape = NotchShape(topRadius: vm.topRadius, bottomRadius: vm.bottomRadius, splitGap: split ? vm.centerGap : 0)
         ZStack(alignment: .top) {
             shape.fill(Color.black)
             if vm.isExpanded {
@@ -82,7 +132,6 @@ struct NotchRootView: View {
         .background(shape.fill(Color.black).shadow(color: .black.opacity(raised ? 0.5 : 0), radius: 16, y: 6))
         .contentShape(shape)
         .opacity(vm.isHiddenIdle ? 0 : 1)
-        .offset(x: vm.bodyOffsetX)
         .onTapGesture { vm.handleTap() }
         .onDrop(of: [.fileURL], delegate: IslandDropDelegate(vm: vm))
         .contextMenu {
@@ -92,7 +141,9 @@ struct NotchRootView: View {
             }
             SettingsMenuItems()
         }
+        .offset(x: vm.bodyOffsetX, y: vm.panelOffsetY)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .modifier(IslandClearanceModifier(clearance: vm.systemClearance))
         .overlay(alignment: .top) {
             // Development only (`simulateDynamicIsland`): a stand-in for Apple's island, drawn where macOS would draw it.
             if DynamicIsland.isSimulated && vm.hasDynamicIsland {
@@ -106,6 +157,19 @@ struct NotchRootView: View {
         .modifier(IslandResizeAnimation(size: vm.expandedSize, enabled: vm.hasDynamicIsland))
         .environmentObject(vm)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+private struct IslandClearanceModifier: ViewModifier {
+    let clearance: CGSize
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if clearance == .zero {
+            content
+        } else {
+            let mask = SystemIslandClearance(size: clearance)
+            content.clipShape(mask).contentShape(mask)
+        }
     }
 }
 
@@ -197,18 +261,33 @@ struct CollapsedView: View {
                     Spacer(minLength: 0)
                 }
                 .frame(height: vm.notchSize.height)
+            } else if vm.isFloating {
+                floatingActivity.frame(height: vm.collapsedSize.height)
             } else {
                 HStack(spacing: 0) {
                     leading.frame(width: vm.sideWidth)
                     Spacer(minLength: 0)
                     trailing.frame(width: vm.sideWidth)
                 }
-                .frame(height: vm.notchSize.height)
+                .frame(height: vm.bandHeight)
                 bottom
             }
             Spacer(minLength: 0)
         }
         .foregroundStyle(.white)
+    }
+
+    @ViewBuilder private var floatingActivity: some View {
+        switch vm.activity {
+        case .notification, .timerDone, .music:
+            bottom
+        default:
+            HStack(spacing: 0) {
+                leading.frame(width: vm.sideWidth)
+                bottom.frame(maxWidth: .infinity)
+                trailing.frame(width: vm.sideWidth)
+            }
+        }
     }
 
     @ViewBuilder private var leading: some View {

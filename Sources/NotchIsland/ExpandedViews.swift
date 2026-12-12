@@ -9,14 +9,12 @@ struct ExpandedView: View {
     var body: some View {
         VStack(spacing: 0) {
             if vm.hasDynamicIsland {
-                if vm.tabsBesideIsland {
-                    // Apple's island sits in the middle of the top band; the tabs are on either side of it.
-                    HeaderBar().frame(height: vm.notchSize.height)
+                if vm.tabsBesideIsland || vm.isFloating {
+                    // A single header, beside a compact island or entirely below a system card.
+                    HeaderBar().frame(height: vm.bandHeight)
                 } else {
-                    // The tabs don't fit beside Apple's island, or it hangs below the band (an open Now Playing, say):
-                    // they get their own row, which starts under the island.
-                    IslandTopBand().frame(height: vm.notchSize.height)
-                    if vm.islandSlide > 0 { Color.clear.frame(height: vm.islandSlide) }
+                    // A wide pill leaves too little room for all the tabs.
+                    IslandTopBand().frame(height: vm.bandHeight)
                     HeaderBar().frame(height: NotchViewModel.islandTabRowHeight)
                 }
             } else {
@@ -69,7 +67,14 @@ struct HeaderBar: View {
         // With many tabs, slim them down and drop the battery readout (it's also in the System tab).
         let tabs = vm.tabs
         let w = vm.headerTabWidth
-        if vm.hasDynamicIsland && !vm.tabsBesideIsland {
+        if vm.isFloating {
+            HStack(spacing: 8) {
+                tabGroup(tabs, width: w)
+                Spacer(minLength: 0)
+                HeaderTrailing()
+            }
+            .padding(.horizontal, 22)
+        } else if vm.hasDynamicIsland && !vm.tabsBesideIsland {
             // One centered row under Apple's island; the battery and the gear are in the band above.
             tabGroup(tabs, width: w)
                 .frame(maxWidth: .infinity)

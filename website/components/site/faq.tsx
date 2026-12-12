@@ -34,11 +34,10 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     q: "Does it work on a MacBook Pro with a Dynamic Island?",
     a: (
       <p>
-        Yes. On the MacBook Pro with a PROLED XDR display, Notchy works alongside Apple&apos;s Dynamic Island instead
-        of covering it. Push your cursor to the top center of the screen to open Notchy: its tabs sit beside
-        Apple&apos;s island, and Notchy&apos;s live activities (timers, agents, AI) appear on either side of it. When Apple&apos;s
-        island grows, Notchy slides down below it. Apple&apos;s island keeps showing music, volume and brightness, so you
-        never see them twice.
+        Yes. On a MacBook Pro with a PROLED XDR display, move the pointer to the top edge just left or right of
+        Apple’s Dynamic Island to open Notchy. The middle stays clear for Apple’s controls. When Notchy detects an
+        expanded card, it moves below it. If Notchy misses your display, choose <strong>Settings → Features →
+        Dynamic Island → On</strong>. Choose <strong>Automatic</strong> to reset it.
       </p>
     ),
   },
