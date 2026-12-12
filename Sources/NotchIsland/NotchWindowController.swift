@@ -111,10 +111,11 @@ final class NotchWindowController {
         vm.$tabStyle.map { _ in () }
             .merge(with: vm.$enabledTabs.map { _ in () }, vm.$notchSize.map { _ in () })
             .receive(on: DispatchQueue.main) // after the change lands
-            .map { [weak vm] in vm?.canvasHeight ?? 0 }
-            .removeDuplicates()
-            .dropFirst()
-            .sink { [weak self] _ in self?.layout() }
+            .sink { [weak self] in
+                // Compare with the window itself, not the last value seen here: layout() also runs on screen changes.
+                guard let self, self.panel.frame.height != self.vm.canvasHeight else { return }
+                self.layout()
+            }
             .store(in: &bag)
 
         // Two-finger sideways swipes over the open island switch tabs.

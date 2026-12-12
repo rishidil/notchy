@@ -514,7 +514,7 @@ private struct TabStylePicker: View {
             }
         } label: {
             Text("Tab buttons")
-            Text("Automatic uses Large on a MacBook Pro with a Dynamic Island and Standard on other Macs. Large buttons are easier to see and click; slide across them to switch tabs.")
+            Text("Automatic uses Large on a MacBook Pro with a Dynamic Island and Standard on other Macs. Large buttons are easier to see and click; slide across them and lift on the one you want.")
         }
     }
 }
