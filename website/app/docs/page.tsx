@@ -153,9 +153,11 @@ export default function DocsPage() {
                 activity takes you to the matching tab. If a background start fails, right-click Notchy and choose{" "}
                 <strong>Show in Dynamic Island</strong>. Older builds and dismissed activities use the local layout.
                 Who shows what lives in one table, <Src file="IslandOwnership.swift" />: Apple’s island owns music,
-                volume and brightness, calls and device connections, so Notchy hides its own; a Live Activity hides
-                Notchy’s copy only while macOS is showing it, and a rejected or dismissed one falls back to Notchy.
-                Without Apple’s island nothing changes.
+                volume and brightness, and AirPods or Beats connecting, so Notchy hides its own (other devices and
+                call banners stay Notchy’s). A Live Activity hides Notchy’s copy while macOS has it or is being
+                handed it (<Src file="IslandActivity.swift" /> reports the one in flight, for at most three
+                seconds), and a rejected or dismissed one falls back to Notchy. macOS doesn’t report whether an
+                accepted activity is really visible. Without Apple’s island nothing changes.
               </li>
               <li>
                 Apple’s APIs don’t report the bounds of the island.{" "}

@@ -68,11 +68,13 @@ external display layout.
   Apple’s island. Open the activity to go to the matching tab. Only one status appears at a time, with timers
   first. No prompts, answers or thread titles appear in it. Apple decides which apps share the island. While one
   is showing there, Notchy hides its own copy; anything else that needs you (an agent, while your timer is in
-  Apple’s island) still shows beside it.
+  Apple’s island) still shows beside it, as do scores, your next meeting and lyrics.
 - If macOS needs Notchy in front, right-click Notchy and choose **Show in Dynamic Island**. If Live Activities
-  are unavailable or dismissed, Notchy keeps its usual status beside the island.
-- Apple handles what macOS shows itself: music, volume and brightness, calls, and devices like AirPods connecting.
-  Notchy hides its own pop-ups for those, so nothing shows twice. Home keeps your other controls in one column.
+  are unavailable or dismissed, Notchy keeps its usual status beside the island. macOS doesn’t say whether an
+  accepted activity is really showing.
+- Apple handles what macOS shows itself: music, volume and brightness, and AirPods or Beats connecting. Notchy
+  hides its own pop-ups for those. Other devices (keyboards, mice, speakers and so on) and call banners still
+  get Notchy’s pop-up. Home keeps your other controls in one column.
 
 If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running
 macOS 27 or later. Choose **Automatic** to reset it. Changes take effect immediately on the built-in screen.

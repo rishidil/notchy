@@ -42,25 +42,65 @@ protocol IslandPublishing: AnyObject {
 
 /// Serialize updates and ends so rapid changes (e.g. cancel, then restart) never create two activities.
 /// A rejected request leaves the local panel untouched. A dismissed one stays dismissed for that task.
+///
+/// `onChange` reports the destination macOS is showing. `onPending` reports the destination being requested or switched
+/// to right now, from the moment it's wanted until it's accepted, rejected or dismissed, or until `pendingLimit` passes
+/// (one one-shot timer, never repeating), so the local panel can hold its own copy back without losing it if macOS
+/// never answers.
 @MainActor
 final class IslandActivitySession {
     private let publisher: IslandPublishing
     private let onChange: (IslandStatus.Destination?) -> Void
+    private let onPending: (IslandStatus.Destination?) -> Void
+    private let pendingLimit: Duration
+    private(set) var pending: IslandStatus.Destination?
+    private var pendingExpired = false
+    private var expiry: Task<Void, Never>?
     private var desired: IslandStatus?
     private var timerID: UUID?
     private var displayed: IslandStatus? {
         didSet {
             if displayed?.destination != oldValue?.destination { onChange(displayed?.destination) }
+            updatePending()
         }
     }
-    private var dismissed = false
-    private var rejected = false
+    private var dismissed = false { didSet { updatePending() } }
+    private var rejected = false { didSet { updatePending() } }
     private var stopped = false
     private var work: Task<Void, Never>?
 
-    init(publisher: IslandPublishing, onChange: @escaping (IslandStatus.Destination?) -> Void) {
+    init(publisher: IslandPublishing, pendingLimit: Duration = .seconds(3),
+         onChange: @escaping (IslandStatus.Destination?) -> Void,
+         onPending: @escaping (IslandStatus.Destination?) -> Void = { _ in }) {
         self.publisher = publisher
+        self.pendingLimit = pendingLimit
         self.onChange = onChange
+        self.onPending = onPending
+    }
+
+    /// The destination Notchy is waiting on macOS for, if any.
+    private func computePending() -> IslandStatus.Destination? {
+        guard !stopped, !dismissed, !rejected, !pendingExpired, let wanted = desired?.destination,
+              wanted != displayed?.destination else { return nil }
+        return wanted
+    }
+
+    private func updatePending() {
+        let new = computePending()
+        guard new != pending else { return }
+        pending = new
+        expiry?.cancel()
+        expiry = nil
+        if new != nil {
+            let limit = pendingLimit
+            expiry = Task { [weak self] in
+                try? await Task.sleep(for: limit)
+                guard !Task.isCancelled, let self else { return }
+                self.pendingExpired = true
+                self.updatePending()
+            }
+        }
+        onPending(new)
     }
 
     func set(_ status: IslandStatus?, timerID: UUID? = nil) {
@@ -69,16 +109,20 @@ final class IslandActivitySession {
         if desired?.destination != status?.destination || newTimer {
             dismissed = false
             rejected = false
+            pendingExpired = false
         }
         self.timerID = status?.destination == .timer ? timerID : nil
         desired = status
+        updatePending()
         schedule()
     }
 
     func retry(explicit: Bool = false) {
         guard !stopped, desired != nil, rejected || (explicit && dismissed) else { return }
         if explicit { dismissed = false }
+        pendingExpired = false
         rejected = false
+        updatePending()
         schedule()
     }
 
@@ -119,6 +163,7 @@ final class IslandActivitySession {
     func stop() async {
         set(nil)
         stopped = true
+        updatePending()
         await settle()
     }
 }

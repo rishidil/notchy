@@ -2,16 +2,24 @@
 
 ## 1.20.0: one island, never twice
 
-On a MacBook Pro with Apple's Dynamic Island, Notchy now works with it instead of beside it. Nothing shows twice.
+On a MacBook Pro with Apple's Dynamic Island, Notchy now works with it instead of beside it, and doesn't show the
+same thing twice.
 
-- **Apple's island keeps what macOS shows there.** Music, volume and brightness, calls (FaceTime and Phone) and
-  AirPods or other devices connecting appear only in Apple's island. Notchy no longer adds its own pop-up for them.
-  Notchy still adds the current lyric under the island if you turned lyrics on.
-- **Your timer, AI and agents move into Apple's island** when macOS accepts them, and leave Notchy's own bar while
-  they're there. If macOS doesn't show one, or you dismiss it, Notchy shows it itself right away, so you never lose it.
+- **Apple's island keeps what macOS shows there.** Music, volume and brightness, and AirPods or Beats connecting
+  appear only in Apple's island. Notchy no longer adds its own pop-up for them. Notchy still adds the current lyric
+  under the island if you turned lyrics on.
+- **Other devices still get their pop-up.** Keyboards, mice, trackpads, speakers, controllers and other headphones
+  don't get an announcement in Apple's island, so Notchy still shows them (with their battery level).
+- **Your timer, AI and agents move into Apple's island** when macOS accepts them, and Notchy hides its own copy
+  while they're there. Notchy holds its copy back from the moment it asks, so there's no flash of both. If macOS
+  doesn't accept one, or you dismiss it, Notchy shows it itself again. (macOS doesn't tell Notchy whether an accepted
+  activity is really on screen.)
 - **Something else that needs you still shows.** If your timer is in Apple's island and an agent needs you, Notchy
   shows the agent beside the island, instead of hiding it.
-- Smoother hand-offs: things slide in and out with the same motion as the rest of Notchy.
+- **Scores, your next meeting and lyrics now show beside Apple's island** even while your timer, AI or agents are in
+  it. Before, Notchy's own bar stayed empty whenever anything was in Apple's island.
+- FaceTime and call banners are ordinary notification previews (a ringing call looks the same as a missed one), so
+  they still show in Notchy.
 - Nothing changes on Macs without Apple's island.
 
 ## 1.19.0: one Notchy after every update
