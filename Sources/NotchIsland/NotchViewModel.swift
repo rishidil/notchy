@@ -245,7 +245,7 @@ final class NotchViewModel: ObservableObject {
         bluetooth.onConnect = { [weak self] device in self?.show(.device(device), for: 3.5) }
         updater.onUpdateAvailable = { [weak self] release in
             self?.show(.toast(symbol: "arrow.down.circle.fill", text: "Notchy \(release.version) is available · Click to update", tint: .blue),
-                       for: 10, action: { [weak self] in self?.openSettings(page: .about) })
+                       for: 10, kind: .updates, action: { [weak self] in self?.openSettings(page: .about) })
         }
         // After an update: older copies of Notchy in Applications go to the Trash (once per version, see OldCopies).
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
@@ -267,12 +267,15 @@ final class NotchViewModel: ObservableObject {
             guard let self, self.isTabEnabled(.sports), !(self.isExpanded && self.tab == .sports) else { return }
             self.show(.toast(symbol: "sportscourt.fill", text: text, tint: NotchTab.sports.tint), for: 5, tab: .sports)
         }
+        voice.canListen = { [weak self] in self?.isTabEnabled(.claude) ?? true }
         voice.onTranscript = { [weak self] text in
-            guard let self, self.isTabEnabled(.claude) else { return }
+            guard let self else { return }
+            // The AI tab was turned off while you spoke: say so, instead of dropping what you said.
+            guard self.isTabEnabled(.claude) else { self.showAIOffNotice(); return }
             if self.assistant.isStreaming {
                 // Still answering: keep the question instead of dropping it.
                 self.assistant.keepSpoken(text)
-                self.show(.toast(symbol: "mic.fill", text: "Your question is waiting in the AI tab", tint: .claude), for: 4, tab: .claude)
+                self.show(.toast(symbol: "mic.fill", text: "Your question is waiting in the AI tab", tint: .claude), for: 4, tab: .claude, kind: .feedback)
             } else {
                 self.assistant.send(text)
             }
@@ -314,7 +317,7 @@ final class NotchViewModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
             // One stop for the new permissions (microphone, speech), so voice never has to ask mid-use.
             self?.show(.toast(symbol: "wand.and.stars", text: "New: the AI acts for you, and you can talk to it · Click to finish setup", tint: .claude),
-                       for: 12, action: { [weak self] in self?.openSettings(page: .permissions) })
+                       for: 12, kind: .updates, action: { [weak self] in self?.openSettings(page: .permissions) })
         }
     }
 
@@ -347,7 +350,7 @@ final class NotchViewModel: ObservableObject {
         }
         d.set(true, forKey: "announcedClaude")
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            self?.show(.toast(symbol: "sparkle", text: "New: AI in your notch, with Claude · Click to set it up", tint: .claude), for: 10,
+            self?.show(.toast(symbol: "sparkle", text: "New: AI in your notch, with Claude · Click to set it up", tint: .claude), for: 10, kind: .updates,
                        action: { [weak self] in self?.openSettings(page: .connections) })
         }
     }
@@ -355,8 +358,8 @@ final class NotchViewModel: ObservableObject {
     // MARK: Tabs & features
 
     /// The tabs shown in the header, in order.
-    /// (At Medium and Small, the tabs picked for that size; see `MinimalConfig`.)
-    var tabs: [NotchTab] { minimal.size.isMinimal ? minimal.tabs(for: minimal.size, largeTabs: Set(largeTabs)) : largeTabs }
+    /// (At Medium and Small, the tabs picked for that size, in the order chosen in Settings → Tabs; see `MinimalConfig`.)
+    var tabs: [NotchTab] { minimal.size.isMinimal ? minimal.tabs(for: minimal.size, largeTabs: Set(largeTabs), order: tabOrder) : largeTabs }
 
     /// The tabs of the Large notch, in the user's order.
     var largeTabs: [NotchTab] { tabOrder.filter { enabledTabs.contains($0) } }
@@ -515,7 +518,7 @@ final class NotchViewModel: ObservableObject {
         guard !isExpanded, transient == nil else { pendingCleanupNotice = moved; return }
         pendingCleanupNotice = nil
         let text = moved == 1 ? "Moved an older Notchy to the Trash" : "Moved \(moved) older Notchys to the Trash"
-        show(.toast(symbol: "trash.fill", text: text, tint: .blue), for: 6, action: {
+        show(.toast(symbol: "trash.fill", text: text, tint: .blue), for: 6, kind: .updates, action: {
             NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash", isDirectory: true))
         })
     }
@@ -537,10 +540,10 @@ final class NotchViewModel: ObservableObject {
         LowPowerMode.enable { [weak self] ok in
             self?.lowPowerRequestPending = false
             if ok {
-                self?.show(.toast(symbol: "battery.50percent", text: "Low Power Mode is on", tint: .green), for: 3)
+                self?.show(.toast(symbol: "battery.50percent", text: "Low Power Mode is on", tint: .green), for: 3, kind: .feedback)
             } else {
                 LowPowerMode.openBatterySettings()
-                self?.show(.toast(symbol: "gearshape.fill", text: "Switch on Low Power Mode in Battery settings", tint: .white), for: 5)
+                self?.show(.toast(symbol: "gearshape.fill", text: "Switch on Low Power Mode in Battery settings", tint: .white), for: 5, kind: .feedback)
             }
         }
     }
@@ -640,7 +643,8 @@ final class NotchViewModel: ObservableObject {
     private var islandExpandedSize: CGSize {
         let body: CGFloat
         if tab == .home && !showsDropActions {
-            body = (homeContentHeight > 0 ? homeContentHeight : (brief.isVisible ? 340 : 220)) + Self.expandedContentPadding
+            let pad = MinimalLayout.contentPadding(minimal.size)
+            body = (homeContentHeight > 0 ? homeContentHeight : (brief.isVisible ? 340 : 220)) + pad.top + pad.bottom
         } else if minimal.size.isMinimal {
             body = MinimalLayout.bodyExtra(minimal.size, tab: tab, briefVisible: false, dropActions: showsDropActions)
         } else {
@@ -662,7 +666,8 @@ final class NotchViewModel: ObservableObject {
 
     /// Publishes Home's measured height. Only changes over 0.5 pt count, and it's kept within a sane range.
     func setHomeContentHeight(_ measured: CGFloat) {
-        guard let h = IslandLayout.homeHeight(measured: measured, current: homeContentHeight > 0 ? homeContentHeight : nil) else { return }
+        guard let h = IslandLayout.homeHeight(measured: measured, current: homeContentHeight > 0 ? homeContentHeight : nil,
+                                              minimum: minimal.size.isMinimal ? 90 : IslandLayout.homeHeightRange.lowerBound) else { return }
         withAnimation(Self.spring) { homeContentHeight = h }
     }
 
@@ -680,7 +685,7 @@ final class NotchViewModel: ObservableObject {
     /// there at its current width, and Apple's island hasn't grown below the band. Otherwise they get their own row.
     var tabsBesideIsland: Bool {
         hasDynamicIsland && !isFloating
-            && IslandLayout.tabsFitBeside(tabCount: tabs.count, slot: headerTabWidth + 2, gap: centerGap, maxWidth: Self.maxExpandedWidth)
+            && IslandLayout.tabsFitBeside(tabCount: tabs.count, slot: headerTabWidth + 2, gap: centerGap, maxWidth: IslandLayout.besideLimit(minimal.size))
     }
 
     /// With a Dynamic Island the tabs sit in their own row under Apple's island, so they're never covered by it.
@@ -715,7 +720,7 @@ final class NotchViewModel: ObservableObject {
     /// The island grows a little wider when many tabs are on, instead of hiding the battery.
     var expandedWidth: CGFloat {
         if hasDynamicIsland {
-            return IslandLayout.panelWidth(tabs: tabs, gap: centerGap, floating: isFloating, dropActions: showsDropActions)
+            return IslandLayout.panelWidth(tabs: tabs, gap: centerGap, floating: isFloating, dropActions: showsDropActions, size: minimal.size)
         }
         if minimal.size.isMinimal { return MinimalLayout.panelWidth(minimal.size, tabCount: tabs.count, notchWidth: notchSize.width) }
         let slot = headerTabWidth + 2
@@ -979,6 +984,14 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Transients
 
+    /// Something asked for the AI (a `notchy://ask` link, a spoken question) while the AI tab is off. Say so and where
+    /// to turn it on, never nothing.
+    func showAIOffNotice() {
+        let page: SettingsPage = minimal.size.isMinimal ? .size : .tabs
+        show(.toast(symbol: "sparkle", text: "The AI tab is off · Click to turn it on", tint: .claude), for: 6, kind: .feedback,
+             action: { [weak self] in self?.openSettings(page: page) })
+    }
+
     /// `kind`: what this pop-up is about, when its tab doesn't say (see `NotchActivityKind.of`). At Medium and Small,
     /// a pop-up the user left out of that size isn't shown.
     func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, kind: NotchActivityKind? = nil, action: (() -> Void)? = nil) {
@@ -1132,12 +1145,12 @@ final class NotchViewModel: ObservableObject {
         case .compress:
             FileShelf.compress(urls)
             collapse()
-            show(.toast(symbol: "doc.zipper", text: "Compressing \(urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) items")…", tint: .orange), for: 2.5)
+            show(.toast(symbol: "doc.zipper", text: "Compressing \(urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) items")…", tint: .orange), for: 2.5, kind: .feedback)
         case .copyPath:
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(urls.map(\.path).joined(separator: "\n"), forType: .string)
             collapse()
-            show(.toast(symbol: "doc.on.doc.fill", text: urls.count == 1 ? "Path copied" : "\(urls.count) paths copied", tint: .mint), for: 2)
+            show(.toast(symbol: "doc.on.doc.fill", text: urls.count == 1 ? "Path copied" : "\(urls.count) paths copied", tint: .mint), for: 2, kind: .feedback)
         case .mail:
             NSApp.activate(ignoringOtherApps: true)
             NSSharingService(named: .composeEmail)?.perform(withItems: urls)
@@ -1311,7 +1324,7 @@ final class NotchViewModel: ObservableObject {
         case "ask":
             // notchy://ask?q=… opens the AI tab with the question filled in. It never sends by itself: any website can
             // open a notchy:// link, so a person has to read the text and press Send (see AssistantService.prefill).
-            guard isTabEnabled(.claude) else { return }
+            guard isTabEnabled(.claude) else { showAIOffNotice(); return }
             tab = .claude
             expand()
             if let question = q("q"), !question.isEmpty { assistant.prefill(fromLink: question) } else { assistant.focusRequest &+= 1 }

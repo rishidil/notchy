@@ -177,13 +177,14 @@ private struct ChecklistRow: View {
                 .opacity(isOn ? 1 : 0.45)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 12.5, weight: .semibold))
-                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 8)
             Toggle("", isOn: Binding(get: { isOn }, set: set)).toggleStyle(.switch).labelsHidden().controlSize(.small)
         }
         .padding(.horizontal, 12)
-        .frame(height: 46)
+        .frame(minHeight: 46)
+        .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
 }
@@ -196,10 +197,10 @@ private struct ActivityChecklist: View {
     var body: some View {
         ChecklistCard(title: "Show in \(size.title) · closed notch",
                       subtitle: "What may appear in the notch while you're doing something else.") {
-            ForEach(NotchActivityKind.allCases) { kind in
+            ForEach(NotchActivityKind.choices) { kind in
                 ChecklistRow(symbol: kind.symbol, tint: kind.tint, title: kind.title, detail: kind.detail,
                              isOn: vm.showsActivity(kind, at: size)) { vm.setMinimalActivity(kind, on: $0, for: size) }
-                if kind != NotchActivityKind.allCases.last { Divider().padding(.leading, 52) }
+                if kind != NotchActivityKind.choices.last { Divider().padding(.leading, 52) }
             }
         }
     }
@@ -212,11 +213,13 @@ private struct TabChecklist: View {
 
     var body: some View {
         let on = Set(vm.minimalTabs(for: size))
-        let available = MinimalConfig.availableTabs(for: size)
+        let available = MinimalConfig.ordered(MinimalConfig.availableTabs(for: size), by: vm.tabOrder)
         ChecklistCard(title: "Show in \(size.title) · open panel",
-                      subtitle: size == .small ? "Small has one column, so these tabs are the ones that fit." : "Tabs you turn off are hidden at this size only.") {
+                      subtitle: size == .small ? "Small has one column, so these tabs are the ones that fit. They follow the order in Tabs."
+                                               : "Tabs you turn off are hidden at this size only. They follow the order in Tabs.") {
             ForEach(available) { tab in
-                ChecklistRow(symbol: tab.symbol, tint: tab.tint, title: tab.title, detail: tab.blurb,
+                ChecklistRow(symbol: tab.symbol, tint: tab.tint, title: tab.title,
+                             detail: tab == .claude ? "Ask Claude or the on-device AI. Turning this off also turns off hold-to-talk at this size." : tab.blurb,
                              isOn: on.contains(tab)) { vm.setMinimalTab(tab, on: $0, for: size) }
                     .disabled(on.contains(tab) && on.count == 1)
                 if tab != available.last { Divider().padding(.leading, 52) }
@@ -240,7 +243,8 @@ extension NotchActivityKind {
         case .battery: .green
         case .devices: .blue
         case .volume: .gray
-        case .reminders: .blue
+        case .updates: .blue
+        case .feedback: .green
         }
     }
 }

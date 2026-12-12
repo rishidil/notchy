@@ -30,9 +30,18 @@ struct MinimalNotchTests {
         #expect(changed == config)
     }
 
-    @Test func smallDefaultsAreTimerAgentsMeetingAndMusic() {
-        #expect(MinimalConfig.defaultActivities(for: .small) == [.timer, .agentsNeedYou, .meeting, .music])
-        #expect(MinimalConfig.defaultTabs(for: .small) == [.home, .calendar, .timer])
+    @Test func smallDefaultsAreTimerAgentsMeetingMusicAndUpdates() {
+        #expect(MinimalConfig.defaultActivities(for: .small) == [.timer, .agentsNeedYou, .meeting, .music, .updates])
+        #expect(MinimalConfig.defaultTabs(for: .small) == [.home, .claude, .calendar, .timer])
+    }
+
+    @Test func theAITabIsOnByDefaultAtEverySize() {
+        // Hold-to-talk, notchy://ask and "Ask Claude" on a dropped file all need it.
+        for size in NotchSize.allCases {
+            #expect(MinimalConfig.availableTabs(for: size).contains(.claude))
+            if size.isMinimal { #expect(MinimalConfig.defaultTabs(for: size).contains(.claude)) }
+        }
+        #expect(NotchTab.defaultTabs.contains(.claude))
     }
 
     @Test func mediumDefaultsAreABitMore() {
@@ -57,8 +66,7 @@ struct MinimalNotchTests {
     @Test func peopleWhoUseAgentsOrScoresKeepThemInTheirDefaults() {
         let large: Set<NotchTab> = [.home, .agents, .sports, .weather]
         #expect(MinimalConfig.defaultTabs(for: .small, largeTabs: large).contains(.agents))
-        // Sports isn't a Small tab (one column), but Medium keeps it.
-        #expect(!MinimalConfig.defaultTabs(for: .small, largeTabs: large).contains(.sports))
+        #expect(MinimalConfig.defaultTabs(for: .small, largeTabs: large).contains(.sports))
         #expect(MinimalConfig.defaultTabs(for: .medium, largeTabs: large).contains(.sports))
         // Never added for people who don't use them: those services stay off.
         #expect(!MinimalConfig.defaultTabs(for: .small).contains(.agents))
@@ -109,9 +117,9 @@ struct MinimalNotchTests {
         config.set(.agentsWorking, on: true, for: .small)
         #expect(config.tabs(for: .small).contains(.agents))
         #expect(config.allows(.agentsWorking) && config.allows(.agentsNeedYou))
-        // Sports can't be a Small tab, so it never turns on there; at Medium it adds the tab.
+        // Scores work at every size: turning them on adds the Sports tab (Small has it as a one-column list).
         config.set(.sports, on: true, for: .small)
-        #expect(!config.allows(.sports))
+        #expect(config.allows(.sports) && config.tabs(for: .small).contains(.sports))
         config.size = .medium
         config.set(.sports, on: true, for: .medium)
         #expect(config.allows(.sports) && config.tabs(for: .medium).contains(.sports))
@@ -135,13 +143,50 @@ struct MinimalNotchTests {
         #expect(NotchActivityKind.of(toast(.green), tab: .agents) == .agentsWorking)
         #expect(NotchActivityKind.of(toast(.claude), tab: .claude) == .ai)
         #expect(NotchActivityKind.of(toast(.yellow), tab: .sports) == .sports)
-        #expect(NotchActivityKind.of(toast(.blue), tab: nil) == .reminders) // "an update is available"
+        #expect(NotchActivityKind.of(toast(.blue), tab: nil) == .feedback) // answers something you did: always shows
+        #expect(NotchActivityKind.of(toast(.blue), tab: nil, explicit: .updates) == .updates) // "an update is available"
         #expect(NotchActivityKind.of(toast(.red), tab: nil, explicit: .battery) == .battery) // a battery reminder
         // Ongoing ones, and the two that always show.
         #expect(NotchActivityKind.of(.timer) == .timer && NotchActivityKind.of(.event(minutes: 3)) == .meeting)
         #expect(NotchActivityKind.of(.agents(running: 1, waiting: 1)) == .agentsNeedYou)
         #expect(NotchActivityKind.of(.agents(running: 1, waiting: 0)) == .agentsWorking)
         #expect(NotchActivityKind.of(.listening) == nil && NotchActivityKind.of(.none) == nil)
+    }
+
+    @Test func everySwitchInSettingsCanTurnOn() {
+        // A row that can't turn on is a lie: each activity's tab must be one the size offers.
+        for size in [NotchSize.medium, .small] {
+            for kind in NotchActivityKind.choices {
+                var config = MinimalConfig()
+                config.size = size
+                config.set(kind, on: true, for: size)
+                #expect(config.allows(kind), "\(kind) at \(size)")
+                if let tab = kind.requiredTab { #expect(MinimalConfig.availableTabs(for: size).contains(tab)) }
+            }
+        }
+    }
+
+    @Test func popUpsForWhatYouJustDidAlwaysShow() {
+        var config = MinimalConfig()
+        config.size = .small
+        for kind in NotchActivityKind.choices { config.set(kind, on: false, for: .small) }
+        #expect(config.allows(.feedback)) // "Path copied", "Compressing…", "Low Power Mode is on"
+        #expect(!NotchActivityKind.choices.contains(.feedback)) // no switch for it in Settings
+        // Notices from Notchy (an update is ready) are their own kind and on by default at every size.
+        #expect(MinimalConfig.defaultActivities(for: .small).contains(.updates))
+        #expect(MinimalConfig.defaultActivities(for: .medium).contains(.updates))
+        // It's never saved or loaded as a choice.
+        let d = scratchDefaults()
+        config.save(to: d)
+        #expect(!(d.stringArray(forKey: MinimalConfig.activitiesKey(.small)) ?? []).contains("feedback"))
+    }
+
+    @Test func mediumAndSmallFollowTheTabOrderYouChose() {
+        var config = MinimalConfig()
+        config.setTab(.todo, on: true, for: .small)
+        let order: [NotchTab] = [.todo, .timer, .home, .claude, .calendar] + NotchTab.allCases.filter { ![.todo, .timer, .home, .claude, .calendar].contains($0) }
+        #expect(config.tabs(for: .small, order: order) == [.todo, .timer, .home, .claude, .calendar])
+        #expect(config.tabs(for: .small) == [.home, .claude, .calendar, .timer, .todo]) // no order given: the usual one
     }
 
     // MARK: Changing and saving
@@ -172,14 +217,14 @@ struct MinimalNotchTests {
         config.set(.notifications, on: true, for: .small)
         config.set(.timer, on: false, for: .small)
         config.setTab(.todo, on: true, for: .small)
-        config.set(.reminders, on: false, for: .medium)
+        config.set(.updates, on: false, for: .medium)
         config.save(to: d)
         let loaded = MinimalConfig.load(from: d)
         #expect(loaded == config)
         #expect(loaded.size == .small)
         #expect(loaded.allows(.notifications) && !loaded.allows(.timer))
         #expect(loaded.tabs(for: .small).contains(.todo))
-        #expect(!loaded.activities(for: .medium).contains(.reminders))
+        #expect(!loaded.activities(for: .medium).contains(.updates))
     }
 
     @Test func nothingSavedMeansTheDefaultsAndAnEmptyChoiceIsKept() {
@@ -271,8 +316,8 @@ struct MinimalNotchTests {
         #expect(small < medium && medium < large)
         for tab in NotchTab.allCases {
             let l = MinimalLayout.bodyExtra(.large, tab: tab, briefVisible: false, dropActions: false)
-            #expect(MinimalLayout.bodyExtra(.medium, tab: tab, briefVisible: false, dropActions: false) <= l)
-            // (Small is a single column, so a few tabs are a little taller there: it's still far narrower.)
+            // (Agents are a single column at Medium and Small, so a little taller there: still far narrower.)
+            if tab != .agents { #expect(MinimalLayout.bodyExtra(.medium, tab: tab, briefVisible: false, dropActions: false) <= l) }
             if tab != .agents && tab != .claude { #expect(MinimalLayout.bodyExtra(.small, tab: tab, briefVisible: false, dropActions: false) <= l) }
         }
         // Large's heights are exactly the ones the notch always had.
@@ -289,6 +334,19 @@ struct MinimalNotchTests {
             let l = area(large, MinimalLayout.bodyExtra(.large, tab: tab, briefVisible: false, dropActions: false))
             #expect(area(small, MinimalLayout.bodyExtra(.small, tab: tab, briefVisible: false, dropActions: false) + MinimalLayout.tabRowHeight) < l)
             #expect(area(medium, MinimalLayout.bodyExtra(.medium, tab: tab, briefVisible: false, dropActions: false)) < l)
+        }
+    }
+
+    @Test func everyPanelStaysInsideTheWindow() {
+        // The window is 370 pt tall (a notch up to 38 pt tall); a taller panel would be cut off.
+        for size in [NotchSize.medium, .small] {
+            for tab in NotchTab.allCases {
+                for brief in [false, true] {
+                    let row = MinimalLayout.tabsBesideNotch(size, tabCount: 4) ? 0 : MinimalLayout.tabRowHeight
+                    let total = 38 + row + MinimalLayout.bodyExtra(size, tab: tab, briefVisible: brief, dropActions: false)
+                    #expect(total <= 366, "\(size) \(tab) brief \(brief) = \(total)")
+                }
+            }
         }
     }
 
@@ -314,5 +372,55 @@ struct MinimalNotchTests {
             let style = MinimalStyle(size)
             #expect(style.text >= 9.5 && style.icon >= 9.5)
         }
+    }
+
+    // MARK: With a Dynamic Island
+
+    @Test func mediumAndSmallPanelsApplyWithADynamicIslandToo() {
+        let tabs: [NotchTab] = [.home, .claude, .calendar, .timer]
+        for gap in [CGFloat(126), 190, 320] {
+            let large = IslandLayout.panelWidth(tabs: tabs, gap: gap, floating: false, dropActions: false)
+            let medium = IslandLayout.panelWidth(tabs: tabs, gap: gap, floating: false, dropActions: false, size: .medium)
+            let small = IslandLayout.panelWidth(tabs: tabs, gap: gap, floating: false, dropActions: false, size: .small)
+            #expect(small <= medium && medium <= large, "gap \(gap)")
+            // Still clear of Apple's island: room for the battery and the gear on its right.
+            let trailing = gap + 2 * (IslandLayout.controlsWidth + 22)
+            #expect(small >= trailing && medium >= trailing)
+        }
+        // At the usual island size both are narrower than Large's 640.
+        #expect(IslandLayout.panelWidth(tabs: tabs, gap: 126, floating: false, dropActions: false, size: .small) < 640)
+        #expect(IslandLayout.panelWidth(tabs: tabs, gap: 126, floating: false, dropActions: false, size: .medium) < 640)
+        // Large is exactly what it was.
+        #expect(IslandLayout.panelWidth(tabs: [.home], gap: 80, floating: false, dropActions: false) == IslandLayout.minWidth)
+    }
+
+    @Test func smallTabsAlwaysGetTheirOwnRowUnderTheIsland() {
+        let slot = NotchViewModel.islandButtonSize + 2
+        #expect(!IslandLayout.tabsFitBeside(tabCount: 3, slot: slot, gap: 126, maxWidth: IslandLayout.besideLimit(.small)))
+        #expect(IslandLayout.tabsFitBeside(tabCount: 3, slot: slot, gap: 126, maxWidth: IslandLayout.besideLimit(.large)))
+        #expect(IslandLayout.besideLimit(.medium) < IslandLayout.besideLimit(.large))
+    }
+
+    @Test func aSmallHomeIsAllowedToBeShorterThanLargesBeneathAnIsland() {
+        #expect(IslandLayout.homeHeight(measured: 110, current: nil) == IslandLayout.homeHeightRange.lowerBound)
+        #expect(IslandLayout.homeHeight(measured: 110, current: nil, minimum: 90) == 110)
+        #expect(IslandLayout.homeHeight(measured: 50, current: nil, minimum: 90) == 90)
+    }
+
+    @Test func floatingPanelsKeepTheirTabsAndControlsAtEverySize() {
+        let tabs = MinimalConfig.defaultTabs(for: .small)
+        let width = IslandLayout.panelWidth(tabs: tabs, gap: 320, floating: true, dropActions: false, size: .small)
+        #expect(width >= CGFloat(tabs.count) * (NotchViewModel.islandButtonSize + 2) + IslandLayout.controlsWidth)
+    }
+
+    // MARK: Hold-to-talk
+
+    @Test func holdToTalkDoesNotListenWhenThereIsNowhereForTheQuestionToGo() {
+        let voice = VoiceService()
+        voice.canListen = { false }
+        let attempt = voice.attempt
+        voice.start()
+        #expect(!voice.isListening && voice.state == .idle)
+        #expect(voice.attempt == attempt) // nothing started, not even a permission request
     }
 }

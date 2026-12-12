@@ -34,7 +34,13 @@ enum NotchSize: String, CaseIterable, Identifiable, Codable {
 /// The things that can show in the closed notch, in the words Settings uses. (Voice, "listening", is you talking to
 /// Notchy, so it always shows.)
 enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
-    case timer, agentsNeedYou, agentsWorking, ai, meeting, music, sports, notifications, battery, devices, volume, reminders
+    case timer, agentsNeedYou, agentsWorking, ai, meeting, music, sports, notifications, battery, devices, volume, updates
+    /// A pop-up that answers something you just did ("Path copied", "Compressing…", "Low Power Mode is on"). Always
+    /// shows, at every size, and isn't a choice in Settings: hiding it would leave you wondering whether it worked.
+    case feedback
+
+    /// The kinds Settings lists (feedback always shows, so it has no switch).
+    static var choices: [NotchActivityKind] { allCases.filter { $0 != .feedback } }
 
     var id: String { rawValue }
 
@@ -51,7 +57,8 @@ enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
         case .battery: "Battery and charging"
         case .devices: "Devices connecting"
         case .volume: "Volume and brightness"
-        case .reminders: "Reminders and updates"
+        case .updates: "Updates and notices"
+        case .feedback: "Things you just did"
         }
     }
 
@@ -68,7 +75,8 @@ enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
         case .battery: "Plugging in, unplugging and low battery"
         case .devices: "When headphones or other devices connect"
         case .volume: "When you change volume or brightness"
-        case .reminders: "Updates to Notchy and other small notices"
+        case .updates: "When a new Notchy is ready, and other notices from Notchy"
+        case .feedback: "Short confirmations, such as \"Path copied\""
         }
     }
 
@@ -85,7 +93,8 @@ enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
         case .battery: "battery.75percent"
         case .devices: "headphones"
         case .volume: "speaker.wave.2.fill"
-        case .reminders: "info.circle.fill"
+        case .updates: "arrow.down.circle.fill"
+        case .feedback: "checkmark.circle.fill"
         }
     }
 
@@ -109,7 +118,7 @@ enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
         case .hud: .volume
         case .notification: .notifications
         case .device: .devices
-        case .toast: .reminders
+        case .toast: .updates
         case .agents(_, let waiting): waiting > 0 ? .agentsNeedYou : .agentsWorking
         case .claude: .ai
         case .sports: .sports
@@ -117,7 +126,8 @@ enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
     }
 
     /// The kind of a pop-up. `explicit` is set where a pop-up is raised for a known reason (battery reminders, timer
-    /// phases). Otherwise a pop-up that opens a tab belongs to that tab's feature, and anything else is a reminder.
+    /// phases, notices about Notchy). Otherwise a pop-up that opens a tab belongs to that tab's feature, and anything
+    /// else answers something you just did, so it always shows.
     static func of(_ transient: Transient, tab: NotchTab?, explicit: NotchActivityKind? = nil) -> NotchActivityKind {
         switch transient {
         case .battery: return .battery
@@ -132,7 +142,7 @@ enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
             case .claude: return .ai
             case .sports: return .sports
             case .timer: return .timer
-            default: return .reminders
+            default: return .feedback
             }
         }
     }
@@ -153,8 +163,8 @@ struct MinimalConfig: Equatable {
     static func defaultActivities(for size: NotchSize) -> Set<NotchActivityKind> {
         switch size {
         case .large: Set(NotchActivityKind.allCases)
-        case .medium: [.timer, .agentsNeedYou, .agentsWorking, .ai, .meeting, .music, .notifications, .battery, .reminders]
-        case .small: [.timer, .agentsNeedYou, .meeting, .music]
+        case .medium: [.timer, .agentsNeedYou, .agentsWorking, .ai, .meeting, .music, .notifications, .battery, .updates]
+        case .small: [.timer, .agentsNeedYou, .meeting, .music, .updates]
         }
     }
 
@@ -162,26 +172,28 @@ struct MinimalConfig: Equatable {
     static func availableTabs(for size: NotchSize) -> [NotchTab] {
         switch size {
         case .large, .medium: NotchTab.allCases
-        case .small: [.home, .claude, .calendar, .timer, .todo, .agents, .notifications]
+        case .small: [.home, .claude, .calendar, .timer, .todo, .agents, .notifications, .sports]
         }
     }
 
-    /// The starting tabs. People who already use the Agents or Sports tabs keep them, so the activities that need
+    /// The starting tabs. AI is on at every size (hold-to-talk, `notchy://ask` and dropping files on "Ask Claude" need it).
+    /// People who already use the Agents or Sports tabs keep them, so the activities that need
     /// them work from the start.
     static func defaultTabs(for size: NotchSize, largeTabs: Set<NotchTab> = []) -> [NotchTab] {
         var tabs: [NotchTab]
         switch size {
         case .large: tabs = NotchTab.defaultTabs
         case .medium: tabs = [.home, .claude, .calendar, .timer]
-        case .small: tabs = [.home, .timer, .calendar]
+        case .small: tabs = [.home, .claude, .timer, .calendar]
         }
         for t in [NotchTab.agents, .sports] where largeTabs.contains(t) && availableTabs(for: size).contains(t) { tabs.append(t) }
         return ordered(tabs)
     }
 
-    /// Tabs in the notch's usual order.
-    static func ordered(_ tabs: [NotchTab]) -> [NotchTab] {
-        NotchTab.allCases.filter { tabs.contains($0) }
+    /// Tabs in the order given (the notch's usual order, or the one you chose in Settings → Tabs).
+    static func ordered(_ tabs: [NotchTab], by order: [NotchTab] = NotchTab.allCases) -> [NotchTab] {
+        let known = order.filter { tabs.contains($0) }
+        return known + NotchTab.allCases.filter { tabs.contains($0) && !known.contains($0) }
     }
 
     // MARK: Reading
@@ -191,14 +203,14 @@ struct MinimalConfig: Equatable {
     }
 
     /// The tabs shown at a size. For Large this isn't used (the tab settings own it).
-    func tabs(for size: NotchSize, largeTabs: Set<NotchTab> = []) -> [NotchTab] {
-        tabsBySize[size] ?? Self.defaultTabs(for: size, largeTabs: largeTabs)
+    func tabs(for size: NotchSize, largeTabs: Set<NotchTab> = [], order: [NotchTab] = NotchTab.allCases) -> [NotchTab] {
+        Self.ordered(tabsBySize[size] ?? Self.defaultTabs(for: size, largeTabs: largeTabs), by: order)
     }
 
     /// Whether this kind of live activity may appear in the closed notch right now. Volume and brightness always show
     /// while Notchy replaces Apple's own pop-up, since hiding them would leave no feedback at all.
     func allows(_ kind: NotchActivityKind?, hudReplacesSystem: Bool = false, largeTabs: Set<NotchTab> = []) -> Bool {
-        guard let kind else { return true }
+        guard let kind, kind != .feedback else { return true }
         guard size.isMinimal else { return true }
         if kind == .volume && hudReplacesSystem { return true }
         guard activities(for: size).contains(kind) else { return false }
@@ -275,7 +287,7 @@ struct MinimalConfig: Equatable {
         defaults.set(size.rawValue, forKey: Self.sizeKey)
         for size in [NotchSize.medium, .small] {
             if let set = activitiesBySize[size] {
-                defaults.set(NotchActivityKind.allCases.filter { set.contains($0) }.map(\.rawValue), forKey: Self.activitiesKey(size))
+                defaults.set(NotchActivityKind.choices.filter { set.contains($0) }.map(\.rawValue), forKey: Self.activitiesKey(size))
             } else {
                 defaults.removeObject(forKey: Self.activitiesKey(size))
             }
@@ -401,6 +413,7 @@ enum MinimalLayout {
             case .claude: return 240
             case .calendar: return 184
             case .home: return briefVisible ? 256 : 112
+            case .agents: return 180
             case .timer: return 126
             default: return 150
             }
@@ -409,9 +422,10 @@ enum MinimalLayout {
             switch tab {
             case .claude: return 240
             case .calendar: return 140
-            case .home: return briefVisible ? 310 : 160
+            case .home: return briefVisible ? 296 : 160 // plus the tab row and the band: stays inside the 370 pt window
             case .agents: return 170
             case .timer: return 118
+            case .todo, .notifications, .sports: return 160
             default: return 130
             }
         }

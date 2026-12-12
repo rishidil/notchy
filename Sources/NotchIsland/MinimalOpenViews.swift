@@ -25,13 +25,23 @@ struct MinimalTopBand: View {
 // MARK: Home
 
 /// Home, rebuilt for Medium and Small (the daily brief card sits above it, as at Large): what's playing, what's next, and the quick switches. Medium puts them side by
-/// side with the sliders; Small stacks them in one column.
+/// side with the sliders; Small stacks them in one column. With a Dynamic Island (`island`), Apple's island already shows
+/// what's playing, so Home leaves that out and is one column at both sizes (Medium keeps its sliders).
 struct MinimalHome: View {
     let size: NotchSize
+    var island = false
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        if size == .small { column } else { columns }
+        if island { islandColumn } else if size == .small { column } else { columns }
+    }
+
+    private var islandColumn: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            NextEventRow(calendar: vm.calendar)
+            switches
+            if size == .medium { LevelSliders(volume: vm.volume, brightness: vm.brightness) }
+        }
     }
 
     private var column: some View {

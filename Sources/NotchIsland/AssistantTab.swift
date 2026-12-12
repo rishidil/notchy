@@ -86,9 +86,14 @@ struct AssistantTab: View {
 
     // MARK: Header
 
+    /// At Medium and Small the band above the tabs already says "AI", so the header doesn't repeat it.
+    private var titleIsInBand: Bool {
+        vm.minimal.size.isMinimal && (vm.tabRowBelow || (vm.hasDynamicIsland && !vm.tabsBesideIsland && !vm.isFloating))
+    }
+
     private var header: some View {
         HStack(spacing: 6) {
-            Text("AI").font(.system(size: 13, weight: .semibold))
+            if !titleIsInBand { Text("AI").font(.system(size: 13, weight: .semibold)) }
             Menu {
                 Picker("Answer with", selection: $claude.choice) {
                     ForEach(EngineChoice.allCases) { c in

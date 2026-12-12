@@ -308,23 +308,45 @@ enum IslandLayout {
     /// - `tabsBeside`: the tabs are in the top band, so it must be wide enough for them there;
     /// - otherwise they have their own row, which only has to be wide enough for the tabs themselves.
     /// Either way the battery and the gear must fit on the right of Apple's island.
-    static func width(contentMin: CGFloat, tabCount: Int, slot: CGFloat, gap: CGFloat, tabsBeside: Bool, maxWidth: CGFloat) -> CGFloat {
+    static func width(contentMin: CGFloat, tabCount: Int, slot: CGFloat, gap: CGFloat, tabsBeside: Bool, maxWidth: CGFloat,
+                      floor: CGFloat = minWidth) -> CGFloat {
         let tabs = tabsBeside ? besideWidth(tabCount: tabCount, slot: slot, gap: gap) : CGFloat(tabCount) * slot + 2 * 22
         let trailing = gap + 2 * (controlsWidth + 22)
-        return min(maxWidth, max(minWidth, contentMin, tabs, trailing))
+        return min(maxWidth, max(floor, contentMin, tabs, trailing))
+    }
+
+    /// The most the open island may grow to when the tabs are beside Apple's island. Medium stays slim: past this its tabs
+    /// get a row of their own. Small always puts them in their own row.
+    static func besideLimit(_ size: NotchSize) -> CGFloat {
+        switch size {
+        case .large: NotchViewModel.maxExpandedWidth
+        case .medium: 560
+        case .small: 0
+        }
+    }
+
+    /// The narrowest panel for a size. Large's Home is a single column here, so it can be narrower than its other tabs.
+    /// Medium and Small keep their own narrower panels, but never narrower than what the battery, the gear and Apple's
+    /// island (the `trailing` space in `width`) need.
+    static func contentMin(_ size: NotchSize, tabs: [NotchTab], dropActions: Bool) -> CGFloat {
+        switch size {
+        case .large: tabs == [.home] && !dropActions ? minWidth : contentMinWidth
+        case .medium: 460
+        case .small: 360
+        }
     }
 
     /// Base the width on the enabled tabs. Opening Home mustn't pull the next button away during a tap.
-    static func panelWidth(tabs: [NotchTab], gap: CGFloat, floating: Bool, dropActions: Bool) -> CGFloat {
-        let minimum = tabs == [.home] && !dropActions ? minWidth : contentMinWidth
+    static func panelWidth(tabs: [NotchTab], gap: CGFloat, floating: Bool, dropActions: Bool, size: NotchSize = .large) -> CGFloat {
+        let minimum = contentMin(size, tabs: tabs, dropActions: dropActions)
         let slot = NotchViewModel.islandButtonSize + 2
         if floating {
             return max(minimum, CGFloat(tabs.count) * slot + controlsWidth + 2 * (22 + controlsSpacing))
         }
-        let limit = NotchViewModel.maxExpandedWidth
+        let limit = besideLimit(size)
         let beside = tabsFitBeside(tabCount: tabs.count, slot: slot, gap: gap, maxWidth: limit)
         return width(contentMin: minimum, tabCount: tabs.count, slot: slot, gap: gap,
-                     tabsBeside: beside, maxWidth: limit)
+                     tabsBeside: beside, maxWidth: NotchViewModel.maxExpandedWidth, floor: size == .large ? minWidth : 0)
     }
 
     /// Sliding across a group previews a tab. Leave the row or the group to cancel.
@@ -337,9 +359,10 @@ enum IslandLayout {
     }
 
     /// Home's measured height, if it's real and different enough from the one on screen (half a point or less is noise).
-    static func homeHeight(measured: CGFloat, current: CGFloat?) -> CGFloat? {
+    /// Medium and Small have a smaller Home, so they may be shorter than Large's (`minimum`).
+    static func homeHeight(measured: CGFloat, current: CGFloat?, minimum: CGFloat = homeHeightRange.lowerBound) -> CGFloat? {
         guard measured > 0 else { return nil }
-        let clamped = min(max(measured, homeHeightRange.lowerBound), homeHeightRange.upperBound)
+        let clamped = min(max(measured, minimum), homeHeightRange.upperBound)
         if let current, abs(clamped - current) <= 0.5 { return nil }
         return clamped
     }

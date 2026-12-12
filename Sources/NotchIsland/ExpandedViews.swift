@@ -15,7 +15,7 @@ struct ExpandedView: View {
                     HeaderBar(preview: $previewTab).frame(height: vm.bandHeight)
                 } else {
                     // A wide pill leaves too little room for all the tabs.
-                    IslandTopBand(title: (previewTab ?? vm.tab).title).frame(height: vm.bandHeight)
+                    IslandTopBand(title: vm.minimal.size.isMinimal ? (previewTab ?? vm.tab).shortTitle : (previewTab ?? vm.tab).title).frame(height: vm.bandHeight)
                     HeaderBar(preview: $previewTab).frame(height: NotchViewModel.islandTabRowHeight)
                 }
             } else if vm.tabRowBelow {
@@ -248,7 +248,8 @@ struct HomeTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if vm.brief.isVisible { BriefCard(brief: vm.brief) }
-            if vm.hasDynamicIsland { oneColumn } else if vm.minimal.size.isMinimal { MinimalHome(size: vm.minimal.size) } else { homeContent }
+            if vm.minimal.size.isMinimal { MinimalHome(size: vm.minimal.size, island: vm.hasDynamicIsland) }
+            else if vm.hasDynamicIsland { oneColumn } else { homeContent }
         }
         .fixedSize(horizontal: false, vertical: vm.hasDynamicIsland) // report the natural height, not the room it's given
         .background { if vm.hasDynamicIsland { HomeHeightReader() } }

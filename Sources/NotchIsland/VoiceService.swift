@@ -39,6 +39,9 @@ final class VoiceService: ObservableObject {
 
     /// Called with the final transcript when the user lets go.
     var onTranscript: ((String) -> Void)?
+    /// Asked before listening starts. When there's nowhere for what you say to go (the AI tab is off at this notch
+    /// size), Notchy doesn't listen at all, rather than hear you and drop it.
+    var canListen: (() -> Bool)?
     var isListening: Bool { state == .listening }
 
     /// How long the key must be held alone before listening starts (so ⌘-shortcuts never trigger it).
@@ -106,7 +109,7 @@ final class VoiceService: ObservableObject {
         holdWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             // Already listening (the mic or Home button started it): this hold doesn't take that recording over.
-            guard let self, self.keyIsDown, !self.isListening, Self.onlyHotkeyHeld(self.hotkey) else { return }
+            guard let self, self.keyIsDown, !self.isListening, self.canListen?() ?? true, Self.onlyHotkeyHeld(self.hotkey) else { return }
             self.startedByHotkey = true
             self.start()
         }
@@ -136,7 +139,7 @@ final class VoiceService: ObservableObject {
     /// Starts listening (hotkey, or the mic button in the AI tab). `stillWanted` is checked again after any permission
     /// prompt, so a press whose moment has passed (the island closed, the tab changed) doesn't start the mic later.
     func start(stillWanted: (() -> Bool)? = nil) {
-        guard state != .listening else { return }
+        guard state != .listening, canListen?() ?? true else { return }
         transcript = ""
         attempt &+= 1
         let thisAttempt = attempt

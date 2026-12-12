@@ -107,10 +107,16 @@ enum DemoData {
                 config.size = size
                 if wantsAll {
                     // (Agents only for the agent states: turning them on adds the Agents tab, and agents outrank music and scores.)
+                    // Scores only for the score state, for the same reason (a live game outranks music).
                     let agentState = rest.hasPrefix("agent") || rest.hasPrefix("approval")
-                    for kind in NotchActivityKind.allCases where agentState || kind.requiredTab != .agents {
+                    let scoreState = rest.hasPrefix("sports")
+                    for kind in NotchActivityKind.choices where (agentState || kind.requiredTab != .agents) && (scoreState || kind != .sports) {
                         config.set(kind, on: true, for: size, largeTabs: Set(vm.largeTabs))
                     }
+                }
+                // A tab that's being shown is on at this size (To-Do, Notifications and Sports aren't there by default).
+                if rest.hasPrefix("tab-"), let t = NotchTab(rawValue: String(rest.dropFirst(4))) {
+                    config.setTab(t, on: true, for: size, largeTabs: Set(vm.largeTabs))
                 }
                 vm.minimal = config
                 vm.demoSetSize(size)

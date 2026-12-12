@@ -215,10 +215,15 @@ export default function DocsPage() {
               <C>NotchActivityKind</C>s may show and which tabs appear. <C>NotchViewModel.activity</C> removes a hidden
               kind before choosing by priority, so the next one in line shows, and <C>show(_:for:)</C> drops a hidden
               pop-up; activities that need a tab (agents, scores) need that tab on, and turning one on adds the tab. Hold-to-talk
-              always shows, and volume and brightness always show while Notchy replaces Apple&apos;s own pop-up. Type is
+              always shows, and so do pop-ups that answer something you just did (<C>NotchActivityKind.feedback</C>, no switch in
+              Settings) and volume and brightness while Notchy replaces Apple&apos;s own pop-up. The AI tab is on by default
+              at every size; with it off, <C>VoiceService.canListen</C> stops hold-to-talk before it listens and{" "}
+              <C>showAIOffNotice</C> answers a <C>notchy://ask</C> link, so input is never dropped silently. Tabs follow the order
+              from Settings → Tabs. Type is
               never under 9.5 pt. The choices live in UserDefaults (<C>notchSize</C>, <C>minimalActivities.&lt;size&gt;</C>,{" "}
-              <C>minimalTabs.&lt;size&gt;</C>). With a Dynamic Island the layout around Apple&apos;s island is unchanged; the
-              size only decides which activities and tabs show. To see each size, run{" "}
+              <C>minimalTabs.&lt;size&gt;</C>). With a Dynamic Island, Medium and Small use <C>IslandLayout.panelWidth(size:)</C>: a narrower panel
+              that still keeps the middle of the top band clear (and slides below Apple&apos;s island), with Small&apos;s tabs
+              always in a row of their own. To see each size, run{" "}
               <C>Notchy --demo --snapshots /tmp/shots --sizes</C>.
             </P>
             <P>

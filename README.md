@@ -59,14 +59,18 @@ order, toggle features, and grant only the permissions you need. Reopen it from 
 | --- | --- | --- |
 | **Large** | Icons plus a line of text under the notch | Every tab you turned on |
 | **Medium** | A slim icon and a short number or word beside the notch; one slim line underneath only for notifications, pop-ups, scores and what you're saying | Narrower and denser; the tabs you pick, plus a compact Home and Timer |
-| **Small** | Barely wider than the notch: icons, dots and numbers only (a ring for the timer, a dot when an agent works or needs you). Pop-ups are just their icon | A small single column with only the tabs you pick: Home, AI, Calendar, Timer, To-Do, Agents, Notifications |
+| **Small** | Barely wider than the notch: icons, dots and numbers only (a ring for the timer, a dot when an agent works or needs you). Pop-ups are just their icon | A small single column with only the tabs you pick: Home, AI, Calendar, Timer, To-Do, Agents, Notifications, Sports. On a MacBook with a Dynamic Island, Medium and Small panels apply too, below Apple's island |
 
 Under **Show in Medium** and **Show in Small**, tick the live activities you want in the closed notch (timer, an
 agent needs you, agents working or done, AI answering, a meeting about to start, music, live scores, notifications,
-battery and charging, devices connecting, volume and brightness, reminders and updates) and the tabs you want in the
-open panel. Small starts with the timer, agents that need you, meetings and music; Medium adds AI, agents at work,
-notifications, battery and reminders. Hold-to-talk always shows, since it's you talking to Notchy. Activities that need
-a tab (agents, scores) turn that tab on for you. While **Replace Apple's volume & brightness pop-up** is on, volume
+battery and charging, devices connecting, volume and brightness, updates and notices) and the tabs you want in the
+open panel, in the order you set in **Settings → Tabs**. Small starts with the timer, agents that need you, meetings,
+music and updates; Medium adds AI, agents at work, notifications and battery. The AI tab is on at every size: turn it
+off and hold-to-talk stops at that size too (Settings says so next to the switch), and a link or a question that needs
+the AI tells you it's off instead of doing nothing. Hold-to-talk always shows, since it's you talking to Notchy, and
+short confirmations of things you just did ("Path copied", "Compressing…", "Low Power Mode is on") always show too.
+Activities that need a tab (agents, scores) turn that tab on for you. While Medium or Small is on, **Settings → Tabs**
+says so and points you to **Notch size**. While **Replace Apple's volume & brightness pop-up** is on, volume
 and brightness always show, so you never lose that feedback. Switching size animates, and your choices are saved.
 
 ### MacBook Pro with a Dynamic Island

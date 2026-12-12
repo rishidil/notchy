@@ -211,7 +211,10 @@ private struct TabsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Your tabs",
-                       subtitle: "Turn on the tabs you want in the expanded notch, and drag to change their order.")
+                       subtitle: vm.minimal.size.isMinimal
+                           ? "These are the tabs of the Large notch. Drag to change their order: Medium and Small follow it too."
+                           : "Turn on the tabs you want in the expanded notch, and drag to change their order.")
+            if vm.minimal.size.isMinimal { sizeNote }
             preview
             List {
                 ForEach(vm.tabOrder) { t in row(t) }
@@ -226,6 +229,22 @@ private struct TabsPage: View {
                 Button("Reset to Defaults") { vm.resetTabs() }.controlSize(.small)
             }
         }
+    }
+
+    /// At Medium and Small the tab switches here don't change what's showing, so say where the ones that do are.
+    private var sizeNote: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "info.circle.fill").foregroundStyle(.secondary)
+            Text("You're using the \(vm.minimal.size.title) notch. Choose its tabs in Settings → Notch size.")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Button("Go to Notch size") {
+                NotificationCenter.default.post(name: .showSettingsPage, object: SettingsPage.size)
+            }
+            .controlSize(.small)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05)))
     }
 
     /// Miniature of the expanded notch header.

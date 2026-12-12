@@ -162,8 +162,16 @@ struct WeatherTab: View {
 
 // MARK: - To-Do
 
+/// The columns of a list of cards: two, or one at Small (its panel is too narrow for two to be readable).
+extension View {
+    static func columns(_ single: Bool, spacing: CGFloat) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: spacing), count: single ? 1 : 2)
+    }
+}
+
 struct TodoTab: View {
     @ObservedObject var todos: TodoStore
+    @EnvironmentObject var vm: NotchViewModel
     @State private var draft = ""
     @FocusState private var focused: Bool
     private func focusSoon() {
@@ -198,7 +206,7 @@ struct TodoTab: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 4) {
+                    LazyVGrid(columns: Self.columns(vm.minimal.size == .small, spacing: 10), spacing: 4) {
                         ForEach(todos.items) { item in row(item) }
                     }
                 }
@@ -570,6 +578,7 @@ struct ScreenTimeTab: View {
 
 struct NotificationsTab: View {
     @ObservedObject var notifications: NotificationWatcher
+    @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
         if !notifications.hasAccess {
@@ -586,7 +595,7 @@ struct NotificationsTab: View {
                     PillButton(title: "Clear", symbol: "xmark") { notifications.clearHistory() }
                 }
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    LazyVGrid(columns: Self.columns(vm.minimal.size == .small, spacing: 8), spacing: 8) {
                         ForEach(notifications.history) { row($0) }
                     }
                 }
@@ -698,15 +707,15 @@ struct AgentsTab: View {
                             button: "Open T3 Code") { agents.openInT3(nil) }
         } else {
             Group {
-                if vm.minimal.size == .small {
-                    // Small has one column: a thread picker on top, the selected thread below.
+                if vm.minimal.size.isMinimal {
+                    // Medium and Small have room for one column: a thread picker on top, the selected thread below.
                     VStack(alignment: .leading, spacing: 6) {
                         compactThreadPicker
                         detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                 } else {
                     HStack(alignment: .top, spacing: 14) {
-                        threadList.frame(width: vm.minimal.size == .medium ? 190 : 236)
+                        threadList.frame(width: 236)
                         Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
                         detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
@@ -846,7 +855,12 @@ struct AgentsTab: View {
                 Spacer(minLength: 0)
             } else if let t = agents.selected {
                 HStack(spacing: 6) {
-                    Text(t.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                    if vm.minimal.size.isMinimal {
+                        // The picker above already names the thread; say how it's doing instead of repeating it.
+                        Text(statusText(t)).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    } else {
+                        Text(t.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                    }
                     if !t.model.isEmpty {
                         Text(t.model).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.5))
                             .padding(.horizontal, 5).padding(.vertical, 1)
