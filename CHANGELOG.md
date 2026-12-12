@@ -22,6 +22,11 @@ same thing twice.
   they still show in Notchy.
 - Nothing changes on Macs without Apple's island.
 
+## 1.19.1: clicks stay where you are
+
+- Fixed: after an agent pop-up (like "Agent finished") had come and gone, clicking any empty spot in the notch
+  switched to the Agents tab. Now a click only opens a tab while its pop-up is showing.
+
 ## 1.19.0: one Notchy after every update
 
 - **Old copies go to the Trash.** After an update, any older Notchy left directly in Applications (for example

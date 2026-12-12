@@ -45,7 +45,13 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var isExpanded = false
     @Published var notchSize = CGSize(width: 185, height: 32)
     @Published var tab: NotchTab = .home { didSet { if tab != oldValue { tabDidChange() } } }
-    @Published private(set) var transient: Transient?
+    @Published private(set) var transient: Transient? {
+        didSet {
+            // What a click does belongs to the pop-up showing: once it's gone, a click on the island mustn't still
+            // switch to its tab or run its action (it used to open Agents after any agent pop-up had come and gone).
+            if transient == nil { tabForTransient = nil; actionForTransient = nil }
+        }
+    }
     /// Direction of the latest volume/brightness change (drives the sweep direction) and a counter bumped on every change.
     @Published private(set) var hudUp = true
     @Published private(set) var hudPulse = 0
@@ -814,6 +820,11 @@ final class NotchViewModel: ObservableObject {
         compact ? CGSize(width: wide, height: notch.height) : CGSize(width: max(wide, 340), height: notch.height + 26)
     }
 
+    /// The tab a click on the island opens: the showing pop-up's tab, and nothing once no pop-up is showing.
+    static func tabForTap(transientShowing: Bool, tabForTransient: NotchTab?) -> NotchTab? {
+        transientShowing ? tabForTransient : nil
+    }
+
     /// Opening the island while an agent needs you (and the notch shows only a dot, or its pop-up) goes straight to
     /// the Agents tab, so the request is right there.
     static func opensAgentsOnOpen(compact: Bool, activity: LiveActivity, transientTab: NotchTab?, attention: Int) -> Bool {
@@ -1006,7 +1017,8 @@ final class NotchViewModel: ObservableObject {
             if transient == nil, !isExpanded,
                Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity, transientTab: nil, attention: agents.attentionCount) {
                 toRequest = true // the orange "needs you" dot opens the request (and keeps it on screen)
-            } else if let t = tabForTransient, isTabEnabled(t) {
+            } else if let t = Self.tabForTap(transientShowing: transient != nil, tabForTransient: tabForTransient),
+                      isTabEnabled(t) {
                 tab = t
                 dismissTransient()
             }
