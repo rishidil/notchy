@@ -243,6 +243,16 @@ final class NotchViewModel: ObservableObject {
             self?.show(.toast(symbol: "arrow.down.circle.fill", text: "Notchy \(release.version) is available · Click to update", tint: .blue),
                        for: 10, action: { [weak self] in self?.openSettings(page: .about) })
         }
+        // After an update: older copies of Notchy in Applications go to the Trash (once per version, see OldCopies).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+            OldCopies.cleanUpOnce { [weak self] moved in
+                guard moved > 0 else { return }
+                let text = moved == 1 ? "Moved an older Notchy to the Trash" : "Moved \(moved) older Notchys to the Trash"
+                self?.show(.toast(symbol: "trash.fill", text: text, tint: .blue), for: 6, action: {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash", isDirectory: true))
+                })
+            }
+        }
         agents.onFinished = { [weak self] t in
             self?.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · \(t.title)", tint: .green), for: 5, tab: .agents)
         }

@@ -1,0 +1,106 @@
+import AppKit
+
+/// After an update, older copies of Notchy left in Applications are moved to the Trash, so there's only ever one
+/// Notchy to open. (The in-app updater already replaces itself in place; this catches copies made another way, such as
+/// "Notchy 2.app" from dragging a new download next to the old one, or a leftover from an update that was interrupted.)
+///
+/// Careful by design:
+/// - Only copies directly inside /Applications and ~/Applications. A copy in a subfolder (a backup someone made on
+///   purpose) and anything in Downloads or on the Desktop are left alone (those folders would also need a permission).
+/// - Only copies **older** than the one running, signed with Notchy's own certificate, and not open right now.
+/// - Only when this copy itself runs from Applications (not from the disk image or a quarantined download).
+/// - Moved to the Trash, never deleted: drag it back out to undo.
+/// - Once per version, a little after launch, off the main thread. Nothing runs while idle.
+enum OldCopies {
+    static let doneKey = "oldCopiesCleanedForVersion"
+
+    /// The folders checked, top level only.
+    static func folders(home: String = NSHomeDirectory()) -> [URL] {
+        [URL(fileURLWithPath: "/Applications", isDirectory: true),
+         URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent("Applications", isDirectory: true)]
+    }
+
+    /// Whether this copy runs from one of those folders (so it's the installed one, not a disk image or download).
+    static func isInstalled(_ app: URL, home: String = NSHomeDirectory()) -> Bool {
+        let parent = app.standardizedFileURL.deletingLastPathComponent().path
+        return folders(home: home).contains { $0.standardizedFileURL.path == parent }
+    }
+
+    struct Found: Equatable {
+        let url: URL
+        let bundleID: String?
+        let version: String?
+    }
+
+    /// Which of the apps found should go: Notchy (same bundle id), older than the running version, not the running copy,
+    /// not open. A leftover from an interrupted update ("Notchy.app.old-123") goes whatever its version.
+    static func toRemove(_ found: [Found], running: URL, bundleID: String, currentVersion: String,
+                         open: Set<String>) -> [URL] {
+        let me = running.standardizedFileURL.resolvingSymlinksInPath().path
+        return found.filter { f in
+            let path = f.url.standardizedFileURL.resolvingSymlinksInPath().path
+            guard path != me, !open.contains(path), f.bundleID == bundleID else { return false }
+            if isUpdateLeftover(f.url, running: running) { return true }
+            guard let v = f.version else { return false }
+            return UpdateService.compare(v, currentVersion) < 0
+        }.map(\.url)
+    }
+
+    /// The updater renames the old app to "<name>.old-<pid>" while swapping; if it was interrupted, that stays behind.
+    static func isUpdateLeftover(_ url: URL, running: URL) -> Bool {
+        url.lastPathComponent.hasPrefix(running.lastPathComponent + ".old-")
+    }
+
+    /// Lists every app bundle directly inside the folders (including update leftovers, which don't end in .app).
+    static func scan(folders: [URL], running: URL) -> [Found] {
+        let fm = FileManager.default
+        var out: [Found] = []
+        for folder in folders {
+            guard let items = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey],
+                                                          options: [.skipsHiddenFiles]) else { continue }
+            for url in items where url.pathExtension == "app" || isUpdateLeftover(url, running: running) {
+                // A link (an alias someone made) is never followed into: only real bundles.
+                if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { continue }
+                let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist"))
+                out.append(Found(url: url, bundleID: info?["CFBundleIdentifier"] as? String,
+                                 version: info?["CFBundleShortVersionString"] as? String))
+            }
+        }
+        return out
+    }
+
+    /// Runs the cleanup once for this version. `done` gets the number of copies moved to the Trash (on the main thread).
+    static func cleanUpOnce(defaults: UserDefaults = .standard, done: @escaping (Int) -> Void) {
+        let running = Bundle.main.bundleURL
+        guard !isDemoMode, let bundleID = Bundle.main.bundleIdentifier else { return }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        // Run from a disk image or Downloads: wait until it's in Applications (the version isn't marked done yet).
+        guard isInstalled(running), defaults.string(forKey: doneKey) != version else { return }
+        defaults.set(version, forKey: doneKey)
+        let open = Set(NSWorkspace.shared.runningApplications.compactMap {
+            $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath().path
+        })
+        DispatchQueue.global(qos: .utility).async {
+            let found = scan(folders: folders(), running: running)
+            var moved = 0
+            for url in toRemove(found, running: running, bundleID: bundleID, currentVersion: version, open: open)
+            where UpdateService.isSignedLikeMe(url) {
+                if (try? FileManager.default.trashItem(at: url, resultingItemURL: nil)) != nil { moved += 1 }
+            }
+            removeStaleDownloads()
+            DispatchQueue.main.async { done(moved) }
+        }
+    }
+
+    /// Unpacked updates are normally removed by the updater; one left by an interrupted install is removed here.
+    static func removeStaleDownloads() {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory
+        let dayAgo = Date().addingTimeInterval(-86_400)
+        for url in (try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        where url.lastPathComponent.hasPrefix("NotchyUpdate-") {
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let modified, modified < dayAgo { try? fm.removeItem(at: url) }
+        }
+    }
+}
