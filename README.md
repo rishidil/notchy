@@ -49,7 +49,7 @@ volume/brightness, upcoming meetings and notification previews.
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
 order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**.
 
-**Bigger tab buttons:** find the tabs hard to see or tap? Choose **Settings → Features → Notch → Tab buttons → Large**.
+**Bigger tab buttons:** find the tabs hard to see or click? Choose **Settings → Features → Notch → Tab buttons → Large**.
 The buttons get bigger, and you can slide across them and lift on the one you want. **Automatic** (the default) uses
 Large on a Mac with a Dynamic Island and Standard on every other Mac. If many tabs are on, Large buttons that don't
 all fit beside the notch get a row of their own.

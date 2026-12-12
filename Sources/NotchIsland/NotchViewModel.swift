@@ -613,9 +613,8 @@ final class NotchViewModel: ObservableObject {
         if hasDynamicIsland { return islandExpandedSize }
         // The brief card's chips wrap onto up to two lines (then scroll), so Home makes room for both.
         let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && brief.isVisible ? 290 : 162)))
-        // Large tabs are taller than the notch's top band: the header grows, or the tabs get a row of their own.
-        let header = tabsInOwnRow ? Self.islandTabRowHeight : headerHeight - notchSize.height
-        return CGSize(width: expandedWidth, height: notchSize.height + header + extra)
+        // Large tabs are taller than the notch's top band: the header grows, and the tabs may get a row of their own.
+        return CGSize(width: expandedWidth, height: NotchSizing.height(headerHeight: headerHeight, tabsInOwnRow: tabsInOwnRow, body: extra))
     }
 
     /// With a Dynamic Island the open island hugs its content: Home is exactly as tall as it is, and everything slides
@@ -637,9 +636,10 @@ final class NotchViewModel: ObservableObject {
     /// tallest Home.
     static let islandCanvasHeight: CGFloat = 900
     static let canvasWidth: CGFloat = 780
-    /// The panel's height without a Dynamic Island: the tallest open island (Home with the brief, and the tabs in a row of
-    /// their own) plus room for its shadow.
-    static let notchCanvasHeight: CGFloat = 410
+    /// The panel's height: fixed with a Dynamic Island. Without one it's 370 pt, unless large tabs get a row of their own.
+    var canvasHeight: CGFloat {
+        hasDynamicIsland ? Self.islandCanvasHeight : NotchSizing.canvasHeight(headerHeight: headerHeight, tabsInOwnRow: tabsInOwnRow)
+    }
 
     /// The padding the open island puts around a tab's content (top 10, bottom 14).
     static let expandedContentPadding: CGFloat = 24
@@ -676,13 +676,12 @@ final class NotchViewModel: ObservableObject {
     /// island (or it has grown below the band). Otherwise: only large tabs that don't all fit beside the notch.
     var tabsInOwnRow: Bool {
         if hasDynamicIsland { return !(tabsBesideIsland || isFloating) }
-        return largeTabs && !TabBarLayout.fitsBeside(tabCount: tabs.count, slot: headerTabWidth + 2, notchWidth: notchSize.width,
-                                                     trailingReserve: Self.headerTrailingReserve, maxWidth: Self.maxExpandedWidth)
+        return NotchSizing.tabsInOwnRow(largeTabs: largeTabs, tabCount: tabs.count, notchWidth: notchSize.width)
     }
 
     /// The height of the header when the tabs sit in the top band (large tabs need more than the notch's own height).
     var headerHeight: CGFloat {
-        hasDynamicIsland || !largeTabs ? bandHeight : max(bandHeight, Self.islandButtonSize + 6)
+        NotchSizing.headerHeight(hasDynamicIsland: hasDynamicIsland, largeTabs: largeTabs, bandHeight: bandHeight)
     }
 
     /// With a Dynamic Island the tabs sit in their own row under Apple's island, so they're never covered by it.
@@ -705,8 +704,7 @@ final class NotchViewModel: ObservableObject {
     // MARK: Header layout (tabs either side of the notch, battery + ⚙︎ always visible on the right)
 
     var headerTabWidth: CGFloat {
-        if largeTabs { return Self.islandButtonSize }
-        return tabs.count > 9 ? 25 : (tabs.count > 7 ? 27 : 30)
+        NotchSizing.buttonWidth(largeTabs: largeTabs, tabCount: tabs.count)
     }
     /// Space reserved on the right of the header for the battery readout and the gear.
     static let headerTrailingReserve: CGFloat = 96
@@ -716,12 +714,7 @@ final class NotchViewModel: ObservableObject {
             return IslandLayout.panelWidth(tabs: tabs, gap: centerGap, floating: isFloating, dropActions: showsDropActions,
                                            slot: headerTabWidth + 2)
         }
-        let slot = headerTabWidth + 2
-        if tabsInOwnRow {
-            return TabBarLayout.rowWidth(tabCount: tabs.count, slot: slot, notchWidth: notchSize.width, controlsWidth: IslandLayout.controlsWidth)
-        }
-        return min(Self.maxExpandedWidth, TabBarLayout.besideWidth(tabCount: tabs.count, slot: slot, notchWidth: notchSize.width,
-                                                                   trailingReserve: Self.headerTrailingReserve))
+        return NotchSizing.width(largeTabs: largeTabs, tabCount: tabs.count, notchWidth: notchSize.width)
     }
     var sideWidth: CGFloat { notchSize.height + 14 }
 

@@ -11,7 +11,7 @@ struct ExpandedView: View {
         VStack(spacing: 0) {
             if vm.tabsInOwnRow {
                 // A wide pill (or large tabs beside a notch) leaves too little room for all the tabs.
-                IslandTopBand(title: (previewTab ?? vm.tab).title).frame(height: vm.bandHeight)
+                IslandTopBand(title: (previewTab ?? vm.tab).title).frame(height: vm.headerHeight)
                 HeaderBar(preview: $previewTab).frame(height: NotchViewModel.islandTabRowHeight)
             } else {
                 // A single header: beside the notch or a compact island, or entirely below a system card.
@@ -87,7 +87,7 @@ struct HeaderBar: View {
             .padding(.horizontal, 22)
         } else {
             let room = TabBarLayout.capacity(width: vm.expandedWidth, notchWidth: vm.notchSize.width, slot: w + 2,
-                                             trailingReserve: NotchViewModel.headerTrailingReserve)
+                                             trailingReserve: NotchSizing.trailingReserve(largeTabs: vm.largeTabs))
             let leftCount = min(tabs.count, max(1, max(room.left, tabs.count - room.right)))
             HStack(spacing: 8) {
                 tabGroup(Array(tabs.prefix(leftCount)), width: w)

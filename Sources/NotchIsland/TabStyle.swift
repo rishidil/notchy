@@ -71,3 +71,89 @@ enum TabBarLayout {
         return max(minWidth, tabs, band)
     }
 }
+
+/// The open island's size on a Mac without a Dynamic Island, as pure functions of what the layout depends on, so the
+/// view model, the window and the tests all use the same numbers. With Standard tabs every value is exactly what it was
+/// before the Tab buttons setting existed.
+enum NotchSizing {
+    /// The panel's height: room for the tallest open island (Home with the brief) and its shadow.
+    static let baseCanvasHeight: CGFloat = 370
+    /// What the panel keeps free under the tallest open island.
+    static let shadowRoom: CGFloat = 48
+    /// The tallest content under the header (Home with the brief card).
+    static let tallestBody: CGFloat = 290
+    /// The top band is at least this tall with Large tabs: the 38 pt gear and tabs, plus 3 pt either side.
+    static let largeBandHeight: CGFloat = NotchViewModel.islandButtonSize + 6
+
+    /// A tab button's width (the slot adds the 2 pt between buttons).
+    static func buttonWidth(largeTabs: Bool, tabCount: Int) -> CGFloat {
+        if largeTabs { return NotchViewModel.islandButtonSize }
+        return tabCount > 9 ? 25 : (tabCount > 7 ? 27 : 30)
+    }
+
+    /// Room kept on the right of the header for the battery readout and the gear. The same at both sizes: the big gear's
+    /// extra 16 pt fits in the room the layout leaves around the buttons (checked against the real widths in the tests).
+    static func trailingReserve(largeTabs: Bool) -> CGFloat {
+        NotchViewModel.headerTrailingReserve
+    }
+
+    /// The height of the header when the tabs sit in the top band. Large tabs need more than the notch's own height.
+    static func headerHeight(hasDynamicIsland: Bool, largeTabs: Bool, bandHeight: CGFloat) -> CGFloat {
+        hasDynamicIsland || !largeTabs ? bandHeight : max(bandHeight, largeBandHeight)
+    }
+
+    /// Large tabs that don't all fit beside the notch get a row of their own. Standard tabs never do.
+    static func tabsInOwnRow(largeTabs: Bool, tabCount: Int, notchWidth: CGFloat) -> Bool {
+        guard largeTabs else { return false }
+        let slot = buttonWidth(largeTabs: true, tabCount: tabCount) + 2
+        return !TabBarLayout.fitsBeside(tabCount: tabCount, slot: slot, notchWidth: notchWidth,
+                                        trailingReserve: trailingReserve(largeTabs: true), maxWidth: NotchViewModel.maxExpandedWidth)
+    }
+
+    /// The open island's width.
+    static func width(largeTabs: Bool, tabCount: Int, notchWidth: CGFloat) -> CGFloat {
+        let slot = buttonWidth(largeTabs: largeTabs, tabCount: tabCount) + 2
+        if tabsInOwnRow(largeTabs: largeTabs, tabCount: tabCount, notchWidth: notchWidth) {
+            return TabBarLayout.rowWidth(tabCount: tabCount, slot: slot, notchWidth: notchWidth, controlsWidth: IslandLayout.controlsWidth)
+        }
+        return min(NotchViewModel.maxExpandedWidth,
+                   TabBarLayout.besideWidth(tabCount: tabCount, slot: slot, notchWidth: notchWidth,
+                                            trailingReserve: trailingReserve(largeTabs: largeTabs)))
+    }
+
+    /// The open island's height: the header, the tab row if there is one, and the tab's content.
+    static func height(headerHeight: CGFloat, tabsInOwnRow: Bool, body: CGFloat) -> CGFloat {
+        headerHeight + (tabsInOwnRow ? NotchViewModel.islandTabRowHeight : 0) + body
+    }
+
+    /// The panel's height. 370 pt unless large tabs have a row of their own, which makes the open island taller.
+    static func canvasHeight(headerHeight: CGFloat, tabsInOwnRow: Bool) -> CGFloat {
+        guard tabsInOwnRow else { return baseCanvasHeight }
+        return max(baseCanvasHeight, height(headerHeight: headerHeight, tabsInOwnRow: true, body: tallestBody) + shadowRoom)
+    }
+}
+
+/// Tells a drag of files (which opens the drop tiles) from a click or a window drag, using the drag pasteboard's
+/// change count. A drag only carries files when the pasteboard changed after the button went down, so every press has
+/// to refresh the baseline, including presses in Notchy's own panel (the global mouse monitor never sees those) and
+/// the end of a drop, or the files from the last drop would look like a new drag.
+struct DragClassifier {
+    private(set) var baseline: Int
+    private var classified = -1
+    private var hasFiles = false
+
+    init(baseline: Int) { self.baseline = baseline }
+
+    /// The button went down (anywhere), or a drop was handled: whatever is on the drag pasteboard now isn't a new drag.
+    mutating func reset(to count: Int) { baseline = count }
+
+    /// Is the button-down pointer dragging files? `carriesFiles` is only asked once per pasteboard generation.
+    mutating func isFileDrag(count: Int, carriesFiles: () -> Bool) -> Bool {
+        guard count != baseline else { return false }
+        if count != classified {
+            classified = count
+            hasFiles = carriesFiles()
+        }
+        return hasFiles
+    }
+}
