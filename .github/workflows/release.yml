@@ -83,7 +83,8 @@ jobs:
       - name: Use the newest Xcode
         if: steps.version.outputs.publish == 'true'
         run: |
-          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          # Prefer a stable SDK with native Live Activities when the runner provides it.
+          XCODE=$(find /Applications -maxdepth 1 -type d -name 'Xcode_*.app' | grep -E '/Xcode_(26|27)\.[0-9.]+\.app$' | sort -V | tail -1)
           if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
           swift --version
 

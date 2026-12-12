@@ -51,20 +51,33 @@ order, toggle features, and grant only the permissions you need. Reopen it from 
 
 ### MacBook Pro with a Dynamic Island
 
-On the MacBook Pro with a PROLED XDR display, Notchy works alongside Apple's Dynamic Island:
+Notchy automatically recognizes the [14-inch and 16-inch MacBook Pro with PROLED XDR](https://support.apple.com/en-us/108052).
+It stays on the built-in screen even if another monitor has focus. Close the lid and Notchy uses the regular
+external display layout.
 
-- Push the pointer to the top center of the screen to open Notchy. Its tabs sit on either side of Apple's island,
-  and it's only as wide and as tall as it needs to be (Home is a single column, without a second Now Playing).
-- When Apple's island grows (an open Now Playing, a call), Notchy's tabs and content slide down to start just below
-  it, and move back up when it shrinks.
-- Notchy's live activities (timers, agents, AI, pop-ups) appear on either side of Apple's island and make room
-  when it grows (for example while music plays).
-- Apple's island keeps showing music, volume and brightness, so Notchy doesn't show them a second time.
+- **With a finger**, tap the laptop icon in the menu bar to open or close Notchy. To hide that button, turn off
+  **Settings → Features → Show Notchy in the menu bar**.
+- **With a pointer**, push to the very top center of the screen, even during a Live Activity.
+  You can also use the top edge on either side of the island. Click the activity itself to use Apple’s controls.
+- **To switch tabs**, tap an icon or slide across adjacent icons and lift on the one you want. Lift outside the
+  row to cancel. The buttons stay in place when you switch tabs.
+- Tabs share a rounded black panel with the compact island. If they need more room, they get their own row
+  with a preview of the tab name as you slide. When Notchy detects a larger card, like Now Playing,
+  the whole panel moves below it, including pop-ups, scores and their buttons.
+- On macOS 27.3 or later, builds with Live Activities can show a timer, AI progress or agent counts inside
+  Apple’s island. Open the activity to go to the matching tab. Only one status appears at a time, with timers
+  first. No prompts, answers or thread titles appear in it. Apple decides which apps share the island.
+- If macOS needs Notchy in front, right-click Notchy and choose **Show in Dynamic Island**. If Live Activities
+  are unavailable or dismissed, Notchy keeps its usual status beside the island.
+- Apple handles music, volume and brightness. Home keeps your other controls in one column.
 
-If a newer Mac with a Dynamic Island isn't recognized yet, run
-`defaults write dev.notchisland.app dynamicIsland -string on` and restart Notchy (`-string off` turns it off again).
-**Copy Diagnostics** (right-click the island) includes the positions and sizes of the windows at the top of the
-screen (no app names or titles), which helps us support new models.
+If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running
+macOS 27 or later. Choose **Automatic** to reset it. Changes take effect immediately on the built-in screen.
+
+When macOS draws the island inside the menu bar, Notchy checks where it accepts clicks without clicking
+anything or recording your screen. If macOS doesn’t report the area, Notchy estimates its size.
+If something overlaps, right-click Notchy and choose **Copy Diagnostics**. The Dynamic Island lines include
+the detection method, display number and window sizes and positions, without window titles or contents.
 
 ## Download (no Terminal needed)
 
@@ -81,8 +94,8 @@ Works on any Mac with Apple silicon (M1 or newer) running macOS 14 Sonoma or lat
    Accessibility for the talk key), so no feature stops to ask later. Updating from an older version? Notchy shows a
    *"finish setup"* pop-up once that opens the same page.
 
-That's it. The island now lives in your notch. Hover over it to open it (no notch? push the cursor to the top center
-of the screen). You only do step 4 once.
+To open Notchy, hover over the notch. On a PROLED MacBook Pro or another display without a notch, push the
+pointer to the very top center of the screen. You only do step 4 once.
 
 To quit or change settings, right-click the island or use the ⚙︎ in the expanded view.
 Turn on **Launch at Login** there so it starts with your Mac.
@@ -96,6 +109,9 @@ git clone https://github.com/rishidil/notchy.git
 cd notchy
 ./build.sh install     # builds, copies to /Applications and launches
 ```
+
+With the macOS 27.3 SDK or newer, `./build.sh` embeds and signs the WidgetKit extension. The app still runs on
+macOS 14 and later. Earlier SDKs build the local layout only. Plain `swift build` builds the executable alone.
 
 Other commands: `./build.sh` (just build into `build/`), `./build.sh run` (build + relaunch from `build/`) and `./build.sh dmg` (make the installer disk image).
 

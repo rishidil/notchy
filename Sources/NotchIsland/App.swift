@@ -13,11 +13,24 @@ enum NotchIslandMain {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: NotchWindowController?
+    private var islandSession: IslandActivitySession?
+    private var pendingActivity: URL?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = Efficiency.shared // start CPU self-monitoring and sleep/wake tracking
         controller = NotchWindowController()
         controller?.show()
+        if let pendingActivity {
+            controller?.viewModel.handle(pendingActivity)
+            self.pendingActivity = nil
+        }
+        #if NOTCHY_ACTIVITYKIT
+        if #available(macOS 27.3, *), !isDemoMode, !DynamicIsland.isSimulated,
+           Bundle.main.object(forInfoDictionaryKey: "NSSupportsLiveActivities") as? Bool == true,
+           let vm = controller?.viewModel {
+            islandSession = NativeIsland.connect(to: vm)
+        }
+        #endif
         // `--demo --snapshots <folder>`: render the website's screenshots of the new screens, then quit.
         if isDemoMode, let i = CommandLine.arguments.firstIndex(of: "--snapshots"), i + 1 < CommandLine.arguments.count,
            let vm = controller?.viewModel {
@@ -66,6 +79,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls { controller?.viewModel.handle(url) }
+        for url in urls {
+            if controller == nil, IslandStatus.destination(for: url) != nil {
+                pendingActivity = url
+            } else {
+                controller?.viewModel.handle(url)
+            }
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let session = islandSession else { return .terminateNow }
+        // A stalled system service must never hold up logout. Clean up any orphan on the next launch.
+        let finish = { [weak self] in
+            guard let self, self.islandSession != nil else { return }
+            self.islandSession = nil
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { finish() }
+        Task { @MainActor in
+            await session.stop()
+            finish()
+        }
+        return .terminateLater
     }
 }

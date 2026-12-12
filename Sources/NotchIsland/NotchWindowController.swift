@@ -41,25 +41,29 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
 
 final class NotchWindowController {
     private let panel: NotchPanel
-    private let vm = NotchViewModel()
+    private let vm: NotchViewModel
     private var screenFrame: CGRect = .zero
     private var monitors: [Any] = []
     private var pollTimer: Timer?
     private var screenObserver: NSObjectProtocol?
+    private var menuButton: NSStatusItem?
     private var bag = Set<AnyCancellable>()
     var viewModel: NotchViewModel { vm }
 
     /// Fixed canvas size; SwiftUI draws the island at its top-center. With a Dynamic Island it's taller, so the open
     /// island has room to slide down below an open Apple island (the panel only takes the mouse over the island itself).
-    private var canvas: CGSize { vm.hasDynamicIsland ? CGSize(width: 780, height: NotchViewModel.islandCanvasHeight) : CGSize(width: 780, height: 370) }
+    private var canvas: CGSize {
+        CGSize(width: NotchViewModel.canvasWidth, height: vm.hasDynamicIsland ? NotchViewModel.islandCanvasHeight : 370)
+    }
 
     init() {
+        let initial = DynamicIsland.targetScreen()
+        vm = NotchViewModel(hasDynamicIsland: initial?.placement.hasDynamicIsland ?? false)
         panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                            backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.isMovable = false
         panel.isReleasedWhenClosed = false
@@ -71,7 +75,8 @@ final class NotchWindowController {
         host.sizingOptions = []
         panel.contentView = host
 
-        layout()
+        vm.onDisplayModeChange = { [weak self] in self?.layout() }
+        layout(initial)
         if rendersHidden { panel.alphaValue = 0 }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -105,23 +110,28 @@ final class NotchWindowController {
         panel.onTabSwipe = { [weak vm] in vm?.swipeTabs($0) }
         panel.tabSwipeEnabled = { [weak vm] in vm?.isExpanded ?? false }
 
-        // Apple's island changes width when it shows something (Now Playing especially). Re-measure when that's
-        // likely, and once more after its animation settles. Nothing runs while idle.
-        vm.music.$isPlaying.removeDuplicates().map { _ in () }
-            .merge(with: vm.$transient.map { _ in () })
+        // Activity is computed from several services. Read it after the published change lands and only
+        // restart measurements when the panel switches between hidden, compact and open.
+        vm.objectWillChange
+            .merge(with: Efficiency.shared.$isAwake.map { _ in () })
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in
-                guard let vm = self?.vm, vm.hasDynamicIsland else { return }
-                vm.updateIsland()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak vm] in vm?.updateIsland() }
+            .map { [weak vm] _ -> TimeInterval? in
+                guard let vm, vm.hasDynamicIsland else { return nil }
+                return DynamicIsland.refreshInterval(awake: Efficiency.shared.isAwake, island: vm.hasDynamicIsland,
+                                                     expanded: vm.isExpanded, activity: vm.activity != .none)
             }
-            .store(in: &bag)
-
-        // While open, Apple's island may grow or shrink under the pointer (Now Playing opening, a call): keep measuring it
-        // so Notchy's content slides below it and back. Stops on collapse and while the display sleeps.
-        vm.$isExpanded.combineLatest(vm.$hasDynamicIsland, Efficiency.shared.$isAwake)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _, _, _ in self?.syncIslandTimer() }
+            .removeDuplicates()
+            .sink { [weak self] interval in
+                guard let self else { return }
+                if self.vm.hasDynamicIsland {
+                    self.panel.ignoresMouseEvents = rendersHidden || interval == nil || self.screenFrame.isEmpty
+                }
+                self.islandTimer?.invalidate()
+                self.islandTimer = nil
+                guard let interval else { return }
+                if !self.vm.isExpanded { self.vm.updateIsland() } // expand() measures before showing the panel
+                self.islandTimer = Timer.every(interval) { [weak self] _ in self?.vm.updateIsland() }
+            }
             .store(in: &bag)
 
         // Files dropped on "Ask Claude" (or notchy://ask): give the panel keyboard focus so you can type right away.
@@ -143,21 +153,6 @@ final class NotchWindowController {
 
     private var islandTimer: Timer?
 
-    /// Runs only while the island is open on a Dynamic Island Mac and the display is awake.
-    private func syncIslandTimer() {
-        // `$isExpanded` publishes before the change lands, so read the flags on the next turn of the run loop.
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            let wanted = self.vm.hasDynamicIsland && self.vm.isExpanded && Efficiency.shared.isAwake
-            if wanted, self.islandTimer == nil {
-                self.islandTimer = Timer.every(0.4) { [weak self] _ in self?.vm.updateIsland() }
-            } else if !wanted {
-                self.islandTimer?.invalidate()
-                self.islandTimer = nil
-            }
-        }
-    }
-
     /// Demo mode only (`notchy://demo?state=snap&path=…`): renders the island over a wallpaper-like backdrop into a PNG,
     /// for the website's screenshots. Draws Notchy's own window, so it needs no screen-recording permission.
     func snapshot(to path: String) {
@@ -177,7 +172,7 @@ final class NotchWindowController {
             return
         }
         let island = vm.shapeSize
-        let size = CGSize(width: view.bounds.width, height: max(260, min(view.bounds.height, island.height + 70)))
+        let size = CGSize(width: view.bounds.width, height: max(260, min(view.bounds.height, vm.panelOffsetY + island.height + 70)))
         let out = NSImage(size: size, flipped: false) { rect in
             NSGradient(colors: [NSColor(red: 0.16, green: 0.30, blue: 0.58, alpha: 1), NSColor(red: 0.30, green: 0.22, blue: 0.55, alpha: 1),
                                 NSColor(red: 0.50, green: 0.20, blue: 0.45, alpha: 1)])?.draw(in: rect, angle: -20)
@@ -194,49 +189,62 @@ final class NotchWindowController {
         try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
-    private func layout() {
-        let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
-        screenFrame = screen.frame
-
-        // `defaults write dev.notchisland.app simulateNoNotch -bool true` previews the notch-less layout.
-        let simulateNoNotch = UserDefaults.standard.bool(forKey: "simulateNoNotch")
-        // Apple's Dynamic Island is on the built-in screen only (an external display, or the lid closed, has none).
-        let builtIn = screen.displayID.map { CGDisplayIsBuiltin($0) != 0 } ?? false
-        let island = !simulateNoNotch && DynamicIsland.isPresent() && (builtIn || DynamicIsland.isSimulated)
-        if !simulateNoNotch, screen.safeAreaInsets.top > 0,
-           let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
-            vm.hasNotch = true
-            vm.notchSize = CGSize(width: screen.frame.width - left.width - right.width,
-                                  height: screen.safeAreaInsets.top)
-        } else if island {
-            // A Dynamic Island Mac that doesn't report the cutout: assume a notch-sized island in the menu bar.
-            vm.hasNotch = true
-            let menuBar = max(screen.frame.maxY - screen.visibleFrame.maxY, 32)
-            vm.notchSize = CGSize(width: 126, height: min(menuBar, 38))
-        } else {
-            // No notch (M1 Air/13" Pro, iMac, external display): the island is invisible until it has
-            // something to show, then appears as a slim pill inside the menu bar.
-            vm.hasNotch = false
-            let menuBar = max(screen.frame.maxY - screen.visibleFrame.maxY, 24)
-            vm.notchSize = CGSize(width: 36, height: min(menuBar, 32))
+    private func layout(_ target: (screen: NSScreen, placement: DynamicIsland.Placement)? = DynamicIsland.targetScreen()) {
+        updateMenuButton(visible: target?.placement.hasDynamicIsland == true && vm.showIslandButton && !isDemoMode)
+        guard let (screen, placement) = target else {
+            panel.ignoresMouseEvents = true
+            vm.measureIsland = nil
+            screenFrame = .zero
+            return
         }
+        screenFrame = screen.frame
+        nearIslandEdge = false
+        if vm.hasNotch != placement.hasNotch { vm.hasNotch = placement.hasNotch }
+        if vm.notchSize != placement.size { vm.notchSize = placement.size }
 
-        vm.measureIsland = { [weak screen, weak vm] in
-            if DynamicIsland.isSimulated, let vm {
-                // The stand-in goes through the same path as the real island, so demo snapshots show the layout.
+        // Keep the selected screen's coordinates until AppKit reports a change. NSScreen objects can be recreated.
+        let frame = screen.frame
+        let topCG = (NSScreen.screens.first?.frame.maxY ?? frame.maxY) - frame.maxY
+        vm.measureIsland = { [weak vm] in
+            if placement.detection == .simulated, let vm {
                 return DynamicIsland.simulatedMeasurement(cutout: vm.notchSize.width, bandHeight: vm.notchSize.height,
                                                           musicPlaying: vm.music.isPlaying && vm.music.hasTrack,
                                                           expanded: DynamicIsland.isSimulatedExpanded)
             }
-            if isDemoMode { return nil } // sample data only: never read the real window list
-            return screen.flatMap { DynamicIsland.measuredFrame(on: $0) }
+            if isDemoMode { return nil }
+            return DynamicIsland.measuredFrame(frame: frame, screenTopCG: topCG, bandHeight: placement.size.height)
         }
-        vm.hasDynamicIsland = island
+        // At .mainMenu the system menu bar takes presses meant for the tabs. The status bar level
+        // sits above it and below the native island. WindowServer passes transparent pixels through.
+        panel.level = Self.panelLevel(dynamicIsland: placement.hasDynamicIsland)
+        if vm.hasDynamicIsland != placement.hasDynamicIsland { vm.hasDynamicIsland = placement.hasDynamicIsland }
         vm.updateIsland()
+        panel.ignoresMouseEvents = rendersHidden || !vm.hasDynamicIsland || vm.isHiddenIdle || !Efficiency.shared.isAwake
 
         panel.setFrame(CGRect(x: screenFrame.midX - canvas.width / 2, y: screenFrame.maxY - canvas.height,
                               width: canvas.width, height: canvas.height), display: true)
     }
+
+    static func panelLevel(dynamicIsland: Bool) -> NSWindow.Level {
+        dynamicIsland ? .statusBar : NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+    }
+
+    private func updateMenuButton(visible: Bool) {
+        if visible && menuButton == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = NSImage(systemSymbolName: "macbook", accessibilityDescription: "Notchy")
+            item.button?.toolTip = "Open or close Notchy"
+            item.button?.target = self
+            item.button?.action = #selector(toggleFromMenuBar)
+            menuButton = item
+        } else if !visible, let item = menuButton {
+            NSStatusBar.system.removeStatusItem(item)
+            menuButton = nil
+            if vm.openedFromMenuBar { vm.collapse() }
+        }
+    }
+
+    @objc private func toggleFromMenuBar() { vm.toggleFromMenuBar() }
 
     // MARK: Mouse
 
@@ -246,14 +254,26 @@ final class NotchWindowController {
         // Clicks are rare: remember the drag pasteboard at mouse-down to tell file drags from window drags.
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
             self?.dragBaseline = NSPasteboard(name: .drag).changeCount
+            if self?.vm.openedFromMenuBar == true { self?.vm.collapse() }
         }) {
             monitors.append(m)
         }
+        if Efficiency.shared.isAwake { schedulePoll(engaged: false) }
         Efficiency.shared.$isAwake
+            .removeDuplicates()
+            .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] awake in
                 guard let self else { return }
-                if awake { self.schedulePoll(engaged: false) } else { self.pollTimer?.invalidate(); self.pollTimer = nil; self.pollInterval = 0 }
+                if awake {
+                    self.layout()
+                    self.schedulePoll(engaged: false)
+                } else {
+                    self.pollTimer?.invalidate()
+                    self.pollTimer = nil
+                    self.pollInterval = 0
+                    self.panel.ignoresMouseEvents = true
+                }
             }
             .store(in: &bag)
     }
@@ -278,10 +298,28 @@ final class NotchWindowController {
     private var fileDragInside = false
     private var lastIslandPoint = CGPoint.zero
 
+    private var nearIslandEdge = false
+
+    private func pointerTarget(at location: CGPoint) -> DynamicIsland.PointerTarget {
+        let overPanel = vm.interactiveRect(screenFrame: screenFrame).contains(location)
+        guard vm.hasDynamicIsland else { return overPanel ? .panel : .outside }
+        let point = CGPoint(x: location.x - screenFrame.midX, y: screenFrame.maxY - location.y)
+        // One sample on approach covers system activities that changed while Notchy was invisible.
+        let near = point.y >= 0 && point.y < DynamicIsland.edgeHeight && abs(point.x) <= DynamicIsland.maxIslandWidth / 2
+            + DynamicIsland.margin + DynamicIsland.edgeWidth
+        if near && !nearIslandEdge && vm.isHiddenIdle { vm.updateIsland() }
+        nearIslandEdge = near
+        return DynamicIsland.pointerTarget(at: point, gap: vm.centerGap, bottom: vm.islandBottom,
+                                           bandHeight: vm.notchSize.height, hidden: vm.isHiddenIdle,
+                                           expanded: vm.isExpanded, overPanel: overPanel)
+    }
+
     private func updateMouse() {
+        guard !screenFrame.isEmpty else { return }
         let location = NSEvent.mouseLocation
-        var inside = vm.interactiveRect(screenFrame: screenFrame).contains(location)
+        let target = pointerTarget(at: location)
         let buttonDown = NSEvent.pressedMouseButtons & 1 != 0
+        var inside = target == .panel || target == .edge || (target == .topCenter && !buttonDown)
 
         // Is a *file* being dragged? (The drag pasteboard changes when a drag starts; check its types once per drag.)
         var fileDrag = false
@@ -302,28 +340,28 @@ final class NotchWindowController {
         if fileDrag && inside {
             let s = vm.shapeSize
             let originX = screenFrame.midX + vm.bodyOffsetX - s.width / 2
-            lastIslandPoint = CGPoint(x: location.x - originX, y: screenFrame.maxY - location.y)
+            lastIslandPoint = CGPoint(x: location.x - originX, y: screenFrame.maxY - vm.panelOffsetY - location.y)
             fileDragInside = true
             vm.fileDragMoved(to: lastIslandPoint)
         } else if fileDragInside {
             fileDragInside = false
-            if !buttonDown { vm.fileDragReleased(at: lastIslandPoint) } else { vm.fileDragLeft() }
+            if !buttonDown && (!vm.hasDynamicIsland || target == .panel) {
+                vm.fileDragReleased(at: lastIslandPoint)
+            } else {
+                vm.fileDragLeft()
+            }
         }
 
-        // Only capture the mouse over the island; everywhere else clicks pass through to the menu bar.
-        // While hidden (no notch, idle) never capture it, so menu-bar clicks still work.
-        let capture = inside && !vm.isHiddenIdle
-        if panel.ignoresMouseEvents == capture { panel.ignoresMouseEvents = !capture }
+        // Touch can arrive anywhere while the pointer is stationary. On island displays visibility
+        // controls input above, independently of the pointer. Other screens retain pointer gating.
+        if !vm.hasDynamicIsland {
+            let capture = inside && !vm.isHiddenIdle
+            if panel.ignoresMouseEvents == capture { panel.ignoresMouseEvents = !capture }
+        }
         // The notch itself is the top strip; a pop-up hangs below it. Pointing at the notch opens the island even
         // while a notification is showing.
-        let overNotch = inside && NotchViewModel.isInNotchBand(location, screenFrame: screenFrame, notchHeight: vm.notchSize.height)
-        vm.setHovering(inside, overNotch: overNotch)
+        let overNotch = inside && NotchViewModel.isInNotchBand(location, screenFrame: screenFrame, notchHeight: vm.bandHeight)
+        vm.setHovering(inside || target == .passThrough, overNotch: overNotch)
         schedulePoll(engaged: inside || vm.isExpanded || fileDrag)
-    }
-}
-
-extension NSScreen {
-    var displayID: CGDirectDisplayID? {
-        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
     }
 }

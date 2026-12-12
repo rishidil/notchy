@@ -7,6 +7,10 @@
 #   NOTCHY_LIVE_CLAUDE_CLI=1 ./scripts/test.sh                            # runs your real `claude` (a few tokens of your plan)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/live-activity.sh
+if supports_live_activities; then
+  set -- -Xswiftc -DNOTCHY_ACTIVITYKIT -Xlinker -weak_framework -Xlinker ActivityKit "$@"
+fi
 DEV="$(xcode-select -p)"
 F="$DEV/Library/Developer/Frameworks"
 L="$DEV/Library/Developer/usr/lib"
