@@ -50,13 +50,37 @@ enum ClaudeCodeCLI {
             && FileManager.default.isExecutableFile(atPath: path) && !isWorldWritable(path)
     }
 
-    /// True if anyone on the Mac could have replaced this program: it, or the folder it's in, is writable by every user
-    /// (after following links). Such a `claude` is never run, because it would see every question.
-    static func isWorldWritable(_ path: String) -> Bool {
-        let real = URL(fileURLWithPath: path).resolvingSymlinksInPath()
-        for p in [real.path, real.deletingLastPathComponent().path] {
-            guard let mode = (try? FileManager.default.attributesOfItem(atPath: p))?[.posixPermissions] as? Int else { return true }
-            if mode & 0o002 != 0 { return true }
+    /// True if anyone else on the Mac could have replaced this program, so it's never run (it would see every question):
+    /// - the program, or a link to it, belongs to another user (not you or the system), or is writable by its group or everyone;
+    /// - any folder above the link or the real program is writable by everyone without the sticky bit (anyone could
+    ///   rename it and put their own in its place); the folder holding it can't be writable by everyone at all.
+    static func isWorldWritable(_ path: String, uid: uid_t = getuid()) -> Bool {
+        let given = URL(fileURLWithPath: path)
+        let real = given.resolvingSymlinksInPath()
+        func info(_ p: String) -> (mode: Int, owner: uid_t)? {
+            var st = stat()
+            guard lstat(p, &st) == 0 else { return nil }
+            return (Int(st.st_mode), st.st_uid)
+        }
+        // The program and the link itself: yours or the system's, and not writable by everyone.
+        // (A link's own permission bits mean nothing on macOS, so a link is checked for its owner only.)
+        for p in Set([given.path, real.path]) {
+            guard let f = info(p), f.owner == uid || f.owner == 0 else { return true }
+            let isLink = f.mode & Int(S_IFMT) == Int(S_IFLNK)
+            // Writable by its group or by everyone: someone else could rewrite it in place.
+            if !isLink && f.mode & 0o022 != 0 { return true }
+        }
+        // Every folder above the link and above the real program.
+        for start in [given.deletingLastPathComponent().resolvingSymlinksInPath(), real.deletingLastPathComponent()] {
+            var dir = start, isParent = true
+            while true {
+                guard let d = info(dir.path) else { return true }
+                let worldWritable = d.mode & 0o002 != 0, sticky = d.mode & 0o1000 != 0
+                if worldWritable && (isParent || !sticky) { return true }
+                if dir.path == "/" { break }
+                dir = dir.deletingLastPathComponent()
+                isParent = false
+            }
         }
         return false
     }

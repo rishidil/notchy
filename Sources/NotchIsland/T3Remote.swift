@@ -70,8 +70,9 @@ final class T3Remote {
             let ticket = try Self.ticket(origin: origin, token: session.token)
             try Self.send(command, origin: origin, ticket: ticket)
         } catch RemoteError.unauthorized where retryAuth {
-            // The token expired or was revoked in T3 Code: get a fresh one once.
-            Keychain.delete(Self.keychainAccount)
+            // The token expired or was revoked in T3 Code: get a fresh one once. Only that token is forgotten: if another
+            // caller already saved a fresh one meanwhile, the retry uses it.
+            forget(ifStill: session.sessionId)
             try dispatch(command, cli: cli, retryAuth: false)
         }
     }
@@ -100,7 +101,7 @@ final class T3Remote {
         for s in Self.scopes { args += ["--scope", s] }
         guard let out = AgentsService.run(cli, args), let s = Self.parseIssued(out) else { throw RemoteError.noToken }
         if let data = try? Self.encoder.encode(s), let json = String(data: data, encoding: .utf8) {
-            Keychain.write(json, for: Self.keychainAccount)
+            Self.sessionLock.withLock { _ = Keychain.write(json, for: Self.keychainAccount) }
         }
         return s
     }
@@ -112,8 +113,26 @@ final class T3Remote {
 
     /// Revokes Notchy's access token in T3 Code and forgets it.
     func disconnect(cli: String?) {
-        if let cli, let id = session?.sessionId { AgentsService.run(cli, ["auth", "session", "revoke", id]) }
-        Keychain.delete(Self.keychainAccount)
+        let id = session?.sessionId
+        if let cli, let id { AgentsService.run(cli, ["auth", "session", "revoke", id]) }
+        forget(ifStill: id)
+    }
+
+    /// Forgets the saved token only if it's still the session `sessionID` names (or unreadable), so a fresh session
+    /// that another caller saved while this one was being revoked or rejected is never erased without being revoked.
+    func forget(ifStill sessionID: String?) {
+        // Checked and cleared under the same lock as a save, so a session saved in between is never the one erased.
+        Self.sessionLock.withLock {
+            if Self.shouldForget(saved: session, target: sessionID) { Keychain.delete(Self.keychainAccount) }
+        }
+    }
+
+    /// Guards saving a session against `forget`'s check-then-clear. The T3 CLI calls stay outside it.
+    static let sessionLock = NSLock()
+
+    static func shouldForget(saved: Session?, target: String?) -> Bool {
+        guard let saved else { return true } // nothing usable saved: clear whatever is left
+        return saved.sessionId == target
     }
 
     /// `t3 auth session issue --json` prints one JSON object (sometimes followed by blank lines or log output).
