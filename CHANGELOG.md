@@ -11,7 +11,8 @@
   pop-up showing where it ended up (and changes a few seconds apart still show each time). An agent that needs you pops
   up for every new approval or question, but not again when the same one flickers, and an agent that finishes a
   follow-up (or a retry) pops up again. A low battery reminder for the same level stays quiet for 30 minutes, even if
-  you plug in briefly. A score the feed corrects and re-sends is announced once.
+  you plug in briefly. A score the feed corrects and re-sends is announced once. "Agent finished" no longer pops
+  up while an agent is still working.
 - Disconnecting a Bluetooth device no longer triggers extra work in the background.
 
 ## 1.19.1: clicks stay where you are

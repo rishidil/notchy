@@ -355,6 +355,7 @@ struct AgentAnnouncerTests {
     // MARK: the database query, on a throwaway in-memory database with T3 Code's table shapes
 
     private func statuses(_ rows: [(id: String, thread: String, ordinal: Int, status: String, completed: String?)],
+                          startedAt: [String: String] = [:],
                           requests: [(id: String, thread: String, kind: String, status: String)] = [])
         throws -> [String: AgentsService.FastStatus] {
         var db: OpaquePointer?
@@ -363,7 +364,7 @@ struct AgentAnnouncerTests {
         var sql = """
         CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, deleted_at TEXT, archived_at TEXT);
         CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
-            status TEXT NOT NULL, completed_at TEXT);
+            status TEXT NOT NULL, completed_at TEXT, payload_json TEXT NOT NULL);
         CREATE TABLE orchestration_v2_projection_runtime_requests (runtime_request_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
             kind TEXT, status TEXT NOT NULL);
         """
@@ -371,7 +372,7 @@ struct AgentAnnouncerTests {
             sql += "INSERT INTO orchestration_v2_projection_threads VALUES ('\(t)', NULL, NULL);"
         }
         for r in rows {
-            sql += "INSERT INTO orchestration_v2_projection_runs VALUES ('\(r.id)', '\(r.thread)', \(r.ordinal), '\(r.status)', \(r.completed.map { "'\($0)'" } ?? "NULL"));"
+            sql += "INSERT INTO orchestration_v2_projection_runs VALUES ('\(r.id)', '\(r.thread)', \(r.ordinal), '\(r.status)', \(r.completed.map { "'\($0)'" } ?? "NULL"), '{\"startedAt\":\(startedAt[r.id].map { "\"\($0)\"" } ?? "null")}');"
         }
         for q in requests {
             sql += "INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('\(q.id)', '\(q.thread)', '\(q.kind)', '\(q.status)');"
@@ -392,6 +393,19 @@ struct AgentAnnouncerTests {
         // B starts: now it's the latest.
         let next = try statuses([("A", "t", 1, "completed", "2026-01-01T10:00:00.000Z"), ("B", "t", 2, "running", nil)])
         #expect(next["t"]?.runID == "B@")
+    }
+
+    @Test func aRunCancelledBeforeItStartedIsNeverTheLatestRun() throws {
+        // Run 5 is working; T3 cancels the queued run 6 without starting it: the thread is still running, keyed on 5.
+        let working = try statuses([("r5", "t", 5, "running", nil), ("r6", "t", 6, "cancelled", "2026-01-01T10:00:00.000Z")])
+        #expect(working["t"]?.running == true)
+        #expect(working["t"]?.runID == "r5@")
+        // A cancelled run that DID start is the latest: stopping an agent is a real finish.
+        let stopped = try statuses([("r5", "t", 5, "completed", "2026-01-01T09:00:00.000Z"),
+                                    ("r6", "t", 6, "cancelled", "2026-01-01T10:00:00.000Z")],
+                                   startedAt: ["r6": "2026-01-01T09:30:00.000Z"])
+        #expect(stopped["t"]?.running == false)
+        #expect(stopped["t"]?.runID == "r6@2026-01-01T10:00:00.000Z")
     }
 
     @Test func theQueryKeepsFullLengthIdsAndOnlyPendingRequests() throws {

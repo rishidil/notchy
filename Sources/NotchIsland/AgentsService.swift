@@ -311,20 +311,24 @@ final class AgentsService: ObservableObject {
         return fastStatus(in: db)
     }
 
-    /// The status query on an open database. A queued follow-up hasn't started, so it never counts as the latest run
-    /// (T3 Code's own "last executed" index skips status 'queued' too). The run key is the run's id plus its completion
+    /// Runs that really executed: not queued, and not cancelled before they ever started (T3 cancels stale queued
+    /// wakes that way). This is the same rule as T3 Code's own "last executed" index.
+    private static let executed = "r.status <> 'queued' AND NOT (r.status = 'cancelled' AND json_extract(r.payload_json, '$.startedAt') IS NULL)"
+
+    /// The status query on an open database. A run that never started (queued, or cancelled before it began) never
+    /// counts as the latest run, or a thread that is still working would read as finished. The run key is the run's id plus its completion
     /// time: the same completion read twice matches, a retry or a new run doesn't.
     static func fastStatus(in db: OpaquePointer?) -> [String: FastStatus]? {
         let sql = """
         SELECT t.thread_id,
                (SELECT r.status FROM orchestration_v2_projection_runs r
-                    WHERE r.thread_id = t.thread_id AND r.status <> 'queued' ORDER BY r.ordinal DESC LIMIT 1),
+                    WHERE r.thread_id = t.thread_id AND \(executed) ORDER BY r.ordinal DESC LIMIT 1),
                (SELECT COUNT(*) FROM orchestration_v2_projection_runtime_requests q WHERE q.thread_id = t.thread_id AND q.status = 'pending'),
                (SELECT COUNT(*) FROM orchestration_v2_projection_runtime_requests q WHERE q.thread_id = t.thread_id AND q.status = 'pending' AND q.kind = 'user_input'),
                (SELECT group_concat(runtime_request_id, ',') FROM (SELECT q.runtime_request_id FROM orchestration_v2_projection_runtime_requests q
                     WHERE q.thread_id = t.thread_id AND q.status = 'pending' ORDER BY q.runtime_request_id)),
                (SELECT r.run_id || '@' || COALESCE(r.completed_at, '') FROM orchestration_v2_projection_runs r
-                    WHERE r.thread_id = t.thread_id AND r.status <> 'queued' ORDER BY r.ordinal DESC LIMIT 1)
+                    WHERE r.thread_id = t.thread_id AND \(executed) ORDER BY r.ordinal DESC LIMIT 1)
         FROM orchestration_v2_projection_threads t
         WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
         """
