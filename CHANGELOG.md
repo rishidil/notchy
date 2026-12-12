@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.21.0: a smaller notch
+
+- **Pick a notch size.** Open **Settings → Notch size** and choose **Large** (the notch you know), **Medium** or
+  **Small**. Medium and Small aren't just scaled down: they're rebuilt to show only the essentials.
+- **Medium** is slimmer. Live activities are an icon and a short number or word beside the notch, with one slim line
+  underneath only where words matter (a notification, a pop-up, a score). The open panel is narrower and denser.
+- **Small** is barely wider than the notch itself: just icons, dots and numbers, with a timer ring that empties as
+  time runs out. The open panel is one small column with only the tabs you choose.
+- **You decide what shows.** For Medium and Small, tick the live activities you want in the closed notch (timer,
+  agents, AI, meeting, music, scores, notifications, battery, devices, volume, updates) and the tabs you want in the
+  open panel. Small starts with your timer, agents that need you, meetings about to start and music; Medium adds a few more.
+- Switching size animates, and Large works exactly as before. Changing the size never changes your Large tabs.
+
 ## 1.19.0: one Notchy after every update
 
 - **Old copies go to the Trash.** After an update, any older Notchy left directly in Applications (for example

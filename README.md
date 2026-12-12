@@ -44,10 +44,30 @@ volume/brightness, upcoming meetings and notification previews.
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
 | 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
+| 📏 **Notch size** | Choose **Large** (the notch you know), **Medium** or **Small** in **Settings → Notch size**. Medium and Small are rebuilt to show only the essentials: icons, short numbers and a smaller open panel. For each, you tick which live activities appear in the closed notch and which tabs appear in the open panel |
 | 🔋 **Battery** | Charging animation when you plug in, battery level in the header. When you're not plugged in, a reminder pops up at 20% and again at 10%; click it to turn on Low Power Mode (on Macs with a battery, turn the reminders off in **Settings → Features → Battery reminders**) |
 
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
 order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**.
+
+#### Notch size: Large, Medium, Small
+
+**Settings → Notch size** has three sizes. **Large** is the notch Notchy has always had and keeps using your tabs from
+**Settings → Tabs**. **Medium** and **Small** are rebuilt for people who want less, and each has its own choices:
+
+| | Closed notch | Open panel |
+| --- | --- | --- |
+| **Large** | Icons plus a line of text under the notch | Every tab you turned on |
+| **Medium** | A slim icon and a short number or word beside the notch; one slim line underneath only for notifications, pop-ups, scores and what you're saying | Narrower and denser; the tabs you pick, plus a compact Home and Timer |
+| **Small** | Barely wider than the notch: icons, dots and numbers only (a ring for the timer, a dot when an agent works or needs you). Pop-ups are just their icon | A small single column with only the tabs you pick: Home, AI, Calendar, Timer, To-Do, Agents, Notifications |
+
+Under **Show in Medium** and **Show in Small**, tick the live activities you want in the closed notch (timer, an
+agent needs you, agents working or done, AI answering, a meeting about to start, music, live scores, notifications,
+battery and charging, devices connecting, volume and brightness, reminders and updates) and the tabs you want in the
+open panel. Small starts with the timer, agents that need you, meetings and music; Medium adds AI, agents at work,
+notifications, battery and reminders. Hold-to-talk always shows, since it's you talking to Notchy. Activities that need
+a tab (agents, scores) turn that tab on for you. While **Replace Apple's volume & brightness pop-up** is on, volume
+and brightness always show, so you never lose that feedback. Switching size animates, and your choices are saved.
 
 ### MacBook Pro with a Dynamic Island
 
@@ -430,6 +450,8 @@ asked for permissions one more time.
 | `NotchWindowController.swift` | Transparent panel over the notch, notch geometry, mouse pass-through, file-drag detection |
 | `NotchViewModel.swift` | Expanded/collapsed state, live-activity priority, tabs, sizes, media-key handling |
 | `NotchViews.swift` | Notch shape, collapsed live activities, settings menu, shared components |
+| `MinimalNotch.swift` | Notch size (Large, Medium, Small): what shows at each size and the layout numbers (pure, tested) |
+| `MinimalClosedViews.swift`, `MinimalOpenViews.swift`, `MinimalSettings.swift`, `NotchViewModel+Minimal.swift` | Medium and Small: the closed notch, the compact open panel, the size picker and checklists in Settings |
 | `ExpandedViews.swift` | Expanded tabs: Home, Timer, Shelf |
 | `CalendarViews.swift`, `CalendarRange.swift`, `CalendarNavigation.swift` | Calendar tab: Day / Week / Month views, date math, loading and caching the visible range |
 | `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |

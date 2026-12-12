@@ -204,6 +204,24 @@ export default function DocsPage() {
               straight to its request on the Agents tab. With the setting off, agents show a line under the notch.
             </P>
             <P>
+              <strong className="text-foreground">Notch size</strong> (<Src file="MinimalNotch.swift" />,{" "}
+              <Src file="MinimalClosedViews.swift" />, <Src file="MinimalOpenViews.swift" />,{" "}
+              <Src file="MinimalSettings.swift" />) is <C>NotchSize</C>: Large (everything above, unchanged), Medium and
+              Small, chosen in Settings → Notch size. Medium and Small are not a scale factor. They draw live activities
+              their own way (an icon beside the notch and a short number; Small never drops a line under the notch, Medium
+              only for notifications, pop-ups, scores, lyrics and what you&apos;re saying) and the open panel with a
+              narrower width, less padding, a compact Home and Timer and, at Small, a single column with the tabs in a
+              row of their own. <C>MinimalConfig</C> (pure and tested) holds the size and, per size, which{" "}
+              <C>NotchActivityKind</C>s may show and which tabs appear. <C>NotchViewModel.activity</C> removes a hidden
+              kind before choosing by priority, so the next one in line shows, and <C>show(_:for:)</C> drops a hidden
+              pop-up; activities that need a tab (agents, scores) need that tab on, and turning one on adds the tab. Hold-to-talk
+              always shows, and volume and brightness always show while Notchy replaces Apple&apos;s own pop-up. Type is
+              never under 9.5 pt. The choices live in UserDefaults (<C>notchSize</C>, <C>minimalActivities.&lt;size&gt;</C>,{" "}
+              <C>minimalTabs.&lt;size&gt;</C>). With a Dynamic Island the layout around Apple&apos;s island is unchanged; the
+              size only decides which activities and tabs show. To see each size, run{" "}
+              <C>Notchy --demo --snapshots /tmp/shots --sizes</C>.
+            </P>
+            <P>
               <strong className="text-foreground">Sports</strong> (<Src file="SportsService.swift" />,{" "}
               <Src file="SportsModels.swift" />) shows live scores from ESPN&apos;s public scoreboard for the teams chosen in
               Settings → Features → Sports. ESPN&apos;s JSON is unofficial and untrusted: it is parsed defensively, every
@@ -422,7 +440,7 @@ export default function DocsPage() {
               rows={[
                 ["Claude API key", <>Keychain, service <C>dev.notchisland.app</C>, account <C>claude-api-key</C></>],
                 ["T3 Code access token", <>Keychain, account <C>t3-session</C> (revocable)</>],
-                ["Settings, tabs, AI engine choice, models, action/voice/brief settings", "UserDefaults (dev.notchisland.app)"],
+                ["Settings, tabs, notch size and what shows at each size, AI engine choice, models, action/voice/brief settings", "UserDefaults (dev.notchisland.app)"],
                 ["Claude Code answers", "Not saved by Notchy (the app is run with --no-session-persistence); the chat so far is kept in memory only, in an empty folder under ~/Library/Application Support/Notchy/ClaudeCode"],
                 ["Claude chats via T3 Code", "Threads in T3 Code's \"Notchy\" project; attachments under ~/Library/Application Support/Notchy/Chats/files"],
                 ["On-device and API chats", "In memory only, cleared on New Chat or quit"],

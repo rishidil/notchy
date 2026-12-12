@@ -100,21 +100,29 @@ enum DemoData {
             let parts = state.dropFirst(5).split(separator: "-", maxSplits: 1).map(String.init)
             guard let size = parts.first.flatMap(NotchSize.init(rawValue:)) else { return }
             var rest = parts.count > 1 ? parts[1] : ""
-            var config = MinimalConfig()
-            config.size = size
-            if rest.hasPrefix("all-") {
-                rest.removeFirst(4)
-                // (Agents only for the agent states: turning them on adds the Agents tab, and agents outrank music and scores.)
-                let agentState = rest.hasPrefix("agent") || rest.hasPrefix("approval")
-                for kind in NotchActivityKind.allCases where agentState || kind.requiredTab != .agents {
-                    config.set(kind, on: true, for: size, largeTabs: Set(vm.largeTabs))
+            let wantsAll = rest.hasPrefix("all-")
+            if wantsAll { rest.removeFirst(4) }
+            func configure() {
+                var config = MinimalConfig()
+                config.size = size
+                if wantsAll {
+                    // (Agents only for the agent states: turning them on adds the Agents tab, and agents outrank music and scores.)
+                    let agentState = rest.hasPrefix("agent") || rest.hasPrefix("approval")
+                    for kind in NotchActivityKind.allCases where agentState || kind.requiredTab != .agents {
+                        config.set(kind, on: true, for: size, largeTabs: Set(vm.largeTabs))
+                    }
                 }
+                vm.minimal = config
+                vm.demoSetSize(size)
             }
             vm.timer.cancel(); vm.voice.cancel(); vm.assistant.demoStopStreaming(); vm.agents.demoClearWaiting()
             vm.dismissTransient(); vm.collapse()
-            vm.minimal = config
-            vm.demoSetSize(size)
-            if !rest.isEmpty { showState(rest, on: vm, path: path) }
+            if rest != "idle" {
+                vm.music.applyDemo(title: "Midnight Drive", artist: "Neon Coast", album: "Afterglow", duration: 214, position: 62, artwork: artwork())
+            }
+            configure()
+            // The state may change which tabs the sample data has on, so choose again with those.
+            if !rest.isEmpty { showState(rest, on: vm, path: path); configure() }
             return
         }
         switch state {
