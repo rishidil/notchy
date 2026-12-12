@@ -98,8 +98,9 @@ enum OldCopies {
             }
             removeStaleDownloads()
             DispatchQueue.main.async {
-                // Done for this version only if nothing failed; otherwise the next launch tries again.
-                if !failed { defaults.set(version, forKey: doneKey) }
+                // Done for this version once anything moved (a copy you drag back out of the Trash must stay put), or
+                // if nothing failed. Only when every move failed does the next launch try again.
+                if moved > 0 || !failed { defaults.set(version, forKey: doneKey) }
                 done(moved)
             }
         }
