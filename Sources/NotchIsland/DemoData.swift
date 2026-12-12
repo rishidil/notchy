@@ -167,6 +167,15 @@ enum DemoData {
             vm.dropPreview = false
             vm.tab = .home
             vm.expand()
+        case "tabs-standard", "tabs-large", "tabs-large-all":
+            // The Tab buttons setting on a regular notch Mac: Standard, Large with the default tabs, Large with every tab on.
+            vm.setTabStyle(state == "tabs-standard" ? .standard : .large)
+            if state == "tabs-large-all" { vm.setDemoTabs(NotchTab.allCases) } else { vm.setDemoTabs(NotchTab.defaultTabs) } // all: the widest case
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
+            vm.tab = .home
+            vm.expand()
         case let s where s.hasPrefix("tab-") || s.hasPrefix("calendar-"):
             // tab-<name>: open that tab, with the full set of tabs and no brief card. calendar-week and calendar-month
             // open the Calendar tab on that view.

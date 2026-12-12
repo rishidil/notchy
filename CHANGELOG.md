@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.19.2: no more repeat pop-ups
+## 1.20.1: no more repeat pop-ups
 
 - **A device pops up once, not every time it reconnects.** iPhones drop off Bluetooth and rejoin all the time (that's
   Handoff at work), and each rejoin showed "iPhone connected" again, sometimes six times in two minutes. Each device now
@@ -15,6 +15,20 @@
   you plug in briefly. A score the feed corrects and re-sends is announced once. "Agent finished" no longer pops
   up while an agent is still working.
 - Disconnecting a Bluetooth device no longer triggers extra work in the background.
+
+## 1.20.0: bigger tabs on any Mac
+
+- **Bigger tab buttons for everyone.** The large tab buttons that Macs with a Dynamic Island already had (easier to
+  see and click, with a slide-across-and-lift way to switch tabs) now work on every Mac. Turn them on in
+  **Settings → Features → Notch → Tab buttons**: **Automatic** (the default), **Large** or **Standard**.
+  Automatic uses Large on a Mac with a Dynamic Island and Standard on every other Mac, so nothing changes unless you
+  choose it.
+- On a Mac with a notch or without one, Large buttons sit on either side of the notch. If you have so many tabs on
+  that they won't all fit there, they move to a row of their own under the top bar, so nothing is cut off.
+- Standard is also available on a Mac with a Dynamic Island, if you prefer the smaller buttons there.
+- On a Mac without a Dynamic Island, nothing changes while the setting is on Automatic: the open island and its window
+  stay exactly the size they were.
+- Fixed: pressing a tab right after you dropped files could show the drop tiles again.
 
 ## 1.19.1: clicks stay where you are
 

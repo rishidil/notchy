@@ -9,17 +9,13 @@ struct ExpandedView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if vm.hasDynamicIsland {
-                if vm.tabsBesideIsland || vm.isFloating {
-                    // A single header, beside a compact island or entirely below a system card.
-                    HeaderBar(preview: $previewTab).frame(height: vm.bandHeight)
-                } else {
-                    // A wide pill leaves too little room for all the tabs.
-                    IslandTopBand(title: (previewTab ?? vm.tab).title).frame(height: vm.bandHeight)
-                    HeaderBar(preview: $previewTab).frame(height: NotchViewModel.islandTabRowHeight)
-                }
+            if vm.tabsInOwnRow {
+                // A wide pill (or large tabs beside a notch) leaves too little room for all the tabs.
+                IslandTopBand(title: (previewTab ?? vm.tab).title).frame(height: vm.headerHeight)
+                HeaderBar(preview: $previewTab).frame(height: NotchViewModel.islandTabRowHeight)
             } else {
-                HeaderBar(preview: $previewTab).frame(height: vm.notchSize.height)
+                // A single header: beside the notch or a compact island, or entirely below a system card.
+                HeaderBar(preview: $previewTab).frame(height: vm.headerHeight)
             }
             Group {
                 if vm.showsDropActions {
@@ -74,8 +70,8 @@ struct HeaderBar: View {
                 HeaderTrailing()
             }
             .padding(.horizontal, 22)
-        } else if vm.hasDynamicIsland && !vm.tabsBesideIsland {
-            // One centered row under Apple's island; the battery and the gear are in the band above.
+        } else if vm.tabsInOwnRow {
+            // One centered row under Apple's island or the notch; the battery and the gear are in the band above.
             tabGroup(tabs, width: w)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 22)
@@ -90,9 +86,9 @@ struct HeaderBar: View {
             }
             .padding(.horizontal, 22)
         } else {
-            let side = (vm.expandedSize.width - vm.notchSize.width) / 2 - 34
-            let rightCapacity = max(0, Int((side - NotchViewModel.headerTrailingReserve) / (w + 2)))
-            let leftCount = min(tabs.count, max(1, max(Int(side / (w + 2)), tabs.count - rightCapacity)))
+            let room = TabBarLayout.capacity(width: vm.expandedWidth, notchWidth: vm.notchSize.width, slot: w + 2,
+                                             trailingReserve: NotchSizing.trailingReserve(largeTabs: vm.largeTabs))
+            let leftCount = min(tabs.count, max(1, max(room.left, tabs.count - room.right)))
             HStack(spacing: 8) {
                 tabGroup(Array(tabs.prefix(leftCount)), width: w)
                 Spacer(minLength: vm.notchSize.width + 24)
@@ -111,12 +107,12 @@ struct HeaderBar: View {
                     withAnimation(.easeInOut(duration: 0.15)) { vm.tab = t }
                 } label: {
                     Image(systemName: t.symbol)
-                        .font(.system(size: vm.hasDynamicIsland ? 13 : 11, weight: .semibold))
-                        .frame(width: width, height: vm.hasDynamicIsland ? 30 : 22)
+                        .font(.system(size: vm.largeTabs ? 13 : 11, weight: .semibold))
+                        .frame(width: width, height: vm.largeTabs ? 30 : 22)
                         .background(Capsule().fill(highlighted ? Color.white.opacity(0.16) : .clear))
                         .foregroundStyle(highlighted ? Color.white : Color.white.opacity(0.5))
                         .overlay(alignment: .topTrailing) { badge(for: t) }
-                        .frame(height: vm.hasDynamicIsland ? NotchViewModel.islandButtonSize : 22)
+                        .frame(height: vm.largeTabs ? NotchViewModel.islandButtonSize : 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
@@ -125,7 +121,7 @@ struct HeaderBar: View {
                 .help(t.title)
             }
         }
-        if vm.hasDynamicIsland && tabs.count > 1 {
+        if vm.largeTabs && tabs.count > 1 {
             // Leave ordinary taps to the buttons. A slide only switches tabs when the user lets go.
             group.simultaneousGesture(DragGesture(minimumDistance: 10)
                 .updating(preview) { drag, state, _ in
@@ -164,7 +160,7 @@ struct HeaderTrailing: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        let gearSize: CGFloat = vm.hasDynamicIsland ? NotchViewModel.islandButtonSize : 22
+        let gearSize: CGFloat = vm.largeTabs ? NotchViewModel.islandButtonSize : 22
         HStack(spacing: 8) {
             BatteryBadge(battery: vm.battery).fixedSize()
             Button { vm.openSettings() } label: {
