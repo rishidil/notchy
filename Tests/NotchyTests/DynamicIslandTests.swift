@@ -274,6 +274,17 @@ struct IslandFitTests {
         #expect(tracker.sample(pill) == pill)
     }
 
+    @Test func ignoresSmallCardJitterButFollowsRealMovement() {
+        var tracker = DynamicIsland.Tracker()
+        let card = DynamicIsland.Measurement(width: 300, bottom: 100)
+        #expect(tracker.sample(card) == card)
+        #expect(tracker.sample(.init(width: 298, bottom: 98)) == card)
+        #expect(tracker.sample(.init(width: 302, bottom: 99)) == .init(width: 302, bottom: 100))
+        #expect(tracker.sample(.init(width: 300, bottom: 110)) == .init(width: 302, bottom: 110))
+        let closed = DynamicIsland.Measurement(width: 60, bottom: 40)
+        #expect(tracker.sample(closed) == closed)
+    }
+
     @Test func onlyMeasuresWhileVisibleAndAwake() {
         #expect(DynamicIsland.refreshInterval(awake: true, island: true, expanded: false, activity: false) == nil)
         #expect(DynamicIsland.refreshInterval(awake: false, island: true, expanded: true, activity: true) == nil)
@@ -339,7 +350,44 @@ struct IslandFitTests {
         #expect(NotchViewModel.islandButtonSize >= 38)
         #expect(NotchViewModel.islandTabRowHeight >= NotchViewModel.islandButtonSize)
         #expect(!IslandLayout.tabsFitBeside(tabCount: count, slot: slot, gap: 140, maxWidth: NotchViewModel.maxExpandedWidth))
-        #expect(CGFloat(count) * slot + NotchViewModel.headerTrailingReserve + 52 <= NotchViewModel.maxExpandedWidth)
+        let floating = IslandLayout.panelWidth(tabs: NotchTab.allCases, gap: 320, floating: true, dropActions: false)
+        #expect(floating >= CGFloat(count) * slot + IslandLayout.controlsWidth + 60)
+        #expect(floating <= NotchViewModel.maxExpandedWidth)
+    }
+
+    @Test func tabPositionsStayPutAsCompactActivitiesChange() {
+        let slot = NotchViewModel.islandButtonSize + 2
+        let tabs = NotchTab.defaultTabs
+        let split = IslandLayout.split(tabCount: tabs.count, slot: slot)
+        #expect(split.left == 4 && split.right == 2)
+        // Closed camera, T3, and T3 with a second activity. Home, other tabs and drops use the same width.
+        for gap: CGFloat in [80, 154, 184] {
+            for dropping in [false, true] {
+                let width = IslandLayout.panelWidth(tabs: tabs, gap: gap, floating: false, dropActions: dropping)
+                #expect(width == IslandLayout.contentMinWidth)
+                #expect(IslandLayout.besideWidth(tabCount: tabs.count, slot: slot, gap: gap) <= width)
+            }
+        }
+        #expect(IslandLayout.panelWidth(tabs: [.home], gap: 80, floating: false, dropActions: false) == IslandLayout.minWidth)
+    }
+
+    @Test func slidingOnlySelectsWithinTheSameGroup() {
+        let tabs = Array(NotchTab.allCases.reversed())
+        let size = NotchViewModel.islandButtonSize
+        func target(_ x: CGFloat, _ y: CGFloat, dx: CGFloat = 70, dy: CGFloat = 0) -> NotchTab? {
+            IslandLayout.slideTarget(at: .init(x: x, y: y), translation: .init(width: dx, height: dy), tabs: tabs)
+        }
+        for (index, tab) in tabs.enumerated() {
+            let x = CGFloat(index) * (size + 2)
+            #expect(target(x, 0) == tab)
+            #expect(target(x + size - 1, size - 1, dx: -70) == tab)
+        }
+        #expect(target(-1, 19) == nil)
+        #expect(target(5, size) == nil)
+        #expect(target(5, -1) == nil)
+        #expect(target(5, 19, dx: 5, dy: 16) == nil)
+        #expect(target(CGFloat(tabs.count) * (size + 2) - 2, 19) == nil)
+        #expect(IslandLayout.slideTarget(at: .zero, translation: .init(width: 30, height: 0), tabs: []) == nil)
     }
 
     @Test func anExpandedCardAndTheGapBelowItNeverTakeClicksOrDrops() {
@@ -397,17 +445,17 @@ struct IslandFitTests {
 
     @Test func tabsBesideAlwaysGetASeatLeftOrRight() {
         for count in 1...NotchTab.allCases.count {
-            for gap: CGFloat in [146, 256, 350] {
+            for gap in stride(from: CGFloat(80), through: 500, by: 4) {
                 let slot = NotchViewModel.islandButtonSize + 2
                 guard IslandLayout.tabsFitBeside(tabCount: count, slot: slot, gap: gap, maxWidth: NotchViewModel.maxExpandedWidth) else { continue }
                 let width = IslandLayout.width(contentMin: IslandLayout.minWidth, tabCount: count, slot: slot, gap: gap,
                                                tabsBeside: true, maxWidth: NotchViewModel.maxExpandedWidth)
                 let side = (width - gap) / 2 - IslandLayout.bandPadding
-                let split = IslandLayout.split(tabCount: count, slot: slot, width: width, gap: gap)
+                let split = IslandLayout.split(tabCount: count, slot: slot)
                 #expect(split.left + split.right == count && split.left >= 1)
                 // Both groups fit in the room beside Apple's island (the right one also shares it with the battery).
-                #expect(CGFloat(split.left) * slot <= side + slot)
-                #expect(CGFloat(split.right) * slot + NotchViewModel.headerTrailingReserve <= side + slot)
+                #expect(CGFloat(split.left) * slot <= side)
+                #expect(CGFloat(split.right) * slot + IslandLayout.controlsWidth + IslandLayout.controlsSpacing <= side)
             }
         }
     }

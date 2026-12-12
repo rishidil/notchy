@@ -59,9 +59,11 @@ external display layout.
   **Settings → Features → Show Notchy in the menu bar**.
 - **With a pointer**, push to the very top center of the screen, even during a Live Activity.
   You can also use the top edge on either side of the island. Click the activity itself to use Apple’s controls.
+- **To switch tabs**, tap an icon or slide across adjacent icons and lift on the one you want. Lift outside the
+  row to cancel. The buttons stay in place when you switch tabs.
 - Tabs share a rounded black panel with the compact island. If they need more room, they get their own row
-  so you can tap each one. When Notchy detects a larger card, like Now Playing,
-  the whole panel moves below it. This includes pop-ups, scores and their buttons.
+  with a preview of the tab name as you slide. When Notchy detects a larger card, like Now Playing,
+  the whole panel moves below it, including pop-ups, scores and their buttons.
 - Apple handles music, volume and brightness. Home keeps your other controls in one column.
 
 If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running

@@ -5,20 +5,21 @@ import SwiftUI
 
 struct ExpandedView: View {
     @EnvironmentObject var vm: NotchViewModel
+    @GestureState private var previewTab: NotchTab?
 
     var body: some View {
         VStack(spacing: 0) {
             if vm.hasDynamicIsland {
                 if vm.tabsBesideIsland || vm.isFloating {
                     // A single header, beside a compact island or entirely below a system card.
-                    HeaderBar().frame(height: vm.bandHeight)
+                    HeaderBar(preview: $previewTab).frame(height: vm.bandHeight)
                 } else {
                     // A wide pill leaves too little room for all the tabs.
-                    IslandTopBand().frame(height: vm.bandHeight)
-                    HeaderBar().frame(height: NotchViewModel.islandTabRowHeight)
+                    IslandTopBand(title: (previewTab ?? vm.tab).title).frame(height: vm.bandHeight)
+                    HeaderBar(preview: $previewTab).frame(height: NotchViewModel.islandTabRowHeight)
                 }
             } else {
-                HeaderBar().frame(height: vm.notchSize.height)
+                HeaderBar(preview: $previewTab).frame(height: vm.notchSize.height)
             }
             Group {
                 if vm.showsDropActions {
@@ -61,14 +62,13 @@ struct ExpandedView: View {
 
 struct HeaderBar: View {
     @EnvironmentObject var vm: NotchViewModel
+    let preview: GestureState<NotchTab?>
 
     var body: some View {
-        // Tabs fill the space left of the notch first, then continue on the right.
-        // With many tabs, slim them down and drop the battery readout (it's also in the System tab).
         let tabs = vm.tabs
         let w = vm.headerTabWidth
         if vm.isFloating {
-            HStack(spacing: 8) {
+            HStack(spacing: IslandLayout.controlsSpacing) {
                 tabGroup(tabs, width: w)
                 Spacer(minLength: 0)
                 HeaderTrailing()
@@ -80,10 +80,9 @@ struct HeaderBar: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 22)
         } else if vm.hasDynamicIsland {
-            // Beside Apple's island: tabs fill the space left of it first, then continue on the right.
             let gap = IslandTopBand.gap(centerGap: vm.centerGap, width: vm.expandedWidth)
-            let split = IslandLayout.split(tabCount: tabs.count, slot: w + 2, width: vm.expandedWidth, gap: gap)
-            HStack(spacing: 8) {
+            let split = IslandLayout.split(tabCount: tabs.count, slot: w + 2)
+            HStack(spacing: IslandLayout.controlsSpacing) {
                 tabGroup(Array(tabs.prefix(split.left)), width: w)
                 Spacer(minLength: gap)
                 if split.right > 0 { tabGroup(Array(tabs.suffix(split.right)), width: w) }
@@ -104,17 +103,18 @@ struct HeaderBar: View {
         }
     }
 
-    private func tabGroup(_ tabs: [NotchTab], width: CGFloat) -> some View {
-        HStack(spacing: 2) {
+    @ViewBuilder private func tabGroup(_ tabs: [NotchTab], width: CGFloat) -> some View {
+        let group = HStack(spacing: 2) {
             ForEach(tabs) { t in
+                let highlighted = (preview.wrappedValue ?? vm.tab) == t && !vm.showsDropActions
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { vm.tab = t }
                 } label: {
                     Image(systemName: t.symbol)
                         .font(.system(size: vm.hasDynamicIsland ? 13 : 11, weight: .semibold))
                         .frame(width: width, height: vm.hasDynamicIsland ? 30 : 22)
-                        .background(Capsule().fill(vm.tab == t && !vm.showsDropActions ? Color.white.opacity(0.16) : .clear))
-                        .foregroundStyle(vm.tab == t ? Color.white : Color.white.opacity(0.5))
+                        .background(Capsule().fill(highlighted ? Color.white.opacity(0.16) : .clear))
+                        .foregroundStyle(highlighted ? Color.white : Color.white.opacity(0.5))
                         .overlay(alignment: .topTrailing) { badge(for: t) }
                         .frame(height: vm.hasDynamicIsland ? NotchViewModel.islandButtonSize : 22)
                         .contentShape(Rectangle())
@@ -124,6 +124,20 @@ struct HeaderBar: View {
                 .accessibilityAddTraits(vm.tab == t ? .isSelected : [])
                 .help(t.title)
             }
+        }
+        if vm.hasDynamicIsland && tabs.count > 1 {
+            // Leave ordinary taps to the buttons. A slide only switches tabs when the user lets go.
+            group.simultaneousGesture(DragGesture(minimumDistance: 10)
+                .updating(preview) { drag, state, _ in
+                    state = IslandLayout.slideTarget(at: drag.location, translation: drag.translation, tabs: tabs)
+                }
+                .onEnded { drag in
+                    guard let tab = IslandLayout.slideTarget(at: drag.location, translation: drag.translation, tabs: tabs),
+                          vm.isExpanded, !vm.showsDropActions, vm.isTabEnabled(tab) else { return }
+                    withAnimation(.easeInOut(duration: 0.15)) { vm.tab = tab }
+                })
+        } else {
+            group
         }
     }
 
@@ -164,23 +178,27 @@ struct HeaderTrailing: View {
             .accessibilityLabel("Settings")
             .help("Settings")
         }
+        .frame(width: vm.hasDynamicIsland ? IslandLayout.controlsWidth : nil, alignment: .trailing)
     }
 }
 
 /// With a Dynamic Island: the top band of the open island. Its middle is left clear for Apple's island.
 struct IslandTopBand: View {
     @EnvironmentObject var vm: NotchViewModel
+    let title: String
 
     var body: some View {
+        let side = (vm.expandedWidth - vm.centerGap) / 2
+        let padding = min(22, max(0, side - IslandLayout.controlsWidth))
         HStack(spacing: 0) {
-            Text(vm.tab.title)
+            Text(title)
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
-                .frame(maxWidth: NotchViewModel.headerTrailingReserve, alignment: .leading)
+                .frame(width: side - padding, alignment: .leading)
             Spacer(minLength: Self.gap(centerGap: vm.centerGap, width: vm.expandedWidth))
             HeaderTrailing()
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, padding)
     }
 
     /// The clear space on the left of the band, never so wide that it pushes the battery or the gear out of the island.

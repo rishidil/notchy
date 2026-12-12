@@ -141,12 +141,22 @@ enum DynamicIsland {
     }
 
     /// Ignore one missing sample while macOS swaps windows. Two misses restore the estimate.
+    /// A live card can oscillate between 98 and 100 points. Keep the larger reading for small
+    /// changes so the buttons stay still, but always make room for a growing card immediately.
     struct Tracker {
         private var last: Measurement?
 
         mutating func sample(_ measurement: Measurement?) -> Measurement? {
-            defer { last = measurement }
-            return measurement ?? last
+            guard var current = measurement else {
+                defer { last = nil }
+                return last
+            }
+            if let last {
+                if (0...2).contains(last.width - current.width) { current.width = last.width }
+                if (0...2).contains(last.bottom - current.bottom) { current.bottom = last.bottom }
+            }
+            last = current
+            return current
         }
     }
 
@@ -270,11 +280,22 @@ enum IslandLayout {
     /// Home's natural height is clamped to this range, so a misreading can never make the island tiny or huge.
     static let homeHeightRange: ClosedRange<CGFloat> = 150...460
 
-    /// The width the open island needs for the tabs to sit beside Apple's island, split left and right of the gap, with
-    /// the battery and the gear at the right end (the same arithmetic as the notch layout, "room for both groups").
+    static let controlsWidth: CGFloat = 108
+    static let controlsSpacing: CGFloat = 8
+
+    /// Balance the battery and Settings against the tabs on the left. Keep the same split as the pill
+    /// grows so a button never jumps across the camera just because more space became available.
+    static func split(tabCount: Int, slot: CGFloat) -> (left: Int, right: Int) {
+        let extra = (controlsWidth + controlsSpacing) / slot
+        let left = min(tabCount, Int(((CGFloat(tabCount) + extra) / 2).rounded()))
+        return (left, tabCount - left)
+    }
+
     static func besideWidth(tabCount: Int, slot: CGFloat, gap: CGFloat) -> CGFloat {
-        let side = ceil((CGFloat(tabCount) * slot + NotchViewModel.headerTrailingReserve) / 2) + slot
-        return gap + 2 * (side + bandPadding)
+        let groups = split(tabCount: tabCount, slot: slot)
+        let left = CGFloat(groups.left) * slot
+        let right = CGFloat(groups.right) * slot + controlsWidth + controlsSpacing
+        return gap + 2 * (max(left, right) + bandPadding)
     }
 
     /// Do the tabs fit beside Apple's island at its current width (`gap`), without making the open island wider than it
@@ -289,16 +310,30 @@ enum IslandLayout {
     /// Either way the battery and the gear must fit on the right of Apple's island.
     static func width(contentMin: CGFloat, tabCount: Int, slot: CGFloat, gap: CGFloat, tabsBeside: Bool, maxWidth: CGFloat) -> CGFloat {
         let tabs = tabsBeside ? besideWidth(tabCount: tabCount, slot: slot, gap: gap) : CGFloat(tabCount) * slot + 2 * 22
-        let trailing = gap + 2 * (NotchViewModel.headerTrailingReserve + 30)
+        let trailing = gap + 2 * (controlsWidth + 22)
         return min(maxWidth, max(minWidth, contentMin, tabs, trailing))
     }
 
-    /// How many tabs go left and right of the gap in the top band (the rest of the band is the battery and the gear).
-    static func split(tabCount: Int, slot: CGFloat, width: CGFloat, gap: CGFloat) -> (left: Int, right: Int) {
-        let side = (width - gap) / 2 - bandPadding
-        let rightCapacity = max(0, Int((side - NotchViewModel.headerTrailingReserve) / slot))
-        let left = min(tabCount, max(1, max(Int(side / slot), tabCount - rightCapacity)))
-        return (left, tabCount - left)
+    /// Base the width on the enabled tabs. Opening Home mustn't pull the next button away during a tap.
+    static func panelWidth(tabs: [NotchTab], gap: CGFloat, floating: Bool, dropActions: Bool) -> CGFloat {
+        let minimum = tabs == [.home] && !dropActions ? minWidth : contentMinWidth
+        let slot = NotchViewModel.islandButtonSize + 2
+        if floating {
+            return max(minimum, CGFloat(tabs.count) * slot + controlsWidth + 2 * (22 + controlsSpacing))
+        }
+        let limit = NotchViewModel.maxExpandedWidth
+        let beside = tabsFitBeside(tabCount: tabs.count, slot: slot, gap: gap, maxWidth: limit)
+        return width(contentMin: minimum, tabCount: tabs.count, slot: slot, gap: gap,
+                     tabsBeside: beside, maxWidth: limit)
+    }
+
+    /// Sliding across a group previews a tab. Leave the row or the group to cancel.
+    static func slideTarget(at point: CGPoint, translation: CGSize, tabs: [NotchTab]) -> NotchTab? {
+        let size = NotchViewModel.islandButtonSize
+        let slot = size + 2
+        guard abs(translation.width) > abs(translation.height), (0..<size).contains(point.y),
+              point.x >= 0, point.x < CGFloat(tabs.count) * slot - 2 else { return nil }
+        return tabs[Int((point.x + 1) / slot)]
     }
 
     /// Home's measured height, if it's real and different enough from the one on screen (half a point or less is noise).

@@ -621,7 +621,10 @@ final class NotchViewModel: ObservableObject {
     }
     var isFloating: Bool { panelOffsetY > 0 }
     /// A compact pill may extend slightly below the camera band. Keep even the next row clear of it.
-    var bandHeight: CGFloat { isFloating ? notchSize.height : max(notchSize.height, islandBottom) }
+    var bandHeight: CGFloat {
+        guard hasDynamicIsland else { return notchSize.height }
+        return max(Self.islandButtonSize + 6, notchSize.height, isFloating ? 0 : islandBottom)
+    }
 
     /// With a Dynamic Island: the tabs sit in the top band beside Apple's island (like the notch layout) when they fit
     /// there at its current width, and Apple's island hasn't grown below the band. Otherwise they get their own row.
@@ -657,16 +660,11 @@ final class NotchViewModel: ObservableObject {
     static let headerTrailingReserve: CGFloat = 96
     /// The island grows a little wider when many tabs are on, instead of hiding the battery.
     var expandedWidth: CGFloat {
-        let slot = headerTabWidth + 2
-        let side = ceil((CGFloat(tabs.count) * slot + Self.headerTrailingReserve) / 2) + slot // room for both groups
         if hasDynamicIsland {
-            // As narrow as the tabs, Apple's island and the content allow (Home is one column and needs the least).
-            let minimum = tab == .home && !showsDropActions ? IslandLayout.minWidth : IslandLayout.contentMinWidth
-            if isFloating { return max(minimum, CGFloat(tabs.count) * slot + Self.headerTrailingReserve + 52) }
-            return IslandLayout.width(contentMin: minimum,
-                                      tabCount: tabs.count, slot: slot, gap: centerGap, tabsBeside: tabsBesideIsland,
-                                      maxWidth: Self.maxExpandedWidth)
+            return IslandLayout.panelWidth(tabs: tabs, gap: centerGap, floating: isFloating, dropActions: showsDropActions)
         }
+        let slot = headerTabWidth + 2
+        let side = ceil((CGFloat(tabs.count) * slot + Self.headerTrailingReserve) / 2) + slot
         return min(Self.maxExpandedWidth, max(640, notchSize.width + 2 * (side + 34)))
     }
     var sideWidth: CGFloat { notchSize.height + 14 }
@@ -689,7 +687,7 @@ final class NotchViewModel: ObservableObject {
         let size = activitySize
         guard isFloating else { return size }
         // With no camera between the two sides, put the activity on one line. Button rows keep their height.
-        return CGSize(width: size.width, height: max(notchSize.height, size.height - notchSize.height))
+        return CGSize(width: size.width, height: max(bandHeight, size.height - bandHeight))
     }
 
     private var activitySize: CGSize {

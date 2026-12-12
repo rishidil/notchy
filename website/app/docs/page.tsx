@@ -157,6 +157,8 @@ export default function DocsPage() {
                 On a Dynamic Island display, the panel uses the status bar window level so the menu bar doesn’t
                 intercept its buttons. Visible controls accept taps regardless of pointer position. The native island
                 stays above the black background. Tabs have 38-point targets and move to a second row when needed.
+                The enabled tabs determine the width so changing tabs leaves the buttons in place. Sliding across
+                adjacent icons previews a tab until you lift. Lifting outside the group cancels the gesture.
                 The laptop button opens Notchy without hovering. Hide it in <strong>Settings → Features → Show Notchy
                 in the menu bar</strong>. See Apple’s{" "}
                 <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111456/">Design for touch on Mac</a>.
