@@ -35,9 +35,10 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: (
       <p>
         Yes. On a MacBook Pro with a PROLED XDR display, tap the laptop icon in the menu bar or push the pointer
-        to the very top center. You can still tap a Live Activity to use Apple’s controls. When Notchy detects an
-        expanded card, it moves below it. If Notchy misses your display, choose <strong>Settings → Features →
-        Dynamic Island → On</strong>. Choose <strong>Automatic</strong> to reset it.
+        to the very top center to open Notchy. You can still tap a Live Activity to use Apple’s controls.
+        Notchy moves below an expanded card. To hide the icon, turn off <strong>Settings → Features → Show Notchy
+        in the menu bar</strong>. If Notchy misses your display on macOS 27 or later, choose <strong>Settings →
+        Features → Dynamic Island → On</strong>. Choose <strong>Automatic</strong> to reset it.
       </p>
     ),
   },
