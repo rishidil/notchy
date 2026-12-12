@@ -96,10 +96,15 @@ final class BluetoothService: NSObject, ObservableObject {
     @Published private(set) var devices: [Device] = []
     @Published private(set) var powerOn = true
     @Published private(set) var busy: Set<String> = []
-    /// Fired when a device connects (after its battery level has been read).
-    var onConnect: ((Device) -> Void)?
+    /// Fired when a device connects (after its battery level has been read). Returns whether the pop-up was shown (a device only counts as announced when it was).
+    var onConnect: ((Device) -> Bool)?
 
     private var connectNote: IOBluetoothUserNotification?
+    /// One disconnect registration per device: macOS reports the same connection more than once (and again on every
+    /// reconnect), and unregistered extras would pile up and fire `deviceDisconnected` several times per disconnect.
+    private var disconnectNotes: [String: IOBluetoothUserNotification] = [:]
+    /// Announces each device at most once per ten minutes, however often it drops and rejoins.
+    private var announcer = DeviceAnnouncer()
     private var batteries: [String: Battery] = [:]
     /// Vendor read from each device's Device ID record: true/false once known. Read once off the main thread.
     private var vendors: [String: Bool] = [:]
@@ -125,6 +130,9 @@ final class BluetoothService: NSObject, ObservableObject {
         isRunning = false
         connectNote?.unregister()
         connectNote = nil
+        disconnectNotes.values.forEach { $0.unregister() }
+        disconnectNotes = [:]
+        announcer.cancelChecks()
         timer?.invalidate()
         timer = nil
     }
@@ -160,21 +168,33 @@ final class BluetoothService: NSObject, ObservableObject {
     // MARK: Notifications
 
     @objc private func deviceConnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        device.register(forDisconnectNotification: self, selector: #selector(deviceDisconnected(_:device:)))
-        reload()
-        // Registration reports already-connected devices too; only announce genuinely new connections.
-        guard Date().timeIntervalSince(startedAt) > 4, let address = device.addressString else { return }
+        guard let address = device.addressString else { reload(); return }
         let id = Self.normalize(address)
+        disconnectNotes[id]?.unregister() // replace, never add: one registration per device
+        disconnectNotes[id] = device.register(forDisconnectNotification: self, selector: #selector(deviceDisconnected(_:device:)))
+        reload()
+        // Registration reports already-connected devices too (the first seconds after launch), and a device that just
+        // dropped and rejoined (iPhones do, for Handoff) was already announced. Only a genuinely new connection waits
+        // for its battery level, and it only counts as announced if it's still connected when the pop-up shows.
+        guard announcer.connected(id, sinceLaunch: Date().timeIntervalSince(startedAt)) == .verify else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
             self?.refreshBatteries(full: true) {
-                guard let self, let d = self.devices.first(where: { $0.id == id }) else { return }
-                self.onConnect?(d)
+                guard let self else { return }
+                self.reload() // the state now, not when it connected
+                let device = self.devices.first { $0.id == id && $0.isConnected }
+                guard self.announcer.verified(id, stillConnected: self.isRunning && device != nil), let device else { return }
+                if self.onConnect?(device) == true { self.announcer.shown(id) }
             }
         }
     }
 
     @objc private func deviceDisconnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
         note.unregister()
+        if let address = device.addressString {
+            let id = Self.normalize(address)
+            if disconnectNotes[id] === note { disconnectNotes[id] = nil }
+            announcer.disconnected(id)
+        }
         reload()
     }
 

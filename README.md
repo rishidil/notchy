@@ -33,7 +33,7 @@ volume/brightness, upcoming meetings and notification previews.
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
 | ✅ **To-Do** | A quick task list in the notch. Flag a to-do as High, Medium or Low and the important ones rise to the top |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
-| 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect |
+| 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect (once per device every ten minutes, so an iPhone that drops and rejoins doesn't pop up again and again) |
 | 📊 **System monitor** | CPU, memory, network and disk with live graphs |
 | ⏳ **Screen Time** | Today's usage and top apps, tracked privately on your Mac |
 | 🔔 **Notification history** | Recent notifications in their own tab |
@@ -49,6 +49,11 @@ volume/brightness, upcoming meetings and notification previews.
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
 order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**.
 
+**Bigger tab buttons:** find the tabs hard to see or click? Choose **Settings → Features → Notch → Tab buttons → Large**.
+The buttons get bigger, and you can slide across them and lift on the one you want. **Automatic** (the default) uses
+Large on a Mac with a Dynamic Island and Standard on every other Mac. If many tabs are on, Large buttons that don't
+all fit beside the notch get a row of their own.
+
 ### MacBook Pro with a Dynamic Island
 
 Notchy automatically recognizes the [14-inch and 16-inch MacBook Pro with PROLED XDR](https://support.apple.com/en-us/108052).
@@ -60,7 +65,8 @@ external display layout.
 - **With a pointer**, push to the very top center of the screen, even during a Live Activity.
   You can also use the top edge on either side of the island. Click the activity itself to use Apple’s controls.
 - **To switch tabs**, tap an icon or slide across adjacent icons and lift on the one you want. Lift outside the
-  row to cancel. The buttons stay in place when you switch tabs.
+  row to cancel. The buttons stay in place when you switch tabs. These large buttons are the **Automatic** choice
+  for **Settings → Features → Notch → Tab buttons**; you can use them on any Mac, or pick **Standard** here.
 - Tabs share a rounded black panel with the compact island. If they need more room, they get their own row
   with a preview of the tab name as you slide. When Notchy detects a larger card, like Now Playing,
   the whole panel moves below it, including pop-ups, scores and their buttons.

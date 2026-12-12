@@ -26,7 +26,8 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     /// The Sports tab asked Settings to open the team picker.
     @Published var pickerRequested = false
     /// A followed team scored: the short pop-up text.
-    var onScore: ((String) -> Void)?
+    /// Returns whether the pop-up was shown (a score only counts as announced when it was).
+    var onScore: ((String) -> Bool)?
 
     private(set) var isRunning = false
     private(set) var lastRefresh: Date?
@@ -62,6 +63,8 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     static let maxFollowed = 40
     private static let followedKey = "sportsFollowed"
     private static let toastsKey = "sportsToasts"
+    /// The same score in the same game pops up once (30 minutes), however many times the feed repeats it.
+    private var scoreGate = RepeatGate(cooldown: 30 * 60)
 
     /// No cookies, no cache, short timeouts: scores are public and fetched fresh.
     private static let session: URLSession = {
@@ -370,12 +373,8 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         // Followed teams may have changed while we were asking.
         for (id, game) in byID where !Self.isFollowed(game, in: map) { byID[id] = nil }
         let ids = followedTeamIDs
-        if toastsEnabled, let onScore {
-            for (id, game) in byID {
-                guard let before = old[id], let text = SportsPlan.scoreToast(old: before, new: game, followed: ids[game.leagueID] ?? []) else { continue }
-                onScore(text)
-                break // one pop-up per refresh
-            }
+        if toastsEnabled, let onScore { // one pop-up per refresh
+            _ = SportsPlan.nextScoreToast(old: old, new: byID, followed: ids, gate: &scoreGate, deliver: onScore)
         }
         let merged = byID.values.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
         let current = games.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }

@@ -57,6 +57,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // Last, because it changes which tabs are on: Home with only the default tabs (they fit beside a Dynamic Island).
             shots.append(("home-default-tabs", "home-default-tabs"))
+            // `--tab-styles` renders just the Tab buttons setting (Standard, then Large with six and with every tab).
+            if CommandLine.arguments.contains("--tab-styles") {
+                shots = [("home", "warmup"), ("tabs-standard", "tabs-standard"), ("tabs-large", "tabs-large"),
+                         ("tabs-large-all", "tabs-large-all")]
+            }
             // One shot at a time: each state starts only after the previous snapshot is written, and gets 1.8 s to settle.
             // (Fixed start times drifted when a big `--transparent` snapshot held the main thread, so a state and its
             // snapshot ran back to back and caught the previous screen.)

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.20.0: one island, never twice
+## 1.21.0: one island, never twice
 
 On a MacBook Pro with Apple's Dynamic Island, Notchy now works with it instead of beside it, and doesn't show the
 same thing twice.
@@ -24,6 +24,36 @@ same thing twice.
 - FaceTime and call banners are ordinary notification previews (a ringing call looks the same as a missed one), so
   they still show in Notchy.
 - Nothing changes on Macs without Apple's island.
+
+## 1.20.1: no more repeat pop-ups
+
+- **A device pops up once, not every time it reconnects.** iPhones drop off Bluetooth and rejoin all the time (that's
+  Handoff at work), and each rejoin showed "iPhone connected" again, sometimes six times in two minutes. Each device now
+  pops up at most once every ten minutes, and one that drops and comes straight back is the same visit.
+- **AirPods that drop a moment after connecting no longer use up the next pop-up.** Take them out of the case, put
+  them back a second later, and the next time you use them they still pop up. The same is true when a pop-up couldn't
+  show (the notch was open): it only counts once you've actually seen it.
+- **The same goes for everything else that pops up.** Plugging and unplugging the charger quickly combines into one
+  pop-up showing where it ended up (and changes a few seconds apart still show each time). An agent that needs you pops
+  up for every new approval or question, but not again when the same one flickers, and an agent that finishes a
+  follow-up (or a retry) pops up again. A low battery reminder for the same level stays quiet for 30 minutes, even if
+  you plug in briefly. A score the feed corrects and re-sends is announced once. "Agent finished" no longer pops
+  up while an agent is still working.
+- Disconnecting a Bluetooth device no longer triggers extra work in the background.
+
+## 1.20.0: bigger tabs on any Mac
+
+- **Bigger tab buttons for everyone.** The large tab buttons that Macs with a Dynamic Island already had (easier to
+  see and click, with a slide-across-and-lift way to switch tabs) now work on every Mac. Turn them on in
+  **Settings → Features → Notch → Tab buttons**: **Automatic** (the default), **Large** or **Standard**.
+  Automatic uses Large on a Mac with a Dynamic Island and Standard on every other Mac, so nothing changes unless you
+  choose it.
+- On a Mac with a notch or without one, Large buttons sit on either side of the notch. If you have so many tabs on
+  that they won't all fit there, they move to a row of their own under the top bar, so nothing is cut off.
+- Standard is also available on a Mac with a Dynamic Island, if you prefer the smaller buttons there.
+- On a Mac without a Dynamic Island, nothing changes while the setting is on Automatic: the open island and its window
+  stay exactly the size they were.
+- Fixed: pressing a tab right after you dropped files could show the drop tiles again.
 
 ## 1.19.1: clicks stay where you are
 
