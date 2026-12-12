@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.19.1: no more repeat pop-ups
+## 1.19.2: no more repeat pop-ups
 
 - **A device pops up once, not every time it reconnects.** iPhones drop off Bluetooth and rejoin all the time (that's
   Handoff at work), and each rejoin showed "iPhone connected" again, sometimes six times in two minutes. Each device now
@@ -12,7 +12,12 @@
   up for every new approval or question, but not again when the same one flickers, and an agent that finishes a
   follow-up (or a retry) pops up again. A low battery reminder for the same level stays quiet for 30 minutes, even if
   you plug in briefly. A score the feed corrects and re-sends is announced once.
-- Notchy also keeps one Bluetooth "disconnected" listener per device now, instead of letting them pile up.
+- Disconnecting a Bluetooth device no longer triggers extra work in the background.
+
+## 1.19.1: clicks stay where you are
+
+- Fixed: after an agent pop-up (like "Agent finished") had come and gone, clicking any empty spot in the notch
+  switched to the Agents tab. Now a click only opens a tab while its pop-up is showing.
 
 ## 1.19.0: one Notchy after every update
 
