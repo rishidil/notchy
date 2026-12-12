@@ -91,7 +91,7 @@ export const FEATURES: Feature[] = [
     description:
       "Music controls, volume and brightness, your next meeting, quick toggles like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more.",
     clip: "home",
-    note: "Choose what the shortcut button does in Settings → Features → Home → Shortcut button. On a MacBook Pro with a Dynamic Island, music stays in Apple's island, so Home leaves it out.",
+    note: "Choose a shortcut in Settings → Features → Home → Shortcut button. On PROLED MacBooks, music stays in Apple’s Dynamic Island. In Settings → Features, use Show Notchy in the menu bar to hide the laptop icon or Dynamic Island → Automatic to reset detection (macOS 27 or later).",
     alt: "Hovering the notch opens Home: music controls, the next meeting, quick toggles and apps.",
   },
   {
@@ -121,6 +121,7 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Focus, with the clock in plain sight.",
     description: "Start a timer or a Pomodoro focus session. Close the notch and it keeps counting down beside it.",
+    note: "On PROLED MacBooks with macOS 27.3 or later, builds with Live Activities can count down inside Apple’s Dynamic Island. Open the activity to return to Timer.",
     clip: "timer",
     alt: "A focus session counting down; the notch closes and the time stays visible beside it.",
   },

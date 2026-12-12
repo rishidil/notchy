@@ -1,53 +1,18 @@
 import AppKit
 import CoreGraphics
 
-/// MacBook Pros with a PROLED XDR display have Apple's own Dynamic Island where the notch used to be. macOS draws it
-/// above every window and shows its own live activities in it (Now Playing, volume and brightness, calls), so Notchy
-/// builds around it instead of competing with it:
-/// - the open island keeps the middle of its top band free for Apple's island and puts the tabs beside it (split left
-///   and right of the gap, like the notch layout). Only when they don't fit there do they get their own row below;
-/// - the open island hugs its content: Home is a single column (Apple's island already has Now Playing), so it's
-///   narrower and as tall as it needs to be, and it grows only as wide as the tabs and Apple's island need;
-/// - when Apple's island grows tall (an open Now Playing, a call), everything slides below it and moves back up when
-///   it shrinks (`contentInset`), so Apple's island never covers the tabs or the content;
-/// - Notchy's live activities sit beside Apple's island, sized to its current width;
-/// - volume, brightness and music are left to Apple's island, so they don't show twice;
-/// - when idle Notchy draws nothing (push the pointer to the top of the screen to open it).
-///
-/// There's no public API for the island, so it's detected by model, and its current frame is read from the window list
-/// (when Notchy opens, every ~0.4 s while it stays open, and when something changes what Apple's island shows; never
-/// while idle or while the display sleeps).
+/// ActivityKit lets apps publish Live Activities, but doesn't describe the system island's current frame.
+/// IslandDisplay.swift selects the built-in screen. Here we estimate how much space to leave for macOS
+/// using window geometry and AppKit hit testing, with a fallback when the window isn't visible.
+/// Notchy stays beside a compact island and moves the entire panel below a larger system card.
 ///
 /// Development: `defaults write dev.notchisland.app simulateDynamicIsland -bool YES` draws a stand-in for Apple's island
 /// on any Mac, and `simulateDynamicIslandExpanded -bool YES` makes it as large as an open Now Playing (330×190 pt).
 /// Both go through the same measuring path, so `--demo --snapshots` shows the slide-below layout.
 enum DynamicIsland {
-    /// MacBook Pro (14-inch and 16-inch PROLED XDR, M5 Pro or M5 Max), from Apple's "Identify your MacBook Pro model".
-    static let models: Set<String> = ["Mac17,10", "Mac17,11", "Mac17,12", "Mac17,13"]
-
-    /// `defaults write dev.notchisland.app dynamicIsland -string on|off` overrides detection (for new models, or to
-    /// try the layout on any Mac). `simulateDynamicIsland` also draws a stand-in for Apple's island, for development.
-    static func isPresent(model: String = modelIdentifier, defaults: UserDefaults = .standard) -> Bool {
-        if defaults.bool(forKey: "simulateDynamicIsland") { return true }
-        switch defaults.string(forKey: "dynamicIsland")?.lowercased() {
-        case "on", "yes", "true": return true
-        case "off", "no", "false": return false
-        default: return models.contains(model)
-        }
-    }
-
     static var isSimulated: Bool { UserDefaults.standard.bool(forKey: "simulateDynamicIsland") }
     /// The stand-in grows to the size of an open Now Playing (needs `simulateDynamicIsland` too).
     static var isSimulatedExpanded: Bool { isSimulated && UserDefaults.standard.bool(forKey: "simulateDynamicIslandExpanded") }
-
-    static var modelIdentifier: String {
-        var size = 0
-        sysctlbyname("hw.model", nil, &size, nil, 0)
-        guard size > 0 else { return "" }
-        var buffer = [CChar](repeating: 0, count: size)
-        sysctlbyname("hw.model", &buffer, &size, nil, 0)
-        return String(cString: buffer)
-    }
 
     // MARK: Apple's island, as it is right now
 
@@ -87,17 +52,47 @@ enum DynamicIsland {
     /// A pill that's a few points taller than the band doesn't count as growing.
     static let slideTolerance: CGFloat = 12
 
-    /// How far the tabs and content move down so they start `slideGap` below Apple's island: 0 while its bottom is in
-    /// (or within `slideTolerance` of) the top band, otherwise the part of the island that hangs below the band, plus
-    /// the gap. `islandBottom` is measured from the top of the screen.
-    static func contentInset(islandBottom: CGFloat, bandHeight: CGFloat) -> CGFloat {
+    /// Distance from the screen edge to the top of Notchy. Move the whole surface, including short-lived
+    /// banners and controls. A clear spacer inside a black panel would still obscure the surrounding desktop.
+    static func panelOffset(islandBottom: CGFloat, bandHeight: CGFloat) -> CGFloat {
         guard islandBottom > bandHeight + slideTolerance else { return 0 }
-        return ceil(islandBottom + slideGap - bandHeight)
+        return ceil(islandBottom + slideGap)
+    }
+
+    enum PointerTarget { case outside, topCenter, edge, panel, passThrough }
+
+    static let edgeHeight: CGFloat = 4
+    static let edgeWidth: CGFloat = 72
+
+    /// x is relative to the display center. y increases downwards from its top edge.
+    /// Crossing the system card on the way to an open panel keeps it open without accepting clicks or drops.
+    static func pointerTarget(at point: CGPoint, gap: CGFloat, bottom: CGFloat, bandHeight: CGFloat,
+                              hidden: Bool, expanded: Bool, overPanel: Bool) -> PointerTarget {
+        let x = abs(point.x), y = point.y
+        guard y >= 0 else { return .outside }
+        let offset = panelOffset(islandBottom: bottom, bandHeight: bandHeight)
+        if y < edgeHeight && x <= gap / 2 + edgeWidth {
+            // A deliberate push to the screen edge opens Notchy even when a Live Activity owns the center.
+            // This strip is hover-only. The actual card below it keeps receiving its clicks and drops.
+            if x < gap / 2 { return expanded ? .passThrough : .topCenter }
+            if hidden || offset > 0 || !overPanel { return .edge }
+        }
+        if hidden { return .outside }
+        if y < offset || (x < gap / 2 && y < max(bandHeight, bottom)) {
+            return expanded && x <= gap / 2 + edgeWidth ? .passThrough : .outside
+        }
+        return overPanel ? .panel : .outside
+    }
+
+    /// Only a visible Notchy needs ongoing measurements. A collapsed timer can outlive several system activities.
+    static func refreshInterval(awake: Bool, island: Bool, expanded: Bool, activity: Bool) -> TimeInterval? {
+        guard awake, island else { return nil }
+        return expanded ? 0.4 : (activity ? 0.8 : nil)
     }
 
     /// How wide a gap Notchy leaves for Apple's island.
     static func reservedWidth(cutout: CGFloat, measured: CGFloat?, musicPlaying: Bool) -> CGFloat {
-        let island = measured ?? (musicPlaying ? max(cutout, estimatedNowPlayingWidth) : cutout)
+        let island = measured ?? (musicPlaying ? estimatedNowPlayingWidth : closedWidth)
         return ceil(max(cutout, island) + 2 * margin)
     }
 
@@ -108,37 +103,120 @@ enum DynamicIsland {
         var layer: Int
         var bounds: CGRect
         var alpha: Double
+        var number: Int = 0
     }
 
     static func islandCandidates(_ windows: [WindowInfo], screenTopCG: CGFloat, screenMidX: CGFloat,
                                  screenWidth: CGFloat, ownPID: pid_t) -> [WindowInfo] {
-        windows.filter { w in
-            w.pid != ownPID
-                && w.alpha > 0.01
-                && w.layer > Int(CGWindowLevelForKey(.mainMenuWindow))
-                && abs(w.bounds.midX - screenMidX) <= 6
-                && w.bounds.minY - screenTopCG >= -1 && w.bounds.minY - screenTopCG <= 14
-                && w.bounds.width >= 40 && w.bounds.width <= min(screenWidth * 0.6, maxIslandWidth)
-                && w.bounds.height >= 14 && w.bounds.height <= maxIslandHeight
+        let menuLayer = Int(CGWindowLevelForKey(.mainMenuWindow))
+        let limit = min(screenWidth * 0.6, maxIslandWidth)
+        let near = windows.filter { w in
+            let b = w.bounds
+            return w.pid != ownPID && w.alpha > 0.01 && w.layer > menuLayer
+                && (-1...14).contains(b.minY - screenTopCG)
+                && (14...maxIslandHeight).contains(b.height) && b.width >= 14
+                && abs(b.midX - screenMidX) + b.width / 2 <= limit / 2
+        }
+        // Compact and minimal activities may share the top edge. Accept a small neighbor only if it belongs
+        // to the same process as a centered island, so unrelated menu extras can't move Notchy.
+        let anchors = near.filter { $0.bounds.width >= 40 && abs($0.bounds.midX - screenMidX) <= 24 }
+        guard !anchors.isEmpty else { return [] }
+        return near.filter { w in
+            anchors.contains(w) || (w.bounds.width <= 64 && w.bounds.height <= 52 && anchors.contains { anchor in
+                anchor.pid == w.pid && anchor.bounds.insetBy(dx: -16, dy: 0).intersects(w.bounds)
+            })
         }
     }
 
-    /// The island among the candidates: the widest one (the tallest if there are several), as its width and bottom edge.
-    static func island(in candidates: [WindowInfo], screenTopCG: CGFloat) -> Measurement? {
-        guard let best = candidates.max(by: { ($0.bounds.width, $0.bounds.height) < ($1.bounds.width, $1.bounds.height) }) else { return nil }
-        return Measurement(width: best.bounds.width, bottom: best.bounds.maxY - screenTopCG)
+    /// During transitions the widest pill and deepest card may be separate windows. Protect both edges of
+    /// every candidate with one symmetric gap, including any offset from the center of the display.
+    static func island(in candidates: [WindowInfo], screenTopCG: CGFloat, screenMidX: CGFloat) -> Measurement? {
+        guard !candidates.isEmpty else { return nil }
+        var width: CGFloat = 0, bottom: CGFloat = 0
+        for w in candidates {
+            width = max(width, w.bounds.width + 2 * abs(w.bounds.midX - screenMidX))
+            bottom = max(bottom, w.bounds.maxY - screenTopCG)
+        }
+        return Measurement(width: ceil(width), bottom: ceil(bottom))
     }
 
-    /// Apple's island on `screen` right now (its width and bottom edge), or nil if it can't be found. Reading the window
-    /// list needs no permission (window titles, which need Screen Recording, aren't used). About a millisecond; called
-    /// on demand, never while idle.
-    static func measuredFrame(on screen: NSScreen) -> Measurement? {
-        let windows = windowList()
-        guard let primary = NSScreen.screens.first else { return nil }
-        let topCG = primary.frame.maxY - screen.frame.maxY
-        let found = islandCandidates(windows, screenTopCG: topCG, screenMidX: screen.frame.midX,
-                                     screenWidth: screen.frame.width, ownPID: getpid())
-        return island(in: found, screenTopCG: topCG)
+    /// Ignore one missing sample while macOS swaps windows. Two misses restore the estimate.
+    /// A live card can oscillate between 98 and 100 points. Keep the larger reading for small
+    /// changes so the buttons stay still, but always make room for a growing card immediately.
+    struct Tracker {
+        private var last: Measurement?
+
+        mutating func sample(_ measurement: Measurement?) -> Measurement? {
+            guard var current = measurement else {
+                defer { last = nil }
+                return last
+            }
+            if let last {
+                if (0...2).contains(last.width - current.width) { current.width = last.width }
+                if (0...2).contains(last.bottom - current.bottom) { current.bottom = last.bottom }
+            }
+            last = current
+            return current
+        }
+    }
+
+    /// On macOS 27 the island can be drawn inside a transparent, display-sized menu bar window.
+    /// AppKit can tell us where that window accepts a click without sending events or reading screen contents.
+    /// Use AppKit coordinates (origin at bottom left) for the probes and Core Graphics coordinates for bounds.
+    static func overlayIsland(frame: CGRect, screenTopCG: CGFloat, bandHeight: CGFloat, windows: [WindowInfo],
+                              windowAt: (CGPoint) -> Int) -> Measurement? {
+        let menuLayer = Int(CGWindowLevelForKey(.mainMenuWindow))
+        let display = CGRect(x: frame.minX, y: screenTopCG, width: frame.width, height: frame.height)
+        let middle = Int(bandHeight / 2)
+        let origin = CGPoint(x: frame.midX, y: frame.maxY)
+        let overlays = windows.filter {
+            $0.number > 0 && $0.pid != getpid() && $0.layer > menuLayer && $0.alpha > 0.01
+                && $0.bounds.insetBy(dx: -1, dy: -1).contains(display)
+        }
+        guard !overlays.isEmpty else { return nil }
+        let number = windowAt(CGPoint(x: origin.x, y: origin.y - CGFloat(middle)))
+        guard overlays.contains(where: { $0.number == number }) else { return nil }
+
+        // Find the first point outside the clickable area. Reject full-screen surfaces and unbounded menus.
+        func edge(from start: Int, through limit: Int, contains: (Int) -> Bool) -> CGFloat? {
+            var low = start, high = limit
+            guard !contains(high) else { return nil }
+            while high - low > 1 {
+                let mid = (low + high) / 2
+                if contains(mid) { low = mid } else { high = mid }
+            }
+            return CGFloat(high)
+        }
+        func hit(_ x: Int, _ y: Int) -> Bool {
+            windowAt(CGPoint(x: origin.x + CGFloat(x), y: origin.y - CGFloat(y))) == number
+        }
+        guard let bottom = edge(from: middle, through: Int(maxIslandHeight), contains: { hit(0, $0) }) else { return nil }
+        // Measure across the body of an expanded card, away from its rounded top corners.
+        let row = max(middle, Int(bottom / 2))
+        let limit = Int(maxIslandWidth / 2)
+        func occupied(_ x: Int) -> Bool { hit(x, row) || hit(-x, row) }
+        guard var radius = edge(from: 0, through: limit, contains: occupied),
+              radius >= 20 else { return nil }
+        // A detached minimal activity can share this same window with the pill. A search that
+        // lands in the transparent gap would otherwise put the first tab on top of the bubble.
+        let neighbor = Int(radius) + 16
+        if bottom <= bandHeight + slideTolerance, neighbor < limit, occupied(neighbor),
+           let outer = edge(from: neighbor, through: limit, contains: occupied) {
+            radius = outer
+        }
+        return Measurement(width: 2 * radius, bottom: bottom)
+    }
+
+    /// Measure only on demand. A separate window and a menu bar overlay can coexist during a transition.
+    static func measuredFrame(frame: CGRect, screenTopCG: CGFloat, bandHeight: CGFloat,
+                              windows: [WindowInfo] = windowList(),
+                              windowAt: (CGPoint) -> Int = { NSWindow.windowNumber(at: $0, belowWindowWithWindowNumber: 0) }) -> Measurement? {
+        let found = islandCandidates(windows, screenTopCG: screenTopCG, screenMidX: frame.midX,
+                                     screenWidth: frame.width, ownPID: getpid())
+        let card = island(in: found, screenTopCG: screenTopCG, screenMidX: frame.midX)
+        guard let overlay = overlayIsland(frame: frame, screenTopCG: screenTopCG, bandHeight: bandHeight,
+                                          windows: windows, windowAt: windowAt) else { return card }
+        return Measurement(width: max(overlay.width, card?.width ?? 0), bottom: max(overlay.bottom, card?.bottom ?? 0))
     }
 
     static func windowList() -> [WindowInfo] {
@@ -151,7 +229,8 @@ enum DynamicIsland {
                   let x = b["X"], let y = b["Y"], let w = b["Width"], let h = b["Height"] else { return nil }
             return WindowInfo(pid: pid, layer: layer,
                               bounds: CGRect(x: x, y: y, width: w, height: h),
-                              alpha: d[kCGWindowAlpha as String] as? Double ?? 1)
+                              alpha: d[kCGWindowAlpha as String] as? Double ?? 1,
+                              number: d[kCGWindowNumber as String] as? Int ?? 0)
         }
     }
 
@@ -169,20 +248,21 @@ enum DynamicIsland {
 
     /// For "Copy Diagnostics": what macOS reports about the top of the built-in screen, so the layout can be tuned for
     /// new models. Layers, positions and sizes only: no app names, window titles or contents.
-    static func diagnostics(screen: NSScreen?) -> String {
-        guard let screen else { return "Dynamic Island: no screen" }
+    static func diagnostics() -> String {
+        guard let (screen, placement) = targetScreen() else { return "Dynamic Island: no screen" }
         let insets = screen.safeAreaInsets
         let left = screen.auxiliaryTopLeftArea.map { "\(Int($0.width))×\(Int($0.height))" } ?? "none"
         let right = screen.auxiliaryTopRightArea.map { "\(Int($0.width))×\(Int($0.height))" } ?? "none"
         let topCG = (NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY) - screen.frame.maxY
-        let near = topBandWindows(windowList(), screenTopCG: topCG, screenMinX: screen.frame.minX,
+        let windows = isDemoMode ? [] : windowList()
+        let near = topBandWindows(windows, screenTopCG: topCG, screenMinX: screen.frame.minX,
                                   screenWidth: screen.frame.width, ownPID: getpid())
             .prefix(12)
             .map { "    layer \($0.layer): x \(Int($0.bounds.minX)) y \(Int($0.bounds.minY)) \(Int($0.bounds.width))×\(Int($0.bounds.height))" }
         return """
-        Dynamic Island: \(isPresent() ? "yes" : "no")\(isSimulated ? " (simulated)" : ""), model \(modelIdentifier)
+        Dynamic Island: \(placement.detection.rawValue), mode \(Mode.load().rawValue), display \(placement.index + 1), model \(modelIdentifier)
           safe area top \(Int(insets.top)), aux left \(left), aux right \(right), menu bar \(Int(screen.frame.maxY - screen.visibleFrame.maxY))
-          island measured: \(measuredFrame(on: screen).map { "\(Int($0.width))×\(Int($0.bottom)) pt (width × bottom edge)" } ?? "not found")
+          island measured: \(measuredFrame(frame: screen.frame, screenTopCG: topCG, bandHeight: placement.size.height, windows: windows).map { "\(Int($0.width))×\(Int($0.bottom)) pt (width × bottom edge)" } ?? "not found")
           windows at the top:
         \(near.isEmpty ? "    none" : near.joined(separator: "\n"))
         """
@@ -200,15 +280,26 @@ enum IslandLayout {
     /// Home's natural height is clamped to this range, so a misreading can never make the island tiny or huge.
     static let homeHeightRange: ClosedRange<CGFloat> = 150...460
 
-    /// The width the open island needs for the tabs to sit beside Apple's island, split left and right of the gap, with
-    /// the battery and the gear at the right end (the same arithmetic as the notch layout, "room for both groups").
+    static let controlsWidth: CGFloat = 108
+    static let controlsSpacing: CGFloat = 8
+
+    /// Balance the battery and Settings against the tabs on the left. Keep the same split as the pill
+    /// grows so a button never jumps across the camera just because more space became available.
+    static func split(tabCount: Int, slot: CGFloat) -> (left: Int, right: Int) {
+        let extra = (controlsWidth + controlsSpacing) / slot
+        let left = min(tabCount, Int(((CGFloat(tabCount) + extra) / 2).rounded()))
+        return (left, tabCount - left)
+    }
+
     static func besideWidth(tabCount: Int, slot: CGFloat, gap: CGFloat) -> CGFloat {
-        let side = ceil((CGFloat(tabCount) * slot + NotchViewModel.headerTrailingReserve) / 2) + slot
-        return gap + 2 * (side + bandPadding)
+        let groups = split(tabCount: tabCount, slot: slot)
+        let left = CGFloat(groups.left) * slot
+        let right = CGFloat(groups.right) * slot + controlsWidth + controlsSpacing
+        return gap + 2 * (max(left, right) + bandPadding)
     }
 
     /// Do the tabs fit beside Apple's island at its current width (`gap`), without making the open island wider than it
-    /// can be? If not, they get their own 30 pt row under it.
+    /// can be? If not, they get their own row under it.
     static func tabsFitBeside(tabCount: Int, slot: CGFloat, gap: CGFloat, maxWidth: CGFloat) -> Bool {
         besideWidth(tabCount: tabCount, slot: slot, gap: gap) <= maxWidth
     }
@@ -219,16 +310,30 @@ enum IslandLayout {
     /// Either way the battery and the gear must fit on the right of Apple's island.
     static func width(contentMin: CGFloat, tabCount: Int, slot: CGFloat, gap: CGFloat, tabsBeside: Bool, maxWidth: CGFloat) -> CGFloat {
         let tabs = tabsBeside ? besideWidth(tabCount: tabCount, slot: slot, gap: gap) : CGFloat(tabCount) * slot + 2 * 22
-        let trailing = gap + 2 * (NotchViewModel.headerTrailingReserve + 30)
+        let trailing = gap + 2 * (controlsWidth + 22)
         return min(maxWidth, max(minWidth, contentMin, tabs, trailing))
     }
 
-    /// How many tabs go left and right of the gap in the top band (the rest of the band is the battery and the gear).
-    static func split(tabCount: Int, slot: CGFloat, width: CGFloat, gap: CGFloat) -> (left: Int, right: Int) {
-        let side = (width - gap) / 2 - bandPadding
-        let rightCapacity = max(0, Int((side - NotchViewModel.headerTrailingReserve) / slot))
-        let left = min(tabCount, max(1, max(Int(side / slot), tabCount - rightCapacity)))
-        return (left, tabCount - left)
+    /// Base the width on the enabled tabs. Opening Home mustn't pull the next button away during a tap.
+    static func panelWidth(tabs: [NotchTab], gap: CGFloat, floating: Bool, dropActions: Bool) -> CGFloat {
+        let minimum = tabs == [.home] && !dropActions ? minWidth : contentMinWidth
+        let slot = NotchViewModel.islandButtonSize + 2
+        if floating {
+            return max(minimum, CGFloat(tabs.count) * slot + controlsWidth + 2 * (22 + controlsSpacing))
+        }
+        let limit = NotchViewModel.maxExpandedWidth
+        let beside = tabsFitBeside(tabCount: tabs.count, slot: slot, gap: gap, maxWidth: limit)
+        return width(contentMin: minimum, tabCount: tabs.count, slot: slot, gap: gap,
+                     tabsBeside: beside, maxWidth: limit)
+    }
+
+    /// Sliding across a group previews a tab. Leave the row or the group to cancel.
+    static func slideTarget(at point: CGPoint, translation: CGSize, tabs: [NotchTab]) -> NotchTab? {
+        let size = NotchViewModel.islandButtonSize
+        let slot = size + 2
+        guard abs(translation.width) > abs(translation.height), (0..<size).contains(point.y),
+              point.x >= 0, point.x < CGFloat(tabs.count) * slot - 2 else { return nil }
+        return tabs[Int((point.x + 1) / slot)]
     }
 
     /// Home's measured height, if it's real and different enough from the one on screen (half a point or less is noise).

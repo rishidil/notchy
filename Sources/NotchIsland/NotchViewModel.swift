@@ -62,21 +62,41 @@ final class NotchViewModel: ObservableObject {
     @Published var hasNotch = true
     /// True on MacBook Pros with Apple's own Dynamic Island (PROLED XDR) when Notchy is on the built-in screen.
     /// Notchy then builds around Apple's island (see `DynamicIsland`).
-    @Published var hasDynamicIsland = DynamicIsland.isPresent() {
+    @Published var hasDynamicIsland: Bool {
         didSet {
             guard hasDynamicIsland != oldValue else { return }
             // Apple's island shows volume and brightness itself; intercepting the keys would only show them twice.
             if hasDynamicIsland { stopKeyTap() } else if replaceSystemHUD { enableKeyTap() }
-            updateIsland()
+            if hasDynamicIsland, case .hud = transient { dismissTransient() }
         }
     }
+    @Published var islandMode = DynamicIsland.Mode.load() {
+        didSet {
+            guard islandMode != oldValue, !isDemoMode else { return }
+            UserDefaults.standard.set(islandMode.rawValue, forKey: "dynamicIsland")
+            onDisplayModeChange?()
+        }
+    }
+    var onDisplayModeChange: (() -> Void)?
+    @Published var showIslandButton = UserDefaults.standard.object(forKey: "showIslandButton") as? Bool ?? true {
+        didSet {
+            guard showIslandButton != oldValue, !isDemoMode else { return }
+            UserDefaults.standard.set(showIslandButton, forKey: "showIslandButton")
+            onDisplayModeChange?()
+        }
+    }
+    private(set) var openedFromMenuBar = false
+    @Published var nativeDestination: IslandStatus.Destination?
+    @Published var showInIsland: (() -> Void)?
     /// The gap Notchy leaves for Apple's island (its current width plus a margin).
     @Published private(set) var islandGap: CGFloat = 0
-    /// Where Apple's island ends, measured down from the top of the screen. Below the top band, Notchy's tabs and
-    /// content slide down to start under it (see `islandSlide`).
+    /// Where Apple's island ends, measured down from the top of the screen.
     @Published private(set) var islandBottom: CGFloat = 0
     /// Reads the current width and bottom edge of Apple's island (set by the window controller; nil if not found).
-    var measureIsland: (() -> DynamicIsland.Measurement?)?
+    var measureIsland: (() -> DynamicIsland.Measurement?)? {
+        didSet { islandTracker = DynamicIsland.Tracker() }
+    }
+    private var islandTracker = DynamicIsland.Tracker()
     /// Home's natural content height with a Dynamic Island (measured by the view), so the open island fits it exactly.
     @Published private(set) var homeContentHeight: CGFloat = 0
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
@@ -148,7 +168,9 @@ final class NotchViewModel: ObservableObject {
     /// Frames of the drop-action tiles, in the island's coordinate space.
     var dropTileFrames: [DropAction: CGRect] = [:]
 
-    init() {
+    init(hasDynamicIsland: Bool) {
+        // Set the display mode before any service decides whether to request Accessibility for media keys.
+        self.hasDynamicIsland = hasDynamicIsland
         let defaults = UserDefaults.standard
         let savedOrder = (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
         tabOrder = savedOrder + NotchTab.allCases.filter { !savedOrder.contains($0) }
@@ -503,6 +525,8 @@ final class NotchViewModel: ObservableObject {
         }
         // Talking to the notch beats everything else that's ongoing.
         if voice.isListening { return .listening }
+        // Only hide the local status once macOS has accepted this Live Activity.
+        if hasDynamicIsland, let nativeDestination, nativeDestination == islandStatus?.destination { return .none }
         // Without a notch, persistent activities sit in the menu bar; the user can turn that off.
         if !hasNotch && !showMenuBarActivities { return .none }
         if timer.isActive { return .timer }
@@ -576,15 +600,16 @@ final class NotchViewModel: ObservableObject {
         } else {
             body = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : 162)) // a six-week month needs the extra
         }
-        let row = tabsBesideIsland ? 0 : Self.islandTabRowHeight
+        let row = tabsBesideIsland || isFloating ? 0 : Self.islandTabRowHeight
         // Never taller than the window it's drawn in (leaving room for the shadow); the tab's content scrolls instead.
-        let height = min(notchSize.height + islandSlide + row + body, Self.islandCanvasHeight - 24)
+        let height = min(bandHeight + row + body, Self.islandCanvasHeight - panelOffsetY - 24)
         return CGSize(width: expandedWidth, height: height)
     }
 
     /// The panel's height with a Dynamic Island: room for Apple's tallest island (about 320 pt), the tab row and the
     /// tallest Home.
     static let islandCanvasHeight: CGFloat = 900
+    static let canvasWidth: CGFloat = 780
 
     /// The padding the open island puts around a tab's content (top 10, bottom 14).
     static let expandedContentPadding: CGFloat = 24
@@ -595,20 +620,26 @@ final class NotchViewModel: ObservableObject {
         withAnimation(Self.spring) { homeContentHeight = h }
     }
 
-    /// How far the tabs and content slide down so they start under Apple's island (0 when it's in the top band).
-    var islandSlide: CGFloat {
-        hasDynamicIsland ? DynamicIsland.contentInset(islandBottom: islandBottom, bandHeight: notchSize.height) : 0
+    var panelOffsetY: CGFloat {
+        hasDynamicIsland ? DynamicIsland.panelOffset(islandBottom: islandBottom, bandHeight: notchSize.height) : 0
+    }
+    var isFloating: Bool { panelOffsetY > 0 }
+    /// A compact pill may extend slightly below the camera band. Keep even the next row clear of it.
+    var bandHeight: CGFloat {
+        guard hasDynamicIsland else { return notchSize.height }
+        return max(Self.islandButtonSize + 6, notchSize.height, isFloating ? 0 : islandBottom)
     }
 
     /// With a Dynamic Island: the tabs sit in the top band beside Apple's island (like the notch layout) when they fit
     /// there at its current width, and Apple's island hasn't grown below the band. Otherwise they get their own row.
     var tabsBesideIsland: Bool {
-        hasDynamicIsland && islandSlide == 0
+        hasDynamicIsland && !isFloating
             && IslandLayout.tabsFitBeside(tabCount: tabs.count, slot: headerTabWidth + 2, gap: centerGap, maxWidth: Self.maxExpandedWidth)
     }
 
     /// With a Dynamic Island the tabs sit in their own row under Apple's island, so they're never covered by it.
-    static let islandTabRowHeight: CGFloat = 30
+    static let islandTabRowHeight: CGFloat = 40
+    static let islandButtonSize: CGFloat = 38
     /// The space in the middle of the top band that Notchy keeps clear: the notch, or Apple's island.
     var centerGap: CGFloat { Self.centerGap(islandGap: islandGap, notchWidth: notchSize.width, dynamicIsland: hasDynamicIsland) }
 
@@ -625,19 +656,19 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Header layout (tabs either side of the notch, battery + ⚙︎ always visible on the right)
 
-    var headerTabWidth: CGFloat { tabs.count > 9 ? 25 : (tabs.count > 7 ? 27 : 30) }
+    var headerTabWidth: CGFloat {
+        if hasDynamicIsland { return Self.islandButtonSize }
+        return tabs.count > 9 ? 25 : (tabs.count > 7 ? 27 : 30)
+    }
     /// Space reserved on the right of the header for the battery readout and the gear.
     static let headerTrailingReserve: CGFloat = 96
     /// The island grows a little wider when many tabs are on, instead of hiding the battery.
     var expandedWidth: CGFloat {
-        let slot = headerTabWidth + 2
-        let side = ceil((CGFloat(tabs.count) * slot + Self.headerTrailingReserve) / 2) + slot // room for both groups
         if hasDynamicIsland {
-            // As narrow as the tabs, Apple's island and the content allow (Home is one column and needs the least).
-            return IslandLayout.width(contentMin: tab == .home && !showsDropActions ? IslandLayout.minWidth : IslandLayout.contentMinWidth,
-                                      tabCount: tabs.count, slot: slot, gap: centerGap, tabsBeside: tabsBesideIsland,
-                                      maxWidth: Self.maxExpandedWidth)
+            return IslandLayout.panelWidth(tabs: tabs, gap: centerGap, floating: isFloating, dropActions: showsDropActions)
         }
+        let slot = headerTabWidth + 2
+        let side = ceil((CGFloat(tabs.count) * slot + Self.headerTrailingReserve) / 2) + slot
         return min(Self.maxExpandedWidth, max(640, notchSize.width + 2 * (side + 34)))
     }
     var sideWidth: CGFloat { notchSize.height + 14 }
@@ -657,8 +688,15 @@ final class NotchViewModel: ObservableObject {
     var bodyOffsetX: CGFloat { showsIdleBadge ? -idleBadgeWidth / 2 : 0 }
 
     var collapsedSize: CGSize {
-        let n = notchSize
-        let wide = centerGap + 2 * sideWidth
+        let size = activitySize
+        guard isFloating else { return size }
+        // With no camera between the two sides, put the activity on one line. Button rows keep their height.
+        return CGSize(width: size.width, height: max(bandHeight, size.height - bandHeight))
+    }
+
+    private var activitySize: CGSize {
+        let n = CGSize(width: notchSize.width, height: bandHeight)
+        let wide = (isFloating ? 8 : centerGap) + 2 * sideWidth
         switch activity {
         case .none:
             if hasDynamicIsland { return n }
@@ -702,9 +740,18 @@ final class NotchViewModel: ObservableObject {
         tab = .agents
     }
 
+    /// The background continues under the native pill. Controls and drop targets stay outside this area.
+    var systemClearance: CGSize {
+        guard hasDynamicIsland else { return .zero }
+        return CGSize(width: isFloating ? Self.canvasWidth : centerGap, height: max(notchSize.height, islandBottom))
+    }
+
     var bodySize: CGSize { isExpanded ? expandedSize : collapsedSize }
-    var topRadius: CGFloat { isExpanded ? 14 : 6 }
-    var bottomRadius: CGFloat { isExpanded ? 26 : (collapsedSize.height > notchSize.height ? 20 : 10) }
+    var topRadius: CGFloat { hasDynamicIsland ? 0 : (isExpanded ? 14 : 6) }
+    var bottomRadius: CGFloat {
+        if hasDynamicIsland { return isExpanded ? 22 : min(20, collapsedSize.height / 2) }
+        return isExpanded ? 26 : (collapsedSize.height > notchSize.height ? 20 : 10)
+    }
     var shapeSize: CGSize { CGSize(width: bodySize.width + 2 * topRadius, height: bodySize.height) }
 
     /// Notifications and "timer done" have their own buttons, and a toast with an action (update, battery) is clicked
@@ -723,6 +770,11 @@ final class NotchViewModel: ObservableObject {
         if isHiddenIdle {
             // Hidden: a strip along the top edge, so pushing the cursor to the top center opens the island.
             return CGRect(x: screenFrame.midX - 140, y: screenFrame.maxY - 3, width: 280, height: 7)
+        }
+        if hasDynamicIsland {
+            let body = bodySize
+            return CGRect(x: screenFrame.midX - body.width / 2, y: screenFrame.maxY - panelOffsetY - body.height,
+                          width: body.width, height: body.height + 1)
         }
         let s = shapeSize
         let w = s.width + (isExpanded ? 0 : 24)
@@ -760,6 +812,7 @@ final class NotchViewModel: ObservableObject {
 
     private func scheduleHover(_ hovering: Bool) {
         hoverWork?.cancel()
+        guard !openedFromMenuBar else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             if hovering {
@@ -776,7 +829,7 @@ final class NotchViewModel: ObservableObject {
         }
         hoverWork = work
         // When hidden on a notch-less screen, wait a bit longer so quick trips to the menu bar don't open it.
-        let delay = hovering ? (isHiddenIdle ? 0.3 : 0.12) : 0.3
+        let delay = hovering && (!isHiddenIdle || hasDynamicIsland) ? 0.12 : 0.3
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
@@ -785,7 +838,7 @@ final class NotchViewModel: ObservableObject {
     /// Counts opens, so delayed work from an earlier open (like the daily brief) can't act on a later one.
     private(set) var openCount = 0
 
-    func expand(jumpToWaitingAgent: Bool = false) {
+    func expand(jumpToWaitingAgent: Bool = false, allowBrief: Bool = true) {
         guard !isExpanded else { return }
         let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity,
                                   transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount)
@@ -805,7 +858,7 @@ final class NotchViewModel: ObservableObject {
             self.tabDidChange()
             // First open of the day: the daily brief (after calendar and weather have had a moment to refresh).
             // (Not when this open went to an agent's request: the brief waits for the next open.)
-            if !jumped && self.brief.shouldShowAutomatically() && self.isTabEnabled(.home) && !self.showsDropActions {
+            if allowBrief && !jumped && self.brief.shouldShowAutomatically() && self.isTabEnabled(.home) && !self.showsDropActions {
                 self.weather.refreshIfStale()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                     guard let self, self.isExpanded, self.openCount == thisOpen else { return }
@@ -824,7 +877,19 @@ final class NotchViewModel: ObservableObject {
         if !isHovering { scheduleHover(false) }
     }
 
+    /// A finger has no hover position. Keep the panel open until a second tap or a click elsewhere.
+    func toggleFromMenuBar() {
+        hoverWork?.cancel()
+        if isExpanded {
+            collapse()
+        } else {
+            openedFromMenuBar = true
+            expand()
+        }
+    }
+
     func collapse() {
+        openedFromMenuBar = false
         guard isExpanded else { return }
         withAnimation(Self.spring) { isExpanded = false }
         updateSystemMonitor()
@@ -1060,16 +1125,15 @@ final class NotchViewModel: ObservableObject {
         keyTapActive = false
     }
 
-    /// Re-reads Apple's island (its width and where it ends). Called when Notchy opens, every ~0.4 s while it stays open
-    /// (so it can slide under a growing island and back), and when something changes what Apple's island shows (music
-    /// starting or stopping, a pop-up). Never on a timer while idle. Only real changes are published.
+    /// Re-read the system card on demand. Suppress redraws when nothing moves.
     func updateIsland() {
         guard hasDynamicIsland else {
             if islandGap != 0 { islandGap = 0 }
             if islandBottom != 0 { islandBottom = 0 }
             return
         }
-        let measured = measureIsland?()
+        guard Efficiency.shared.isAwake else { return }
+        let measured = islandTracker.sample(measureIsland?())
         let gap = DynamicIsland.reservedWidth(cutout: notchSize.width, measured: measured?.width,
                                               musicPlaying: music.isPlaying && music.hasTrack)
         // Whole points: Apple's island animates, and sub-point wobble isn't worth a redraw.
@@ -1161,6 +1225,16 @@ final class NotchViewModel: ObservableObject {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func q(_ name: String) -> String? { items.first { $0.name == name }?.value }
         switch url.host {
+        case "activity":
+            guard let destination = IslandStatus.destination(for: url),
+                  let target = NotchTab(rawValue: destination.rawValue), isTabEnabled(target) else { return }
+            dropPreview = false
+            hoverWork?.cancel()
+            openedFromMenuBar = true
+            if isExpanded { openCount += 1 } // Cancel a scheduled daily brief that could replace this tab.
+            tab = target
+            if target == .agents { showWaitingAgent() }
+            expand(allowBrief: false)
         case "open":
             dropPreview = false
             if let t = q("tab").flatMap(NotchTab.init(rawValue:)) { tab = t }

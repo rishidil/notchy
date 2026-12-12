@@ -5,22 +5,21 @@ import SwiftUI
 
 struct ExpandedView: View {
     @EnvironmentObject var vm: NotchViewModel
+    @GestureState private var previewTab: NotchTab?
 
     var body: some View {
         VStack(spacing: 0) {
             if vm.hasDynamicIsland {
-                if vm.tabsBesideIsland {
-                    // Apple's island sits in the middle of the top band; the tabs are on either side of it.
-                    HeaderBar().frame(height: vm.notchSize.height)
+                if vm.tabsBesideIsland || vm.isFloating {
+                    // A single header, beside a compact island or entirely below a system card.
+                    HeaderBar(preview: $previewTab).frame(height: vm.bandHeight)
                 } else {
-                    // The tabs don't fit beside Apple's island, or it hangs below the band (an open Now Playing, say):
-                    // they get their own row, which starts under the island.
-                    IslandTopBand().frame(height: vm.notchSize.height)
-                    if vm.islandSlide > 0 { Color.clear.frame(height: vm.islandSlide) }
-                    HeaderBar().frame(height: NotchViewModel.islandTabRowHeight)
+                    // A wide pill leaves too little room for all the tabs.
+                    IslandTopBand(title: (previewTab ?? vm.tab).title).frame(height: vm.bandHeight)
+                    HeaderBar(preview: $previewTab).frame(height: NotchViewModel.islandTabRowHeight)
                 }
             } else {
-                HeaderBar().frame(height: vm.notchSize.height)
+                HeaderBar(preview: $previewTab).frame(height: vm.notchSize.height)
             }
             Group {
                 if vm.showsDropActions {
@@ -63,22 +62,27 @@ struct ExpandedView: View {
 
 struct HeaderBar: View {
     @EnvironmentObject var vm: NotchViewModel
+    let preview: GestureState<NotchTab?>
 
     var body: some View {
-        // Tabs fill the space left of the notch first, then continue on the right.
-        // With many tabs, slim them down and drop the battery readout (it's also in the System tab).
         let tabs = vm.tabs
         let w = vm.headerTabWidth
-        if vm.hasDynamicIsland && !vm.tabsBesideIsland {
+        if vm.isFloating {
+            HStack(spacing: IslandLayout.controlsSpacing) {
+                tabGroup(tabs, width: w)
+                Spacer(minLength: 0)
+                HeaderTrailing()
+            }
+            .padding(.horizontal, 22)
+        } else if vm.hasDynamicIsland && !vm.tabsBesideIsland {
             // One centered row under Apple's island; the battery and the gear are in the band above.
             tabGroup(tabs, width: w)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 22)
         } else if vm.hasDynamicIsland {
-            // Beside Apple's island: tabs fill the space left of it first, then continue on the right.
             let gap = IslandTopBand.gap(centerGap: vm.centerGap, width: vm.expandedWidth)
-            let split = IslandLayout.split(tabCount: tabs.count, slot: w + 2, width: vm.expandedWidth, gap: gap)
-            HStack(spacing: 8) {
+            let split = IslandLayout.split(tabCount: tabs.count, slot: w + 2)
+            HStack(spacing: IslandLayout.controlsSpacing) {
                 tabGroup(Array(tabs.prefix(split.left)), width: w)
                 Spacer(minLength: gap)
                 if split.right > 0 { tabGroup(Array(tabs.suffix(split.right)), width: w) }
@@ -99,22 +103,41 @@ struct HeaderBar: View {
         }
     }
 
-    private func tabGroup(_ tabs: [NotchTab], width: CGFloat) -> some View {
-        HStack(spacing: 2) {
+    @ViewBuilder private func tabGroup(_ tabs: [NotchTab], width: CGFloat) -> some View {
+        let group = HStack(spacing: 2) {
             ForEach(tabs) { t in
+                let highlighted = (preview.wrappedValue ?? vm.tab) == t && !vm.showsDropActions
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { vm.tab = t }
                 } label: {
                     Image(systemName: t.symbol)
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: width, height: 22)
-                        .background(Capsule().fill(vm.tab == t && !vm.showsDropActions ? Color.white.opacity(0.16) : .clear))
-                        .foregroundStyle(vm.tab == t ? Color.white : Color.white.opacity(0.5))
+                        .font(.system(size: vm.hasDynamicIsland ? 13 : 11, weight: .semibold))
+                        .frame(width: width, height: vm.hasDynamicIsland ? 30 : 22)
+                        .background(Capsule().fill(highlighted ? Color.white.opacity(0.16) : .clear))
+                        .foregroundStyle(highlighted ? Color.white : Color.white.opacity(0.5))
                         .overlay(alignment: .topTrailing) { badge(for: t) }
+                        .frame(height: vm.hasDynamicIsland ? NotchViewModel.islandButtonSize : 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
+                .accessibilityLabel(t.title)
+                .accessibilityAddTraits(vm.tab == t ? .isSelected : [])
                 .help(t.title)
             }
+        }
+        if vm.hasDynamicIsland && tabs.count > 1 {
+            // Leave ordinary taps to the buttons. A slide only switches tabs when the user lets go.
+            group.simultaneousGesture(DragGesture(minimumDistance: 10)
+                .updating(preview) { drag, state, _ in
+                    state = IslandLayout.slideTarget(at: drag.location, translation: drag.translation, tabs: tabs)
+                }
+                .onEnded { drag in
+                    guard let tab = IslandLayout.slideTarget(at: drag.location, translation: drag.translation, tabs: tabs),
+                          vm.isExpanded, !vm.showsDropActions, vm.isTabEnabled(tab) else { return }
+                    withAnimation(.easeInOut(duration: 0.15)) { vm.tab = tab }
+                })
+        } else {
+            group
         }
     }
 
@@ -141,31 +164,41 @@ struct HeaderTrailing: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
+        let gearSize: CGFloat = vm.hasDynamicIsland ? NotchViewModel.islandButtonSize : 22
         HStack(spacing: 8) {
             BatteryBadge(battery: vm.battery).fixedSize()
             Button { vm.openSettings() } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 13))
-                    .frame(width: 22, height: 22)
+                    .frame(width: gearSize, height: gearSize)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
             .opacity(0.6)
+            .accessibilityLabel("Settings")
             .help("Settings")
         }
+        .frame(width: vm.hasDynamicIsland ? IslandLayout.controlsWidth : nil, alignment: .trailing)
     }
 }
 
 /// With a Dynamic Island: the top band of the open island. Its middle is left clear for Apple's island.
 struct IslandTopBand: View {
     @EnvironmentObject var vm: NotchViewModel
+    let title: String
 
     var body: some View {
+        let side = (vm.expandedWidth - vm.centerGap) / 2
+        let padding = min(22, max(0, side - IslandLayout.controlsWidth))
         HStack(spacing: 0) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .frame(width: side - padding, alignment: .leading)
             Spacer(minLength: Self.gap(centerGap: vm.centerGap, width: vm.expandedWidth))
             HeaderTrailing()
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, padding)
     }
 
     /// The clear space on the left of the band, never so wide that it pushes the battery or the gear out of the island.
