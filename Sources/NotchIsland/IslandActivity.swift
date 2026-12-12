@@ -75,6 +75,9 @@ final class IslandActivitySession {
     private var expiry: Task<Void, Never>?
     private var desired: IslandStatus?
     private var timerID: UUID?
+    /// The timer run whose Live Activity the person dismissed. It stays dismissed even if a size that hides timers takes
+    /// the request away and brings it back; a new timer (new ID) or an explicit retry can publish again.
+    private var dismissedTimerID: UUID?
     private var displayed: IslandStatus? {
         didSet {
             announceLive()
@@ -143,6 +146,9 @@ final class IslandActivitySession {
             rejected = false
             if !stalled { pendingExpired = false }
         }
+        if status?.destination == .timer, let timerID {
+            if timerID != dismissedTimerID { dismissedTimerID = nil } else { dismissed = true }
+        }
         self.timerID = status?.destination == .timer ? timerID : nil
         desired = status
         updatePending()
@@ -151,7 +157,7 @@ final class IslandActivitySession {
 
     func retry(explicit: Bool = false) {
         guard !stopped, desired != nil, rejected || (explicit && dismissed) else { return }
-        if explicit { dismissed = false }
+        if explicit { dismissed = false; dismissedTimerID = nil }
         if !stalled { pendingExpired = false }
         rejected = false
         updatePending()
@@ -222,6 +228,7 @@ final class IslandActivitySession {
                     try publisher.start(next) { [weak self] in
                         guard let self else { return }
                         self.dismissed = self.desired?.destination == self.displayed?.destination
+                        if self.dismissed, self.desired?.destination == .timer { self.dismissedTimerID = self.timerID }
                         self.displayed = nil // reports the change and updates `pending`
                         self.schedule()
                     }

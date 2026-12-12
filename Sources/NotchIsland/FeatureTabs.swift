@@ -778,7 +778,7 @@ struct AgentsTab: View {
         HStack(spacing: 6) {
             Menu {
                 ForEach(agents.threads) { t in
-                    Button { newIn = nil; agents.selectedID = t.id } label: { Text("\(t.title) · \(statusText(t))") }
+                    Button { newIn = nil; agents.selectedID = t.id } label: { Text("\(t.title) · \(t.projectTitle) · \(statusText(t))") }
                 }
                 Divider()
                 ForEach(agents.projects) { p in
@@ -788,6 +788,9 @@ struct AgentsTab: View {
                 HStack(spacing: 6) {
                     if let t = agents.selected { statusDot(t) }
                     Text(agents.selected?.title ?? "Pick a thread").font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                    if let t = agents.selected {
+                        Text(t.projectTitle).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                    }
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.5))
                 }
             }

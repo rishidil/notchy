@@ -692,16 +692,22 @@ final class AgentsService: ObservableObject {
         ]
         runningSince = ["t1": now.addingTimeInterval(-4 * 60)]
         selectedID = "t1"
-        messages = [Message(id: 0, role: "user", text: "Checkout fails when a coupon is applied twice. Can you fix it?"),
-                    Message(id: 1, role: "assistant", text: "Found it: the discount is applied before the cart is re-validated. Patching CartService and adding a regression test now.")]
+        messages = Self.demoCheckoutMessages
         loaded = true
     }
 
-    /// Demo: back to threads that are only working (nobody waiting on you).
+    private static let demoCheckoutMessages = [
+        Message(id: 0, role: "user", text: "Checkout fails when a coupon is applied twice. Can you fix it?"),
+        Message(id: 1, role: "assistant", text: "Found it: the discount is applied before the cart is re-validated. Patching CartService and adding a regression test now."),
+    ]
+
+    /// Demo: back to threads that are only working (nobody waiting on you). Selecting a thread doesn't reload its
+    /// messages in demo mode, so the conversation is put back with it.
     func demoClearWaiting() {
         threads.removeAll { $0.id == "t0" }
         pending = []
         selectedID = "t1"
+        messages = Self.demoCheckoutMessages
     }
 
     /// Demo: a thread waiting for approval (or with a question), selected.

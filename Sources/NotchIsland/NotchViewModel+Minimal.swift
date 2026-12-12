@@ -11,9 +11,11 @@ extension NotchViewModel {
     /// Switches size with the island spring. The tabs and services follow the new size's choices.
     func setSize(_ size: NotchSize) {
         guard size != minimal.size else { return }
-        withAnimation(Self.spring) {
-            minimal.size = size
-            if !tabs.contains(tab) { tab = tabs.first ?? .home }
+        applyingSettingsChange {
+            withAnimation(Self.spring) {
+                minimal.size = size
+                if !tabs.contains(tab) { tab = tabs.first ?? .home }
+            }
         }
         saveMinimal()
         applyFeatureState()
@@ -21,24 +23,28 @@ extension NotchViewModel {
     }
 
     func setMinimalActivity(_ kind: NotchActivityKind, on: Bool, for size: NotchSize) {
-        minimal.set(kind, on: on, for: size, largeTabs: Set(largeNotchTabs))
+        applyingSettingsChange { minimal.set(kind, on: on, for: size, largeTabs: Set(largeNotchTabs)) }
         saveMinimal()
         if size == minimal.size { applyFeatureState() }
     }
 
     func setMinimalTab(_ tab: NotchTab, on: Bool, for size: NotchSize) {
-        withAnimation(Self.spring) {
-            minimal.setTab(tab, on: on, for: size, largeTabs: Set(largeNotchTabs))
-            if size == minimal.size, !tabs.contains(self.tab) { self.tab = tabs.first ?? .home }
+        applyingSettingsChange {
+            withAnimation(Self.spring) {
+                minimal.setTab(tab, on: on, for: size, largeTabs: Set(largeNotchTabs))
+                if size == minimal.size, !tabs.contains(self.tab) { self.tab = tabs.first ?? .home }
+            }
         }
         saveMinimal()
         if size == minimal.size { applyFeatureState() }
     }
 
     func resetMinimal(_ size: NotchSize) {
-        withAnimation(Self.spring) {
-            minimal.reset(size)
-            if size == minimal.size, !tabs.contains(tab) { tab = tabs.first ?? .home }
+        applyingSettingsChange {
+            withAnimation(Self.spring) {
+                minimal.reset(size)
+                if size == minimal.size, !tabs.contains(tab) { tab = tabs.first ?? .home }
+            }
         }
         saveMinimal()
         if size == minimal.size { applyFeatureState() }

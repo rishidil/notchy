@@ -468,13 +468,19 @@ struct NextEventRow: View {
 enum EventFormat {
     static func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
 
-    static func relative(_ e: CalendarService.EventInfo) -> String {
-        let now = Date()
+    static func relative(_ e: CalendarService.EventInfo, now: Date = Date(), calendar: Calendar = .current) -> String {
+        // An all-day event has no clock time (its start is midnight), so say the day instead of "12:00 AM".
+        if e.isAllDay {
+            if e.start <= now && e.end > now { return "All day" }
+            if calendar.isDate(e.start, inSameDayAs: now) { return "Today · All day" }
+            if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(e.start, inSameDayAs: tomorrow) { return "Tomorrow · All day" }
+            return "\(e.start.formatted(date: .abbreviated, time: .omitted)) · All day"
+        }
         if e.start <= now { return "Now · until \(time(e.end))" }
         let mins = Int(ceil(e.start.timeIntervalSince(now) / 60))
         if mins < 60 { return "In \(mins) min · \(time(e.start))" }
-        if Calendar.current.isDateInToday(e.start) { return "Today · \(time(e.start))" }
-        if Calendar.current.isDateInTomorrow(e.start) { return "Tomorrow · \(time(e.start))" }
+        if calendar.isDate(e.start, inSameDayAs: now) { return "Today · \(time(e.start))" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(e.start, inSameDayAs: tomorrow) { return "Tomorrow · \(time(e.start))" }
         return e.start.formatted(date: .abbreviated, time: .shortened)
     }
 }

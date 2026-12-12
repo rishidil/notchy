@@ -169,6 +169,8 @@ final class VoiceService: ObservableObject {
             guard let self else { return }
             // The key was released (or listening cancelled) while a permission prompt was open: don't start the mic.
             guard thisAttempt == self.attempt, stillWanted?() ?? true else { return }
+            // The AI tab was turned off while the permission prompt was open: there's nowhere for the words to go.
+            guard self.canListen?() ?? true else { return }
             guard ok else {
                 self.permissionNote = note
                 self.state = .failed(note ?? "Voice needs microphone and speech recognition access.")

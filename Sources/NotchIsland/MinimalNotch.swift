@@ -231,6 +231,13 @@ struct MinimalConfig: Equatable {
         size.isMinimal && !hasDynamicIsland ? "Medium and Small use their own compact tabs, so this only changes Large." : nil
     }
 
+    /// Where to turn a tab on for the size that's showing: Settings → Tabs at Large, the size's own list at Medium and Small.
+    static func turnOnTabHelp(tab: NotchTab, size: NotchSize) -> String {
+        size.isMinimal
+            ? "Turn on the \(tab.title) tab in Settings → Notch size, under “Show in \(size.title) · open panel”, to see this button."
+            : "Turn on the \(tab.title) tab in Settings → Tabs to see this button."
+    }
+
     // MARK: Reading
 
     func activities(for size: NotchSize) -> Set<NotchActivityKind> {
@@ -306,15 +313,17 @@ struct MinimalConfig: Equatable {
     static var tabsActivitiesNeed: Set<NotchTab> { Set(NotchActivityKind.allCases.compactMap(\.requiredTab)) }
 
     /// Called when a tab is turned on at Large (Settings → Tabs). Medium and Small that already keep their own tab list
-    /// get the tab too, if they offer it and the person hasn't switched it off there. Without this, turning on Agents
+    /// get the tab too, if they offer it, the person hasn't switched it off there, and an activity ticked there needs it. Without this, turning on Agents
     /// or Sports at Large would leave an "agent needs you" activity ticked at Small with no Agents tab behind it, so
     /// the agents service would stay off and approvals would never show. (A size still on its starting tabs follows
     /// Large by itself, see `defaultTabs`.)
     mutating func largeTabTurnedOn(_ tab: NotchTab) {
         guard Self.tabsActivitiesNeed.contains(tab) else { return }
         for size in [NotchSize.medium, .small] {
+            // Only where something ticked at that size needs the tab; otherwise Large's tab would just add clutter.
             guard Self.availableTabs(for: size).contains(tab), var saved = tabsBySize[size], !saved.contains(tab),
-                  !(tabsTurnedOff[size] ?? []).contains(tab) else { continue }
+                  !(tabsTurnedOff[size] ?? []).contains(tab),
+                  activities(for: size).contains(where: { $0.requiredTab == tab }) else { continue }
             saved.append(tab)
             tabsBySize[size] = Self.ordered(saved)
         }

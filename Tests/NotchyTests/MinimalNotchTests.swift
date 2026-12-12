@@ -130,10 +130,14 @@ struct MinimalNotchTests {
 
     @Test func turningOnAgentsOrScoresAtLargeKeepsThemAtMediumAndSmall() {
         // Small and Medium saved their own tabs (the person added To-Do), with no Agents tab.
-        var config = MinimalConfig()
+        // The scores activity is ticked at both sizes (it isn't by default), so Sports is wanted there too.
+        let d = scratchDefaults()
+        for size in [NotchSize.medium, .small] {
+            d.set(["timer", "agentsNeedYou", "sports"], forKey: MinimalConfig.activitiesKey(size))
+            d.set(["home", "claude", "todo"], forKey: MinimalConfig.tabsKey(size))
+        }
+        var config = MinimalConfig.load(from: d)
         config.size = .small
-        config.setTab(.todo, on: true, for: .small)
-        config.setTab(.todo, on: true, for: .medium)
         #expect(!config.tabs(for: .small).contains(.agents) && !config.allows(.agentsNeedYou, largeTabs: []))
         // Agents is turned on at Large: "an agent needs you" must keep working at both sizes, without them touching anything.
         config.largeTabTurnedOn(.agents)
@@ -161,8 +165,8 @@ struct MinimalNotchTests {
         loaded.largeTabTurnedOn(.agents)
         #expect(!loaded.tabs(for: .small).contains(.agents))
         loaded.setTab(.agents, on: true, for: .small)
-        loaded.setTab(.agents, on: false, for: .medium)
         #expect(loaded.tabs(for: .small).contains(.agents))
+        #expect(!loaded.tabs(for: .medium).contains(.agents)) // Small's choice doesn't touch Medium
         // A size still on its starting tabs follows Large by itself (the existing rule), and reset forgets the choice.
         loaded.reset(.small)
         loaded.setTab(.todo, on: true, for: .small)
@@ -432,7 +436,9 @@ struct MinimalNotchTests {
         // Small and Medium with every switch on: music playing under Apple's island shows only as the lyric line.
         for size in [NotchSize.small, .medium] {
             #expect(ongoing(size, island: true) { i, _ in i.musicPlaying = true } == .none) // no lyric: nothing to add
-            #expect(ongoing(size, island: true) { i, _ in i.musicPlaying = true; i.lyricsInNotch = true; i.lyricSynced = true } == .music)
+            // The lyric row is Medium's; Small has no row for it, so it adds nothing there.
+            #expect(ongoing(size, island: true) { i, _ in i.musicPlaying = true; i.lyricsInNotch = true; i.lyricSynced = true }
+                    == (size == .medium ? .music : .none))
             // Volume and brightness never show on a Mac with Apple's island, at any size, even when replacing HUDs.
             for kind in [HUDKind.volume, .brightness] {
                 #expect(ongoing(size, island: true) { i, _ in i.transient = .hud(kind); i.hudReplacesSystem = true } == .none)
@@ -680,6 +686,74 @@ struct MinimalNotchTests {
         let hidden = NotchViewModel.popUpOutcome(toast, tab: .agents, hasDynamicIsland: false, native: .init(), minimal: small, largeTabs: [.agents])
         #expect(hidden == .hiddenBySize && !NotchViewModel.playsSound(hidden))
         #expect(!NotchViewModel.playsSound(.ownedByAppleIsland))
+    }
+
+    @Test func theNeedsYouSoundStaysQuietWhileThePanelIsOpen() {
+        // The open panel draws no pop-ups: a toast stored then is never seen, so there's nothing to chime for.
+        #expect(NotchViewModel.playsSound(.shown, isExpanded: false))
+        #expect(!NotchViewModel.playsSound(.shown, isExpanded: true))
+    }
+
+    @Test func largeTurningOnAgentsOnlyAddsItWhereSomethingTickedNeedsIt() {
+        var config = MinimalConfig()
+        config.setTab(.todo, on: true, for: .small) // Small now keeps its own list
+        config.set(.agentsNeedYou, on: false, for: .small)
+        config.largeTabTurnedOn(.agents)
+        #expect(!config.tabs(for: .small).contains(.agents)) // nothing at Small needs it
+        config.setTab(.todo, on: true, for: .medium)
+        config.largeTabTurnedOn(.agents)
+        #expect(config.tabs(for: .medium).contains(.agents)) // Medium's starting choices include agents
+    }
+
+    @Test func smallLeavesOutLyricOnlyMusicUnderAppleIslandSoAMeetingShows() {
+        func shown(_ size: NotchSize, island: Bool) -> LiveActivity {
+            ongoing(size, island: island) { i, _ in
+                i.musicPlaying = true; i.lyricsInNotch = true; i.lyricSynced = true; i.eventMinutes = 5
+            }
+        }
+        #expect(shown(.small, island: true) == .event(minutes: 5)) // no row to draw the lyric in
+        #expect(shown(.medium, island: true) == .music)            // Medium keeps the lyric row
+        #expect(shown(.small, island: false) == .music)            // Small keeps the music icon without Apple's island
+    }
+
+    @Test func aPopUpThatTheNewSizeDoesntShowIsNotKept() {
+        let note = Transient.toast(symbol: "bell.fill", text: "Mail", tint: .red)
+        func activity(_ size: NotchSize, kind: NotchActivityKind?) -> LiveActivity {
+            var i = NotchViewModel.ActivityInputs(transient: note)
+            i.transientKind = kind
+            i.minimal.size = size
+            return NotchViewModel.activity(i)
+        }
+        // An update offer shown at Large: Small keeps updates on, Medium too; with updates ticked off it goes.
+        #expect(activity(.large, kind: .updates) == .toast(symbol: "bell.fill", text: "Mail", tint: .red))
+        var off = NotchViewModel.ActivityInputs(transient: note)
+        off.transientKind = .battery
+        off.minimal.size = .small
+        #expect(NotchViewModel.activity(off) == .none) // Small leaves battery out
+        // What you just did always stays.
+        #expect(activity(.small, kind: .feedback) == .toast(symbol: "bell.fill", text: "Mail", tint: .red))
+    }
+
+    @Test func allDayEventsSayTheDayNotAClockTime() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_800_000_000) // mid-day
+        let midnightTomorrow = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now)!)
+        let event = CalendarService.EventInfo(id: "a", title: "Holiday", start: midnightTomorrow, end: midnightTomorrow.addingTimeInterval(86400),
+                                              isAllDay: true, color: nil, location: nil, meetingURL: nil)
+        #expect(EventFormat.relative(event, now: now, calendar: cal) == "Tomorrow · All day")
+        let today = cal.startOfDay(for: now)
+        let todays = CalendarService.EventInfo(id: "b", title: "Birthday", start: today, end: today.addingTimeInterval(86400),
+                                               isAllDay: true, color: nil, location: nil, meetingURL: nil)
+        #expect(EventFormat.relative(todays, now: now, calendar: cal) == "All day")
+    }
+
+    @Test func theShortcutHelpPointsToTheListThatOwnsTheTab() {
+        #expect(MinimalConfig.turnOnTabHelp(tab: .claude, size: .large).contains("Settings → Tabs"))
+        for size in [NotchSize.medium, .small] {
+            let help = MinimalConfig.turnOnTabHelp(tab: .claude, size: size)
+            #expect(help.contains("Settings → Notch size") && help.contains("Show in \(size.title) · open panel"))
+        }
     }
 
     // MARK: Hold-to-talk

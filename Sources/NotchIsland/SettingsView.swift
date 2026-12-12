@@ -561,7 +561,7 @@ private struct HomeShortcutPicker: View {
         let s = vm.homeShortcut
         if s == .off { return "The Home tab won't show a shortcut button." }
         if let tab = s.tab, !vm.isTabEnabled(tab) {
-            return "Turn on the \(tab.title) tab in Settings → Tabs to see this button."
+            return MinimalConfig.turnOnTabHelp(tab: tab, size: vm.minimal.size)
         }
         return "A one-click button on the Home tab, next to the quick toggles."
     }

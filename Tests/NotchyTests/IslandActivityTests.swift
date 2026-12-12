@@ -148,6 +148,24 @@ struct IslandActivityTests {
         #expect(publisher.events == [.start(timer), .start(timer)])
     }
 
+    @Test @MainActor func aDismissedTimerStaysDismissedWhenASizeHidesItAndBringsItBack() async {
+        let publisher = Publisher()
+        let session = IslandActivitySession(publisher: publisher) { _ in }
+        let run = UUID()
+        let timer = IslandStatus.timer(.timer, end: now)
+        session.set(timer, timerID: run)
+        await session.settle()
+        publisher.dismiss?()
+        session.set(nil, timerID: run)   // a size that hides timers
+        await session.settle()
+        session.set(timer, timerID: run) // back to a size that shows them: the same run
+        await session.settle()
+        #expect(publisher.events == [.start(timer)])
+        session.set(timer, timerID: UUID()) // a new timer can publish
+        await session.settle()
+        #expect(publisher.events == [.start(timer), .start(timer)])
+    }
+
     @Test @MainActor func dismissalRestoresLocalPanelUntilExplicitRequestOrNewTask() async {
         let publisher = Publisher()
         var visible: IslandStatus.Destination?

@@ -34,6 +34,8 @@ struct NotchSizePage: View {
             }
         }
         .onAppear { if vm.minimal.size.isMinimal { editing = vm.minimal.size } }
+        // Picking Medium or Small with the cards moves the checklists with it (a manual pick in between is kept).
+        .onChange(of: vm.minimal.size) { if $0.isMinimal { editing = $0 } }
     }
 
     private var largeNote: some View {
@@ -199,8 +201,12 @@ private struct ActivityChecklist: View {
         ChecklistCard(title: "Show in \(size.title) · closed notch",
                       subtitle: "What may appear in the notch while you're doing something else.") {
             ForEach(kinds) { kind in
-                ChecklistRow(symbol: kind.symbol, tint: kind.tint, title: kind.title, detail: kind.detail,
-                             isOn: vm.showsActivity(kind, at: size)) { vm.setMinimalActivity(kind, on: $0, for: size) }
+                // While Notchy replaces Apple's volume pop-up, its feedback always shows (hiding it would leave none).
+                let locked = kind == .volume && vm.usesHUDReplacement
+                ChecklistRow(symbol: kind.symbol, tint: kind.tint, title: kind.title,
+                             detail: locked ? "Always on while Notchy replaces Apple's volume and brightness pop-up." : kind.detail,
+                             isOn: locked || vm.showsActivity(kind, at: size)) { vm.setMinimalActivity(kind, on: $0, for: size) }
+                    .disabled(locked)
                 if kind != kinds.last { Divider().padding(.leading, 52) }
             }
             if let note = MinimalConfig.appleIslandNote(hasDynamicIsland: vm.hasDynamicIsland) {
