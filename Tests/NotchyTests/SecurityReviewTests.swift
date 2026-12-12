@@ -45,6 +45,17 @@ struct SecurityReviewTests {
         #expect(ClaudeCodeCLI.detect(systemPaths: [fake.path], pathEnv: "") == .notInstalled)
     }
 
+    @Test func aLinkInAFolderAnyoneCanWriteIsNeverRun() throws {
+        let fake = try FakeClaude(); defer { fake.cleanUp() }
+        let shared = fake.dir.appendingPathComponent("shared")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        let link = shared.appendingPathComponent("claude")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: fake.path)
+        #expect(ClaudeCodeCLI.isExecutable(link.path)) // a safe folder: fine
+        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: shared.path)
+        #expect(!ClaudeCodeCLI.isExecutable(link.path)) // the real program is safe, but anyone could repoint the link
+    }
+
     // MARK: Calendar invites
 
     @Test func onlyHttpsMeetingLinksFromInvitesAreOpened() {

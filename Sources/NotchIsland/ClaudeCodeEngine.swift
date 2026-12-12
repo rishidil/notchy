@@ -50,11 +50,13 @@ enum ClaudeCodeCLI {
             && FileManager.default.isExecutableFile(atPath: path) && !isWorldWritable(path)
     }
 
-    /// True if anyone on the Mac could have replaced this program: it, or the folder it's in, is writable by every user
-    /// (after following links). Such a `claude` is never run, because it would see every question.
+    /// True if anyone on the Mac could have replaced this program: it, the folder it's in, or (when it's a link) the real
+    /// program and its folder, is writable by every user. Such a `claude` is never run, because it would see every question.
     static func isWorldWritable(_ path: String) -> Bool {
-        let real = URL(fileURLWithPath: path).resolvingSymlinksInPath()
-        for p in [real.path, real.deletingLastPathComponent().path] {
+        let given = URL(fileURLWithPath: path)
+        let real = given.resolvingSymlinksInPath()
+        // The link's own folder counts too: anyone who can write there could point the link somewhere else.
+        for p in [given.deletingLastPathComponent().resolvingSymlinksInPath().path, real.path, real.deletingLastPathComponent().path] {
             guard let mode = (try? FileManager.default.attributesOfItem(atPath: p))?[.posixPermissions] as? Int else { return true }
             if mode & 0o002 != 0 { return true }
         }

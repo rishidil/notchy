@@ -315,9 +315,14 @@ final class AssistantService: ObservableObject {
     }
 
     func removeKey() {
-        Keychain.delete(ClaudeCredentialResolver.keychainAccount)
         testResult = nil
-        refreshAvailability()
+        hasSavedKey = false
+        // Keychain calls are I/O (and after an update the delete becomes a delete plus an overwrite): keep them off the
+        // main thread, then refresh once the key is gone.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            Keychain.delete(ClaudeCredentialResolver.keychainAccount)
+            DispatchQueue.main.async { self?.refreshAvailability() }
+        }
     }
 
     /// Lists one model: free, and proves the credential works.
