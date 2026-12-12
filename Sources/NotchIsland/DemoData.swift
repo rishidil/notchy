@@ -170,7 +170,7 @@ enum DemoData {
         case "tabs-standard", "tabs-large", "tabs-large-all":
             // The Tab buttons setting on a regular notch Mac: Standard, Large with the default tabs, Large with every tab on.
             vm.setTabStyle(state == "tabs-standard" ? .standard : .large)
-            if state == "tabs-large-all" { vm.demoEnableAllTabs() } else { vm.setDemoTabs(NotchTab.defaultTabs) }
+            if state == "tabs-large-all" { vm.setDemoTabs(NotchTab.allCases) } // every tab, the widest case else { vm.setDemoTabs(NotchTab.defaultTabs) }
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
