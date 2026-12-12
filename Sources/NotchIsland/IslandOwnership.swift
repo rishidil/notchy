@@ -80,16 +80,22 @@ enum IslandOwnership {
     /// Apple's island announces AirPods and Beats headphones. Other Bluetooth devices (keyboards, mice, trackpads,
     /// speakers, controllers, phones, computers, other headphones) don't get an announcement there, so their pop-up is
     /// Notchy's. Speakers always stay Notchy's: that Apple's island announces Beats speakers isn't confirmed.
-    /// The device's own maker ID decides, so a renamed pair ("Sam's Earbuds") is still recognised, and a device that
-    /// says it isn't Apple's is never treated as Apple's. The name is only the fallback when the ID couldn't be read.
+    /// What the device is comes from its Bluetooth class (`audioRole`) and who made it from its maker ID, never from
+    /// its name, so renaming a pair can't move the pop-up between Apple's island and Notchy. The name is only the
+    /// fallback when both the class and the maker ID are unknown.
     static func item(for device: BluetoothService.Device) -> Item {
         if device.isAppleVendor == false { return .deviceConnected }
-        switch device.kind {
-        case .airpods, .airpodsPro, .airpodsMax: return .headphonesConnected
-        case .headphones:
-            let beats = device.name.localizedCaseInsensitiveContains("beats")
-            return device.isAppleVendor == true || beats ? .headphonesConnected : .deviceConnected
-        default: return .deviceConnected
+        switch device.audioRole {
+        case .headphones?:
+            return device.isAppleVendor == true ? .headphonesConnected : .deviceConnected
+        case .speaker?, .other?:
+            return .deviceConnected
+        case nil:
+            guard device.isAppleVendor == nil else { return .deviceConnected }
+            switch device.kind {
+            case .airpods, .airpodsPro, .airpodsMax: return .headphonesConnected
+            default: return device.name.localizedCaseInsensitiveContains("beats") ? .headphonesConnected : .deviceConnected
+            }
         }
     }
 

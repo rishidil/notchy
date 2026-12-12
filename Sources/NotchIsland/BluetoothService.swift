@@ -44,6 +44,42 @@ final class BluetoothService: NSObject, ObservableObject {
         /// Whether the device says it's made by Apple (AirPods and Beats report Apple's vendor ID), whatever the user
         /// named it. Nil when its maker record couldn't be read, which isn't the same as "not Apple".
         var isAppleVendor: Bool?
+        /// What the Bluetooth class of device says the audio gear is (never the name). Nil when the class is missing
+        /// or doesn't say, which isn't the same as `.other`.
+        var audioRole: AudioRole?
+    }
+
+    /// The part a piece of Bluetooth audio gear plays, from its class of device.
+    enum AudioRole: Equatable {
+        case headphones // headsets, hands-free, headphones, earbuds
+        case speaker    // loudspeakers, portable and hi-fi audio
+        case other      // not audio, or audio that isn't worn (car audio, set-top boxes...)
+    }
+
+    /// Bluetooth class of device: major 0x04 is Audio/Video, with the minor class below. Zero and 0x1F (uncategorized)
+    /// mean the device didn't say, so the result is nil.
+    /// Minor classes: 0x01 wearable headset, 0x02 hands-free, 0x06 headphones; 0x05 loudspeaker, 0x07 portable audio,
+    /// 0x0A hi-fi audio, 0x0F video display and loudspeaker; everything else (including an unset minor) isn't worn.
+    static func audioRole(major: Int, minor: Int) -> AudioRole? {
+        switch major {
+        case 0, 0x1F: return nil
+        case 0x04:
+            switch minor {
+            case 0x00: return nil
+            case 0x01, 0x02, 0x06: return .headphones
+            case 0x05, 0x07, 0x0A, 0x0F: return .speaker
+            default: return .other
+            }
+        default: return .other
+        }
+    }
+
+    /// Builds a device from what the system reports: class of device, name and maker. The name only picks the icon (and
+    /// is the ownership fallback when the class and the maker are both unknown); the class decides the role.
+    static func makeDevice(id: String, name: String, isConnected: Bool, major: Int, minor: Int,
+                           battery: Battery? = nil, isAppleVendor: Bool? = nil) -> Device {
+        Device(id: id, name: name, isConnected: isConnected, kind: kind(name: name, major: major, minor: minor),
+               battery: battery, isAppleVendor: isAppleVendor, audioRole: audioRole(major: major, minor: minor))
     }
 
     /// Apple's vendor ID in the Bluetooth Device ID record (Beats use it too). The record's source says whose
@@ -152,8 +188,9 @@ final class BluetoothService: NSObject, ObservableObject {
             let id = Self.normalize(address)
             let name = d.name ?? d.nameOrAddress ?? "Unknown"
             requestVendor(id: id)
-            return Device(id: id, name: name, isConnected: d.isConnected(), kind: Self.kind(of: d, name: name),
-                          battery: batteries[id], isAppleVendor: vendors[id])
+            return Self.makeDevice(id: id, name: name, isConnected: d.isConnected(),
+                                   major: Int(d.deviceClassMajor), minor: Int(d.deviceClassMinor),
+                                   battery: batteries[id], isAppleVendor: vendors[id])
         }
         .sorted { ($0.isConnected ? 0 : 1, $0.name.lowercased()) < ($1.isConnected ? 0 : 1, $1.name.lowercased()) }
     }
@@ -238,7 +275,8 @@ final class BluetoothService: NSObject, ObservableObject {
         address.lowercased().replacingOccurrences(of: ":", with: "-")
     }
 
-    private static func kind(of d: IOBluetoothDevice, name: String) -> Kind {
+    /// The icon: the name first (a Magic Mouse says so), then the class of device.
+    static func kind(name: String, major: Int, minor: Int) -> Kind {
         let n = name.lowercased()
         if n.contains("airpods max") { return .airpodsMax }
         if n.contains("airpods pro") { return .airpodsPro }
@@ -247,12 +285,16 @@ final class BluetoothService: NSObject, ObservableObject {
         if n.contains("mouse") { return .mouse }
         if n.contains("keyboard") { return .keyboard }
         if n.contains("controller") || n.contains("dualsense") || n.contains("xbox") { return .controller }
-        switch d.deviceClassMajor {
+        switch major {
         case 0x01: return .computer
         case 0x02: return .phone
-        case 0x04: return d.deviceClassMinor == 0x05 || d.deviceClassMinor == 0x07 ? .speaker : .headphones
+        case 0x04:
+            switch audioRole(major: major, minor: minor) {
+            case .speaker: return .speaker
+            case .other: return .other
+            case .headphones, nil: return .headphones
+            }
         case 0x05:
-            let minor = d.deviceClassMinor
             if minor & 0x10 != 0 { return .keyboard }
             if minor & 0x20 != 0 { return .mouse }
             if minor & 0x0F == 0x01 || minor & 0x0F == 0x02 { return .controller }

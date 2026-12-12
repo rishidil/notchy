@@ -12,8 +12,25 @@ struct IslandOwnershipTests {
     private static let destinations: [IslandStatus.Destination?] = [nil, .timer, .claude, .agents]
 
     /// `apple`: true / false once the maker record is read, nil when it couldn't be.
-    private func device(_ kind: BluetoothService.Kind, _ name: String = "Thing", apple: Bool? = nil) -> BluetoothService.Device {
-        .init(id: "aa", name: name, isConnected: true, kind: kind, battery: .init(main: 80), isAppleVendor: apple)
+    /// `classUnknown`: the device gave no usable class of device, so only the maker ID and the name are left.
+    private func device(_ kind: BluetoothService.Kind, _ name: String = "Thing", apple: Bool? = nil,
+                        classUnknown: Bool = false) -> BluetoothService.Device {
+        let role: BluetoothService.AudioRole?
+        switch kind {
+        case .airpods, .airpodsPro, .airpodsMax, .headphones: role = .headphones
+        case .speaker: role = .speaker
+        default: role = .other
+        }
+        return .init(id: "aa", name: name, isConnected: true, kind: kind, battery: .init(main: 80), isAppleVendor: apple,
+                     audioRole: classUnknown ? nil : role)
+    }
+
+    /// A device built the way the Bluetooth service builds it: class bits, name and maker ID in, ownership out.
+    private func owned(_ name: String, major: Int, minor: Int, vendor: Int?, source: Int? = 1) -> IslandOwnership.Item {
+        let apple = vendor.flatMap { BluetoothService.isAppleVendor(id: $0, source: source) }
+        let d = BluetoothService.makeDevice(id: "aa", name: name, isConnected: true, major: major, minor: minor,
+                                            isAppleVendor: apple)
+        return IslandOwnership.item(for: d)
     }
 
     @Test func theMakersIDDecidesNotTheName() {
@@ -25,10 +42,12 @@ struct IslandOwnershipTests {
         for kind in [BluetoothService.Kind.headphones, .airpods, .airpodsPro, .airpodsMax] {
             #expect(IslandOwnership.item(for: device(kind, "Beats AirPods Pro", apple: false)) == .deviceConnected)
         }
-        // Without the ID (nil), the name is the fallback.
-        #expect(IslandOwnership.item(for: device(.headphones, "Beats Studio Pro")) == .headphonesConnected)
-        #expect(IslandOwnership.item(for: device(.airpodsPro, "AirPods Pro")) == .headphonesConnected)
-        #expect(IslandOwnership.item(for: device(.headphones, "Sam's Earbuds")) == .deviceConnected)
+        // The name is only the fallback when the class and the ID are both unknown.
+        #expect(IslandOwnership.item(for: device(.headphones, "Beats Studio Pro", classUnknown: true)) == .headphonesConnected)
+        #expect(IslandOwnership.item(for: device(.airpodsPro, "AirPods Pro", classUnknown: true)) == .headphonesConnected)
+        #expect(IslandOwnership.item(for: device(.headphones, "Sam's Earbuds", classUnknown: true)) == .deviceConnected)
+        // A known class without a readable maker ID doesn't fall back to the name.
+        #expect(IslandOwnership.item(for: device(.airpodsPro, "AirPods Pro")) == .deviceConnected)
         // Not Apple: Notchy announces them.
         #expect(IslandOwnership.item(for: device(.headphones, "Sony WH-1000XM5")) == .deviceConnected)
         #expect(IslandOwnership.item(for: device(.headphones, "Sony WH-1000XM5", apple: false)) == .deviceConnected)
@@ -84,9 +103,9 @@ struct IslandOwnershipTests {
 
     @Test func onlyAirPodsAndBeatsHeadphonesAreAppleOwned() {
         for kind in [BluetoothService.Kind.airpods, .airpodsPro, .airpodsMax] {
-            #expect(IslandOwnership.item(for: device(kind)) == .headphonesConnected)
+            #expect(IslandOwnership.item(for: device(kind, apple: true)) == .headphonesConnected)
         }
-        #expect(IslandOwnership.item(for: device(.headphones, "Beats Studio Pro")) == .headphonesConnected)
+        #expect(IslandOwnership.item(for: device(.headphones, "Beats Studio Pro", apple: true)) == .headphonesConnected)
         // Everything else connects without an announcement in Apple's island: Notchy keeps its pop-up.
         let others: [BluetoothService.Kind] = [.headphones, .speaker, .keyboard, .mouse, .trackpad, .phone, .controller,
                                                       .computer, .other]
@@ -95,8 +114,57 @@ struct IslandOwnershipTests {
             #expect(IslandOwnership.item(for: d) == .deviceConnected)
             #expect(NotchViewModel.admits(.device(d), hasDynamicIsland: true, native: .init()))
         }
-        #expect(!NotchViewModel.admits(.device(device(.airpodsPro, "AirPods Pro")), hasDynamicIsland: true, native: .init()))
-        #expect(NotchViewModel.admits(.device(device(.airpodsPro, "AirPods Pro")), hasDynamicIsland: false, native: .init()))
+        #expect(!NotchViewModel.admits(.device(device(.airpodsPro, "AirPods Pro", apple: true)), hasDynamicIsland: true, native: .init()))
+        #expect(NotchViewModel.admits(.device(device(.airpodsPro, "AirPods Pro", apple: true)), hasDynamicIsland: false, native: .init()))
+    }
+
+    @Test func theBluetoothClassDecidesOwnershipNotTheName() {
+        let apple = 0x004C, sony = 0x012D
+        // Normal AirPods (headset 0x01 / headphones 0x06) are Apple's, with or without their usual name.
+        #expect(owned("AirPods Pro", major: 0x04, minor: 0x06, vendor: apple) == .headphonesConnected)
+        #expect(owned("Sam's AirPods", major: 0x04, minor: 0x01, vendor: apple) == .headphonesConnected)
+        #expect(owned("AirPods", major: 0x04, minor: 0x02, vendor: apple) == .headphonesConnected)
+        // Apple headphones renamed "Mouse" are still Apple's (the name would have made them a mouse).
+        let renamed = BluetoothService.makeDevice(id: "aa", name: "Mouse", isConnected: true, major: 0x04, minor: 0x06,
+                                                  isAppleVendor: true)
+        #expect(renamed.kind == .mouse) // the icon follows the name...
+        #expect(renamed.audioRole == .headphones) // ...the role follows the class
+        #expect(IslandOwnership.item(for: renamed) == .headphonesConnected)
+        #expect(!NotchViewModel.admits(.device(renamed), hasDynamicIsland: true, native: .init()))
+        // A Beats speaker renamed "AirPods" stays Notchy's (it's a loudspeaker 0x05, not headphones).
+        let speaker = BluetoothService.makeDevice(id: "aa", name: "AirPods", isConnected: true, major: 0x04, minor: 0x05,
+                                                  isAppleVendor: true)
+        #expect(speaker.kind == .airpods)
+        #expect(speaker.audioRole == .speaker)
+        #expect(IslandOwnership.item(for: speaker) == .deviceConnected)
+        #expect(NotchViewModel.admits(.device(speaker), hasDynamicIsland: true, native: .init()))
+        // Non-Apple headphones, however named, stay Notchy's.
+        #expect(owned("Sony WH-1000XM5", major: 0x04, minor: 0x06, vendor: sony) == .deviceConnected)
+        #expect(owned("AirPods Max", major: 0x04, minor: 0x06, vendor: sony) == .deviceConnected)
+        // Beats speaker, portable and hi-fi audio: Notchy's.
+        #expect(owned("Beats Pill+", major: 0x04, minor: 0x05, vendor: apple) == .deviceConnected)
+        #expect(owned("Beats Pill+", major: 0x04, minor: 0x07, vendor: apple) == .deviceConnected)
+        #expect(owned("Beats Pill+", major: 0x04, minor: 0x0A, vendor: nil) == .deviceConnected)
+        // Apple's keyboards and mice (major 0x05 peripheral), even with a headphone-ish name.
+        #expect(owned("AirPods keyboard", major: 0x05, minor: 0x10, vendor: apple) == .deviceConnected)
+        // Class unreadable (0) and maker unknown: the name is the last resort. Maker known: the name is ignored.
+        #expect(owned("AirPods Pro", major: 0, minor: 0, vendor: nil) == .headphonesConnected)
+        #expect(owned("Beats Studio", major: 0, minor: 0, vendor: nil) == .headphonesConnected)
+        #expect(owned("Sam's Earbuds", major: 0, minor: 0, vendor: nil) == .deviceConnected)
+        #expect(owned("AirPods Pro", major: 0, minor: 0, vendor: sony) == .deviceConnected)
+    }
+
+    @Test func audioRolesFollowTheBluetoothClass() {
+        let roles: [(Int, Int, BluetoothService.AudioRole?)] = [
+            (0x04, 0x01, .headphones), (0x04, 0x02, .headphones), (0x04, 0x06, .headphones),
+            (0x04, 0x05, .speaker), (0x04, 0x07, .speaker), (0x04, 0x0A, .speaker), (0x04, 0x0F, .speaker),
+            (0x04, 0x08, .other), (0x04, 0x09, .other), (0x04, 0x04, .other),
+            (0x04, 0x00, nil), (0, 0, nil), (0x1F, 0, nil),
+            (0x05, 0x10, .other), (0x02, 0x03, .other), (0x01, 0x03, .other),
+        ]
+        for (major, minor, role) in roles {
+            #expect(BluetoothService.audioRole(major: major, minor: minor) == role, "major \(major) minor \(minor)")
+        }
     }
 
     @Test func liveActivityHidesNotchysCopyOnlyWhileMacOSShowsItOrIsAboutTo() {
@@ -169,7 +237,7 @@ struct IslandOwnershipTests {
     }
 
     @Test func connectingDevicesFollowTheirOwner() {
-        let airpods = device(.airpodsPro, "AirPods Pro")
+        let airpods = device(.airpodsPro, "AirPods Pro", apple: true)
         let keyboard = device(.keyboard, "Magic Keyboard")
         #expect(activity { $0.transient = .device(airpods) } == .none)
         #expect(activity { $0.transient = .device(keyboard) } == .device(keyboard))
