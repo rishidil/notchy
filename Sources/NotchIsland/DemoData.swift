@@ -94,6 +94,29 @@ enum DemoData {
     static func showState(_ state: String, on vm: NotchViewModel, path: String? = nil) {
         guard isDemoMode else { return }
         vm.dropPreview = false
+        // size-<large|medium|small>-<any other state>: the same demo state at that size (not saved). With `all-` in front,
+        // every kind of live activity is on at that size, so pop-ups that are off by default can be shown too.
+        if state.hasPrefix("size-") {
+            let parts = state.dropFirst(5).split(separator: "-", maxSplits: 1).map(String.init)
+            guard let size = parts.first.flatMap(NotchSize.init(rawValue:)) else { return }
+            var rest = parts.count > 1 ? parts[1] : ""
+            var config = MinimalConfig()
+            config.size = size
+            if rest.hasPrefix("all-") {
+                rest.removeFirst(4)
+                // (Agents only for the agent states: turning them on adds the Agents tab, and agents outrank music and scores.)
+                let agentState = rest.hasPrefix("agent") || rest.hasPrefix("approval")
+                for kind in NotchActivityKind.allCases where agentState || kind.requiredTab != .agents {
+                    config.set(kind, on: true, for: size, largeTabs: Set(vm.largeTabs))
+                }
+            }
+            vm.timer.cancel(); vm.voice.cancel(); vm.assistant.demoStopStreaming(); vm.agents.demoClearWaiting()
+            vm.dismissTransient(); vm.collapse()
+            vm.minimal = config
+            vm.demoSetSize(size)
+            if !rest.isEmpty { showState(rest, on: vm, path: path) }
+            return
+        }
         switch state {
         case "hud": vm.collapse(); vm.show(.hud(.volume), for: 60)
         case "brightness": vm.collapse(); vm.show(.hud(.brightness), for: 60)

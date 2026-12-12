@@ -697,10 +697,20 @@ struct AgentsTab: View {
                             subtitle: "Add a project in T3 Code, or add its folder in Settings → Connections.",
                             button: "Open T3 Code") { agents.openInT3(nil) }
         } else {
-            HStack(alignment: .top, spacing: 14) {
-                threadList.frame(width: 236)
-                Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Group {
+                if vm.minimal.size == .small {
+                    // Small has one column: a thread picker on top, the selected thread below.
+                    VStack(alignment: .leading, spacing: 6) {
+                        compactThreadPicker
+                        detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: 14) {
+                        threadList.frame(width: vm.minimal.size == .medium ? 190 : 236)
+                        Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                        detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                }
             }
             .onChange(of: focused) { vm.composerActive = $0 }
             .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick = [] } }
@@ -750,6 +760,33 @@ struct AgentsTab: View {
                     }
                     ForEach(agents.threads) { t in row(t) }
                 }
+            }
+        }
+    }
+
+    /// Small's thread list: one menu showing the selected thread, with the others (and "New") inside.
+    private var compactThreadPicker: some View {
+        HStack(spacing: 6) {
+            Menu {
+                ForEach(agents.threads) { t in
+                    Button { newIn = nil; agents.selectedID = t.id } label: { Text("\(t.title) · \(statusText(t))") }
+                }
+                Divider()
+                ForEach(agents.projects) { p in
+                    Button("New thread in \(p.title)") { newIn = p; draft = ""; focused = true }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if let t = agents.selected { statusDot(t) }
+                    Text(agents.selected?.title ?? "Pick a thread").font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            Spacer(minLength: 0)
+            if agents.runningCount > 0 {
+                Text("\(agents.runningCount) working").font(.system(size: 10.5, weight: .medium)).foregroundStyle(.green)
             }
         }
     }

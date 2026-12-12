@@ -46,11 +46,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 // MARK: - Root
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case tabs, features, connections, permissions, developer, about
+    case tabs, size, features, connections, permissions, developer, about
     var id: String { rawValue }
     var title: String {
         switch self {
         case .tabs: "Tabs"
+        case .size: "Notch size"
         case .features: "Features"
         case .connections: "Connections"
         case .permissions: "Permissions"
@@ -61,6 +62,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .tabs: "square.grid.2x2.fill"
+        case .size: "rectangle.compress.vertical"
         case .features: "slider.horizontal.3"
         case .connections: "link"
         case .permissions: "lock.shield.fill"
@@ -96,6 +98,7 @@ struct SettingsView: View {
                         if welcome && page == .tabs { welcomeBanner }
                         switch page {
                         case .tabs: TabsPage()
+                        case .size: NotchSizePage()
                         case .features: FeaturesPage()
                         case .connections: ConnectionsPage()
                         case .permissions: PermissionsPage()
@@ -228,22 +231,22 @@ private struct TabsPage: View {
     /// Miniature of the expanded notch header.
     private var preview: some View {
         HStack(spacing: 4) {
-            ForEach(vm.tabs) { t in
+            ForEach(vm.largeTabs) { t in
                 Image(systemName: t.symbol)
                     .font(.system(size: 11, weight: .semibold))
                     .frame(width: 28, height: 22)
-                    .background(Capsule().fill(t == vm.tabs.first ? Color.white.opacity(0.18) : .clear))
-                    .foregroundStyle(t == vm.tabs.first ? .white : .white.opacity(0.55))
+                    .background(Capsule().fill(t == vm.largeTabs.first ? Color.white.opacity(0.18) : .clear))
+                    .foregroundStyle(t == vm.largeTabs.first ? .white : .white.opacity(0.55))
             }
         }
         .padding(.horizontal, 14).frame(height: 38)
         .background(UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16).fill(.black))
         .frame(maxWidth: .infinity)
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: vm.tabs)
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: vm.largeTabs)
     }
 
     private func row(_ t: NotchTab) -> some View {
-        let on = vm.isTabEnabled(t)
+        let on = vm.enabledTabs.contains(t)
         return HStack(spacing: 12) {
             Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
             Image(systemName: t.symbol)
@@ -257,10 +260,10 @@ private struct TabsPage: View {
                 Text(t.blurb).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Toggle("", isOn: Binding(get: { on }, set: { vm.setTab(t, enabled: $0) }))
+            Toggle("", isOn: Binding(get: { on }, set: { vm.setLargeTab(t, enabled: $0) }))
                 .toggleStyle(.switch)
                 .labelsHidden()
-                .disabled(on && vm.tabs.count == 1)
+                .disabled(on && vm.largeTabs.count == 1)
         }
         .frame(height: 44)
     }

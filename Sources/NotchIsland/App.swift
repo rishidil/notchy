@@ -57,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // Last, because it changes which tabs are on: Home with only the default tabs (they fit beside a Dynamic Island).
             shots.append(("home-default-tabs", "home-default-tabs"))
+            // `--sizes`: only the Medium and Small notch (see `NotchSize`): closed activities and the open panel.
+            if CommandLine.arguments.contains("--sizes") { shots = Self.sizeShots }
             // One shot at a time: each state starts only after the previous snapshot is written, and gets 1.8 s to settle.
             // (Fixed start times drifted when a big `--transparent` snapshot held the main thread, so a state and its
             // snapshot ran back to back and caught the previous screen.)
@@ -77,6 +79,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
     }
+
+    /// Demo states for `--sizes`, shown at Medium and Small (and Large for comparison).
+    private static let sizeShots: [(String, String)] = {
+        let closed = ["timer-live", "agents-compact", "approval-compact", "music", "claude-live", "voice", "notification",
+                      "device", "hud", "battery-low", "sports-live", "agent-done", "claude-done"]
+        let open = ["tab-home", "tab-timer", "tab-calendar", "tab-agents", "tab-claude", "tab-todo", "tab-notifications", "brief"]
+        var shots: [(String, String)] = [("home", "warmup")]
+        for size in ["large", "medium", "small"] {
+            shots.append(("size-\(size)-idle", "\(size)-idle"))
+            for state in closed { shots.append(("size-\(size)-all-\(state)", "\(size)-\(state)")) }
+            for state in open { shots.append(("size-\(size)-\(state)", "\(size)-\(state)")) }
+        }
+        return shots
+    }()
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {

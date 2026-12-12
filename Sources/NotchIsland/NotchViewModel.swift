@@ -124,6 +124,8 @@ final class NotchViewModel: ObservableObject {
     /// All tabs in the user's order, and which of them are switched on.
     @Published private(set) var tabOrder: [NotchTab]
     @Published private(set) var enabledTabs: Set<NotchTab>
+    /// Which size the notch is (Large, Medium or Small) and what Medium and Small show. See `MinimalConfig`.
+    @Published var minimal = isDemoMode ? MinimalConfig() : MinimalConfig.load()
 
     let music = MusicController()
     let battery = BatteryMonitor()
@@ -237,7 +239,7 @@ final class NotchViewModel: ObservableObject {
         timer.onFinish = { [weak self] in self?.show(.timerDone, for: 10) }
         timer.onPhaseChange = { [weak self] phase in
             let text = phase == .focus ? "Break's over — time to focus" : "Nice work! Take a \(phase == .longBreak ? "long " : "")break"
-            self?.show(.toast(symbol: phase.symbol, text: text, tint: phase.color), for: 4)
+            self?.show(.toast(symbol: phase.symbol, text: text, tint: phase.color), for: 4, kind: .timer)
         }
         notifications.onNotification = { [weak self] item in self?.show(.notification(item), for: 5) }
         bluetooth.onConnect = { [weak self] device in self?.show(.device(device), for: 3.5) }
@@ -353,14 +355,28 @@ final class NotchViewModel: ObservableObject {
     // MARK: Tabs & features
 
     /// The tabs shown in the header, in order.
-    var tabs: [NotchTab] { tabOrder.filter { enabledTabs.contains($0) } }
+    /// (At Medium and Small, the tabs picked for that size; see `MinimalConfig`.)
+    var tabs: [NotchTab] { minimal.size.isMinimal ? minimal.tabs(for: minimal.size, largeTabs: Set(largeTabs)) : largeTabs }
 
-    func isTabEnabled(_ t: NotchTab) -> Bool { enabledTabs.contains(t) }
+    /// The tabs of the Large notch, in the user's order.
+    var largeTabs: [NotchTab] { tabOrder.filter { enabledTabs.contains($0) } }
 
+    func isTabEnabled(_ t: NotchTab) -> Bool { minimal.size.isMinimal ? tabs.contains(t) : enabledTabs.contains(t) }
+
+    /// Turns a tab on or off for the size that's showing.
     func setTab(_ t: NotchTab, enabled: Bool) {
+        if minimal.size.isMinimal {
+            setMinimalTab(t, on: enabled, for: minimal.size)
+        } else {
+            setLargeTab(t, enabled: enabled)
+        }
+    }
+
+    /// Turns a tab on or off for the Large notch (Settings → Tabs).
+    func setLargeTab(_ t: NotchTab, enabled: Bool) {
         if enabled { enabledTabs.insert(t) } else if enabledTabs.count > 1 { enabledTabs.remove(t) }
         saveTabs()
-        if !enabledTabs.contains(tab) { tab = tabs.first ?? .home }
+        if !tabs.contains(tab) { tab = tabs.first ?? .home }
         applyFeatureState()
     }
 
@@ -508,7 +524,7 @@ final class NotchViewModel: ObservableObject {
     /// just dismisses it.
     func showBatteryReminder(_ r: BatteryReminderState.Reminder) {
         pendingBatteryReminder = nil // this one is newer than anything held
-        show(.toast(symbol: r.symbol, text: r.text, tint: r.tint), for: 10,
+        show(.toast(symbol: r.symbol, text: r.text, tint: r.tint), for: 10, kind: .battery,
              action: r.offersLowPowerMode ? { [weak self] in self?.turnOnLowPowerMode() } : {})
     }
 
@@ -552,7 +568,7 @@ final class NotchViewModel: ObservableObject {
         if hasDynamicIsland, let nativeDestination, nativeDestination == islandStatus?.destination { return .none }
         // Without a notch, persistent activities sit in the menu bar; the user can turn that off.
         if !hasNotch && !showMenuBarActivities { return .none }
-        if timer.isActive { return .timer }
+        if timer.isActive && allowsActivity(.timer) { return .timer }
         var state = OngoingState()
         if isTabEnabled(.agents) {
             state.agentsWaiting = agents.attentionCount
@@ -566,6 +582,8 @@ final class NotchViewModel: ObservableObject {
         state.music = Self.showsMusicActivity(playing: music.isPlaying && music.hasTrack, dynamicIsland: hasDynamicIsland,
                                               lyricsInNotch: lyricsInNotch, lyricSynced: lyrics.state == .synced)
         if let e = calendar.nextEvent { state.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
+        // Medium and Small leave out what the user didn't pick (the next activity in line shows instead).
+        if minimal.size.isMinimal { state = minimal.visible(state, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeTabs)) }
         return Self.ongoingActivity(state)
     }
 
@@ -610,7 +628,10 @@ final class NotchViewModel: ObservableObject {
     var expandedSize: CGSize {
         if hasDynamicIsland { return islandExpandedSize }
         // The brief card's chips wrap onto up to two lines (then scroll), so Home makes room for both.
-        let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && brief.isVisible ? 290 : 162)))
+        let extra: CGFloat = minimal.size.isMinimal
+            ? MinimalLayout.bodyExtra(minimal.size, tab: tab, briefVisible: brief.isVisible, dropActions: showsDropActions)
+                + (tabRowBelow ? MinimalLayout.tabRowHeight : 0)
+            : (showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && brief.isVisible ? 290 : 162))))
         return CGSize(width: expandedWidth, height: notchSize.height + extra)
     }
 
@@ -620,6 +641,8 @@ final class NotchViewModel: ObservableObject {
         let body: CGFloat
         if tab == .home && !showsDropActions {
             body = (homeContentHeight > 0 ? homeContentHeight : (brief.isVisible ? 340 : 220)) + Self.expandedContentPadding
+        } else if minimal.size.isMinimal {
+            body = MinimalLayout.bodyExtra(minimal.size, tab: tab, briefVisible: false, dropActions: showsDropActions)
         } else {
             body = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : 162)) // a six-week month needs the extra
         }
@@ -681,20 +704,25 @@ final class NotchViewModel: ObservableObject {
 
     var headerTabWidth: CGFloat {
         if hasDynamicIsland { return Self.islandButtonSize }
-        return tabs.count > 9 ? 25 : (tabs.count > 7 ? 27 : 30)
+        return MinimalLayout.headerTabWidth(minimal.size, tabCount: tabs.count)
     }
     /// Space reserved on the right of the header for the battery readout and the gear.
     static let headerTrailingReserve: CGFloat = 96
+    /// The same, at the size that's showing (Medium and Small show only the battery icon).
+    var headerReserve: CGFloat { MinimalLayout.headerTrailingReserve(minimal.size) }
+    /// Medium with many tabs, and Small, put the tabs in a row of their own under the notch.
+    var tabRowBelow: Bool { !hasDynamicIsland && minimal.size.isMinimal && !MinimalLayout.tabsBesideNotch(minimal.size, tabCount: tabs.count) }
     /// The island grows a little wider when many tabs are on, instead of hiding the battery.
     var expandedWidth: CGFloat {
         if hasDynamicIsland {
             return IslandLayout.panelWidth(tabs: tabs, gap: centerGap, floating: isFloating, dropActions: showsDropActions)
         }
+        if minimal.size.isMinimal { return MinimalLayout.panelWidth(minimal.size, tabCount: tabs.count, notchWidth: notchSize.width) }
         let slot = headerTabWidth + 2
         let side = ceil((CGFloat(tabs.count) * slot + Self.headerTrailingReserve) / 2) + slot
         return min(Self.maxExpandedWidth, max(640, notchSize.width + 2 * (side + 34)))
     }
-    var sideWidth: CGFloat { notchSize.height + 14 }
+    var sideWidth: CGFloat { MinimalLayout.sideWidth(minimal.size, notchHeight: notchSize.height) }
 
     /// Small always-visible box to the left of the notch, so there's something to aim for when idle.
     var idleBadgeWidth: CGFloat { notchSize.height + 8 }
@@ -720,6 +748,10 @@ final class NotchViewModel: ObservableObject {
     private var activitySize: CGSize {
         let n = CGSize(width: notchSize.width, height: bandHeight)
         let wide = (isFloating ? 8 : centerGap) + 2 * sideWidth
+        if minimal.size.isMinimal && activity != .none {
+            return MinimalLayout.collapsedSize(minimal.size, activity: activity, notch: n, centerGap: isFloating ? 8 : centerGap,
+                                               showsLyric: showsLyricLine)
+        }
         switch activity {
         case .none:
             if hasDynamicIsland { return n }
@@ -863,7 +895,7 @@ final class NotchViewModel: ObservableObject {
 
     func expand(jumpToWaitingAgent: Bool = false, allowBrief: Bool = true) {
         guard !isExpanded else { return }
-        let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity,
+        let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsCompact || minimal.size.isMinimal, activity: activity,
                                   transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount)
         if jumped { showWaitingAgent() }
         openCount += 1
@@ -935,7 +967,7 @@ final class NotchViewModel: ObservableObject {
             }
             var toRequest = false
             if transient == nil, !isExpanded,
-               Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity, transientTab: nil, attention: agents.attentionCount) {
+               Self.opensAgentsOnOpen(compact: agentsCompact || minimal.size.isMinimal, activity: activity, transientTab: nil, attention: agents.attentionCount) {
                 toRequest = true // the orange "needs you" dot opens the request (and keeps it on screen)
             } else if let t = tabForTransient, isTabEnabled(t) {
                 tab = t
@@ -947,8 +979,11 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Transients
 
-    func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, action: (() -> Void)? = nil) {
+    /// `kind`: what this pop-up is about, when its tab doesn't say (see `NotchActivityKind.of`). At Medium and Small,
+    /// a pop-up the user left out of that size isn't shown.
+    func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, kind: NotchActivityKind? = nil, action: (() -> Void)? = nil) {
         if case .hud = t, hasDynamicIsland { return } // Apple's island shows volume and brightness
+        guard allowsActivity(NotchActivityKind.of(t, tab: tab, explicit: kind)) else { return }
         Self.log.info("show transient: \(String(describing: t), privacy: .private)")
         tabForTransient = tab
         actionForTransient = action

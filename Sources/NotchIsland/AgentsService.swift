@@ -663,6 +663,13 @@ final class AgentsService: ObservableObject {
         loaded = true
     }
 
+    /// Demo: back to threads that are only working (nobody waiting on you).
+    func demoClearWaiting() {
+        threads.removeAll { $0.id == "t0" }
+        pending = []
+        selectedID = "t1"
+    }
+
     /// Demo: a thread waiting for approval (or with a question), selected.
     func applyDemoWaiting(question: Bool) {
         let now = Date()

@@ -1,0 +1,432 @@
+import CoreGraphics
+import Foundation
+
+// MARK: - Sizes
+
+/// How much the notch shows. Large is the notch Notchy has always had. Medium and Small are rebuilt for people who
+/// want less: fewer, smaller live activities, and a smaller open panel with only the things they picked.
+enum NotchSize: String, CaseIterable, Identifiable, Codable {
+    case large, medium, small
+
+    var id: String { rawValue }
+    var isMinimal: Bool { self != .large }
+
+    var title: String {
+        switch self {
+        case .large: "Large"
+        case .medium: "Medium"
+        case .small: "Small"
+        }
+    }
+
+    /// One plain sentence for Settings.
+    var blurb: String {
+        switch self {
+        case .large: "Everything, with room to read. Live activities show a line of text, and every tab is available."
+        case .medium: "Slimmer. Short text and small icons, and a narrower panel with only the tabs you pick."
+        case .small: "Barely wider than the notch itself. Just icons and numbers, and a small panel with only what you need."
+        }
+    }
+}
+
+// MARK: - What can appear in the closed notch
+
+/// The things that can show in the closed notch, in the words Settings uses. (Voice, "listening", is you talking to
+/// Notchy, so it always shows.)
+enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
+    case timer, agentsNeedYou, agentsWorking, ai, meeting, music, sports, notifications, battery, devices, volume, reminders
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .timer: "Timer"
+        case .agentsNeedYou: "An agent needs you"
+        case .agentsWorking: "Agents working or done"
+        case .ai: "AI is answering"
+        case .meeting: "Meeting about to start"
+        case .music: "Music playing"
+        case .sports: "Live scores"
+        case .notifications: "New notifications"
+        case .battery: "Battery and charging"
+        case .devices: "Devices connecting"
+        case .volume: "Volume and brightness"
+        case .reminders: "Reminders and updates"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .timer: "Counts down in the notch and tells you when it's done"
+        case .agentsNeedYou: "A T3 Code agent is waiting for an approval or an answer"
+        case .agentsWorking: "T3 Code agents at work, and when one finishes"
+        case .ai: "While Claude or the on-device AI writes an answer"
+        case .meeting: "In the last 10 minutes before it starts"
+        case .music: "Shows while a song is playing"
+        case .sports: "A game you follow, while it's live"
+        case .notifications: "A short preview when a notification arrives"
+        case .battery: "Plugging in, unplugging and low battery"
+        case .devices: "When headphones or other devices connect"
+        case .volume: "When you change volume or brightness"
+        case .reminders: "Updates to Notchy and other small notices"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .timer: "timer"
+        case .agentsNeedYou: "hand.raised.fill"
+        case .agentsWorking: "sparkles"
+        case .ai: "sparkle"
+        case .meeting: "calendar"
+        case .music: "music.note"
+        case .sports: "sportscourt.fill"
+        case .notifications: "bell.fill"
+        case .battery: "battery.75percent"
+        case .devices: "headphones"
+        case .volume: "speaker.wave.2.fill"
+        case .reminders: "info.circle.fill"
+        }
+    }
+
+    /// Some activities only make sense when their tab is on (that's what starts the agents and sports services).
+    var requiredTab: NotchTab? {
+        switch self {
+        case .agentsNeedYou, .agentsWorking: .agents
+        case .sports: .sports
+        default: nil
+        }
+    }
+
+    /// The kind an ongoing live activity belongs to. Nil: always shows (nothing, or you talking to Notchy).
+    static func of(_ activity: LiveActivity) -> NotchActivityKind? {
+        switch activity {
+        case .none, .listening: nil
+        case .music: .music
+        case .battery: .battery
+        case .event: .meeting
+        case .timer, .timerDone: .timer
+        case .hud: .volume
+        case .notification: .notifications
+        case .device: .devices
+        case .toast: .reminders
+        case .agents(_, let waiting): waiting > 0 ? .agentsNeedYou : .agentsWorking
+        case .claude: .ai
+        case .sports: .sports
+        }
+    }
+
+    /// The kind of a pop-up. `explicit` is set where a pop-up is raised for a known reason (battery reminders, timer
+    /// phases). Otherwise a pop-up that opens a tab belongs to that tab's feature, and anything else is a reminder.
+    static func of(_ transient: Transient, tab: NotchTab?, explicit: NotchActivityKind? = nil) -> NotchActivityKind {
+        switch transient {
+        case .battery: return .battery
+        case .hud: return .volume
+        case .notification: return .notifications
+        case .timerDone: return .timer
+        case .device: return .devices
+        case .toast(_, _, let tint):
+            if let explicit { return explicit }
+            switch tab {
+            case .agents: return tint == .orange ? .agentsNeedYou : .agentsWorking // "needs you" is orange, "finished" green
+            case .claude: return .ai
+            case .sports: return .sports
+            case .timer: return .timer
+            default: return .reminders
+            }
+        }
+    }
+}
+
+// MARK: - The saved choices
+
+/// Which size is on, and, for Medium and Small, which live activities and tabs they show. Pure and `Equatable`, so the
+/// rules (defaults, what's visible, saving and loading) are tested without any UI.
+struct MinimalConfig: Equatable {
+    var size: NotchSize = .large
+    private var activitiesBySize: [NotchSize: Set<NotchActivityKind>] = [:]
+    private var tabsBySize: [NotchSize: [NotchTab]] = [:]
+
+    // MARK: Defaults
+
+    /// Small: the things worth a glance. Medium: a bit more. Large: everything (not configurable).
+    static func defaultActivities(for size: NotchSize) -> Set<NotchActivityKind> {
+        switch size {
+        case .large: Set(NotchActivityKind.allCases)
+        case .medium: [.timer, .agentsNeedYou, .agentsWorking, .ai, .meeting, .music, .notifications, .battery, .reminders]
+        case .small: [.timer, .agentsNeedYou, .meeting, .music]
+        }
+    }
+
+    /// The tabs a size can offer. Small has room for one column, so only tabs that work that way.
+    static func availableTabs(for size: NotchSize) -> [NotchTab] {
+        switch size {
+        case .large, .medium: NotchTab.allCases
+        case .small: [.home, .claude, .calendar, .timer, .todo, .agents, .notifications]
+        }
+    }
+
+    /// The starting tabs. People who already use the Agents or Sports tabs keep them, so the activities that need
+    /// them work from the start.
+    static func defaultTabs(for size: NotchSize, largeTabs: Set<NotchTab> = []) -> [NotchTab] {
+        var tabs: [NotchTab]
+        switch size {
+        case .large: tabs = NotchTab.defaultTabs
+        case .medium: tabs = [.home, .claude, .calendar, .timer]
+        case .small: tabs = [.home, .timer, .calendar]
+        }
+        for t in [NotchTab.agents, .sports] where largeTabs.contains(t) && availableTabs(for: size).contains(t) { tabs.append(t) }
+        return ordered(tabs)
+    }
+
+    /// Tabs in the notch's usual order.
+    static func ordered(_ tabs: [NotchTab]) -> [NotchTab] {
+        NotchTab.allCases.filter { tabs.contains($0) }
+    }
+
+    // MARK: Reading
+
+    func activities(for size: NotchSize) -> Set<NotchActivityKind> {
+        size == .large ? Set(NotchActivityKind.allCases) : (activitiesBySize[size] ?? Self.defaultActivities(for: size))
+    }
+
+    /// The tabs shown at a size. For Large this isn't used (the tab settings own it).
+    func tabs(for size: NotchSize, largeTabs: Set<NotchTab> = []) -> [NotchTab] {
+        tabsBySize[size] ?? Self.defaultTabs(for: size, largeTabs: largeTabs)
+    }
+
+    /// Whether this kind of live activity may appear in the closed notch right now. Volume and brightness always show
+    /// while Notchy replaces Apple's own pop-up, since hiding them would leave no feedback at all.
+    func allows(_ kind: NotchActivityKind?, hudReplacesSystem: Bool = false, largeTabs: Set<NotchTab> = []) -> Bool {
+        guard let kind else { return true }
+        guard size.isMinimal else { return true }
+        if kind == .volume && hudReplacesSystem { return true }
+        guard activities(for: size).contains(kind) else { return false }
+        if let tab = kind.requiredTab { return tabs(for: size, largeTabs: largeTabs).contains(tab) }
+        return true
+    }
+
+    /// What's going on, minus what this size leaves out. The next activity in line takes its place: with the timer and
+    /// agents hidden, music shows instead.
+    func visible(_ state: NotchViewModel.OngoingState, hudReplacesSystem: Bool = false,
+                 largeTabs: Set<NotchTab> = []) -> NotchViewModel.OngoingState {
+        func ok(_ kind: NotchActivityKind) -> Bool { allows(kind, hudReplacesSystem: hudReplacesSystem, largeTabs: largeTabs) }
+        var s = state
+        if !ok(.agentsNeedYou) { s.agentsWaiting = 0 }
+        if !ok(.agentsWorking) { s.agentsRunning = 0 }
+        if !ok(.ai) { s.claudeWorking = false }
+        if !ok(.sports) { s.sports = nil }
+        if !ok(.music) { s.music = false }
+        if !ok(.meeting) { s.eventMinutes = nil }
+        return s
+    }
+
+    // MARK: Changing
+
+    /// Turns a kind on or off for Medium or Small. Turning on one that needs a tab adds that tab.
+    mutating func set(_ kind: NotchActivityKind, on: Bool, for size: NotchSize, largeTabs: Set<NotchTab> = []) {
+        guard size.isMinimal else { return }
+        var set = activities(for: size)
+        if on { set.insert(kind) } else { set.remove(kind) }
+        activitiesBySize[size] = set
+        if on, let tab = kind.requiredTab, Self.availableTabs(for: size).contains(tab) {
+            setTab(tab, on: true, for: size, largeTabs: largeTabs)
+        }
+    }
+
+    /// Turns a tab on or off for Medium or Small. At least one tab always stays on.
+    mutating func setTab(_ tab: NotchTab, on: Bool, for size: NotchSize, largeTabs: Set<NotchTab> = []) {
+        guard size.isMinimal, Self.availableTabs(for: size).contains(tab) else { return }
+        var current = tabs(for: size, largeTabs: largeTabs)
+        if on { if !current.contains(tab) { current.append(tab) } } else if current.count > 1 { current.removeAll { $0 == tab } }
+        tabsBySize[size] = Self.ordered(current)
+    }
+
+    /// Back to the starting choices for one size.
+    mutating func reset(_ size: NotchSize) {
+        activitiesBySize[size] = nil
+        tabsBySize[size] = nil
+    }
+
+    // MARK: Saving
+
+    static let sizeKey = "notchSize"
+    static func activitiesKey(_ size: NotchSize) -> String { "minimalActivities.\(size.rawValue)" }
+    static func tabsKey(_ size: NotchSize) -> String { "minimalTabs.\(size.rawValue)" }
+
+    static func load(from defaults: UserDefaults = .standard) -> MinimalConfig {
+        var config = MinimalConfig()
+        config.size = defaults.string(forKey: sizeKey).flatMap(NotchSize.init(rawValue:)) ?? .large
+        for size in [NotchSize.medium, .small] {
+            // A saved empty list is a real choice ("nothing"); only a missing key means "use the defaults".
+            if let saved = defaults.stringArray(forKey: activitiesKey(size)) {
+                config.activitiesBySize[size] = Set(saved.compactMap(NotchActivityKind.init(rawValue:)))
+            }
+            if let saved = defaults.stringArray(forKey: tabsKey(size)) {
+                let tabs = ordered(saved.compactMap(NotchTab.init(rawValue:)).filter { availableTabs(for: size).contains($0) })
+                if !tabs.isEmpty { config.tabsBySize[size] = tabs }
+            }
+        }
+        return config
+    }
+
+    /// Saves everything the user chose (and nothing they didn't).
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(size.rawValue, forKey: Self.sizeKey)
+        for size in [NotchSize.medium, .small] {
+            if let set = activitiesBySize[size] {
+                defaults.set(NotchActivityKind.allCases.filter { set.contains($0) }.map(\.rawValue), forKey: Self.activitiesKey(size))
+            } else {
+                defaults.removeObject(forKey: Self.activitiesKey(size))
+            }
+            if let tabs = tabsBySize[size] {
+                defaults.set(tabs.map(\.rawValue), forKey: Self.tabsKey(size))
+            } else {
+                defaults.removeObject(forKey: Self.tabsKey(size))
+            }
+        }
+    }
+}
+
+// MARK: - Layout
+
+/// Sizes for the closed notch and the open panel at each size. Large's numbers live where they always did
+/// (`NotchViewModel`); this is Medium and Small, plus a few helpers shared by all three.
+enum MinimalLayout {
+    // MARK: Closed notch
+
+    /// The width of the space on each side of the notch for the icon (left) and the number (right).
+    static func sideWidth(_ size: NotchSize, notchHeight: CGFloat) -> CGFloat {
+        switch size {
+        case .large: notchHeight + 14
+        case .medium: notchHeight + 6
+        case .small: max(24, notchHeight - 8)
+        }
+    }
+
+    /// The height of the line under the notch for an activity, or 0 when everything fits beside the notch.
+    /// Medium keeps a slim line only where words are the point (a pop-up's text, the score, the lyric, what you're saying).
+    /// Small never drops down: icons and numbers only.
+    static func rowHeight(_ size: NotchSize, activity: LiveActivity, showsLyric: Bool = false) -> CGFloat {
+        guard size == .medium else { return 0 }
+        switch activity {
+        case .notification: return 44
+        case .timerDone: return 34
+        case .toast: return 24
+        case .device: return 22
+        case .sports, .listening: return 22
+        case .music: return showsLyric ? 22 : 0
+        default: return 0
+        }
+    }
+
+    /// The closed notch's size for a live activity (never `.none`: idle is drawn by the caller).
+    static func collapsedSize(_ size: NotchSize, activity: LiveActivity, notch: CGSize, centerGap: CGFloat,
+                              showsLyric: Bool = false) -> CGSize {
+        let wide = centerGap + 2 * sideWidth(size, notchHeight: notch.height)
+        let row = rowHeight(size, activity: activity, showsLyric: showsLyric)
+        guard row > 0 else { return CGSize(width: wide, height: notch.height) }
+        let width: CGFloat
+        switch activity {
+        case .notification: width = 340
+        case .timerDone: width = 300
+        case .toast(_, let text, _): width = text.count > 40 ? 380 : 300
+        case .device: width = 240
+        case .sports, .music: width = 320
+        default: width = 340 // listening
+        }
+        return CGSize(width: max(wide, width), height: notch.height + row)
+    }
+
+    // MARK: Open panel
+
+    /// Medium puts the tabs beside the notch (like Large) while they fit; otherwise, and always at Small, they get their
+    /// own row under the notch.
+    static func tabsBesideNotch(_ size: NotchSize, tabCount: Int) -> Bool {
+        switch size {
+        case .large: true
+        case .medium: tabCount <= 8
+        case .small: false
+        }
+    }
+
+    static let tabRowHeight: CGFloat = 30
+
+    /// One tab button's width in the header.
+    static func headerTabWidth(_ size: NotchSize, tabCount: Int) -> CGFloat {
+        switch size {
+        case .large: tabCount > 9 ? 25 : (tabCount > 7 ? 27 : 30)
+        case .medium: tabCount > 6 ? 25 : 28
+        case .small: 30
+        }
+    }
+
+    /// The right end of the header: the battery icon and the gear. (Large also shows the percentage.)
+    static func headerTrailingReserve(_ size: NotchSize) -> CGFloat { size == .large ? 96 : 62 }
+
+    /// The open panel's width.
+    static func panelWidth(_ size: NotchSize, tabCount: Int, notchWidth: CGFloat) -> CGFloat {
+        switch size {
+        case .large:
+            let slot = headerTabWidth(.large, tabCount: tabCount) + 2
+            let side = ceil((CGFloat(tabCount) * slot + headerTrailingReserve(.large)) / 2) + slot
+            return min(740, max(640, notchWidth + 2 * (side + 34)))
+        case .medium:
+            guard tabsBesideNotch(.medium, tabCount: tabCount) else { return 480 }
+            let slot = headerTabWidth(.medium, tabCount: tabCount) + 2
+            let side = ceil((CGFloat(tabCount) * slot + headerTrailingReserve(.medium)) / 2) + slot
+            return min(560, max(460, notchWidth + 2 * (side + 34)))
+        case .small:
+            return max(360, notchWidth + 2 * 88)
+        }
+    }
+
+    /// The padding around a tab's content: horizontal, top, bottom.
+    static func contentPadding(_ size: NotchSize) -> (horizontal: CGFloat, top: CGFloat, bottom: CGFloat) {
+        switch size {
+        case .large: (24, 10, 14)
+        case .medium: (18, 8, 12)
+        case .small: (14, 6, 10)
+        }
+    }
+
+    /// The height of the open panel below the notch band for a tab (a tab row under the band, when there is one, is extra).
+    static func bodyExtra(_ size: NotchSize, tab: NotchTab, briefVisible: Bool, dropActions: Bool) -> CGFloat {
+        switch size {
+        case .large:
+            return dropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && briefVisible ? 290 : 162)))
+        case .medium:
+            if dropActions { return 150 }
+            switch tab {
+            case .claude: return 240
+            case .calendar: return 184
+            case .home: return briefVisible ? 256 : 112
+            case .timer: return 126
+            default: return 150
+            }
+        case .small:
+            if dropActions { return 150 }
+            switch tab {
+            case .claude: return 240
+            case .calendar: return 140
+            case .home: return briefVisible ? 310 : 160
+            case .agents: return 170
+            case .timer: return 118
+            default: return 130
+            }
+        }
+    }
+}
+
+extension NotchTab {
+    /// A short name for the title in the small panel's top band.
+    var shortTitle: String {
+        switch self {
+        case .timer: "Timer"
+        case .agents: "Agents"
+        case .shelf: "Shelf"
+        case .system: "System"
+        default: title
+        }
+    }
+}

@@ -111,7 +111,7 @@ struct NotchRootView: View {
                             .animation(.easeOut(duration: 0.25).delay(0.08)),
                         removal: .opacity.animation(.easeIn(duration: 0.12))))
             } else {
-                CollapsedView()
+                closed
                     .frame(width: vm.collapsedSize.width, height: vm.collapsedSize.height, alignment: .top)
                     .transition(.opacity.animation(.easeInOut(duration: 0.15)))
             }
@@ -152,6 +152,17 @@ struct NotchRootView: View {
         .modifier(IslandResizeAnimation(size: vm.expandedSize, enabled: vm.hasDynamicIsland))
         .environmentObject(vm)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+extension NotchRootView {
+    /// The closed notch. Medium and Small draw live activities their own way; idle looks the same at every size.
+    @ViewBuilder fileprivate var closed: some View {
+        if vm.minimal.size.isMinimal && vm.activity != .none && !vm.showsNoNotchLogo {
+            MinimalCollapsedView()
+        } else {
+            CollapsedView()
+        }
     }
 }
 

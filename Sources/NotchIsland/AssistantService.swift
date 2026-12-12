@@ -601,6 +601,9 @@ final class AssistantService: ObservableObject {
         ]
     }
 
+    /// Demo: stop the pretend answer (so a later screenshot doesn't still show the AI working).
+    func demoStopStreaming() { isStreaming = false }
+
     func demoStreaming() {
         activeEngine = .claudeT3
         messages.append(ChatMessage(role: .user, text: "What's the weather looking like for the Tahoe trip this weekend?"))

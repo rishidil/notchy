@@ -25,11 +25,12 @@ extension NotchViewModel {
     var islandStatus: IslandStatus? {
         guard hasDynamicIsland else { return nil }
         let showAgents = isTabEnabled(.agents)
-        let showTimer = isTabEnabled(.timer)
+        let showTimer = isTabEnabled(.timer) && allowsActivity(.timer)
         return .current(phase: timer.phase, end: showTimer ? timer.endDate : nil,
                         paused: showTimer ? timer.pausedRemaining : nil,
-                        ai: isTabEnabled(.claude) && assistant.isStreaming ? assistant.activity : nil,
-                        running: showAgents ? agents.runningCount : 0, waiting: showAgents ? agents.attentionCount : 0)
+                        ai: isTabEnabled(.claude) && allowsActivity(.ai) && assistant.isStreaming ? assistant.activity : nil,
+                        running: showAgents && allowsActivity(.agentsWorking) ? agents.runningCount : 0,
+                        waiting: showAgents && allowsActivity(.agentsNeedYou) ? agents.attentionCount : 0)
     }
 }
 

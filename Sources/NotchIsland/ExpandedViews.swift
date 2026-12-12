@@ -18,9 +18,14 @@ struct ExpandedView: View {
                     IslandTopBand(title: (previewTab ?? vm.tab).title).frame(height: vm.bandHeight)
                     HeaderBar(preview: $previewTab).frame(height: NotchViewModel.islandTabRowHeight)
                 }
+            } else if vm.tabRowBelow {
+                // Small (and Medium with many tabs): the notch band holds the title, the tabs get a row of their own.
+                MinimalTopBand(title: (previewTab ?? vm.tab).shortTitle).frame(height: vm.notchSize.height)
+                HeaderBar(preview: $previewTab).frame(height: MinimalLayout.tabRowHeight)
             } else {
                 HeaderBar(preview: $previewTab).frame(height: vm.notchSize.height)
             }
+            let pad = MinimalLayout.contentPadding(vm.minimal.size)
             Group {
                 if vm.showsDropActions {
                     DropActionsView()
@@ -28,8 +33,8 @@ struct ExpandedView: View {
                     switch vm.tab {
                     case .home: HomeTab()
                     case .claude: AssistantTab(claude: vm.assistant)
-                    case .calendar: CalendarTab(calendar: vm.calendar)
-                    case .timer: TimerTab(timer: vm.timer)
+                    case .calendar: if vm.minimal.size == .small { MinimalAgendaTab(calendar: vm.calendar) } else { CalendarTab(calendar: vm.calendar) }
+                    case .timer: if vm.minimal.size.isMinimal { MinimalTimerTab(timer: vm.timer) } else { TimerTab(timer: vm.timer) }
                     case .shelf: ShelfTab(files: vm.files)
                     case .weather: WeatherTab(weather: vm.weather)
                     case .sports: SportsTab(sports: vm.sports)
@@ -43,9 +48,9 @@ struct ExpandedView: View {
                     }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 10)
-            .padding(.bottom, 14)
+            .padding(.horizontal, pad.horizontal)
+            .padding(.top, pad.top)
+            .padding(.bottom, pad.bottom)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .foregroundStyle(.white)
@@ -89,9 +94,11 @@ struct HeaderBar: View {
                 HeaderTrailing()
             }
             .padding(.horizontal, 22)
+        } else if vm.tabRowBelow {
+            tabGroup(tabs, width: w).frame(maxWidth: .infinity)
         } else {
             let side = (vm.expandedSize.width - vm.notchSize.width) / 2 - 34
-            let rightCapacity = max(0, Int((side - NotchViewModel.headerTrailingReserve) / (w + 2)))
+            let rightCapacity = max(0, Int((side - vm.headerReserve) / (w + 2)))
             let leftCount = min(tabs.count, max(1, max(Int(side / (w + 2)), tabs.count - rightCapacity)))
             HStack(spacing: 8) {
                 tabGroup(Array(tabs.prefix(leftCount)), width: w)
@@ -166,7 +173,7 @@ struct HeaderTrailing: View {
     var body: some View {
         let gearSize: CGFloat = vm.hasDynamicIsland ? NotchViewModel.islandButtonSize : 22
         HStack(spacing: 8) {
-            BatteryBadge(battery: vm.battery).fixedSize()
+            BatteryBadge(battery: vm.battery, compact: vm.minimal.size.isMinimal).fixedSize()
             Button { vm.openSettings() } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 13))
@@ -241,7 +248,7 @@ struct HomeTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if vm.brief.isVisible { BriefCard(brief: vm.brief) }
-            if vm.hasDynamicIsland { oneColumn } else { homeContent }
+            if vm.hasDynamicIsland { oneColumn } else if vm.minimal.size.isMinimal { MinimalHome(size: vm.minimal.size) } else { homeContent }
         }
         .fixedSize(horizontal: false, vertical: vm.hasDynamicIsland) // report the natural height, not the room it's given
         .background { if vm.hasDynamicIsland { HomeHeightReader() } }
