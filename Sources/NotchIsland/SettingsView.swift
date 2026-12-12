@@ -158,7 +158,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Welcome to Notchy").font(.system(size: 20, weight: .bold))
                 Text(vm.hasDynamicIsland
-                     ? "Move the pointer to the top edge just left or right of Apple’s Dynamic Island to open Notchy. You can come back here from ⚙︎ → Settings."
+                     ? "Push the pointer to the very top center of the screen to open Notchy, even during a Live Activity. You can come back here from ⚙︎ → Settings."
                      : "Pick what your notch shows. Hover over the notch any time to open it. You can come back here from ⚙︎ → Settings.")
                     .font(.system(size: 12.5)).foregroundStyle(.secondary)
             }
@@ -285,7 +285,7 @@ private struct FeaturesPage: View {
                         }
                     }
                     if vm.hasDynamicIsland {
-                        Text("Move the pointer to the top edge beside Apple’s island to open Notchy. Click the middle to use Apple’s controls.")
+                        Text("Push the pointer to the very top center to open Notchy. Click the Live Activity below it to use Apple’s controls.")
                             .font(.system(size: 12)).foregroundStyle(.secondary)
                     } else if vm.hasNotch {
                         Toggle("Show logo next to the notch when idle", isOn: Binding(get: { vm.showIdleBadge }, set: { vm.setShowIdleBadge($0) }))

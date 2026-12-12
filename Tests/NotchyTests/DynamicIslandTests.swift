@@ -269,13 +269,16 @@ struct IslandFitTests {
         #expect(DynamicIsland.refreshInterval(awake: true, island: true, expanded: false, activity: true) == 0.8)
     }
 
-    @Test func theCenterBelongsToAppleAndEitherEdgeOpensNotchy() {
+    @Test func pushingToTheTopOpensNotchyButTheCardStaysClickable() {
         func target(_ x: CGFloat, _ y: CGFloat, hidden: Bool = false, expanded: Bool = false) -> DynamicIsland.PointerTarget {
             DynamicIsland.pointerTarget(at: CGPoint(x: x, y: y), gap: 256, bottom: 33, bandHeight: 37,
                                         hidden: hidden, expanded: expanded, overPanel: true)
         }
-        #expect(target(0, 0, hidden: true) == .outside)
-        #expect(target(120, 1, hidden: true) == .outside)
+        #expect(target(0, 0, hidden: true) == .topCenter)
+        #expect(target(120, 1, hidden: true) == .topCenter)
+        #expect(target(0, 3, hidden: true) == .topCenter)
+        #expect(target(0, 4, hidden: true) == .outside)
+        #expect(target(0, 0, expanded: true) == .passThrough)
         #expect(target(-145, 0, hidden: true) == .edge)
         #expect(target(145, 3, hidden: true) == .edge)
         #expect(target(145, 4, hidden: true) == .outside)
@@ -316,7 +319,9 @@ struct IslandFitTests {
             DynamicIsland.pointerTarget(at: CGPoint(x: x, y: y), gap: 350, bottom: 193, bandHeight: 37,
                                         hidden: false, expanded: expanded, overPanel: true)
         }
-        for y: CGFloat in [0, 20, 192, 193, 200] {
+        #expect(target(0, 0, expanded: false) == .topCenter)
+        #expect(target(0, 0, expanded: true) == .passThrough)
+        for y: CGFloat in [4, 20, 192, 193, 200] {
             #expect(target(100, y, expanded: true) == .passThrough)
             #expect(target(-100, y, expanded: false) == .outside)
         }

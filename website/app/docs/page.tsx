@@ -154,7 +154,8 @@ export default function DocsPage() {
                 neither measurement is available, it allows for a compact island or a wider Now Playing pill.
               </li>
               <li>
-                The middle passes clicks through to macOS. When a system card expands, Notchy moves its panel
+                Pushing the pointer into the top four points above the island opens Notchy even during a Live
+                Activity. Clicks and drops in the middle pass through to macOS. Notchy moves its panel
                 8 points below the detected bottom edge. It checks the window list on display changes, when the
                 pointer reaches the top edge, and while visible (every 0.4 seconds when open or 0.8 seconds for a
                 live activity). Polling stops when hidden or asleep. To try the layout, run{" "}

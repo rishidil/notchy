@@ -308,7 +308,7 @@ final class NotchWindowController {
         guard vm.hasDynamicIsland else { return overPanel ? .panel : .outside }
         let point = CGPoint(x: location.x - screenFrame.midX, y: screenFrame.maxY - location.y)
         // One sample on approach covers system activities that changed while Notchy was invisible.
-        let near = point.y >= 0 && point.y < 4 && abs(point.x) <= DynamicIsland.maxIslandWidth / 2
+        let near = point.y >= 0 && point.y < DynamicIsland.edgeHeight && abs(point.x) <= DynamicIsland.maxIslandWidth / 2
             + DynamicIsland.margin + DynamicIsland.edgeWidth
         if near && !nearIslandEdge && vm.isHiddenIdle { vm.updateIsland() }
         nearIslandEdge = near
@@ -321,8 +321,8 @@ final class NotchWindowController {
         guard !screenFrame.isEmpty else { return }
         let location = NSEvent.mouseLocation
         let target = pointerTarget(at: location)
-        var inside = target == .panel || target == .edge
         let buttonDown = NSEvent.pressedMouseButtons & 1 != 0
+        var inside = target == .panel || target == .edge || (target == .topCenter && !buttonDown)
 
         // Is a *file* being dragged? (The drag pasteboard changes when a drag starts; check its types once per drag.)
         var fileDrag = false

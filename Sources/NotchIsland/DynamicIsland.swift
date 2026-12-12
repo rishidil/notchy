@@ -59,7 +59,10 @@ enum DynamicIsland {
         return ceil(islandBottom + slideGap)
     }
 
-    enum PointerTarget { case outside, edge, panel, passThrough }
+    enum PointerTarget { case outside, topCenter, edge, panel, passThrough }
+
+    static let edgeHeight: CGFloat = 4
+    static let edgeWidth: CGFloat = 72
 
     /// x is relative to the display center. y increases downwards from its top edge.
     /// Crossing the system card on the way to an open panel keeps it open without accepting clicks or drops.
@@ -68,8 +71,11 @@ enum DynamicIsland {
         let x = abs(point.x), y = point.y
         guard y >= 0 else { return .outside }
         let offset = panelOffset(islandBottom: bottom, bandHeight: bandHeight)
-        if y < 4 && x >= gap / 2 && x <= gap / 2 + edgeWidth && (hidden || offset > 0 || !overPanel) {
-            return .edge
+        if y < edgeHeight && x <= gap / 2 + edgeWidth {
+            // A deliberate push to the screen edge opens Notchy even when a Live Activity owns the center.
+            // This strip is hover-only. The actual card below it keeps receiving its clicks and drops.
+            if x < gap / 2 { return expanded ? .passThrough : .topCenter }
+            if hidden || offset > 0 || !overPanel { return .edge }
         }
         if hidden { return .outside }
         if y < offset || (x < gap / 2 && y < max(bandHeight, bottom)) {
@@ -77,8 +83,6 @@ enum DynamicIsland {
         }
         return overPanel ? .panel : .outside
     }
-
-    static let edgeWidth: CGFloat = 72
 
     /// Only a visible Notchy needs ongoing measurements. A collapsed timer can outlive several system activities.
     static func refreshInterval(awake: Bool, island: Bool, expanded: Bool, activity: Bool) -> TimeInterval? {

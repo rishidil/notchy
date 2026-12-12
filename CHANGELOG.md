@@ -2,8 +2,8 @@
 
 ## 1.18.0: More room for Apple’s Dynamic Island
 
-- On a MacBook Pro with a PROLED XDR display, move the pointer to the top edge just left or right of Apple’s
-  island to open Notchy. The middle stays clear for Apple’s controls.
+- On a MacBook Pro with a PROLED XDR display, push the pointer to the very top center to open Notchy,
+  even when a Live Activity is showing. You can still click the activity to use Apple’s controls.
 - When a system card expands, Notchy can detect its clickable area even inside the menu bar. The whole panel
   moves below it, including pop-ups and live scores.
 - Notchy finds the built-in display even when you’re working on another monitor. On a MacBook running macOS 27

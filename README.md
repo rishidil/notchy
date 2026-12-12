@@ -55,8 +55,8 @@ Notchy automatically recognizes the [14-inch and 16-inch MacBook Pro with PROLED
 It stays on the built-in screen even if another monitor has focus. Close the lid and Notchy uses the regular
 external display layout.
 
-- **To open Notchy**, push the pointer to the top edge just to the left or right of Apple’s Dynamic Island.
-  The middle stays available for Apple’s controls.
+- **To open Notchy**, push the pointer to the very top center of the screen, even during a Live Activity.
+  You can also use the top edge on either side of the island. Click the activity itself to use Apple’s controls.
 - Tabs and live activities fit beside the compact island. When Notchy detects a larger card, like Now Playing,
   the whole panel moves below it. This includes pop-ups, scores and their buttons.
 - Apple handles music, volume and brightness. Home keeps your other controls in one column.
@@ -84,8 +84,8 @@ Works on any Mac with Apple silicon (M1 or newer) running macOS 14 Sonoma or lat
    Accessibility for the talk key), so no feature stops to ask later. Updating from an older version? Notchy shows a
    *"finish setup"* pop-up once that opens the same page.
 
-To open Notchy, hover over the notch. On a PROLED MacBook Pro, move the pointer to the top edge just beside
-Apple’s Dynamic Island. On other screens without a notch, aim for the top center. You only do step 4 once.
+To open Notchy, hover over the notch. On a PROLED MacBook Pro or another display without a notch, push the
+pointer to the very top center of the screen. You only do step 4 once.
 
 To quit or change settings, right-click the island or use the ⚙︎ in the expanded view.
 Turn on **Launch at Login** there so it starts with your Mac.

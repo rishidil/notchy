@@ -815,7 +815,7 @@ final class NotchViewModel: ObservableObject {
         }
         hoverWork = work
         // When hidden on a notch-less screen, wait a bit longer so quick trips to the menu bar don't open it.
-        let delay = hovering ? (isHiddenIdle ? 0.3 : 0.12) : 0.3
+        let delay = hovering && (!isHiddenIdle || hasDynamicIsland) ? 0.12 : 0.3
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
