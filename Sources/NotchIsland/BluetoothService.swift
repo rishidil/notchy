@@ -46,8 +46,8 @@ final class BluetoothService: NSObject, ObservableObject {
     @Published private(set) var devices: [Device] = []
     @Published private(set) var powerOn = true
     @Published private(set) var busy: Set<String> = []
-    /// Fired when a device connects (after its battery level has been read).
-    var onConnect: ((Device) -> Void)?
+    /// Fired when a device connects (after its battery level has been read). Returns whether the pop-up was shown (a device only counts as announced when it was).
+    var onConnect: ((Device) -> Bool)?
 
     private var connectNote: IOBluetoothUserNotification?
     /// One disconnect registration per device: macOS reports the same connection more than once (and again on every
@@ -130,7 +130,7 @@ final class BluetoothService: NSObject, ObservableObject {
                 self.reload() // the state now, not when it connected
                 let device = self.devices.first { $0.id == id && $0.isConnected }
                 guard self.announcer.verified(id, stillConnected: self.isRunning && device != nil), let device else { return }
-                self.onConnect?(device)
+                if self.onConnect?(device) == true { self.announcer.shown(id) }
             }
         }
     }

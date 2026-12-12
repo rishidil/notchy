@@ -11,7 +11,9 @@ private func pass(_ g: inout RepeatGate, _ key: String, cooldown: TimeInterval? 
     g.pass(key, cooldown: cooldown, now: now)
 }
 private func remind(_ p: inout BatteryReminderPolicy, _ level: Int, ac: Bool = false, now: Date) -> BatteryReminderState.Reminder? {
-    p.update(level: level, onAC: ac, hasBattery: true, lowPowerModeOn: false, now: now)
+    guard let r = p.update(level: level, onAC: ac, hasBattery: true, lowPowerModeOn: false, now: now) else { return nil }
+    p.displayed(r, now: now) // shown straight away, as the island does when nothing is in the way
+    return r
 }
 
 @Suite("Pop-ups: repeat gate")
@@ -73,9 +75,12 @@ private struct BluetoothScript {
     var launchedAt = 0.0
 
     /// A connect notification; the battery check ends 2.5 s later and finds the device connected (or not).
-    mutating func connect(_ id: String, at t: TimeInterval, stillThereAfterWait: Bool = true) {
+    mutating func connect(_ id: String, at t: TimeInterval, stillThereAfterWait: Bool = true, canShow: Bool = true) {
         guard announcer.connected(id, sinceLaunch: t - launchedAt, now: at(t)) == .verify else { return }
-        if announcer.verified(id, stillConnected: stillThereAfterWait, now: at(t + 2.5)) { popUps.append((id, t + 2.5)) }
+        if announcer.verified(id, stillConnected: stillThereAfterWait), canShow {
+            announcer.shown(id, now: at(t + 2.5))
+            popUps.append((id, t + 2.5))
+        }
     }
 
     /// A connect whose check is still waiting while other events arrive.
@@ -84,7 +89,10 @@ private struct BluetoothScript {
     }
 
     mutating func finishCheck(_ id: String, at t: TimeInterval, stillThere: Bool) {
-        if announcer.verified(id, stillConnected: stillThere, now: at(t)) { popUps.append((id, t)) }
+        if announcer.verified(id, stillConnected: stillThere) {
+            announcer.shown(id, now: at(t))
+            popUps.append((id, t))
+        }
     }
 
     mutating func disconnect(_ id: String, at t: TimeInterval) { announcer.disconnected(id, now: at(t)) }
@@ -146,6 +154,20 @@ struct DeviceAnnouncerTests {
         #expect(s.popUps.count == 1)
     }
 
+    @Test func aConnectionWhileTheIslandIsOpenDoesNotUseUpTheNextOne() {
+        // The open island has no device pop-up, so nothing was shown: the reconnect after it closes must announce.
+        #expect(!NotchViewModel.canShowDevicePopup(isExpanded: true))
+        #expect(NotchViewModel.canShowDevicePopup(isExpanded: false))
+        var s = BluetoothScript()
+        s.launchedAt = -100
+        s.connect(iPhone, at: 0, canShow: false)
+        #expect(s.popUps.isEmpty)
+        s.connect(iPhone, at: 30)
+        #expect(s.popUps.count == 1)
+        s.connect(iPhone, at: 60) // now it has been shown: quiet
+        #expect(s.popUps.count == 1)
+    }
+
     @Test func theLaunchSweepEndsAfterFourSeconds() {
         var s = BluetoothScript()
         s.connect(iPhone, at: 4.5)
@@ -198,7 +220,7 @@ struct DeviceAnnouncerTests {
         var a = DeviceAnnouncer()
         let first = a.connected(iPhone, now: at(0))
         a.cancelChecks()
-        let late = a.verified(iPhone, stillConnected: true, now: at(2.5))
+        let late = a.verified(iPhone, stillConnected: true)
         let next = a.connected(iPhone, now: at(3))
         #expect(first == .verify)
         #expect(!late)
@@ -237,6 +259,59 @@ struct AgentAnnouncerTests {
         #expect(announce(&a, working, askA, now: at(0)) == [.needsInput])
         #expect(announce(&a, askA, answered, now: at(4)).isEmpty)   // approved
         #expect(announce(&a, answered, askB, now: at(8)) == [.needsInput]) // the agent asks again
+    }
+
+    @Test func aNewRequestAnnouncesEvenWhenTheThreadNeverStoppedNeedingYou() {
+        // A is answered and B asked between two reads: needs-attention stays true, only the open request changes.
+        var a = AgentAnnouncer()
+        let working = snapshot("running")
+        let askA = snapshot("running", requests: ["A"])
+        let askB = snapshot("running", requests: ["B"])
+        #expect(announce(&a, working, askA, now: at(0)) == [.needsInput])
+        #expect(announce(&a, askA, askB, now: at(4)) == [.needsInput])
+        #expect(announce(&a, askB, askB, now: at(5)).isEmpty) // unchanged
+    }
+
+    @Test func aSecondRequestAddedToAnOpenOneAnnouncesOnce() {
+        var a = AgentAnnouncer()
+        let askA = snapshot("running", requests: ["A"])
+        let askAB = snapshot("running", requests: ["A", "B"])
+        #expect(announce(&a, snapshot("running"), askA, now: at(0)) == [.needsInput])
+        #expect(announce(&a, askA, askAB, now: at(3)) == [.needsInput])
+        #expect(announce(&a, askAB, askAB, now: at(4)).isEmpty)
+        #expect(announce(&a, askAB, askA, now: at(5)).isEmpty) // B answered: removals stay quiet
+    }
+
+    @Test func aRemovedRequestStaysQuiet() {
+        var a = AgentAnnouncer()
+        let askAB = snapshot("running", requests: ["A", "B"])
+        #expect(announce(&a, snapshot("running"), askAB, now: at(0)) == [.needsInput])
+        #expect(announce(&a, askAB, snapshot("running", requests: ["A"]), now: at(3)).isEmpty)
+    }
+
+    @Test func eachAnnouncedRequestIsRememberedOnItsOwn() {
+        var a = AgentAnnouncer()
+        let working = snapshot("running")
+        let askAB = snapshot("running", requests: ["A", "B"])
+        let askB = snapshot("running", requests: ["B"])
+        #expect(announce(&a, working, askAB, now: at(0)) == [.needsInput])
+        #expect(announce(&a, askAB, askB, now: at(3)).isEmpty)       // A resolved
+        #expect(announce(&a, askB, working, now: at(4)).isEmpty)     // B blinks away...
+        #expect(announce(&a, working, askB, now: at(5)).isEmpty)     // ...and back: still the same request
+        #expect(announce(&a, askB, snapshot("running", requests: ["C"]), now: at(6)) == [.needsInput]) // a new one
+    }
+
+    @Test func theRememberedRequestsStayBounded() {
+        var a = AgentAnnouncer()
+        var previous = snapshot("running")
+        for i in 0..<(AgentAnnouncer.requestsPerThread * 3) {
+            let next = snapshot("running", requests: ["r\(i)"])
+            #expect(announce(&a, previous, next, now: at(Double(i))) == [.needsInput])
+            previous = next
+        }
+        // The oldest were dropped; the latest are still remembered.
+        let last = snapshot("running", requests: ["r\(AgentAnnouncer.requestsPerThread * 3 - 1)"])
+        #expect(announce(&a, snapshot("running"), last, now: at(1000)).isEmpty)
     }
 
     @Test func aFlickerOfTheSameRequestAnnouncesOnce() {
@@ -424,8 +499,8 @@ struct AgentAnnouncerTests {
 
 @Suite("Pop-ups: charger")
 struct PowerPopupTests {
-    private func change(_ p: inout PowerPopupPolicy, _ onAC: Bool, at t: TimeInterval) -> Bool {
-        p.shouldShow(onAC: onAC, now: at(t))
+    private func change(_ p: inout PowerPopupPolicy, _ onAC: Bool, at t: TimeInterval, open: Bool = true) -> Bool {
+        p.shouldShow(onAC: onAC, popUpOpen: open, now: at(t))
     }
 
     @Test func aLooseCableFlappingPopsUpOnce() {
@@ -458,6 +533,15 @@ struct PowerPopupTests {
         #expect(change(&p, true, at: 10))   // a real re-plug later is not mistaken for a duplicate
     }
 
+    @Test func aChargerChangeIsShownWhenAnotherPopUpReplacedTheChargerOne() {
+        var p = PowerPopupPolicy()
+        #expect(change(&p, true, at: 0))
+        // The volume HUD took over at 1 s: the charger pop-up is gone, so the unplug at 2 s must be shown.
+        #expect(change(&p, false, at: 2, open: false))
+        // Still combining while the charger pop-up really is on screen.
+        #expect(!change(&p, true, at: 3, open: true))
+    }
+
     @Test func aClockSetBackNeverHidesAChange() {
         var p = PowerPopupPolicy()
         #expect(change(&p, true, at: 1000))
@@ -485,6 +569,17 @@ struct BatteryReminderPolicyTests {
         #expect(remind(&p, 20, now: at(3600 + 2 * 3600)) != nil)
     }
 
+    @Test func aReminderThatWasNeverShownDoesNotSilenceTheNextOne() {
+        var p = BatteryReminderPolicy()
+        // Held while the island was open, then thrown away (plugged in): never displayed.
+        let held = p.update(level: 19, onAC: false, hasBattery: true, lowPowerModeOn: false, now: at(0))
+        #expect(held != nil)
+        _ = remind(&p, 60, ac: true, now: at(60))
+        #expect(remind(&p, 19, now: at(120)) != nil) // a real one, a minute later, still reminds
+        _ = remind(&p, 60, ac: true, now: at(150))
+        #expect(remind(&p, 19, now: at(180)) == nil) // that one was displayed: quiet for 30 minutes
+    }
+
     @Test func theCriticalReminderIsSeparateFromTheLowOne() {
         var p = BatteryReminderPolicy()
         #expect(remind(&p, 20, now: at(0))?.severity == .low)
@@ -510,6 +605,17 @@ struct SportsScorePopupTests {
         // The feed takes the goal back, then puts it back again.
         #expect(toast(game("3", "2"), game("2", "2"), gate: &gate, now: at(60)) == nil)
         #expect(toast(game("2", "2"), game("3", "2"), gate: &gate, now: at(120)) == nil)
+    }
+
+    @Test func aToastTheAppRefusedIsNotCountedAsAnnounced() {
+        var gate = RepeatGate(cooldown: 30 * 60)
+        let old = game("2", "2"), new = game("3", "2")
+        let refused = SportsPlan.nextScoreToast(old: [old.id: old], new: [new.id: new], followed: ["hockey/nhl": ["bos"]],
+                                                gate: &gate, now: at(0), deliver: { _ in false })
+        #expect(refused == nil)
+        // The same score announces later, once there's room for it, and only then is it used up.
+        #expect(toast(old, new, gate: &gate, now: at(60)) == "BOS scores · BOS 3 – 2 NYR")
+        #expect(toast(old, new, gate: &gate, now: at(120)) == nil)
     }
 
     @Test func aNewGoalOrAnotherGameStillAnnounces() {

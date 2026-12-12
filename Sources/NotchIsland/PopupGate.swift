@@ -66,7 +66,8 @@ struct RepeatGate {
 ///
 /// A connection is only "used up" when its pop-up really shows: the device is first marked pending while Notchy reads
 /// its battery, and if it has left again by then (AirPods out of the case, a flap) nothing is shown and the next real
-/// connection can still announce.
+/// connection can still announce. The same goes when the pop-up can't show (the island is open): `shown(_:)` is only
+/// called once it is on screen.
 struct DeviceAnnouncer {
     static let cooldown: TimeInterval = 10 * 60
     /// Devices macOS reports within this many seconds of Notchy starting were already connected: noted, not announced.
@@ -77,7 +78,7 @@ struct DeviceAnnouncer {
     enum Connect: Equatable {
         /// Nothing to show now (already seen, launch sweep, or already being checked).
         case quiet
-        /// Wait for the battery, then call `verified(_:stillConnected:)`.
+        /// Wait for the battery, then call `verified(_:stillConnected:)`, and `shown(_:)` once the pop-up is on screen.
         case verify
     }
 
@@ -99,13 +100,17 @@ struct DeviceAnnouncer {
         return .verify
     }
 
-    /// The battery wait is over. True: show the pop-up now (and the device counts as announced). False: it left again,
-    /// nothing is shown and its next connection announces as if this one never happened.
-    mutating func verified(_ id: String, stillConnected: Bool, now: Date = Date()) -> Bool {
+    /// The battery wait is over. True: try to show the pop-up now. False: it left again, nothing is shown and its next
+    /// connection announces as if this one never happened. This does not count the device as announced.
+    mutating func verified(_ id: String, stillConnected: Bool) -> Bool {
         guard pending.removeValue(forKey: id) != nil else { return false }
-        guard stillConnected else { return false }
+        return stillConnected
+    }
+
+    /// The pop-up is on screen: the device now counts as announced. (If it couldn't show, don't call this: the next
+    /// connection announces.)
+    mutating func shown(_ id: String, now: Date = Date()) {
         gate.record(id, now: now)
-        return true
     }
 
     /// A disconnect counts as being seen, so a quick reconnect is the same visit. A device that was still being
@@ -121,19 +126,24 @@ struct DeviceAnnouncer {
 
 /// When to announce a T3 Code agent. A thread's status can flicker (approval granted, next one asked a moment later;
 /// running → idle → running), and each flicker is a "change" to the watcher. What counts as the same event:
-/// - needs you: the same open request(s). A new request always announces; the same one reappearing does not.
+/// - needs you: the same open request. A request id that wasn't announced yet always announces, even if the thread
+///   never stopped needing you (A answered and B asked between two reads); one already announced does not.
 /// - finished: the same completed run. A follow-up that finishes is a new run and always announces.
 struct AgentAnnouncer {
-    /// How long an announced request or run is remembered.
+    /// How long an announced run is remembered.
     static let memory: TimeInterval = 3600
     /// Without request ids (status text only), the same thread stays quiet this long.
     static let statusOnlyCooldown: TimeInterval = 20
+    /// Announced request ids kept per thread, and threads kept (the oldest go first).
+    static let requestsPerThread = 32
+    static let maxThreads = 128
     private var gate = RepeatGate(cooldown: AgentAnnouncer.memory)
+    private var announcedRequests: [String: (ids: [String], at: Date)] = [:]
 
+    /// Gate key for everything except requests that carry ids.
     static func key(_ transition: AgentsService.Transition, for t: AgentsService.AgentThread) -> (key: String, cooldown: TimeInterval) {
         switch transition {
         case .needsInput:
-            if !t.requestKey.isEmpty { return ("needs:\(t.id):\(t.requestKey)", memory) }
             return ("needs:\(t.id):\(t.status)", statusOnlyCooldown)
         case .finished:
             if !t.runKey.isEmpty { return ("done:\(t.id):\(t.runKey)", memory) }
@@ -141,7 +151,27 @@ struct AgentAnnouncer {
         }
     }
 
+    /// True if `t` has an open request that was never announced; remembers them when it does.
+    private mutating func announceRequests(of t: AgentsService.AgentThread, now: Date) -> Bool {
+        let ids = t.requestIDs
+        var entry = announcedRequests[t.id] ?? (ids: [], at: now)
+        let fresh = ids.filter { !entry.ids.contains($0) }
+        guard !fresh.isEmpty else { return false }
+        entry.ids.append(contentsOf: fresh)
+        if entry.ids.count > Self.requestsPerThread { entry.ids.removeFirst(entry.ids.count - Self.requestsPerThread) }
+        entry.at = now
+        announcedRequests[t.id] = entry
+        if announcedRequests.count > Self.maxThreads {
+            announcedRequests = announcedRequests.filter { $0.value.at.distance(to: now) < Self.memory }
+            if announcedRequests.count > Self.maxThreads, let oldest = announcedRequests.min(by: { $0.value.at < $1.value.at })?.key {
+                announcedRequests[oldest] = nil
+            }
+        }
+        return true
+    }
+
     mutating func allow(_ transition: AgentsService.Transition, thread t: AgentsService.AgentThread, now: Date = Date()) -> Bool {
+        if transition == .needsInput, !t.requestIDs.isEmpty { return announceRequests(of: t, now: now) }
         let k = Self.key(transition, for: t)
         return gate.pass(k.key, cooldown: k.cooldown, now: now)
     }
@@ -152,8 +182,14 @@ struct AgentAnnouncer {
         let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var out: [(AgentsService.Transition, AgentsService.AgentThread)] = []
         for t in new {
-            guard let prev = before[t.id], let transition = AgentsService.transition(from: prev, to: t),
-                  allow(transition, thread: t, now: now) else { continue }
+            guard let prev = before[t.id] else { continue }
+            var transition = AgentsService.transition(from: prev, to: t)
+            // Still needs you, but with a request that wasn't open on the last read (A answered and B asked in between).
+            if transition == nil, t.needsAttention, prev.needsAttention, !prev.requestIDs.isEmpty,
+               t.requestIDs.contains(where: { !prev.requestIDs.contains($0) }) {
+                transition = .needsInput
+            }
+            guard let transition, allow(transition, thread: t, now: now) else { continue }
             out.append((transition, t))
         }
         return out
@@ -169,10 +205,12 @@ struct PowerPopupPolicy {
     private var shownAt: Date?
     private var state: Bool? // what the pop-up shows (or will show) right now
 
-    /// A power source change (`onAC` is the state now). True: show the pop-up.
-    mutating func shouldShow(onAC: Bool, now: Date = Date()) -> Bool {
+    /// A power source change (`onAC` is the state now). True: show the pop-up. `popUpOpen` is whether the charger
+    /// pop-up is really on screen: if something else (the volume HUD) replaced it, it no longer shows the live state,
+    /// so the change has to be shown.
+    mutating func shouldShow(onAC: Bool, popUpOpen: Bool = true, now: Date = Date()) -> Bool {
         defer { state = onAC }
-        if let shownAt {
+        if popUpOpen, let shownAt {
             let age = now.timeIntervalSince(shownAt)
             if age >= 0 && age < Self.popUpSeconds { return false } // open: it shows the live state
         }

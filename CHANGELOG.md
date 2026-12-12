@@ -6,7 +6,8 @@
   Handoff at work), and each rejoin showed "iPhone connected" again, sometimes six times in two minutes. Each device now
   pops up at most once every ten minutes, and one that drops and comes straight back is the same visit.
 - **AirPods that drop a moment after connecting no longer use up the next pop-up.** Take them out of the case, put
-  them back a second later, and the next time you use them they still pop up.
+  them back a second later, and the next time you use them they still pop up. The same is true when a pop-up couldn't
+  show (the notch was open): it only counts once you've actually seen it.
 - **The same goes for everything else that pops up.** Plugging and unplugging the charger quickly combines into one
   pop-up showing where it ended up (and changes a few seconds apart still show each time). An agent that needs you pops
   up for every new approval or question, but not again when the same one flickers, and an agent that finishes a

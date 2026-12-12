@@ -51,11 +51,21 @@ struct BatteryReminderPolicy {
     private(set) var state = BatteryReminderState()
     private var gate = RepeatGate(cooldown: BatteryReminderPolicy.cooldown)
 
+    /// A reminder that is due and not in its quiet period. This only decides: the quiet period starts when the
+    /// pop-up is really on screen (`displayed(_:)`), so a reminder that was held and then thrown away (plugged in
+    /// meanwhile) doesn't silence the next real one.
     mutating func update(level: Int, onAC: Bool, hasBattery: Bool, lowPowerModeOn: Bool,
                          now: Date = Date()) -> BatteryReminderState.Reminder? {
         guard let reminder = state.update(level: level, onAC: onAC, hasBattery: hasBattery, lowPowerModeOn: lowPowerModeOn) else { return nil }
-        return gate.pass("battery.\(reminder.severity.rawValue)", now: now) ? reminder : nil
+        return gate.isQuiet(Self.key(reminder), now: now) ? nil : reminder
     }
+
+    /// The reminder is on screen: the same level stays quiet for `cooldown` now.
+    mutating func displayed(_ reminder: BatteryReminderState.Reminder, now: Date = Date()) {
+        gate.record(Self.key(reminder), now: now)
+    }
+
+    private static func key(_ r: BatteryReminderState.Reminder) -> String { "battery.\(r.severity.rawValue)" }
 }
 
 /// Turns on macOS Low Power Mode. macOS only lets administrators change it (`pmset`), so Notchy asks through

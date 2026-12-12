@@ -30,6 +30,8 @@ final class AgentsService: ObservableObject {
         /// Pop-ups use them to tell a flicker of the same event from a new one. Empty when unknown.
         var requestKey = ""
         var runKey = ""
+        /// The open request ids (the same as `requestKey`, split).
+        var requestIDs: [String] { requestKey.isEmpty ? [] : requestKey.split(separator: ",").map(String.init) }
         var isWaitingOnQuestion: Bool { pendingRequests > 0 && pendingQuestions == pendingRequests }
 
         /// Working, and not blocked on the user.
