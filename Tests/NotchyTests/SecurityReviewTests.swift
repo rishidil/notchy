@@ -42,6 +42,9 @@ struct SecurityReviewTests {
         // The program itself is writable by every user.
         try FileManager.default.setAttributes([.posixPermissions: 0o757], ofItemAtPath: fake.path)
         #expect(!ClaudeCodeCLI.isExecutable(fake.path))
+        // Writable by its group: another account in that group could rewrite it in place.
+        try FileManager.default.setAttributes([.posixPermissions: 0o775], ofItemAtPath: fake.path)
+        #expect(!ClaudeCodeCLI.isExecutable(fake.path))
         #expect(ClaudeCodeCLI.detect(systemPaths: [fake.path], pathEnv: "") == .notInstalled)
     }
 

@@ -101,7 +101,7 @@ final class T3Remote {
         for s in Self.scopes { args += ["--scope", s] }
         guard let out = AgentsService.run(cli, args), let s = Self.parseIssued(out) else { throw RemoteError.noToken }
         if let data = try? Self.encoder.encode(s), let json = String(data: data, encoding: .utf8) {
-            Keychain.write(json, for: Self.keychainAccount)
+            Self.sessionLock.withLock { _ = Keychain.write(json, for: Self.keychainAccount) }
         }
         return s
     }
@@ -121,8 +121,14 @@ final class T3Remote {
     /// Forgets the saved token only if it's still the session `sessionID` names (or unreadable), so a fresh session
     /// that another caller saved while this one was being revoked or rejected is never erased without being revoked.
     func forget(ifStill sessionID: String?) {
-        if Self.shouldForget(saved: session, target: sessionID) { Keychain.delete(Self.keychainAccount) }
+        // Checked and cleared under the same lock as a save, so a session saved in between is never the one erased.
+        Self.sessionLock.withLock {
+            if Self.shouldForget(saved: session, target: sessionID) { Keychain.delete(Self.keychainAccount) }
+        }
     }
+
+    /// Guards saving a session against `forget`'s check-then-clear. The T3 CLI calls stay outside it.
+    static let sessionLock = NSLock()
 
     static func shouldForget(saved: Session?, target: String?) -> Bool {
         guard let saved else { return true } // nothing usable saved: clear whatever is left

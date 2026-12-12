@@ -51,7 +51,7 @@ enum ClaudeCodeCLI {
     }
 
     /// True if anyone else on the Mac could have replaced this program, so it's never run (it would see every question):
-    /// - the program, or a link to it, belongs to another user (not you or the system), or is writable by everyone;
+    /// - the program, or a link to it, belongs to another user (not you or the system), or is writable by its group or everyone;
     /// - any folder above the link or the real program is writable by everyone without the sticky bit (anyone could
     ///   rename it and put their own in its place); the folder holding it can't be writable by everyone at all.
     static func isWorldWritable(_ path: String, uid: uid_t = getuid()) -> Bool {
@@ -67,7 +67,8 @@ enum ClaudeCodeCLI {
         for p in Set([given.path, real.path]) {
             guard let f = info(p), f.owner == uid || f.owner == 0 else { return true }
             let isLink = f.mode & Int(S_IFMT) == Int(S_IFLNK)
-            if !isLink && f.mode & 0o002 != 0 { return true }
+            // Writable by its group or by everyone: someone else could rewrite it in place.
+            if !isLink && f.mode & 0o022 != 0 { return true }
         }
         // Every folder above the link and above the real program.
         for start in [given.deletingLastPathComponent().resolvingSymlinksInPath(), real.deletingLastPathComponent()] {
