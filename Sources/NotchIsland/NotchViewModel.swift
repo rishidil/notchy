@@ -285,7 +285,7 @@ final class NotchViewModel: ObservableObject {
         }
         sports.onScore = { [weak self] text in
             // False when it isn't shown, so that score isn't counted as announced.
-            guard let self, self.isTabEnabled(.sports), !(self.isExpanded && self.tab == .sports) else { return false }
+            guard let self, self.isTabEnabled(.sports), Self.canShowScorePopup(isExpanded: self.isExpanded) else { return false }
             self.show(.toast(symbol: "sportscourt.fill", text: text, tint: NotchTab.sports.tint), for: 5, tab: .sports)
             return true
         }
@@ -1009,6 +1009,10 @@ final class NotchViewModel: ObservableObject {
 
     /// The device pop-up only exists on the closed island.
     static func canShowDevicePopup(isExpanded: Bool) -> Bool { !isExpanded }
+
+    /// Score pop-ups need the closed island too: no tab shows a toast while open, so one "accepted" then would
+    /// expire unseen and be recorded as announced.
+    static func canShowScorePopup(isExpanded: Bool) -> Bool { !isExpanded }
 
     /// Volume/brightness feedback: brief pop-up when closed; when open, the level line lingers a little longer.
     func showHUD(_ kind: HUDKind, up: Bool? = nil) {

@@ -154,6 +154,11 @@ struct DeviceAnnouncerTests {
         #expect(s.popUps.count == 1)
     }
 
+    @Test func anOpenIslandRefusesTheScorePopupOnAnyTab() {
+        #expect(!NotchViewModel.canShowScorePopup(isExpanded: true))
+        #expect(NotchViewModel.canShowScorePopup(isExpanded: false))
+    }
+
     @Test func aConnectionWhileTheIslandIsOpenDoesNotUseUpTheNextOne() {
         // The open island has no device pop-up, so nothing was shown: the reconnect after it closes must announce.
         #expect(!NotchViewModel.canShowDevicePopup(isExpanded: true))
