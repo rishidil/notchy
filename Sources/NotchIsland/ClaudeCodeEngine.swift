@@ -47,7 +47,18 @@ enum ClaudeCodeCLI {
     static func isExecutable(_ path: String) -> Bool {
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory.boolValue
-            && FileManager.default.isExecutableFile(atPath: path)
+            && FileManager.default.isExecutableFile(atPath: path) && !isWorldWritable(path)
+    }
+
+    /// True if anyone on the Mac could have replaced this program: it, or the folder it's in, is writable by every user
+    /// (after following links). Such a `claude` is never run, because it would see every question.
+    static func isWorldWritable(_ path: String) -> Bool {
+        let real = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        for p in [real.path, real.deletingLastPathComponent().path] {
+            guard let mode = (try? FileManager.default.attributesOfItem(atPath: p))?[.posixPermissions] as? Int else { return true }
+            if mode & 0o002 != 0 { return true }
+        }
+        return false
     }
 
     /// Finds a working `claude`: it must be executable and answer `--version` like Claude Code does. Runs `Process`,
@@ -130,6 +141,14 @@ enum ClaudeCodeCLI {
     static let billingVariables = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
                                    "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]
 
+    /// Inherited variables `claude` never gets: the billing switches above, anything else that points Claude Code at
+    /// another server, account or config (`ANTHROPIC_*`, `CLAUDE_CODE_*`, `CLAUDE_CONFIG_DIR`), and variables that inject
+    /// code into the process it starts (`NODE_OPTIONS`, `DYLD_*`).
+    static func isScrubbed(_ key: String) -> Bool {
+        billingVariables.contains(key) || key.hasPrefix("ANTHROPIC_") || key.hasPrefix("CLAUDE_CODE_")
+            || key == "CLAUDE_CONFIG_DIR" || key == "NODE_OPTIONS" || key.hasPrefix("DYLD_")
+    }
+
     /// The environment for `claude`: the app's own, plus the usual install folders on PATH (apps launched from the Dock
     /// get a short PATH, and npm installs need `node` to be findable).
     static func environment(for executable: String, base: [String: String] = ProcessInfo.processInfo.environment,
@@ -137,7 +156,7 @@ enum ClaudeCodeCLI {
         var env = base
         // Questions use the sign-in the user gave Claude Code itself: an API key, token or cloud-provider switch that
         // Notchy happened to inherit must never send them somewhere else (or bill another account) instead.
-        for key in billingVariables { env.removeValue(forKey: key) }
+        for key in env.keys where isScrubbed(key) { env.removeValue(forKey: key) }
         let extra = [URL(fileURLWithPath: executable).deletingLastPathComponent().path, home + "/.local/bin",
                      "/opt/homebrew/bin", "/usr/local/bin"]
         let existing = (base["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").map(String.init)
@@ -286,9 +305,6 @@ enum ClaudeCodeCommand {
 /// Reads Claude Code's `stream-json` output one line at a time, tolerating anything unexpected: unknown event types are
 /// skipped and lines that aren't JSON are counted and ignored.
 struct ClaudeCodeStreamParser {
-    /// Tools that must never be available. If the app lists any, the run is stopped.
-    static let forbiddenTools: Set<String> = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "PowerShell", "WebFetch",
-                                              "WebSearch", "Task", "Agent", "Read", "Glob", "Grep", "KillShell", "BashOutput"]
     static let maxCharacters = 100_000
 
     private var order: [String] = []
@@ -340,10 +356,12 @@ struct ClaudeCodeStreamParser {
     }
 
     private mutating func system(_ obj: [String: Any]) {
-        guard obj["subtype"] as? String == "init", let tools = obj["tools"] as? [Any] else { return }
-        for case let name as String in tools where Self.forbiddenTools.contains(name) || name.hasPrefix("mcp__") {
-            hasForbiddenTools = true
-        }
+        guard obj["subtype"] as? String == "init" else { return }
+        // Notchy turns every tool off, so the list must be empty. Anything listed at all (a known tool, an MCP tool, or
+        // one a future version adds) stops the run: fail closed rather than trust a list of names. Same for MCP servers.
+        let tools = obj["tools"] as? [Any] ?? []
+        let servers = obj["mcp_servers"] as? [Any] ?? []
+        if !tools.isEmpty || !servers.isEmpty { hasForbiddenTools = true }
     }
 
     private mutating func streamEvent(_ obj: [String: Any]) {

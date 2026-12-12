@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.18.1: security fixes
+
+- **Removing a saved key really removes it.** After an update, macOS wouldn't let the new version delete an API key or
+  T3 Code sign-in that an older version saved. Notchy now erases it instead, so **Disconnect** always works, with no
+  password prompt.
+- **Claude Code stays locked down.** Notchy stops a quick question if Claude Code reports any tool or MCP server at all,
+  not just ones it knows about. It also no longer passes on settings that could point Claude Code at another server
+  or account, and it won't run a `claude` program that anyone on your Mac could have replaced.
+- **Safer meeting links.** The video-call button only opens https links from calendar invites.
+- Releases now also check that the Live Activity part of the app is signed with Notchy's certificate.
+
 ## 1.18.0: More room for Apple’s Dynamic Island
 
 - On a MacBook Pro with a PROLED XDR display, push the pointer to the very top center to open Notchy,
