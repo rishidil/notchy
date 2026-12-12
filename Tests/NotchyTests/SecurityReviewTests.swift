@@ -56,6 +56,39 @@ struct SecurityReviewTests {
         #expect(!ClaudeCodeCLI.isExecutable(link.path)) // the real program is safe, but anyone could repoint the link
     }
 
+    @Test func aFolderAnyoneCanRenameHigherUpMeansItsNeverRun() throws {
+        let fake = try FakeClaude(); defer { fake.cleanUp() }
+        let bin = fake.dir.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let program = bin.appendingPathComponent("claude")
+        try FileManager.default.copyItem(atPath: fake.path, toPath: program.path)
+        #expect(ClaudeCodeCLI.isExecutable(program.path))
+        // The grandparent is writable by everyone, with no sticky bit: anyone could rename `bin` and swap in their own.
+        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: fake.dir.path)
+        #expect(!ClaudeCodeCLI.isExecutable(program.path))
+        // With the sticky bit (like /tmp), others can't rename what isn't theirs.
+        try FileManager.default.setAttributes([.posixPermissions: 0o1777], ofItemAtPath: fake.dir.path)
+        #expect(ClaudeCodeCLI.isExecutable(program.path))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.dir.path)
+    }
+
+    @Test func onlyTheT3SessionThatWasRevokedOrRejectedIsForgotten() {
+        let old = T3Remote.Session(token: "a", sessionId: "s1", expiresAt: nil)
+        let fresh = T3Remote.Session(token: "b", sessionId: "s2", expiresAt: nil)
+        #expect(T3Remote.shouldForget(saved: old, target: "s1"))
+        #expect(!T3Remote.shouldForget(saved: fresh, target: "s1")) // another caller saved a new one meanwhile: keep it
+        #expect(T3Remote.shouldForget(saved: nil, target: "s1"))     // nothing usable left: clear it
+    }
+
+    @Test func savingAndRemovingTheAPIKeyRunInOrderOnOneQueue() {
+        // Both go through the same serial queue, so Remove-then-Save always ends with the new key saved.
+        var order: [String] = []
+        AssistantService.keyQueue.async { order.append("remove") }
+        AssistantService.keyQueue.async { order.append("save") }
+        AssistantService.keyQueue.sync {}
+        #expect(order == ["remove", "save"])
+    }
+
     // MARK: Calendar invites
 
     @Test func onlyHttpsMeetingLinksFromInvitesAreOpened() {

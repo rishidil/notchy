@@ -308,18 +308,26 @@ final class AssistantService: ObservableObject {
     func saveKey(_ key: String) {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
-        Keychain.write(k, for: ClaudeCredentialResolver.keychainAccount)
         testResult = nil
-        refreshAvailability()
-        testConnection()
+        // Same serial queue as Remove, so a Remove clicked just before can never erase this new key.
+        Self.keyQueue.async { [weak self] in
+            Keychain.write(k, for: ClaudeCredentialResolver.keychainAccount)
+            DispatchQueue.main.async {
+                self?.refreshAvailability()
+                self?.testConnection()
+            }
+        }
     }
+
+    /// Saving and removing the API key run one after another, in the order they were asked for, off the main thread.
+    static let keyQueue = DispatchQueue(label: "dev.notchisland.api-key", qos: .userInitiated)
 
     func removeKey() {
         testResult = nil
         hasSavedKey = false
         // Keychain calls are I/O (and after an update the delete becomes a delete plus an overwrite): keep them off the
         // main thread, then refresh once the key is gone.
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        Self.keyQueue.async { [weak self] in
             Keychain.delete(ClaudeCredentialResolver.keychainAccount)
             DispatchQueue.main.async { self?.refreshAvailability() }
         }
