@@ -118,6 +118,11 @@ enum DemoData {
                 if rest.hasPrefix("tab-"), let t = NotchTab(rawValue: String(rest.dropFirst(4))) {
                     config.setTab(t, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
                 }
+                // The fewest tabs: the narrowest panel Medium ever gets (460 pt), for checking Weather's layout there.
+                if rest == "weather-narrow" {
+                    for t in [NotchTab.calendar, .timer, .claude] { config.setTab(t, on: false, for: size, largeTabs: Set(vm.largeNotchTabs)) }
+                    config.setTab(.weather, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
+                }
                 vm.minimal = config
                 vm.demoSetSize(size)
             }
@@ -228,6 +233,11 @@ enum DemoData {
             vm.dismissTransient()
             if t == .claude { vm.assistant.demoQuick() } // one question with its answer, not what an earlier shot left
             vm.tab = t
+            vm.expand()
+        case "weather-narrow":
+            vm.brief.dismiss()
+            vm.dismissTransient()
+            vm.tab = .weather
             vm.expand()
         case "voice":
             vm.collapse()

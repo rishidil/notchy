@@ -84,7 +84,7 @@ struct WeatherTab: View {
         case .failed(let msg) where weather.current == nil:
             EmptyTabMessage(symbol: "cloud.fill", title: msg, button: "Try Again") { weather.refresh() }
         default:
-            if let c = weather.current { content(c) } else {
+            if let c = weather.current { GeometryReader { content(c, width: $0.size.width) } } else {
                 VStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text(weather.manualPlace == nil ? "Finding your location…" : "Loading the forecast…")
@@ -100,54 +100,80 @@ struct WeatherTab: View {
         }
     }
 
-    private func content(_ c: WeatherService.Current) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Image(systemName: weather.manualPlace == nil ? "location.fill" : "mappin").font(.system(size: 9))
-                    Text(weather.placeName ?? "—").lineLimit(1)
-                }
-                .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
-                HStack(alignment: .center, spacing: 8) {
-                    Image(systemName: WeatherService.symbol(code: c.code, isDay: c.isDay))
-                        .symbolRenderingMode(.multicolor).font(.system(size: 34))
-                    Text(weather.format(c.temperature)).font(.system(size: 44, weight: .light, design: .rounded))
-                }
-                Text(WeatherService.describe(code: c.code)).font(.system(size: 12, weight: .semibold))
-                if let today = weather.days.first {
-                    Text("H \(weather.format(today.high))  L \(weather.format(today.low))  ·  Feels \(weather.format(c.feelsLike))")
-                        .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55))
-                }
-            }
-            .frame(width: 176, alignment: .leading)
+    private func content(_ c: WeatherService.Current, width: CGFloat) -> some View {
+        let m = WeatherLayout.metrics(contentWidth: width)
+        return HStack(alignment: .top, spacing: m.columnGap) {
+            now(c, compact: m.compact).frame(width: m.leftWidth, alignment: .leading)
             Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 124)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 0) {
-                    ForEach(weather.hours.prefix(7)) { h in
-                        VStack(spacing: 4) {
-                            Text(hourLabel(h.time)).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
-                            Image(systemName: WeatherService.symbol(code: h.code, isDay: h.isDay))
-                                .symbolRenderingMode(.multicolor).font(.system(size: 15)).frame(height: 18)
-                            Text(weather.format(h.temperature)).font(.system(size: 12, weight: .semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                Divider().overlay(.white.opacity(0.08))
-                HStack(spacing: 6) {
-                    ForEach(weather.days.prefix(4)) { d in
-                        HStack(spacing: 6) {
-                            Text(dayLabel(d.date)).font(.system(size: 10.5, weight: .semibold)).fixedSize()
-                            Image(systemName: WeatherService.symbol(code: d.code, isDay: true))
-                                .symbolRenderingMode(.multicolor).font(.system(size: 12))
-                            Text("\(weather.format(d.high)) / \(weather.format(d.low))")
-                                .font(.system(size: 10.5, weight: .medium).monospacedDigit()).fixedSize()
-                                .foregroundStyle(.white.opacity(0.8))
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
+            forecast(m).frame(width: m.forecastWidth(contentWidth: width), alignment: .leading)
+        }
+        .frame(width: width, alignment: .leading)
+    }
+
+    private func now(_ c: WeatherService.Current, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Image(systemName: weather.manualPlace == nil ? "location.fill" : "mappin").font(.system(size: 9))
+                Text(weather.placeName ?? "—").lineLimit(1)
+            }
+            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
+            HStack(alignment: .center, spacing: compact ? 6 : 8) {
+                Image(systemName: WeatherService.symbol(code: c.code, isDay: c.isDay))
+                    .symbolRenderingMode(.multicolor).font(.system(size: compact ? 28 : 34))
+                Text(weather.format(c.temperature)).font(.system(size: compact ? 38 : 44, weight: .light, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            Text(WeatherService.describe(code: c.code)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+            if let today = weather.days.first {
+                if compact {
+                    // Two short lines instead of one long one, so nothing is cut off beside the forecast.
+                    Text("H \(weather.format(today.high))  L \(weather.format(today.low))")
+                        .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text("Feels \(weather.format(c.feelsLike))")
+                        .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                } else {
+                    Text("H \(weather.format(today.high))  L \(weather.format(today.low))  ·  Feels \(weather.format(c.feelsLike))")
+                        .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
             }
+        }
+    }
+
+    private func forecast(_ m: WeatherLayout.Metrics) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 0) {
+                ForEach(weather.hours.prefix(m.hours)) { h in
+                    VStack(spacing: 4) {
+                        Text(hourLabel(h.time)).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                        Image(systemName: WeatherService.symbol(code: h.code, isDay: h.isDay))
+                            .symbolRenderingMode(.multicolor).font(.system(size: 15)).frame(height: 18)
+                        Text(weather.format(h.temperature)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            Divider().overlay(.white.opacity(0.08))
+            HStack(spacing: WeatherLayout.daySpacing) {
+                ForEach(weather.days.prefix(m.days)) { d in
+                    dayCell(d, stacked: m.stackedDays).frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func dayCell(_ d: WeatherService.Day, stacked: Bool) -> some View {
+        let temps = Text("\(weather.format(d.high)) / \(weather.format(d.low))")
+            .font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.8))
+        let name = Text(dayLabel(d.date)).font(.system(size: 10.5, weight: .semibold))
+        let icon = Image(systemName: WeatherService.symbol(code: d.code, isDay: true))
+            .symbolRenderingMode(.multicolor).font(.system(size: 12))
+        if stacked {
+            VStack(spacing: 3) {
+                HStack(spacing: 4) { name.lineLimit(1); icon }
+                temps.lineLimit(1)
+            }
+        } else {
+            HStack(spacing: 6) { name.lineLimit(1); icon; temps.lineLimit(1) }
         }
     }
 

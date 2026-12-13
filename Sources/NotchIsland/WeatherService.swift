@@ -53,7 +53,11 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     private let manager = CLLocationManager()
     private var coordinate: CLLocationCoordinate2D?
     private var timer: Timer?
-    private var lastFetch: Date?
+    /// When the numbers on screen were fetched; nil when there are none.
+    private(set) var lastFetch: Date?
+    /// How old a forecast can be and still be told to the person (the daily brief, the AI): the timer refreshes every 15 min
+    /// while the Weather tab is on, so anything older means the service was stopped or offline.
+    static let freshFor: TimeInterval = 3 * 3600
     private(set) var isRunning = false
 
     override init() {
@@ -85,7 +89,23 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         isRunning = false
         timer?.invalidate()
         timer = nil
+        // Nothing keeps these up to date any more, so don't let the brief or the AI read them as today's weather later.
+        guard current != nil || lastFetch != nil else { return }
+        current = nil
+        hours = []
+        days = []
+        lastFetch = nil
+        status = .idle
     }
+
+    /// True when `fetched` is recent enough to report (never for a forecast that was never fetched).
+    static func isFresh(_ fetched: Date?, now: Date = Date(), maxAge: TimeInterval = freshFor) -> Bool {
+        guard let fetched else { return false }
+        let age = now.timeIntervalSince(fetched)
+        return age >= -60 && age <= maxAge // a clock set back a long way isn't fresh either
+    }
+
+    var isFresh: Bool { Self.isFresh(lastFetch) }
 
     func refreshIfStale() {
         guard isRunning else { return }
@@ -121,6 +141,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
             placeName = nil
         }
         current = nil
+        lastFetch = nil // the numbers on screen were for another place
         if isRunning { refresh() }
     }
 
@@ -258,6 +279,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
                 low: dayData[$0].2, precipitation: dayData[$0].0 == 61 ? 70 : 10)
         }
         useFahrenheit = true
+        lastFetch = Date()
         status = .ready
     }
 
