@@ -449,8 +449,21 @@ struct NextEventRow: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
         .contentShape(Rectangle())
         .onTapGesture {
-            if calendar.authorized { vm.tab = .calendar } else { calendar.requestAccess() }
+            switch Self.tapAction(authorized: calendar.authorized, calendarTabEnabled: vm.isTabEnabled(.calendar)) {
+            case .openCalendar: vm.tab = .calendar
+            case .requestAccess: calendar.requestAccess()
+            case .nothing: break
+            }
         }
+    }
+
+    enum TapAction: Equatable { case openCalendar, requestAccess, nothing }
+
+    /// What a tap on the preview does. The permission prompt always works; the Calendar tab opens only where it is a tab
+    /// (at Small or Medium it may be turned off, and an open tab with no button for it would be a dead end).
+    static func tapAction(authorized: Bool, calendarTabEnabled: Bool) -> TapAction {
+        if !authorized { return .requestAccess }
+        return calendarTabEnabled ? .openCalendar : .nothing
     }
 
     private var title: String {

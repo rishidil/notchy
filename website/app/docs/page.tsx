@@ -215,7 +215,7 @@ export default function DocsPage() {
               <Src file="MinimalClosedViews.swift" />, <Src file="MinimalOpenViews.swift" />,{" "}
               <Src file="MinimalSettings.swift" />) is <C>NotchSize</C>: Large (everything above, unchanged), Medium and
               Small, chosen in Settings → Notch size. Medium and Small are not a scale factor. They draw live activities
-              their own way (an icon beside the notch and a short number; Small never drops a line under the notch, Medium
+              their own way (an icon beside the notch and a short number; Small drops a slim line under the notch only for text pop-ups and &quot;Timer finished&quot;, Medium
               only for notifications, pop-ups, scores, lyrics and what you&apos;re saying) and the open panel with a
               narrower width, less padding, a compact Home and Timer and, at Small, a single column with the tabs in a
               row of their own. <C>MinimalConfig</C> (pure and tested) holds the size and, per size, which{" "}

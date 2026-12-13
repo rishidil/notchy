@@ -171,7 +171,8 @@ import Testing
     }
 
     @MainActor @Test func turningTheAIOffDropsAnAskPrefillNobodyTook() throws {
-        let vm = NotchViewModel(hasDynamicIsland: false)
+        // Reads none of the person's settings and starts no weather, location, Bluetooth or key tap.
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         try #require(vm.isTabEnabled(.claude) && !vm.minimal.size.isMinimal)
         let large = Set(NotchTab.defaultTabs)
         vm.minimal.setTab(.claude, on: false, for: .medium, largeTabs: large)

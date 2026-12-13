@@ -65,7 +65,7 @@ unless a Dynamic Island is in use.)
 | --- | --- | --- |
 | **Large** | Icons plus a line of text under the notch | Every tab you turned on |
 | **Medium** | A slim icon and a short number or word beside the notch; one slim line underneath only for notifications, pop-ups, scores and what you're saying | Narrower and denser; the tabs you pick, plus a compact Home and Timer |
-| **Small** | Barely wider than the notch: icons, dots and numbers only (a ring for the timer, a dot when an agent works or needs you). Pop-ups are just their icon | A small single column with only the tabs you pick: Home, AI, Calendar, Timer, To-Do, Agents, Notifications, Sports. On a MacBook with a Dynamic Island, Medium and Small panels apply too, below Apple's island |
+| **Small** | Barely wider than the notch: icons, dots and numbers only (a ring for the timer, a dot when an agent works or needs you). Notification previews are just their icon; a short text pop-up (like “Path copied”) or “Timer finished” gets a slim line of text under the notch | A small single column with only the tabs you pick: Home, AI, Calendar, Timer, To-Do, Agents, Notifications, Sports. On a MacBook with a Dynamic Island, Medium and Small panels apply too, below Apple's island |
 
 Under **Show in Medium** and **Show in Small**, tick the live activities you want in the closed notch (timer, an
 agent needs you, agents working or done, AI answering, a meeting about to start, music, live scores, notifications,

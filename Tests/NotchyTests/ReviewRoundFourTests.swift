@@ -129,7 +129,7 @@ struct ReviewRoundFourTests {
         let agents = AgentsService()
         agents.overrideCLI("/usr/bin/true")
         nonisolated(unsafe) var handled: [String] = []
-        agents.onUserResponded = { handled.append($0) }
+        agents.onUserResponded = { id, _ in handled.append(id) }
         let ok: Bool = await withCheckedContinuation { cont in
             agents.send("keep going", to: "chat", completion: { cont.resume(returning: $0) })
         }

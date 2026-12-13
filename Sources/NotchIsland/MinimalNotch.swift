@@ -540,7 +540,22 @@ enum MinimalLayout {
     }
 
     /// The height of the open panel below the notch band for a tab (a tab row under the band, when there is one, is extra).
-    static func bodyExtra(_ size: NotchSize, tab: NotchTab, briefVisible: Bool, dropActions: Bool) -> CGFloat {
+    /// Medium Home's two columns leave the right one exactly the five switches (202 pt) up to a 451 pt content width and
+    /// 275 pt at most, never enough for the shortcut button beside them, so it has a row of its own under the switches.
+    static let homeShortcutRowHeight: CGFloat = 30
+
+    /// Whether Medium Home's right column has room for the shortcut button beside the switches (a button is at least 100 pt).
+    static func homeShortcutFitsBeside(contentWidth: CGFloat) -> Bool {
+        let switches: CGFloat = 202            // five 34 pt switches and four 8 pt gaps
+        let dividerAndGaps: CGFloat = homeRightColumnNeeds - switches
+        let left: CGFloat = homeLeftColumn(contentWidth: contentWidth)
+        let right: CGFloat = contentWidth - left - dividerAndGaps
+        let needed: CGFloat = switches + 8 + 100
+        return right >= needed
+    }
+
+    static func bodyExtra(_ size: NotchSize, tab: NotchTab, briefVisible: Bool, dropActions: Bool,
+                          homeShortcutRow: Bool = false) -> CGFloat {
         switch size {
         case .large:
             return dropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && briefVisible ? 290 : 162)))
@@ -549,7 +564,7 @@ enum MinimalLayout {
             switch tab {
             case .claude: return 240
             case .calendar: return 184
-            case .home: return briefVisible ? 256 : 112
+            case .home: return (briefVisible ? 256 : 112) + (homeShortcutRow ? homeShortcutRowHeight : 0)
             case .agents: return 180
             case .timer: return 126
             default: return 150

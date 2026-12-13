@@ -1,0 +1,175 @@
+import Foundation
+import Testing
+@testable import NotchIsland
+
+/// Review round seven: held "needs you" alerts per request, answers that wait for a response, typed answers that come
+/// back, Small's timer restart, the agenda clock, the Calendar preview, and drops that lose their destination.
+@Suite("Review round seven") struct ReviewRoundSevenTests {
+    // MARK: Held alerts follow the requests that are left
+
+    @Test func answeringOneRequestKeepsTheAlertWhileAnotherOnTheThreadWaits() {
+        var held = HeldNeedsYouThreads()
+        held.hold("T")
+        held.hold("U")
+        held.answered("T", othersStillPending: true)   // a second request on T still needs the person
+        #expect(held.ids == ["U", "T"] || held.ids == ["T", "U"])
+        #expect(held.ids.contains("T"))
+        held.answered("T", othersStillPending: false)  // the last one is answered: its alert goes, U's stays
+        #expect(held.ids == ["U"])
+        held.answered(nil, othersStillPending: false)
+        #expect(held.ids == ["U"])
+    }
+
+    @MainActor @Test func aNewThreadStillStartingCoversTheDetailItBuriesOnceTheTabIsRebuilt() {
+        #expect(NotchViewModel.composerCoversDetail(showing: false, startPending: true))
+        #expect(NotchViewModel.composerCoversDetail(showing: true, startPending: false))
+        #expect(!NotchViewModel.composerCoversDetail(showing: false, startPending: false))
+        // The detail is not "seen" while a pending start's composer covers it.
+        let covered = NotchViewModel.composerCoversDetail(showing: false, startPending: true)
+        #expect(!NotchViewModel.threadDetailVisible(isExpanded: true, tab: .agents, composerShowing: covered, selectedID: "A", thread: "A"))
+    }
+
+    // MARK: A background alert is not a pick
+
+    @Test func aBackgroundAlertNeverMovesTheSelectionOfAThreadBeingStarted() {
+        typealias VM = NotchViewModel
+        #expect(VM.selectsWaitingThread(isExpanded: false, composerFocused: false, selectedNeedsAttention: false))
+        #expect(!VM.selectsWaitingThread(isExpanded: false, composerFocused: false, selectedNeedsAttention: false, startPending: true))
+        // Clicking the alert's own pop-up is the person choosing it.
+        #expect(VM.selectsWaitingThread(isExpanded: false, composerFocused: false, selectedNeedsAttention: true, namedByPopUp: true, startPending: true))
+    }
+
+    @MainActor @Test func selectingAWaitingThreadByItselfIsNotAPick() {
+        let agents = AgentsService()
+        let picks = agents.selectionPicks
+        agents.selectWaiting("W")
+        #expect(agents.selectedID == "W")
+        #expect(agents.selectionPicks == picks)
+        agents.pickThread("W") // a click is
+        #expect(agents.selectionPicks == picks + 1)
+    }
+
+    // MARK: Answers wait for a response in flight
+
+    @Test func anAnswerWaitsWhileAnyResponseIsOnItsWay() {
+        #expect(AgentsTab.answerWaitsForResponse(answersQuestion: true, responding: "other-thread-request"))
+        #expect(!AgentsTab.answerWaitsForResponse(answersQuestion: true, responding: nil))
+        // A plain message isn't an answer.
+        #expect(!AgentsTab.answerWaitsForResponse(answersQuestion: false, responding: "x"))
+    }
+
+    // MARK: Typed answers come back
+
+    @Test func typedAnswersStayWithTheirRequestUntilTheSetGoesThrough() {
+        let tag = DraftRequestTags().saved(for: .thread("T"))
+        func entry(_ q: String, _ text: String) -> TypedAnswers.Entry { .init(questionID: q, key: .thread("T"), text: text, tag: tag) }
+        var typed = TypedAnswers()
+        typed.remember(entry("q1", "first"), for: "R")
+        typed.remember(entry("q3", "third"), for: "R")
+        typed.remember(entry("q1", "first, again"), for: "R") // one entry per question
+        #expect(typed.entries.count == 2)
+        // A failed set gives each answer back when its question shows, once.
+        let first = typed.take(question: "q1", request: "R")
+        let firstAgain = typed.take(question: "q1", request: "R")
+        let wrongRequest = typed.take(question: "q3", request: "OTHER")
+        let third = typed.take(question: "q3", request: "R")
+        #expect(first?.text == "first, again")
+        #expect(firstAgain == nil)
+        #expect(wrongRequest == nil) // never for another request
+        #expect(third?.text == "third")
+        // Success clears what's left; a different request starts over.
+        typed.remember(entry("q1", "x"), for: "R")
+        typed.clear()
+        #expect(typed.isEmpty)
+        typed.remember(entry("q1", "x"), for: "R")
+        typed.remember(entry("q1", "y"), for: "R2")
+        #expect(typed.entries.map(\.text) == ["y"] && typed.requestID == "R2")
+    }
+
+    @Test func aGivenBackAnswerNeverOverwritesANewerDraft() {
+        var drafts = AgentDrafts()
+        drafts.set("typed since", for: .thread("T"))
+        let restored = drafts.restore("first", for: .thread("T"))
+        #expect(!restored)
+        #expect(drafts.text(for: .thread("T")) == "typed since")
+    }
+
+    // MARK: Small's timer
+
+    @Test func theTimerTabOffersRestartOnlyForATimeNoQuickTimeCovers() {
+        let presets = [5, 10, 15, 25, 45]
+        #expect(MinimalTimerTab.restartTitle(lastDuration: 120, presets: presets) == "Restart 2 min")
+        #expect(MinimalTimerTab.restartTitle(lastDuration: 90, presets: presets) == "Restart 1 min 30 sec")
+        #expect(MinimalTimerTab.restartTitle(lastDuration: 45, presets: presets) == "Restart 45 sec")
+        #expect(MinimalTimerTab.restartTitle(lastDuration: 600, presets: presets) == nil) // the 10 min button does that
+        #expect(MinimalTimerTab.restartTitle(lastDuration: 300, presets: presets) == nil)
+        #expect(MinimalTimerTab.restartTitle(lastDuration: 0, presets: presets) == nil)
+    }
+
+    // MARK: The agenda
+
+    private func event(_ id: String, start: TimeInterval, end: TimeInterval, now: Date) -> CalendarService.EventInfo {
+        .init(id: id, title: id, start: now.addingTimeInterval(start), end: now.addingTimeInterval(end), isAllDay: false,
+              color: nil, location: nil, meetingURL: nil)
+    }
+
+    @Test func anEventThatEndedNeverTakesARowFromTheNextOnes() {
+        let now = Date()
+        let agenda = [
+            event("over", start: -3600, end: -60, now: now),     // ended since the last refresh
+            event("now", start: -600, end: 600, now: now),
+            event("b", start: 3600, end: 7200, now: now),
+            event("c", start: 8000, end: 9000, now: now),
+            event("d", start: 9500, end: 9900, now: now),
+        ]
+        let rows = MinimalAgendaTab.upcoming(agenda, now: now)
+        #expect(rows.map(\.id) == ["now", "b", "c"])
+        #expect(EventFormat.relative(rows[0], now: now).hasPrefix("Now"))
+        #expect(MinimalAgendaTab.upcoming([agenda[0]], now: now).isEmpty) // nothing left: the empty state shows
+    }
+
+    // MARK: The Calendar preview
+
+    @Test func theHomePreviewOpensTheCalendarOnlyWhereItIsATab() {
+        typealias Row = NextEventRow
+        #expect(Row.tapAction(authorized: true, calendarTabEnabled: true) == .openCalendar)
+        #expect(Row.tapAction(authorized: true, calendarTabEnabled: false) == .nothing)
+        // The permission prompt works either way.
+        #expect(Row.tapAction(authorized: false, calendarTabEnabled: false) == .requestAccess)
+        #expect(Row.tapAction(authorized: false, calendarTabEnabled: true) == .requestAccess)
+    }
+
+    // MARK: Drops that lose their destination
+
+    @Test func anAcceptedDropThatLosesItsDestinationSaysSo() {
+        typealias VM = NotchViewModel
+        let ai = VM.droppedFilesNotice(.askClaude, aiOn: false, shelfOn: true)
+        let shelf = VM.droppedFilesNotice(.shelf, aiOn: true, shelfOn: false)
+        #expect(ai?.contains("Ask AI") == true && ai?.contains("again") == true)
+        #expect(shelf?.contains("Shelf") == true && shelf?.contains("again") == true)
+        #expect(VM.droppedFilesNotice(.askClaude, aiOn: true, shelfOn: false) == nil)
+        #expect(VM.droppedFilesNotice(.copyPath, aiOn: false, shelfOn: false) == nil)
+        for text in [ai, shelf].compactMap({ $0 }) { #expect(text.count <= 45 && !text.contains("!")) }
+    }
+
+    // MARK: Home's shortcut at Medium
+
+    @Test func mediumHomeAlwaysGivesTheShortcutARowOfItsOwn() {
+        // Five 34 pt switches and four 8 pt gaps are 202 pt: the whole right column once the left one is at its floor.
+        let switches: CGFloat = 5 * 34 + 4 * 8
+        #expect(MinimalLayout.homeRightColumnNeeds - 12 - 1 - 12 == switches)
+        let pad = MinimalLayout.contentPadding(.medium).horizontal
+        for width in stride(from: 460, through: 560, by: 4) + [480] {
+            let content = CGFloat(width) - 2 * pad
+            let right = content - MinimalLayout.homeLeftColumn(contentWidth: content) - 25
+            #expect(right >= switches, "the switches always fit at \(width)")
+            #expect(!MinimalLayout.homeShortcutFitsBeside(contentWidth: content), "no room beside them at \(width)")
+        }
+        // The panel grows by that row only when the shortcut shows, so nothing is clipped.
+        let plain = MinimalLayout.bodyExtra(.medium, tab: .home, briefVisible: false, dropActions: false)
+        let withRow = MinimalLayout.bodyExtra(.medium, tab: .home, briefVisible: false, dropActions: false, homeShortcutRow: true)
+        #expect(withRow == plain + MinimalLayout.homeShortcutRowHeight)
+        #expect(MinimalLayout.bodyExtra(.small, tab: .home, briefVisible: false, dropActions: false, homeShortcutRow: true)
+                == MinimalLayout.bodyExtra(.small, tab: .home, briefVisible: false, dropActions: false)) // Small's column is wide enough
+    }
+}

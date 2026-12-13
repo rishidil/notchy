@@ -154,7 +154,9 @@ final class AgentsService: ObservableObject {
     var onNeedsInput: ((AgentThread) -> Void)?
     /// Fired when the person answers, approves or denies a thread's request (before T3 Code's list shows it). A plain
     /// message does not fire it: it answers nothing.
-    var onUserResponded: ((String) -> Void)?
+    /// The person answered a request on this thread. The second value says whether other requests on the same thread are
+    /// still waiting on them (so a held "needs you" alert for it still has something to announce).
+    var onUserResponded: ((_ threadID: String, _ othersStillPending: Bool) -> Void)?
 
     var runningCount: Int { threads.filter(\.isRunning).count }
     var runningThreads: [AgentThread] { threads.filter(\.isRunning) }
@@ -644,6 +646,12 @@ final class AgentsService: ObservableObject {
         if failedTexts[key] != nil { failedTexts[key] = nil }
     }
 
+    /// A thread that needs the person is selected by the notch itself (nothing was open). Unlike `pickThread`, it isn't
+    /// the person choosing, so a thread being started keeps its composer pin and can still take the selection.
+    func selectWaiting(_ id: String) {
+        if selectedID != id { selectedID = id }
+    }
+
     /// The person picked a thread (the same one again counts).
     func pickThread(_ id: String) {
         notePicked()
@@ -784,7 +792,8 @@ final class AgentsService: ObservableObject {
         if isDemoMode {
             let current = pending.first { $0.threadID == request.threadID }?.id
             guard ApprovalArming.acceptsAction(displayedID: request.id, currentID: current) else { completion?(false); return }
-            onUserResponded?(request.threadID); pending.removeAll { $0.id == request.id }; completion?(true); return
+            let others = pending.contains { $0.threadID == request.threadID && $0.id != request.id }
+            onUserResponded?(request.threadID, others); pending.removeAll { $0.id == request.id }; completion?(true); return
         }
         responding = request.id
         if onFailure == nil { lastError = nil }
@@ -792,6 +801,7 @@ final class AgentsService: ObservableObject {
             var failure: String?
             // Fails closed both ways: nothing is sent when the request is gone, and nothing when T3 Code can't be read.
             let ids = Self.readPending(threadID: request.threadID, databasePath: databasePath)?.map(\.id)
+            let othersStillPending = ids?.contains { $0 != request.id } ?? false
             if let refusal = ApprovalArming.refusal(requestID: request.id, pendingIDs: ids) {
                 DispatchQueue.main.async {
                     guard let self else { return }
@@ -817,7 +827,7 @@ final class AgentsService: ObservableObject {
                     completion?(false)
                     return
                 }
-                self.onUserResponded?(request.threadID)
+                self.onUserResponded?(request.threadID, othersStillPending)
                 // Gone from the list before the caller hears of it, so it sees the request that comes next (or none).
                 self.pending.removeAll { $0.id == request.id }
                 completion?(true)

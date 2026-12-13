@@ -224,6 +224,13 @@ struct HeldNeedsYouThreads: Equatable {
         ids.removeAll { $0 == id }
     }
 
+    /// The person answered one request on `id`. Its hold goes only when nothing else on that thread is waiting on them:
+    /// a second request that still needs them keeps its alert (the first answer covers only the first request).
+    mutating func answered(_ id: String?, othersStillPending: Bool) {
+        guard !othersStillPending else { return }
+        handled(id)
+    }
+
     /// The next thread to announce (the one that asked first), removed from the list.
     mutating func takeFirst() -> String? { ids.isEmpty ? nil : ids.removeFirst() }
 }

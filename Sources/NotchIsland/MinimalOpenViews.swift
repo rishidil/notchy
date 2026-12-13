@@ -64,14 +64,17 @@ struct MinimalHome: View {
                 Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 84)
                 VStack(alignment: .leading, spacing: 8) {
                     NextEventRow(calendar: vm.calendar)
-                    switches
+                    // The right column is only as wide as the five switches: the shortcut gets the row under them.
+                    TogglesRow(toggles: vm.toggles, volume: vm.volume)
+                    HomeShortcutButton()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
 
-    /// The quick switches, and the Home shortcut when there's room for it.
+    /// The quick switches, and the Home shortcut beside them, or under them when the row is too narrow for both. It is
+    /// never dropped: the person chose it in Settings.
     private var switches: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
@@ -79,7 +82,10 @@ struct MinimalHome: View {
                 Spacer(minLength: 0)
                 HomeShortcutButton()
             }
-            TogglesRow(toggles: vm.toggles, volume: vm.volume)
+            VStack(alignment: .leading, spacing: 6) {
+                TogglesRow(toggles: vm.toggles, volume: vm.volume)
+                HomeShortcutButton()
+            }
         }
     }
 }
@@ -143,10 +149,34 @@ struct MinimalTimerTab: View {
                     .buttonStyle(PressableStyle())
                 }
             }
-            PillButton(title: "Start a Pomodoro", symbol: "brain.head.profile", tint: PomodoroPhase.focus.color, foreground: .black) {
-                timer.startPomodoro()
+            // Wide enough, the two sit side by side; otherwise the second goes underneath.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { pomodoroButton; restartButton }
+                VStack(alignment: .leading, spacing: 6) { pomodoroButton; restartButton }
             }
         }
+    }
+
+    private var pomodoroButton: some View {
+        PillButton(title: "Start a Pomodoro", symbol: "brain.head.profile", tint: PomodoroPhase.focus.color, foreground: .black) {
+            timer.startPomodoro()
+        }
+    }
+
+    /// The last timer again, when it wasn't one of the quick times (a custom time set at Large, say).
+    @ViewBuilder private var restartButton: some View {
+        if let title = Self.restartTitle(lastDuration: timer.lastDuration, presets: presets) {
+            PillButton(title: title, symbol: "arrow.counterclockwise") { timer.restart() }
+        }
+    }
+
+    /// "Restart 2 min" for a last timer that no quick time covers; nil when one of them already starts it.
+    static func restartTitle(lastDuration: TimeInterval, presets: [Int]) -> String? {
+        let seconds = Int(lastDuration.rounded())
+        guard seconds > 0, !(seconds % 60 == 0 && presets.contains(seconds / 60)) else { return nil }
+        if seconds < 60 { return "Restart \(seconds) sec" }
+        let (m, s) = (seconds / 60, seconds % 60)
+        return s == 0 ? "Restart \(m) min" : "Restart \(m) min \(s) sec"
     }
 
     private var running: some View {
@@ -197,22 +227,33 @@ struct MinimalAgendaTab: View {
             EmptyTabMessage(symbol: "calendar.badge.exclamationmark",
                             title: calendar.denied ? "Calendar access was denied" : "Notchy needs calendar access",
                             button: calendar.denied ? "Open System Settings" : "Allow Access") { calendar.requestAccess() }
-        } else if calendar.agenda.isEmpty {
-            EmptyTabMessage(symbol: "calendar", title: "Nothing coming up", subtitle: "You're free for the next two days")
         } else {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Coming up").font(.system(size: 12.5, weight: .semibold))
-                ForEach(calendar.agenda.prefix(3)) { row($0) }
+            // One clock reading for the whole list: an event that ended since the last refresh is gone before the first three
+            // are taken, and the rows say "Now" or "In 5 min" by that same reading.
+            let now = Date()
+            let rows = Self.upcoming(calendar.agenda, now: now)
+            if rows.isEmpty {
+                EmptyTabMessage(symbol: "calendar", title: "Nothing coming up", subtitle: "You're free for the next two days")
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Coming up").font(.system(size: 12.5, weight: .semibold))
+                    ForEach(rows) { row($0, now: now) }
+                }
             }
         }
     }
 
-    private func row(_ e: CalendarService.EventInfo) -> some View {
+    /// The first rows of the agenda that haven't ended yet, in order.
+    static func upcoming(_ agenda: [CalendarService.EventInfo], now: Date, limit: Int = 3) -> [CalendarService.EventInfo] {
+        Array(agenda.filter { $0.end > now }.prefix(limit))
+    }
+
+    private func row(_ e: CalendarService.EventInfo, now: Date) -> some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: e.color ?? .systemOrange)).frame(width: 3, height: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(e.title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
-                Text(EventFormat.relative(e)).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                Text(EventFormat.relative(e, now: now)).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
             Spacer(minLength: 0)
             if let url = e.meetingURL {

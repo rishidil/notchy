@@ -7,7 +7,7 @@
 - **Medium** is slimmer. Live activities are an icon and a short number or word beside the notch, with one slim line
   underneath only where words matter (a notification, a pop-up, a score). The open panel is narrower and denser.
 - **Small** is barely wider than the notch itself: just icons, dots and numbers, with a timer ring that empties as
-  time runs out. The open panel is one small column with only the tabs you choose.
+  time runs out. Short text pop-ups (like "Path copied") and "Timer finished" get a slim line of text under the notch. The open panel is one small column with only the tabs you choose.
 - **You decide what shows.** For Medium and Small, tick the live activities you want in the closed notch (timer,
   agents, AI, meeting, music, scores, notifications, battery, devices, volume, updates) and the tabs you want in the
   open panel. Small starts with your timer, agents that need you, the AI answering, meetings about to start and music; Medium adds a few more.

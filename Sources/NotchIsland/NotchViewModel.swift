@@ -209,17 +209,20 @@ final class NotchViewModel: ObservableObject {
     /// Frames of the drop-action tiles, in the island's coordinate space.
     var dropTileFrames: [DropAction: CGRect] = [:]
 
-    init(hasDynamicIsland: Bool) {
+    /// `isolatedForTests` builds a model that reads none of the person's saved settings and starts nothing (no weather,
+    /// location, Bluetooth, key tap or timers): a fixture for tests that only need the model's own logic.
+    init(hasDynamicIsland: Bool, isolatedForTests: Bool = false) {
         // Set the display mode before any service decides whether to request Accessibility for media keys.
         self.hasDynamicIsland = hasDynamicIsland
         let defaults = UserDefaults.standard
-        let savedOrder = (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
+        let savedOrder = isolatedForTests ? [] : (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
         tabOrder = savedOrder + NotchTab.allCases.filter { !savedOrder.contains($0) }
-        if let saved = defaults.stringArray(forKey: "enabledTabs") {
+        if !isolatedForTests, let saved = defaults.stringArray(forKey: "enabledTabs") {
             enabledTabs = Set(saved.compactMap(NotchTab.init(rawValue:)))
         } else {
             enabledTabs = Set(NotchTab.defaultTabs)
         }
+        if isolatedForTests { minimal = MinimalConfig() }
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
 
@@ -254,7 +257,7 @@ final class NotchViewModel: ObservableObject {
             .store(in: &bag)
         // A thread the person answers, or sees on the open Agents tab, needs no held pop-up (the thread list may not have
         // refreshed yet, and would still say it needs them).
-        agents.onUserResponded = { [weak self] id in self?.agentThreadHandled(id) }
+        agents.onUserResponded = { [weak self] id, others in self?.heldNeedsYou.answered(id, othersStillPending: others) }
         agents.$selectedID.dropFirst().sink { [weak self] id in self?.agentThreadShown(id) }.store(in: &bag)
         // The composer closing uncovers the selected thread's detail (`$` publishes before the value changes: pass it on).
         agents.$showsComposer.dropFirst().sink { [weak self] showing in
@@ -282,7 +285,7 @@ final class NotchViewModel: ObservableObject {
         }
         // Event-driven (IOKit power notifications): nothing runs between battery changes.
         battery.onReading = { [weak self] in self?.checkBatteryReminder() }
-        checkBatteryReminder() // opening Notchy below 20% reminds once
+        if !isolatedForTests { checkBatteryReminder() } // opening Notchy below 20% reminds once
         volume.onChange = { [weak self] in self?.showHUD(.volume) }
         // With our key tap active, key presses show the HUD directly; poll-detected changes are things like
         // auto-brightness drift, which shouldn't keep popping the HUD.
@@ -308,9 +311,11 @@ final class NotchViewModel: ObservableObject {
                        for: 10, kind: .updates, action: { [weak self] in self?.openSettings(page: .about) })
         }
         // After an update: older copies of Notchy in Applications go to the Trash (once per version, see OldCopies).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
-            OldCopies.cleanUpOnce { [weak self] moved in
-                if moved > 0 { self?.showCleanupNotice(moved) }
+        if !isolatedForTests {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                OldCopies.cleanUpOnce { [weak self] moved in
+                    if moved > 0 { self?.showCleanupNotice(moved) }
+                }
             }
         }
         agents.onFinished = { [weak self] t in
@@ -348,7 +353,7 @@ final class NotchViewModel: ObservableObject {
         keyTap.handler = { [weak self] key, fine, isDown, isRepeat in
             self?.handleMediaKey(key, fine: fine, isDown: isDown, isRepeat: isRepeat) ?? false
         }
-        if usesHUDReplacement { enableKeyTap() }
+        if usesHUDReplacement, !isolatedForTests { enableKeyTap() }
 
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
@@ -366,6 +371,7 @@ final class NotchViewModel: ObservableObject {
                 timer: timer, todos: todos, calendar: calendar, toggles: toggles, weather: weather,
                 brief: { [weak self] in self.map { BriefService.text(BriefService.build($0.briefInputs())) } ?? "" })
         }
+        if isolatedForTests { return }
         if isDemoMode { DemoData.apply(to: self) } else { applyFeatureState(); announceClaudeIfNew() }
     }
 
@@ -822,7 +828,8 @@ final class NotchViewModel: ObservableObject {
         let body: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && brief.isVisible ? 290 : 162)))
         if minimal.size.isMinimal {
             // Medium and Small have their own heights, and (when the tabs have a row of their own) their own tab row.
-            let extra = MinimalLayout.bodyExtra(minimal.size, tab: tab, briefVisible: brief.isVisible, dropActions: showsDropActions)
+            let extra = MinimalLayout.bodyExtra(minimal.size, tab: tab, briefVisible: brief.isVisible, dropActions: showsDropActions,
+                                                homeShortcutRow: mediumHomeShortcutOnItsOwnRow)
             return CGSize(width: expandedWidth, height: notchSize.height + extra + (tabRowBelow ? MinimalLayout.tabRowHeight : 0))
         }
         // Large tabs are taller than the notch's top band: the header grows, and the tabs may get a row of their own.
@@ -929,6 +936,12 @@ final class NotchViewModel: ObservableObject {
     var headerReserve: CGFloat { MinimalLayout.headerTrailingReserve(minimal.size) }
     /// Medium with many tabs, and Small, put the tabs in a row of their own under the notch.
     var tabRowBelow: Bool { !hasDynamicIsland && minimal.size.isMinimal && !MinimalLayout.tabsBesideNotch(minimal.size, tabCount: tabs.count, notchWidth: notchSize.width) }
+    /// Medium Home shows the shortcut button on a row under the switches (there is no room beside them), so it is taller.
+    var mediumHomeShortcutOnItsOwnRow: Bool {
+        let content = expandedWidth - 2 * MinimalLayout.contentPadding(.medium).horizontal
+        return minimal.size == .medium && homeShortcut.isAvailable(enabledTabs: Set(tabs))
+            && !MinimalLayout.homeShortcutFitsBeside(contentWidth: content)
+    }
     /// The island grows a little wider when many tabs are on, instead of hiding the battery.
     var expandedWidth: CGFloat {
         if hasDynamicIsland {
@@ -1399,10 +1412,12 @@ final class NotchViewModel: ObservableObject {
     /// panel closes) still opens that thread when clicked.
     /// Opening the closed notch onto a pop-up's own thread (`namedByPopUp`: still waiting) is the person choosing it, so it
     /// is opened even when another thread also needs you.
+    /// A thread still being started keeps the selection too (`startPending`): a background alert must not move it, or the
+    /// new thread could no longer take the selection when T3 Code finishes. The alert stays available (its pop-up).
     static func selectsWaitingThread(isExpanded: Bool, composerFocused: Bool, selectedNeedsAttention: Bool,
-                                     namedByPopUp: Bool = false) -> Bool {
+                                     namedByPopUp: Bool = false, startPending: Bool = false) -> Bool {
         if namedByPopUp { return !isExpanded }
-        return !isExpanded && !composerFocused && !selectedNeedsAttention
+        return !isExpanded && !composerFocused && !selectedNeedsAttention && !startPending
     }
 
     /// Drops that thread's held pop-up when it was just answered or is showing on the open Agents tab. Others stay held.
@@ -1412,10 +1427,18 @@ final class NotchViewModel: ObservableObject {
 
     /// The Agents tab is open on `id`: the person can see that thread, so nothing is left to announce for it.
     private func agentThreadShown(_ id: String?, composerShowing: Bool? = nil) {
-        guard Self.threadDetailVisible(isExpanded: isExpanded, tab: tab, composerShowing: composerShowing ?? agents.showsComposer,
+        // A new thread still starting brings its composer back when the tab is rebuilt, so it covers the detail even
+        // before the (just-rebuilt) tab has said so.
+        let covered = Self.composerCoversDetail(showing: composerShowing ?? agents.showsComposer,
+                                                startPending: agents.startingProjectID != nil)
+        guard Self.threadDetailVisible(isExpanded: isExpanded, tab: tab, composerShowing: covered,
                                        selectedID: id, thread: id) else { return }
         agentThreadHandled(id)
     }
+
+    /// Whether a new-thread composer covers the selected thread's detail: it is open, or a start is still pending (the
+    /// Agents tab shows it again as soon as it is rebuilt).
+    static func composerCoversDetail(showing: Bool, startPending: Bool) -> Bool { showing || startPending }
 
     /// Whether the person can see this thread's own detail: the panel is open on the Agents tab with that thread selected,
     /// and no new-thread composer covers it.
@@ -1425,8 +1448,9 @@ final class NotchViewModel: ObservableObject {
 
     private func agentNeedsYou(_ t: AgentsService.AgentThread) {
         if Self.selectsWaitingThread(isExpanded: isExpanded, composerFocused: composerActive,
-                                     selectedNeedsAttention: agents.selected?.needsAttention == true) {
-            agents.pickThread(t.id)
+                                     selectedNeedsAttention: agents.selected?.needsAttention == true,
+                                     startPending: agents.startingProjectID != nil) {
+            agents.selectWaiting(t.id) // the notch did this, not the person: it is not a pick
         }
         let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
         let popUp = Transient.toast(symbol: toast.symbol, text: toast.text, tint: .orange)
@@ -1438,7 +1462,9 @@ final class NotchViewModel: ObservableObject {
         case .none: break
         case .holdUntilClosed:
             // Its detail is on screen (not covered by a new-thread composer): nothing to hold for this thread. Other threads' holds stay.
-            if Self.threadDetailVisible(isExpanded: isExpanded, tab: tab, composerShowing: agents.showsComposer,
+            if Self.threadDetailVisible(isExpanded: isExpanded, tab: tab,
+                                        composerShowing: Self.composerCoversDetail(showing: agents.showsComposer,
+                                                                                   startPending: agents.startingProjectID != nil),
                                         selectedID: agents.selectedID, thread: t.id) {
                 heldNeedsYou.handled(t.id)
             } else {
@@ -1637,8 +1663,23 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
+    /// What a drop that was accepted but can't be completed says: which destination is off, and to try again.
+    /// Nil when the destination is there.
+    static func droppedFilesNotice(_ action: DropAction, aiOn: Bool, shelfOn: Bool) -> String? {
+        guard !dropDestinationAvailable(action, aiOn: aiOn, shelfOn: shelfOn) else { return nil }
+        switch action {
+        case .askClaude: return "Ask AI is off. Drop again to retry."
+        case .shelf: return "Shelf is off at this size. Drop again."
+        default: return nil
+        }
+    }
+
     private func run(_ action: DropAction, on urls: [URL]) {
-        guard Self.dropDestinationAvailable(action, aiOn: isTabEnabled(.claude), shelfOn: isTabEnabled(.shelf)) else { return }
+        if let notice = Self.droppedFilesNotice(action, aiOn: isTabEnabled(.claude), shelfOn: isTabEnabled(.shelf)) {
+            // The drop was accepted before its files loaded; a size change since then took its destination away.
+            show(.toast(symbol: "tray.and.arrow.down.fill", text: notice, tint: .orange), for: 3, kind: .feedback)
+            return
+        }
         switch action {
         case .askClaude:
             assistant.attach(urls)

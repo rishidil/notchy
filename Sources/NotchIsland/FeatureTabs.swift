@@ -694,6 +694,8 @@ struct AgentsTab: View {
     @State private var answers: [String: Any] = [:]
     @State private var answeringID: String?
     @State private var multiPick = AgentMultiPick()
+    /// Answers typed for the pending questions, kept until the whole set has gone through (a failed send gives them back).
+    @State private var typedAnswers = TypedAnswers()
     /// Which request's buttons are on (they wait a moment after a different request appears), and the one-shot that
     /// re-renders them when the wait is over. Nothing ticks while idle.
     @State private var arming = ApprovalArmingState()
@@ -751,6 +753,8 @@ struct AgentsTab: View {
                 answers = [:]; answeringID = nil; multiPick.clear(); notice = nil
             }
             .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick.clear() } }
+            // A typed answer whose set failed comes back when its question shows again (never over a newer draft).
+            .onChange(of: currentQuestion?.id) { _, _ in giveBackTypedAnswer() }
             .onDisappear { vm.composerActive = false; armTimer.cancel(); agents.setShowsComposer(false) }
         }
     }
@@ -1092,7 +1096,8 @@ struct AgentsTab: View {
                 .background(Circle().fill(draft.isEmpty ? Color.white.opacity(0.12) : Color.purple))
             }
             .buttonStyle(PressableStyle())
-            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || agents.sending || isStarting)
+            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || agents.sending || isStarting
+                       || Self.answerWaitsForResponse(answersQuestion: currentQuestion?.allowCustom == true, responding: agents.responding))
         }
         .padding(.leading, 10).padding(.trailing, 4).frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(focused ? 0.12 : 0.07)))
@@ -1115,6 +1120,11 @@ struct AgentsTab: View {
         // Only the draft of the thread (or new thread) on screen is sent, and only that draft is cleared.
         let key = draftKey
         guard !isStarting, !drafts.text(for: key).trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        // An answer waits while any response is on its way (only one goes at a time): the question stays as it is.
+        if Self.answerWaitsForResponse(answersQuestion: currentQuestion?.allowCustom == true, responding: agents.responding) {
+            notice = "Another answer is still being sent. Try again in a moment."
+            return
+        }
         // The last try may have gone through without Notchy hearing: the text came back, and this Return waits once.
         if unconfirmed.holdsReturn(for: key) { notice = UnconfirmedSends.notice(for: key); return }
         // A request that appeared (or went away) while the person typed never turns their text into an answer (or a
@@ -1146,7 +1156,9 @@ struct AgentsTab: View {
         }
         let unconfirmedSend: () -> Void = { agents.markUnconfirmed(key, attempt: attempt) }
         if let r = request, let q = currentQuestion, q.allowCustom {
-            answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r, completion: restore)
+            // Kept with the request until every answer has gone through: whichever response fails gives it back.
+            answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r,
+                   typed: .init(questionID: q.id, key: key, text: text, tag: tagBefore))
             return
         }
         if let p = activeNew {
@@ -1172,7 +1184,7 @@ struct AgentsTab: View {
     @_optimize(none) @ViewBuilder private func requestCard(_ r: AgentsService.PendingRequest, thread t: AgentsService.AgentThread) -> some View {
         let _ = armTick // re-render when the wait after this request appeared is over
         let busy = agents.responding == r.id
-        let off = busy || !arming.isArmed(for: ApprovalArming.key(requestID: r.id, questionID: currentQuestion?.id), now: Date())
+        let off = agents.responding != nil || !arming.isArmed(for: ApprovalArming.key(requestID: r.id, questionID: currentQuestion?.id), now: Date())
         VStack(alignment: .leading, spacing: 5) {
             switch r.kind {
             case .approval(let kind, let prompt, let reason, let options):
@@ -1249,19 +1261,40 @@ struct AgentsTab: View {
         }
     }
 
-    /// Records an answer; once every question has one, sends them all to T3 Code.
+    /// Records an answer; once every question has one, sends them all to T3 Code. `typed` is an answer the person typed:
+    /// it is kept until the set goes through, and comes back if it doesn't.
     private func answer(_ q: AgentsService.PendingRequest.Question, with value: Any, in r: AgentsService.PendingRequest,
-                        completion: ((Bool) -> Void)? = nil) {
+                        typed: TypedAnswers.Entry? = nil) {
         guard case .questions(let qs) = r.kind else { return }
         if answeringID != r.id { answers = [:]; answeringID = r.id }
         answers[q.id] = value
+        if let typed { typedAnswers.remember(typed, for: r.id) }
         multiPick.clear()
         if qs.allSatisfy({ answers[$0.id] != nil }) {
             agents.respond(to: r, answers: answers) { ok in
-                if ok { answeredByPerson(r) }
-                completion?(ok)
+                if ok {
+                    typedAnswers.clear()
+                    answeredByPerson(r)
+                } else if answeringID == r.id {
+                    // Not sent (another response was on its way, or it failed): the question shows again, never as answered.
+                    answers[q.id] = nil
+                }
             }
         }
+    }
+
+    /// Whether an answer must wait: a response is already being sent (only one goes at a time), and this Return would answer.
+    static func answerWaitsForResponse(answersQuestion: Bool, responding: String?) -> Bool {
+        answersQuestion && responding != nil
+    }
+
+    /// A question shows: the answer typed for it earlier (before its set failed) goes back into the draft, unless the
+    /// person has typed something there meanwhile.
+    private func giveBackTypedAnswer() {
+        guard let r = request, let q = currentQuestion,
+              let entry = typedAnswers.take(question: q.id, request: r.id), entry.key == draftKey else { return }
+        let restored = drafts.restore(entry.text, for: entry.key)
+        draftTags.restoreAfterFailure(entry.tag, for: entry.key, textRestored: restored, current: armKey)
     }
 
     /// The person's own answer to `r` went through. A message they have typed meanwhile was written with that request on

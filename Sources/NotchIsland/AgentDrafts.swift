@@ -82,3 +82,36 @@ struct AgentMultiPick: Equatable {
 
     mutating func clear() { requestID = nil; labels = [] }
 }
+
+/// Custom answers typed for a request's questions, kept with that request until all its answers have gone through. If
+/// the last one fails, each typed answer can come back when its question shows again, so none has to be typed twice.
+struct TypedAnswers: Equatable {
+    struct Entry: Equatable {
+        let questionID: String
+        let key: AgentDrafts.Key
+        let text: String
+        /// The draft's tag when it was submitted (see `DraftRequestTags.restoreAfterFailure`).
+        let tag: DraftRequestTags.Saved
+    }
+
+    private(set) var requestID: String?
+    private(set) var entries: [Entry] = []
+
+    var isEmpty: Bool { entries.isEmpty }
+
+    /// Keeps `entry` for `requestID`. Answers kept for any other request are dropped, and a question has one entry.
+    mutating func remember(_ entry: Entry, for requestID: String) {
+        if self.requestID != requestID { self.requestID = requestID; entries = [] }
+        entries.removeAll { $0.questionID == entry.questionID }
+        entries.append(entry)
+    }
+
+    /// Takes back the answer typed for this question of this request, once (nil when there is none).
+    mutating func take(question questionID: String, request requestID: String) -> Entry? {
+        guard self.requestID == requestID, let i = entries.firstIndex(where: { $0.questionID == questionID }) else { return nil }
+        return entries.remove(at: i)
+    }
+
+    /// The batch went through (or the request is gone): nothing is left to give back.
+    mutating func clear() { requestID = nil; entries = [] }
+}

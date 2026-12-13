@@ -129,19 +129,33 @@ struct PanelLinkAndApprovalFixTests {
         nonisolated(unsafe) var sent: [(cli: String, thread: String, request: String, decision: String?)] = []
         agents.sendAnswer = { cli, request, decision, _ in sent.append((cli, request.threadID, request.id, decision)) }
         nonisolated(unsafe) var answeredThread: String?
-        agents.onUserResponded = { answeredThread = $0 }
+        nonisolated(unsafe) var answeredOthers: Bool?
+        agents.onUserResponded = { id, others in answeredThread = id; answeredOthers = others }
 
         let r = await respond(agents, request("A"), db: fake.db)
         #expect(r.ok && r.error == nil)
         #expect(sent.count == 1)
         #expect(sent.first?.cli == "/usr/bin/true" && sent.first?.thread == "chat" && sent.first?.request == "A" && sent.first?.decision == "accept")
         #expect(answeredThread == "chat")
+        #expect(answeredOthers == true) // B is still waiting on the same thread
         #expect(agents.responding == nil && agents.lastError == nil)
 
         // The second one is not first: nothing more is sent for it.
         let second = await respond(agents, request("B"), db: fake.db)
         #expect(!second.ok && second.error == ApprovalArming.requestChangedMessage)
         #expect(sent.count == 1)
+    }
+
+    @Test func answeringTheOnlyRequestLeavesNothingElsePending() async {
+        let fake = scratch(pending: ["A"])
+        let agents = AgentsService()
+        agents.overrideCLI("/usr/bin/true")
+        agents.sendAnswer = { _, _, _, _ in }
+        nonisolated(unsafe) var answeredOthers: Bool?
+        agents.onUserResponded = { _, others in answeredOthers = others }
+        let r = await respond(agents, request("A"), db: fake.db)
+        #expect(r.ok)
+        #expect(answeredOthers == false) // nothing else on the thread needs the person: its held alert can go
     }
 
     @Test func aSenderThatFailsReportsItAndSendsNothingMore() async {
