@@ -702,6 +702,8 @@ struct AgentsTab: View {
     /// The request showing when each draft was begun, and a short notice for a Return that was held back.
     @State private var draftTags = DraftRequestTags()
     @State private var notice: String?
+    /// Drafts whose send may have gone through unseen: the next Return holds once.
+    @State private var unconfirmed = UnconfirmedSends()
 
     var body: some View {
         if !agents.isInstalled {
@@ -784,6 +786,14 @@ struct AgentsTab: View {
         ok && composer == started && picksAtSubmit == picksNow
     }
 
+    /// Whether a start that failed puts the person's text back. Only into the composer it was made from, or (when the
+    /// composer was closed since) into the project's saved draft, which `drafts.restore` fills only while it is empty.
+    /// Never into a composer the person opened since for the same project: it is theirs, and the old instructions would
+    /// show up in it unasked.
+    static func recoversTextAfterFailedStart(picksAtSubmit: Int, picksNow: Int, composer: String?, started: String) -> Bool {
+        picksAtSubmit == picksNow || composer != started
+    }
+
     /// A thread picked from outside the tab closes a half-started new thread, unless the person is typing in it.
     static func closesNewThread(old: String?, new: String?, composerFocused: Bool) -> Bool {
         old != nil && new != nil && !composerFocused
@@ -829,6 +839,7 @@ struct AgentsTab: View {
             let key = draftKey
             draftTags.draftChanged(for: key, wasEmpty: drafts.text(for: key).isEmpty, isEmpty: new.isEmpty, current: armKey)
             drafts.set(new, for: key)
+            if new.isEmpty { unconfirmed.clear(key) }
             if notice != nil { notice = nil }
         })
     }
@@ -1087,6 +1098,8 @@ struct AgentsTab: View {
         // Only the draft of the thread (or new thread) on screen is sent, and only that draft is cleared.
         let key = draftKey
         guard !isStarting, !drafts.text(for: key).trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        // The last try may have gone through without Notchy hearing: the text came back, and this Return waits once.
+        if unconfirmed.holdsReturn(for: key) { notice = UnconfirmedSends.notice(for: key); return }
         // A request that appeared (or went away) while the person typed never turns their text into an answer (or a
         // message) unseen: the text stays, and a second Return goes through.
         // (For a set of questions that is the request and the question showing: a draft typed for one never answers the next.)
@@ -1120,15 +1133,23 @@ struct AgentsTab: View {
             // answers, so typed text can't land on the thread behind it. A thread started from it takes the selection only
             // if the person chose nothing else meanwhile.
             let picks = agents.selectionPicks
-            agents.startThread(text, in: p) { ok in
+            // The text comes back after a failure only where the person can still see the composer it was typed in.
+            func recovers() -> Bool {
+                Self.recoversTextAfterFailedStart(picksAtSubmit: picks, picksNow: agents.selectionPicks, composer: newIn?.id, started: p.id)
+            }
+            agents.startThread(text, in: p, completion: { ok in
                 // Only the composer this start was made from closes: if the person closed it and opened another meanwhile
                 // (even for the same project), that one stays.
                 if Self.closesComposerAfterStart(ok: ok, composer: newIn?.id, started: p.id, picksAtSubmit: picks,
                                                  picksNow: agents.selectionPicks) { newIn = nil }
-                restore(ok)
-            }
+                if ok || recovers() { restore(ok) }
+            }, unconfirmed: {
+                if recovers(), drafts.text(for: key) == text { unconfirmed.mark(key) }
+            })
         } else if case .thread(let id)? = key {
-            agents.send(text, to: id, completion: restore)
+            agents.send(text, to: id, completion: restore, unconfirmed: {
+                if drafts.text(for: key) == text { unconfirmed.mark(key) }
+            })
         }
     }
 

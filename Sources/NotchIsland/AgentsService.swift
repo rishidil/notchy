@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SQLite3
 
 /// Shows and prompts T3 Code agents. Everything goes through T3 Code's own `t3 thread` CLI
@@ -531,19 +532,24 @@ final class AgentsService: ObservableObject {
 
     /// Sends a message to a thread. A busy agent gets it as its next turn (nothing is interrupted).
     /// `completion` says whether it went through, so the caller can give the text back to the person when it didn't.
-    func send(_ text: String, to threadID: String, completion: ((Bool) -> Void)? = nil) {
+    /// `unconfirmed` is called (just after `completion(false)`) when the outcome is unknown: the command had the text and
+    /// ended without a clear answer, so T3 Code may have taken it.
+    func send(_ text: String, to threadID: String, completion: ((Bool) -> Void)? = nil, unconfirmed: (() -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
         sending = true
         lastError = nil
         queue.async { [weak self] in
-            let ok = Self.run(cli, ["thread", "send", threadID, "-"], stdin: message) != nil
+            let result = Self.runDetailed(cli, ["thread", "send", threadID, "-"], stdin: message)
+            let ok = result.output != nil
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.sending = false
                 // A plain message answers no request, so it never counts as handling the thread (that is `respond`'s job).
-                if !ok { self.lastError = "Couldn't send. Is T3 Code running?" }
+                let unknown = result.delivery == .unconfirmed
+                if !ok { self.lastError = unknown ? Self.unconfirmedSendMessage : "Couldn't send. Is T3 Code running?" }
                 completion?(ok)
+                if unknown { unconfirmed?() }
                 self.refresh(force: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.loadMessages() }
             }
@@ -598,7 +604,8 @@ final class AgentsService: ObservableObject {
     }
 
     /// Starts a new thread in a project and selects it (unless the person chose something else meanwhile).
-    func startThread(_ text: String, in project: Project, completion: ((Bool) -> Void)? = nil) {
+    /// `unconfirmed` works as in `send`.
+    func startThread(_ text: String, in project: Project, completion: ((Bool) -> Void)? = nil, unconfirmed: (() -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
         let picks = selectionPicks
@@ -608,7 +615,8 @@ final class AgentsService: ObservableObject {
         starting = mine
         lastError = nil
         queue.async { [weak self] in
-            let out = Self.run(cli, ["thread", "start", "--json", project.path, "-"], stdin: message)
+            let result = Self.runDetailed(cli, ["thread", "start", "--json", project.path, "-"], stdin: message)
+            let out = result.output
             var newID: String?
             if let out {
                 if let obj = try? JSONSerialization.jsonObject(with: out) as? [String: Any] {
@@ -620,8 +628,10 @@ final class AgentsService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if self.starting?.token == mine.token { self.starting = nil }
-                if out == nil { self.lastError = "Couldn't start a thread. Is T3 Code running?" }
+                let unknown = result.delivery == .unconfirmed
+                if out == nil { self.lastError = unknown ? Self.unconfirmedStartMessage : "Couldn't start a thread. Is T3 Code running?" }
                 completion?(out != nil)
+                if unknown { unconfirmed?() }
                 self.refresh(force: true)
                 if let newID, !newID.isEmpty,
                    Self.selectsStartedThread(picksAtStart: picks, picksNow: self.selectionPicks,
@@ -881,6 +891,52 @@ final class AgentsService: ObservableObject {
     /// Runs a command and returns stdout on success (exit 0), nil otherwise. Off the main thread only.
     @discardableResult
     static func run(_ path: String, _ args: [String], stdin input: String? = nil) -> Data? {
+        runDetailed(path, args, stdin: input).output
+    }
+
+    /// How a command ended, told apart so a failed send is described truthfully.
+    enum CLIExit: Equatable {
+        /// The process never started.
+        case launchFailed
+        /// It ended by itself with this status (0 is success).
+        case exited(Int32)
+        /// It was ended by a signal it didn't handle (a crash, or someone else's kill).
+        case signaled(Int32)
+        /// Notchy stopped it after 30 seconds without an answer.
+        case timedOut
+    }
+
+    /// Whether what was typed reached T3 Code, as far as Notchy can tell.
+    enum Delivery: Equatable {
+        case delivered
+        /// Confirmed not sent: the command never started, or it ended with a clear error.
+        case notSent
+        /// The command had the text and then ended without a clear answer (a timeout, a signal): T3 Code may have taken it.
+        case unconfirmed
+    }
+
+    /// Pure: from how the command ended, and whether the text was handed to it first.
+    static func delivery(of exit: CLIExit, inputWritten: Bool) -> Delivery {
+        switch exit {
+        case .launchFailed: .notSent
+        case .exited(0): .delivered
+        case .exited: .notSent // a clear error exit
+        case .signaled, .timedOut: inputWritten ? .unconfirmed : .notSent
+        }
+    }
+
+    static let unconfirmedSendMessage = "Notchy couldn't confirm this was sent. Check the thread in T3 Code before sending it again."
+    static let unconfirmedStartMessage = "Notchy couldn't confirm this was sent. Check T3 Code before starting it again."
+
+    struct RunResult {
+        let output: Data?
+        let exit: CLIExit
+        let inputWritten: Bool
+        var delivery: Delivery { output != nil ? .delivered : AgentsService.delivery(of: exit, inputWritten: inputWritten) }
+    }
+
+    /// Like `run`, but also says how the command ended. Off the main thread only.
+    static func runDetailed(_ path: String, _ args: [String], stdin input: String? = nil, timeout: TimeInterval = 30) -> RunResult {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
@@ -890,18 +946,21 @@ final class AgentsService: ObservableObject {
         p.standardError = FileHandle.nullDevice
         let inPipe = Pipe()
         if input != nil { p.standardInput = inPipe }
-        do { try p.run() } catch { return nil }
+        do { try p.run() } catch { return RunResult(output: nil, exit: .launchFailed, inputWritten: false) }
         if let input {
             inPipe.fileHandleForWriting.write(Data(input.utf8))
             try? inPipe.fileHandleForWriting.close()
         }
         // Don't hang forever if the server is unresponsive.
-        let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: killer)
+        let killedByTimeout = OSAllocatedUnfairLock(initialState: false)
+        let killer = DispatchWorkItem { if p.isRunning { killedByTimeout.withLock { $0 = true }; p.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         killer.cancel()
-        return p.terminationStatus == 0 ? data : nil
+        let status = p.terminationStatus
+        let exit: CLIExit = killedByTimeout.withLock({ $0 }) ? .timedOut : p.terminationReason == .uncaughtSignal ? .signaled(status) : .exited(status)
+        return RunResult(output: status == 0 && exit == .exited(0) ? data : nil, exit: exit, inputWritten: input != nil)
     }
 
     private static let isoFormatter: ISO8601DateFormatter = {

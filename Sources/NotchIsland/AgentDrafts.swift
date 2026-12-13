@@ -38,6 +38,35 @@ struct AgentDrafts: Equatable {
     }
 }
 
+/// Drafts whose last send or start may have gone through without Notchy hearing so (`AgentsService.Delivery.unconfirmed`).
+/// The text comes back, and the next Return holds once so it can't be sent again by reflex.
+struct UnconfirmedSends: Equatable {
+    private var held: Set<AgentDrafts.Key> = []
+
+    mutating func mark(_ key: AgentDrafts.Key?) {
+        if let key { held.insert(key) }
+    }
+
+    /// True (once) when Return should wait: the person checks T3 Code first. The next Return goes through.
+    mutating func holdsReturn(for key: AgentDrafts.Key?) -> Bool {
+        guard let key else { return false }
+        return held.remove(key) != nil
+    }
+
+    /// The draft was emptied: nothing left to protect.
+    mutating func clear(_ key: AgentDrafts.Key?) {
+        if let key { held.remove(key) }
+    }
+
+    func isHolding(_ key: AgentDrafts.Key?) -> Bool { key.map { held.contains($0) } ?? false }
+
+    /// What the held Return says.
+    static func notice(for key: AgentDrafts.Key?) -> String {
+        if case .newThread? = key { return "Check T3 Code first, then press Return again to start it." }
+        return "Check the thread in T3 Code first, then press Return again to send it."
+    }
+}
+
 /// Options ticked on a multi-select question, tied to the request they were ticked for: the ticks of one thread's
 /// question can never be read as another's, so "Done" only ever sends choices made on the question in front of you.
 struct AgentMultiPick: Equatable {

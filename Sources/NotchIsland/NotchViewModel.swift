@@ -1221,11 +1221,12 @@ final class NotchViewModel: ObservableObject {
 
     /// Something asked for the AI (a `notchy://ask` link, a spoken question) while the AI tab is off. Say so and where
     /// to turn it on, never nothing.
-    /// `fromLink` is a `notchy://ask` link (any website can send one): it waits rather than replace a pop-up you can
-    /// click (an update, an agent that needs you).
+    /// `fromLink` is a `notchy://ask` link (any website can send one): it waits rather than replace any pop-up that is
+    /// showing (an update, an agent that needs you, a notification, a finished timer, "Path copied"). One flag holds it;
+    /// it shows once the notch is free.
     func showAIOffNotice(fromLink: Bool = false) {
         // The open panel draws no pop-ups, so the notice would expire unseen: hold it until the notch closes.
-        guard !Self.aiOffNoticeWaits(isExpanded: isExpanded, fromLink: fromLink, clickablePopUpShowing: showingClickableToast) else {
+        guard !Self.aiOffNoticeWaits(isExpanded: isExpanded, fromLink: fromLink, popUpShowing: transient != nil) else {
             pendingAIOffNotice = true
             return
         }
@@ -1235,10 +1236,10 @@ final class NotchViewModel: ObservableObject {
              action: { [weak self] in self?.openAIOffSettings() })
     }
 
-    /// The notice is held while the panel is open, and (when a link asked) while a pop-up you can click is showing: a
-    /// website never takes the place of a real notice.
-    static func aiOffNoticeWaits(isExpanded: Bool, fromLink: Bool, clickablePopUpShowing: Bool) -> Bool {
-        isExpanded || (fromLink && clickablePopUpShowing)
+    /// The notice is held while the panel is open, and (when a link asked) while any pop-up is showing, clickable or
+    /// not: a website never takes the place of a real notice.
+    static func aiOffNoticeWaits(isExpanded: Bool, fromLink: Bool, popUpShowing: Bool) -> Bool {
+        isExpanded || (fromLink && popUpShowing)
     }
 
     /// What clicking the notice does: the settings page for the size that is on now, or nothing once AI is back on.

@@ -299,10 +299,13 @@ struct MinimalConfig: Equatable {
         }
     }
 
-    /// Turns a tab on or off for Medium or Small. At least one tab always stays on.
+    /// Turns a tab on or off for Medium or Small. At least one tab always stays on. A size still on its starting tabs
+    /// stays on them (and so keeps following Large for AI) when nothing would change, e.g. an activity is ticked whose
+    /// tab is already there; it keeps its own list only once a tab really was added or removed.
     mutating func setTab(_ tab: NotchTab, on: Bool, for size: NotchSize, largeTabs: Set<NotchTab>? = nil) {
         guard size.isMinimal, Self.availableTabs(for: size).contains(tab) else { return }
-        var current = tabs(for: size, largeTabs: largeTabs)
+        let before = tabs(for: size, largeTabs: largeTabs)
+        var current = before
         if on {
             if !current.contains(tab) { current.append(tab) }
             tabsTurnedOff[size]?.remove(tab)
@@ -310,7 +313,9 @@ struct MinimalConfig: Equatable {
             current.removeAll { $0 == tab }
             tabsTurnedOff[size, default: []].insert(tab)
         }
-        tabsBySize[size] = Self.ordered(current)
+        let after = Self.ordered(current)
+        if tabsBySize[size] == nil, after == before { return } // nothing changed: keep following Large
+        tabsBySize[size] = after
     }
 
     /// The tabs an activity can need (what starts the agents and sports services).

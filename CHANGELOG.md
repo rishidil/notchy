@@ -13,8 +13,9 @@
   open panel. Small starts with your timer, agents that need you, the AI answering, meetings about to start and music; Medium adds a few more.
 - Medium and Small follow Large for the AI tab: if AI is on at Large it's on at Medium and Small too, so hold-to-talk,
   `notchy://ask` and "Ask Claude" on a dropped file work out of the box. If you turned AI off at Large, it stays off
-  at the other sizes until you turn it on there, so nothing starts listening that you switched off. Sizes you've
-  already customised keep their own tabs. With AI off, hold-to-talk stops listening (it says so in Settings) and a
+  at the other sizes until you turn it on there, so nothing starts listening that you switched off. A size follows
+  Large until you change its own tabs; after that it keeps its own AI choice, so turn AI off there too. Ticking an
+  activity whose tab is already there doesn't count as changing the tabs. With AI off, hold-to-talk stops listening (it says so in Settings) and a
   question that needs the AI tells you it's off, and the notice opens the settings for the size you're using. Turning
   AI off also drops a question an Ask link was holding for you.
 - **Settings → Permissions** now asks for Bluetooth when **Devices connecting** is on at Medium or Small, even without
@@ -35,6 +36,10 @@
   waits for you meanwhile: it fills an empty AI tab when you open it yourself, or a pop-up offers it once the panel
   closes. It never overwrites what you've typed and is never sent for you. After you answer a request, the next Return
   sends your message, and a request that isn't waiting any more says so.
+  A message or new thread that T3 Code may have received, but Notchy couldn't confirm (it timed out, say), comes back
+  into the box with a note to check T3 Code first, and the next Return waits once so it isn't sent twice. A thread
+  that fails to start after you've closed or reopened its box never puts the old text into the new one, and a link's
+  "AI is off" notice never replaces a pop-up that's already showing.
 
 ## 1.21.0: one island, never twice
 

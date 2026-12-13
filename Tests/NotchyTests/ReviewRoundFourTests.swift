@@ -182,12 +182,14 @@ struct ReviewRoundFourTests {
 
     @Test func aWebsiteNeverTakesThePlaceOfARealNotice() {
         // A link's refusal waits while an update or agent alert is showing, and while the panel is open.
-        #expect(NotchViewModel.aiOffNoticeWaits(isExpanded: false, fromLink: true, clickablePopUpShowing: true))
-        #expect(NotchViewModel.aiOffNoticeWaits(isExpanded: true, fromLink: true, clickablePopUpShowing: false))
-        #expect(!NotchViewModel.aiOffNoticeWaits(isExpanded: false, fromLink: true, clickablePopUpShowing: false))
+        #expect(NotchViewModel.aiOffNoticeWaits(isExpanded: false, fromLink: true, popUpShowing: true))
+        #expect(NotchViewModel.aiOffNoticeWaits(isExpanded: true, fromLink: true, popUpShowing: false))
+        #expect(!NotchViewModel.aiOffNoticeWaits(isExpanded: false, fromLink: true, popUpShowing: false))
+        // Any pop-up counts, clickable or not (a notification, a finished timer, "Path copied").
+        #expect(NotchViewModel.aiOffNoticeWaits(isExpanded: false, fromLink: true, popUpShowing: true))
         // Hold-to-talk is the person's own doing: it still shows over another pop-up.
-        #expect(!NotchViewModel.aiOffNoticeWaits(isExpanded: false, fromLink: false, clickablePopUpShowing: true))
-        #expect(NotchViewModel.aiOffNoticeWaits(isExpanded: true, fromLink: false, clickablePopUpShowing: false))
+        #expect(!NotchViewModel.aiOffNoticeWaits(isExpanded: false, fromLink: false, popUpShowing: true))
+        #expect(NotchViewModel.aiOffNoticeWaits(isExpanded: true, fromLink: false, popUpShowing: false))
     }
 
     @Test func turningAIOffDropsAHeldQuestionButSwitchingSizesKeepsIt() {

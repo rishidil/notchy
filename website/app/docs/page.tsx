@@ -228,7 +228,8 @@ export default function DocsPage() {
               and brightness), while Devices connecting stays because other devices still pop up in Notchy; activities that need a tab (agents, scores) need that tab on, and turning one on adds the tab. Hold-to-talk
               always shows, and so do pop-ups that answer something you just did (<C>NotchActivityKind.feedback</C>, no switch in
               Settings) and volume and brightness while Notchy replaces Apple&apos;s own pop-up. Medium and Small follow Large
-              for the AI tab until you change their tabs (<C>MinimalConfig.defaultTabs</C>); with it off, <C>VoiceService.canListen</C> stops hold-to-talk before it listens and{" "}
+              for the AI tab until you change that size&apos;s own tabs (<C>MinimalConfig.defaultTabs</C>; ticking an activity whose tab is
+              already there changes nothing); after that the size keeps its own AI choice, so turn AI off there too. With it off, <C>VoiceService.canListen</C> stops hold-to-talk before it listens and{" "}
               <C>showAIOffNotice</C> answers a <C>notchy://ask</C> link, so input is never dropped silently. Tabs follow the order
               from Settings → Tabs. Type is
               never under 9.5 pt. The choices live in UserDefaults (<C>notchSize</C>, <C>minimalActivities.&lt;size&gt;</C>,{" "}
