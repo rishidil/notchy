@@ -151,7 +151,8 @@ final class AgentsService: ObservableObject {
     /// Fired when a thread stops running, or starts needing input.
     var onFinished: ((AgentThread) -> Void)?
     var onNeedsInput: ((AgentThread) -> Void)?
-    /// Fired when the person answers, approves, denies or messages a thread (before T3 Code's list shows it).
+    /// Fired when the person answers, approves or denies a thread's request (before T3 Code's list shows it). A plain
+    /// message does not fire it: it answers nothing.
     var onUserResponded: ((String) -> Void)?
 
     var runningCount: Int { threads.filter(\.isRunning).count }
@@ -540,7 +541,8 @@ final class AgentsService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.sending = false
-                if ok { self.onUserResponded?(threadID) } else { self.lastError = "Couldn't send. Is T3 Code running?" }
+                // A plain message answers no request, so it never counts as handling the thread (that is `respond`'s job).
+                if !ok { self.lastError = "Couldn't send. Is T3 Code running?" }
                 completion?(ok)
                 self.refresh(force: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.loadMessages() }

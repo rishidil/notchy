@@ -124,9 +124,10 @@ enum DraftSubmitDecision: Equatable {
 }
 
 /// The request showing when a draft was begun (empty to non-empty), per draft, so Return can tell a message the person
-/// typed from an answer to a question that appeared while they typed.
+/// typed from an answer to a question that appeared while they typed. For a set of questions it is the request and the
+/// question (`ApprovalArming.key`), so a draft typed for one question never answers the next.
 struct DraftRequestTags: Equatable {
-    private struct Tag: Equatable { let requestID: String? }
+    fileprivate struct Tag: Equatable { let requestID: String? }
     private var tags: [AgentDrafts.Key: Tag] = [:]
 
     /// Stands for "typed before this view was here": it never equals a real request, so the first Return is held once
@@ -159,6 +160,25 @@ struct DraftRequestTags: Equatable {
         tags[key] = Tag(requestID: nil)
     }
 
+    /// A draft's tag as it was when it was submitted, so a failed send can put it back.
+    struct Saved: Equatable { fileprivate let tag: Tag? }
+
+    func saved(for key: AgentDrafts.Key?) -> Saved { Saved(tag: key.flatMap { tags[$0] }) }
+
+    /// A send or answer failed and the draft's text came back (`textRestored`): the draft gets the tag it had before it
+    /// was submitted, never one for whatever shows now. If the card now shows something other than what the text was
+    /// typed for (a failed last answer clears the collected ones, so the card returns to the first question), the next
+    /// Return holds once ("Check the request above"). If newer text stopped the restore, that text keeps its own tag.
+    mutating func restoreAfterFailure(_ saved: Saved, for key: AgentDrafts.Key?, textRestored: Bool, current: String?) {
+        guard let key, textRestored else { return }
+        guard let tag = saved.tag else { tags[key] = nil; return }
+        if let was = tag.requestID, let now = current, was != now {
+            tags[key] = Tag(requestID: Self.unknownRequest)
+        } else {
+            tags[key] = tag
+        }
+    }
+
     mutating func clear(for key: AgentDrafts.Key?) {
         guard let key else { return }
         tags[key] = nil
@@ -180,4 +200,30 @@ final class OneShotTimer {
     }
 
     func cancel() { work?.cancel(); work = nil }
+}
+
+/// Threads that needed you while the panel was open, in the order they asked (a few at most): each gets its pop-up once
+/// the panel closes, if it still needs you. One thread's alert never overwrites or clears another's.
+struct HeldNeedsYouThreads: Equatable {
+    /// Old ones fall off first: a handful of waiting agents is all a pop-up can usefully announce.
+    static let cap = 4
+    private(set) var ids: [String] = []
+
+    var isEmpty: Bool { ids.isEmpty }
+
+    /// This thread needs you now. Asking again moves it to the back; past the cap, the oldest is let go.
+    mutating func hold(_ id: String) {
+        ids.removeAll { $0 == id }
+        ids.append(id)
+        if ids.count > Self.cap { ids.removeFirst(ids.count - Self.cap) }
+    }
+
+    /// The person answered `id` or can see it on the open Agents tab: only its own hold goes.
+    mutating func handled(_ id: String?) {
+        guard let id else { return }
+        ids.removeAll { $0 == id }
+    }
+
+    /// The next thread to announce (the one that asked first), removed from the list.
+    mutating func takeFirst() -> String? { ids.isEmpty ? nil : ids.removeFirst() }
 }

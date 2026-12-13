@@ -179,17 +179,21 @@ struct MinimalConfig: Equatable {
         }
     }
 
-    /// The starting tabs. AI is on at every size (hold-to-talk, `notchy://ask` and dropping files on "Ask Claude" need it).
-    /// People who already use the Agents or Sports tabs keep them, so the activities that need
-    /// them work from the start.
-    static func defaultTabs(for size: NotchSize, largeTabs: Set<NotchTab> = []) -> [NotchTab] {
+    /// The starting tabs. A size still on them follows Large for AI: the AI tab is in only when Large has it (hold-to-talk,
+    /// `notchy://ask` and dropping files on "Ask Claude" need it, so turning AI off at Large must not leave it on at Medium
+    /// and Small). `largeTabs` is the tabs Large has on now; `nil` means Large on its starting tabs, which include AI.
+    /// People who already use the Agents or Sports tabs keep them, so the activities that need them work from the start.
+    /// Sizes the person has changed keep their own saved tabs and are not affected.
+    static func defaultTabs(for size: NotchSize, largeTabs: Set<NotchTab>? = nil) -> [NotchTab] {
+        let large = largeTabs ?? Set(NotchTab.defaultTabs)
         var tabs: [NotchTab]
         switch size {
         case .large: tabs = NotchTab.defaultTabs
-        case .medium: tabs = [.home, .claude, .calendar, .timer]
-        case .small: tabs = [.home, .claude, .timer, .calendar]
+        case .medium: tabs = [.home, .calendar, .timer]
+        case .small: tabs = [.home, .timer, .calendar]
         }
-        for t in [NotchTab.agents, .sports] where largeTabs.contains(t) && availableTabs(for: size).contains(t) { tabs.append(t) }
+        if size.isMinimal && large.contains(.claude) { tabs.append(.claude) }
+        for t in [NotchTab.agents, .sports] where large.contains(t) && availableTabs(for: size).contains(t) { tabs.append(t) }
         return ordered(tabs)
     }
 
@@ -245,13 +249,13 @@ struct MinimalConfig: Equatable {
     }
 
     /// The tabs shown at a size. For Large this isn't used (the tab settings own it).
-    func tabs(for size: NotchSize, largeTabs: Set<NotchTab> = [], order: [NotchTab] = NotchTab.allCases) -> [NotchTab] {
+    func tabs(for size: NotchSize, largeTabs: Set<NotchTab>? = nil, order: [NotchTab] = NotchTab.allCases) -> [NotchTab] {
         Self.ordered(tabsBySize[size] ?? Self.defaultTabs(for: size, largeTabs: largeTabs), by: order)
     }
 
     /// Whether this kind of live activity may appear in the closed notch right now. Volume and brightness always show
     /// while Notchy replaces Apple's own pop-up, since hiding them would leave no feedback at all.
-    func allows(_ kind: NotchActivityKind?, hudReplacesSystem: Bool = false, largeTabs: Set<NotchTab> = [],
+    func allows(_ kind: NotchActivityKind?, hudReplacesSystem: Bool = false, largeTabs: Set<NotchTab>? = nil,
                 hasDynamicIsland: Bool = false) -> Bool {
         guard let kind, kind != .feedback else { return true }
         guard size.isMinimal else { return true }
@@ -267,7 +271,7 @@ struct MinimalConfig: Equatable {
     /// What's going on, minus what this size leaves out. The next activity in line takes its place: with the timer and
     /// agents hidden, music shows instead.
     func visible(_ state: NotchViewModel.OngoingState, hudReplacesSystem: Bool = false,
-                 largeTabs: Set<NotchTab> = [], hasDynamicIsland: Bool = false) -> NotchViewModel.OngoingState {
+                 largeTabs: Set<NotchTab>? = nil, hasDynamicIsland: Bool = false) -> NotchViewModel.OngoingState {
         func ok(_ kind: NotchActivityKind) -> Bool {
             allows(kind, hudReplacesSystem: hudReplacesSystem, largeTabs: largeTabs, hasDynamicIsland: hasDynamicIsland)
         }
@@ -285,7 +289,7 @@ struct MinimalConfig: Equatable {
     // MARK: Changing
 
     /// Turns a kind on or off for Medium or Small. Turning on one that needs a tab adds that tab.
-    mutating func set(_ kind: NotchActivityKind, on: Bool, for size: NotchSize, largeTabs: Set<NotchTab> = []) {
+    mutating func set(_ kind: NotchActivityKind, on: Bool, for size: NotchSize, largeTabs: Set<NotchTab>? = nil) {
         guard size.isMinimal else { return }
         var set = activities(for: size)
         if on { set.insert(kind) } else { set.remove(kind) }
@@ -296,7 +300,7 @@ struct MinimalConfig: Equatable {
     }
 
     /// Turns a tab on or off for Medium or Small. At least one tab always stays on.
-    mutating func setTab(_ tab: NotchTab, on: Bool, for size: NotchSize, largeTabs: Set<NotchTab> = []) {
+    mutating func setTab(_ tab: NotchTab, on: Bool, for size: NotchSize, largeTabs: Set<NotchTab>? = nil) {
         guard size.isMinimal, Self.availableTabs(for: size).contains(tab) else { return }
         var current = tabs(for: size, largeTabs: largeTabs)
         if on {

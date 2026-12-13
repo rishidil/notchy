@@ -699,10 +699,14 @@ struct MinimalNotchTests {
     }
 
     @Test func aHeldNeedsYouPopUpIsDroppedOnceThatThreadIsHandled() {
-        #expect(NotchViewModel.heldNeedsYou("B", afterHandling: "B") == nil)
-        #expect(NotchViewModel.heldNeedsYou("B", afterHandling: "A") == "B")
-        #expect(NotchViewModel.heldNeedsYou("B", afterHandling: nil) == "B")
-        #expect(NotchViewModel.heldNeedsYou(nil, afterHandling: "B") == nil)
+        var held = HeldNeedsYouThreads()
+        held.hold("B")
+        held.handled("A"); held.handled(nil)
+        #expect(held.ids == ["B"])
+        held.handled("B")
+        #expect(held.isEmpty)
+        held.handled("B")
+        #expect(held.isEmpty)
     }
 
     @Test func aNewThreadComposerIsNotClosedWhileTyping() {

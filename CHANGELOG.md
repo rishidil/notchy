@@ -11,9 +11,15 @@
 - **You decide what shows.** For Medium and Small, tick the live activities you want in the closed notch (timer,
   agents, AI, meeting, music, scores, notifications, battery, devices, volume, updates) and the tabs you want in the
   open panel. Small starts with your timer, agents that need you, the AI answering, meetings about to start and music; Medium adds a few more.
-- The AI tab is on at every size, so hold-to-talk, `notchy://ask` and "Ask Claude" on a dropped file work out of the
-  box. If you turn it off at a size, hold-to-talk stops listening there (it says so in Settings) and a question that
-  needs the AI tells you it's off.
+- Medium and Small follow Large for the AI tab: if AI is on at Large it's on at Medium and Small too, so hold-to-talk,
+  `notchy://ask` and "Ask Claude" on a dropped file work out of the box. If you turned AI off at Large, it stays off
+  at the other sizes until you turn it on there, so nothing starts listening that you switched off. Sizes you've
+  already customised keep their own tabs. With AI off, hold-to-talk stops listening (it says so in Settings) and a
+  question that needs the AI tells you it's off, and the notice opens the settings for the size you're using. Turning
+  AI off also drops a question an Ask link was holding for you.
+- **Settings → Permissions** now asks for Bluetooth when **Devices connecting** is on at Medium or Small, even without
+  the Bluetooth tab, and **Allow All** includes it. Those connection pop-ups need no background checking, so they cost
+  nothing while nothing connects.
 - Medium and Small also work on a MacBook with Apple's Dynamic Island, and follow the tab order you set in
   **Settings → Tabs**, which now tells you when Medium or Small is the one in use. Apple's island still keeps what it
   shows (music, volume and brightness, AirPods and Beats connecting), so Notchy never shows those twice, whatever

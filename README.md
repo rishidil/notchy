@@ -71,8 +71,8 @@ Under **Show in Medium** and **Show in Small**, tick the live activities you wan
 agent needs you, agents working or done, AI answering, a meeting about to start, music, live scores, notifications,
 battery and charging, devices connecting, volume and brightness, updates and notices) and the tabs you want in the
 open panel, in the order you set in **Settings → Tabs**. Small starts with the timer, agents that need you, the AI
-answering, meetings, music and updates; Medium adds agents at work, notifications and battery. The AI tab is on at every size: turn it
-off and hold-to-talk stops at that size too (Settings says so next to the switch), and a link or a question that needs
+answering, meetings, music and updates; Medium adds agents at work, notifications and battery. Medium and Small follow Large for the AI tab (on if Large has it on, off if you turned it off there): turn it
+off at a size and hold-to-talk stops there too (Settings says so next to the switch), and a link or a question that needs
 the AI tells you it's off instead of doing nothing. Hold-to-talk always shows, since it's you talking to Notchy, and
 short confirmations of things you just did ("Path copied", "Compressing…", "Low Power Mode is on") always show too.
 Activities that need a tab (agents, scores) turn that tab on for you. While Medium or Small is on, **Settings → Tabs**
@@ -378,7 +378,7 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
 | Calendar | Calendars | Prompted on first launch |
 | Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on |
-| Bluetooth tab | Bluetooth | Prompted when the Bluetooth tab is on |
+| Bluetooth tab, or Devices connecting | Bluetooth | Prompted when the Bluetooth tab is on, or Devices connecting is on at Medium or Small |
 | Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |
 | Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it |

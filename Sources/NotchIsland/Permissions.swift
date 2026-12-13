@@ -85,7 +85,7 @@ enum Permissions {
     static func requestAll(vm: NotchViewModel, completion: @escaping () -> Void) {
         let needsVoice = vm.isTabEnabled(.claude) && vm.voice.hotkey != .off
         let needsLocation = vm.isTabEnabled(.weather) && vm.weather.manualPlace == nil && vm.weather.locationStatus == .notDetermined
-        let needsBluetooth = vm.isTabEnabled(.bluetooth) && bluetooth == .missing
+        let needsBluetooth = vm.needsBluetooth && bluetooth == .missing
 
         var steps: [(@escaping () -> Void) -> Void] = []
         if calendar == .missing { steps.append { done in EKEventStore().requestFullAccessToEvents { _, _ in DispatchQueue.main.async { vm.calendar.refresh(); done() } } } }

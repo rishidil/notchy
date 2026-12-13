@@ -778,6 +778,12 @@ struct AgentsTab: View {
         body()
     }
 
+    /// Whether a finished start closes the new-thread composer: it went through, the composer on screen is still the one it
+    /// was started from (same project, and the person has opened or closed no composer since).
+    static func closesComposerAfterStart(ok: Bool, composer: String?, started: String, picksAtSubmit: Int, picksNow: Int) -> Bool {
+        ok && composer == started && picksAtSubmit == picksNow
+    }
+
     /// A thread picked from outside the tab closes a half-started new thread, unless the person is typing in it.
     static func closesNewThread(old: String?, new: String?, composerFocused: Bool) -> Bool {
         old != nil && new != nil && !composerFocused
@@ -821,7 +827,7 @@ struct AgentsTab: View {
     private var draftBinding: Binding<String> {
         Binding(get: { drafts.text(for: draftKey) }, set: { new in
             let key = draftKey
-            draftTags.draftChanged(for: key, wasEmpty: drafts.text(for: key).isEmpty, isEmpty: new.isEmpty, current: request?.id)
+            draftTags.draftChanged(for: key, wasEmpty: drafts.text(for: key).isEmpty, isEmpty: new.isEmpty, current: armKey)
             drafts.set(new, for: key)
             if notice != nil { notice = nil }
         })
@@ -1083,7 +1089,8 @@ struct AgentsTab: View {
         guard !isStarting, !drafts.text(for: key).trimmingCharacters(in: .whitespaces).isEmpty else { return }
         // A request that appeared (or went away) while the person typed never turns their text into an answer (or a
         // message) unseen: the text stays, and a second Return goes through.
-        let current = request?.id
+        // (For a set of questions that is the request and the question showing: a draft typed for one never answers the next.)
+        let current = armKey
         let decision = DraftSubmitDecision.decide(
             requestAtTyping: draftTags.requestAtTyping(for: key), hasTag: draftTags.hasTag(for: key), current: current,
             currentIsApproval: request?.isApproval == true, answersQuestion: currentQuestion?.allowCustom == true,
@@ -1094,11 +1101,15 @@ struct AgentsTab: View {
             return
         }
         guard let text = drafts.take(for: key) else { return }
+        let tagBefore = draftTags.saved(for: key)
         draftTags.clear(for: key)
         notice = nil
-        // If it doesn't go through, the text comes back (unless something new was typed there meanwhile).
+        // If it doesn't go through, the text comes back (unless something new was typed there meanwhile), with the tag it
+        // had before, never one for whatever shows by then: Return holds once if the card no longer shows what it was for.
         let restore: (Bool) -> Void = { ok in
-            if !ok { drafts.restore(text, for: key); draftTags.acknowledge(for: key, current: request?.id) }
+            guard !ok else { return }
+            let restored = drafts.restore(text, for: key)
+            draftTags.restoreAfterFailure(tagBefore, for: key, textRestored: restored, current: armKey)
         }
         if let r = request, let q = currentQuestion, q.allowCustom {
             answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r, completion: restore)
@@ -1108,8 +1119,12 @@ struct AgentsTab: View {
             // The composer stays on "Starting…" (kept in the service, so it survives this tab being rebuilt) until T3 Code
             // answers, so typed text can't land on the thread behind it. A thread started from it takes the selection only
             // if the person chose nothing else meanwhile.
+            let picks = agents.selectionPicks
             agents.startThread(text, in: p) { ok in
-                if ok, newIn?.id == p.id { newIn = nil }
+                // Only the composer this start was made from closes: if the person closed it and opened another meanwhile
+                // (even for the same project), that one stays.
+                if Self.closesComposerAfterStart(ok: ok, composer: newIn?.id, started: p.id, picksAtSubmit: picks,
+                                                 picksNow: agents.selectionPicks) { newIn = nil }
                 restore(ok)
             }
         } else if case .thread(let id)? = key {
@@ -1221,7 +1236,7 @@ struct AgentsTab: View {
     /// person sees that request first (`DraftRequestTags.retagAfterAnswer`).
     private func answeredByPerson(_ r: AgentsService.PendingRequest) {
         guard case .thread(let id)? = draftKey, id == r.threadID else { return }
-        draftTags.retagAfterAnswer(for: draftKey, draftIsEmpty: drafts.text(for: draftKey).isEmpty, current: request?.id)
+        draftTags.retagAfterAnswer(for: draftKey, draftIsEmpty: drafts.text(for: draftKey).isEmpty, current: armKey)
     }
 
     private static func isAccept(_ decision: String) -> Bool { decision.hasPrefix("accept") }

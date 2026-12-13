@@ -148,9 +148,9 @@ final class NotchViewModel: ObservableObject {
     private var pendingCleanupNotice: Int?
     /// The "AI tab is off" notice asked for while the panel was open (the open panel draws no pop-ups): shown once it closes.
     private var pendingAIOffNotice = false
-    /// A thread that needed you while the panel was open (it draws no pop-ups): its pop-up is shown once the panel closes,
-    /// if that thread still needs you. The sound already played when it asked.
-    private var pendingNeedsYouThread: String?
+    /// Threads that needed you while the panel was open (it draws no pop-ups): their pop-ups are shown once the panel
+    /// closes, one after another, for each that still needs you. The sound already played when it asked.
+    private var heldNeedsYou = HeldNeedsYouThreads()
     /// The thread the current "needs you" pop-up is about: clicking the pop-up opens it.
     private var agentTargetForTransient: String?
     /// All tabs in the user's order, and which of them are switched on.
@@ -487,6 +487,7 @@ final class NotchViewModel: ObservableObject {
     func applyFeatureState() {
         guard !isDemoMode else { return }
         isTabEnabled(.weather) ? weather.start() : weather.stop()
+        bluetooth.pollsBatteries = isTabEnabled(.bluetooth) // the tab's battery levels; connection pop-ups need no polling
         needsBluetooth ? bluetooth.start() : bluetooth.stop()
         isTabEnabled(.screenTime) ? screenTime.start() : screenTime.stop()
         isTabEnabled(.agents) ? agents.start() : agents.stop()
@@ -565,7 +566,7 @@ final class NotchViewModel: ObservableObject {
     /// Shows a held reminder once there's room for it, if it still holds (Low Power Mode may have been turned on, or
     /// the Mac plugged in, meanwhile).
     private func releaseHeldBatteryReminder() {
-        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice || pendingNeedsYouThread != nil
+        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice || !heldNeedsYou.isEmpty
                 || assistant.heldLinkQuestion != nil else { return }
         // On the next turn of the run loop, so whatever closed the island or the pop-up can finish first (a drop
         // that shows its own "Copied" pop-up, say); the reminder only shows if there's still room for it.
@@ -574,11 +575,11 @@ final class NotchViewModel: ObservableObject {
 
     private func showHeldBatteryReminderIfRoom() {
         guard !isExpanded, transient == nil else { return }
-        if let id = pendingNeedsYouThread {
-            pendingNeedsYouThread = nil
-            // Only if it still needs you: an answered request has nothing left to announce.
-            if isTabEnabled(.agents), let t = agents.threads.first(where: { $0.id == id }), t.needsAttention {
-                showNeedsYouToast(t)
+        while let id = heldNeedsYou.takeFirst() {
+            // Only if it still needs you: an answered request has nothing left to announce. An alert this size hides
+            // leaves nothing on screen to release the next notice, so the next one is tried right away.
+            if isTabEnabled(.agents), let t = agents.threads.first(where: { $0.id == id }), t.needsAttention,
+               Self.agentAlertEndsDrain(showNeedsYouToast(t)) {
                 return // the other held notices follow when this pop-up goes
             }
         }
@@ -693,7 +694,7 @@ final class NotchViewModel: ObservableObject {
         /// The notch's size and what Medium and Small show. Applied after Apple's island takes its share.
         var minimal = MinimalConfig()
         var hudReplacesSystem = false
-        var largeTabs: Set<NotchTab> = []
+        var largeTabs: Set<NotchTab>? = nil
         /// What the pop-up was raised for (see `NotchActivityKind.of`): a size that leaves that kind out drops it.
         var transientTab: NotchTab?
         var transientKind: NotchActivityKind?
@@ -1220,13 +1221,34 @@ final class NotchViewModel: ObservableObject {
 
     /// Something asked for the AI (a `notchy://ask` link, a spoken question) while the AI tab is off. Say so and where
     /// to turn it on, never nothing.
-    func showAIOffNotice() {
+    /// `fromLink` is a `notchy://ask` link (any website can send one): it waits rather than replace a pop-up you can
+    /// click (an update, an agent that needs you).
+    func showAIOffNotice(fromLink: Bool = false) {
         // The open panel draws no pop-ups, so the notice would expire unseen: hold it until the notch closes.
-        guard !isExpanded else { pendingAIOffNotice = true; return }
+        guard !Self.aiOffNoticeWaits(isExpanded: isExpanded, fromLink: fromLink, clickablePopUpShowing: showingClickableToast) else {
+            pendingAIOffNotice = true
+            return
+        }
         pendingAIOffNotice = false
-        let page = Self.aiOffSettingsPage(minimal: minimal.size.isMinimal)
+        // Where the click goes is decided when it happens, for the size that is on then.
         show(.toast(symbol: "sparkle", text: Self.aiOffNoticeText, tint: .claude), for: 6, kind: .feedback,
-             action: { [weak self] in self?.openSettings(page: page) })
+             action: { [weak self] in self?.openAIOffSettings() })
+    }
+
+    /// The notice is held while the panel is open, and (when a link asked) while a pop-up you can click is showing: a
+    /// website never takes the place of a real notice.
+    static func aiOffNoticeWaits(isExpanded: Bool, fromLink: Bool, clickablePopUpShowing: Bool) -> Bool {
+        isExpanded || (fromLink && clickablePopUpShowing)
+    }
+
+    /// What clicking the notice does: the settings page for the size that is on now, or nothing once AI is back on.
+    static func aiOffNoticeClick(aiOn: Bool, minimal: Bool) -> SettingsPage? {
+        aiOn ? nil : aiOffSettingsPage(minimal: minimal)
+    }
+
+    private func openAIOffSettings() {
+        guard let page = Self.aiOffNoticeClick(aiOn: isTabEnabled(.claude), minimal: minimal.size.isMinimal) else { return }
+        openSettings(page: page)
     }
 
     /// The notice's words. A constant on purpose: nothing a link or a voice recording said ever goes into it.
@@ -1270,7 +1292,7 @@ final class NotchViewModel: ObservableObject {
 
     static func popUpOutcome(_ t: Transient, tab: NotchTab? = nil, kind: NotchActivityKind? = nil, hasDynamicIsland: Bool,
                              native: IslandOwnership.Native, minimal: MinimalConfig, hudReplacesSystem: Bool = false,
-                             largeTabs: Set<NotchTab> = []) -> PopUpOutcome {
+                             largeTabs: Set<NotchTab>? = nil) -> PopUpOutcome {
         guard admits(t, hasDynamicIsland: hasDynamicIsland, native: native) else { return .ownedByAppleIsland }
         guard minimal.allows(NotchActivityKind.of(t, tab: tab, explicit: kind), hudReplacesSystem: hudReplacesSystem,
                              largeTabs: largeTabs, hasDynamicIsland: hasDynamicIsland) else { return .hiddenBySize }
@@ -1361,15 +1383,9 @@ final class NotchViewModel: ObservableObject {
         !isExpanded && !composerFocused && !selectedNeedsAttention
     }
 
-    /// The held "needs you" thread after the person dealt with `handled` (answered it, or saw it on the Agents tab).
-    /// A held pop-up for a request they already handled would announce something that's gone.
-    static func heldNeedsYou(_ held: String?, afterHandling handled: String?) -> String? {
-        held != nil && held == handled ? nil : held
-    }
-
-    /// Drops the held pop-up when that thread was just answered or is showing on the open Agents tab.
+    /// Drops that thread's held pop-up when it was just answered or is showing on the open Agents tab. Others stay held.
     func agentThreadHandled(_ id: String?) {
-        pendingNeedsYouThread = Self.heldNeedsYou(pendingNeedsYouThread, afterHandling: id)
+        heldNeedsYou.handled(id)
     }
 
     /// The Agents tab is open on `id`: the person can see that thread, so nothing is left to announce for it.
@@ -1392,17 +1408,23 @@ final class NotchViewModel: ObservableObject {
         switch alert {
         case .none: break
         case .holdUntilClosed:
-            // Already on screen (the Agents tab shows it): nothing to hold.
-            pendingNeedsYouThread = tab == .agents && agents.selectedID == t.id ? nil : t.id
+            // Already on screen (the Agents tab shows it): nothing to hold for this thread. Other threads' holds stay.
+            if tab == .agents && agents.selectedID == t.id { heldNeedsYou.handled(t.id) } else { heldNeedsYou.hold(t.id) }
         case .showNow: showNeedsYouToast(t)
         }
     }
 
-    private func showNeedsYouToast(_ t: AgentsService.AgentThread) {
+    /// Releasing held notices stops after an agent alert only when it really went on screen (its dismissal releases the
+    /// next one). One this size hides leaves nothing to do that, so the drain goes on to the next held notice.
+    static func agentAlertEndsDrain(_ outcome: PopUpOutcome) -> Bool { outcome == .shown }
+
+    /// Shows the pop-up for a thread that needs you, and says whether it really appeared (this size may hide it).
+    @discardableResult
+    private func showNeedsYouToast(_ t: AgentsService.AgentThread) -> PopUpOutcome {
         let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
-        if present(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents) == .shown {
-            agentTargetForTransient = t.id
-        }
+        let outcome = present(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents)
+        if outcome == .shown { agentTargetForTransient = t.id }
+        return outcome
     }
 
     /// The device pop-up only exists on the closed island.
@@ -1449,9 +1471,17 @@ final class NotchViewModel: ObservableObject {
     func applyingSettingsChange(_ change: () -> Void) {
         let aiWas = isTabEnabled(.claude)
         change()
-        if aiWas && !isTabEnabled(.claude) { voice.cancel() } // also drops a start still waiting on permission
+        if Self.aiJustTurnedOff(was: aiWas, now: isTabEnabled(.claude)) {
+            voice.cancel() // also drops a start still waiting on permission
+            // A link's question waits for the AI tab; with it off, the question is dropped, never kept for later.
+            _ = assistant.takeHeldLinkQuestion()
+            if offeredLinkQuestion != nil { offeredLinkQuestion = nil; dismissTransient() }
+        }
         dropTransientIfNotAllowed()
     }
+
+    /// AI went from on to off at the size that is showing (switching between sizes that both have it on is not that).
+    static func aiJustTurnedOff(was: Bool, now: Bool) -> Bool { was && !now }
 
     func dismissTransient(releasingHeldReminder: Bool = true) {
         transientWork?.cancel()
@@ -1763,7 +1793,7 @@ final class NotchViewModel: ObservableObject {
             // notchy://ask?q=… opens the AI tab with the question filled in. It never sends by itself: any website can
             // open a notchy:// link, so a person has to read the text and press Send (see AssistantService.prefill).
             // With the AI tab off it only shows the notice: the link's text is never used.
-            guard case .open(let prefill) = Self.askLinkAction(for: url, aiOn: isTabEnabled(.claude)) else { showAIOffNotice(); return }
+            guard case .open(let prefill) = Self.askLinkAction(for: url, aiOn: isTabEnabled(.claude)) else { showAIOffNotice(fromLink: true); return }
             switch Self.askLinkDelivery(isExpanded: isExpanded) {
             case .holdUntilClosed:
                 // An open panel never moves, takes focus or changes a draft because of a link. The question waits (it is

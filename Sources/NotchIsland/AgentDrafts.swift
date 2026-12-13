@@ -29,9 +29,12 @@ struct AgentDrafts: Equatable {
     }
 
     /// Gives `text` back after a send or answer failed, unless the person has typed something new there meanwhile.
-    mutating func restore(_ text: String, for key: Key?) {
-        guard let key, texts[key] == nil else { return }
+    /// Says whether it did (the draft's tag is only put back when its text is).
+    @discardableResult
+    mutating func restore(_ text: String, for key: Key?) -> Bool {
+        guard let key, texts[key] == nil else { return false }
         texts[key] = text
+        return true
     }
 }
 
