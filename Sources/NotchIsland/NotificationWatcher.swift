@@ -28,7 +28,9 @@ final class NotificationWatcher: ObservableObject {
     /// Recent notifications, newest first (for the Notifications tab).
     @Published private(set) var history: [NotificationItem] = []
     /// Keep reading the database for the Notifications tab even if previews are off.
-    var historyEnabled = false { didSet { if historyEnabled && !oldValue { poll() } } }
+    private(set) var historyEnabled = false
+    /// Whether the size that's on can show a notification pop-up. At Medium and Small it is a choice in Settings.
+    private(set) var previewsAllowed = true
     var onNotification: ((NotificationItem) -> Void)?
 
     private static let dbPath = NSHomeDirectory() + "/Library/Group Containers/group.com.apple.usernoted/db2/db"
@@ -42,14 +44,45 @@ final class NotificationWatcher: ObservableObject {
     init() {
         enabled = UserDefaults.standard.object(forKey: "notificationPreviews") as? Bool ?? true
         mutedApps = Set(UserDefaults.standard.stringArray(forKey: "mutedNotificationApps") ?? [])
-        timer = Timer.every(3) { [weak self] _ in self?.poll() }
-        poll()
+        // Nothing is read until `configure` says something needs it (idle means idle).
+    }
+
+    /// Whether anything needs the database read: a pop-up that can show (previews on and allowed at this size), or the
+    /// Notifications tab's history.
+    static func shouldPoll(previews: Bool, allowed: Bool, history: Bool) -> Bool {
+        (previews && allowed) || history
+    }
+
+    var isPolling: Bool { timer != nil }
+
+    /// Says what the notch needs now. Reads every 3 s while something does, and not at all (no timer) otherwise.
+    func configure(previewsAllowed: Bool, historyEnabled: Bool) {
+        self.previewsAllowed = previewsAllowed
+        self.historyEnabled = historyEnabled
+        updatePolling()
+    }
+
+    private func updatePolling() {
+        guard !isDemoMode else { return }
+        let want = Self.shouldPoll(previews: enabled, allowed: previewsAllowed, history: historyEnabled)
+        if want && timer == nil {
+            // Starting again after a pause: what arrived meanwhile is read as old news, not popped up.
+            lastID = -1
+            timer = Timer.every(3) { [weak self] _ in self?.poll() }
+            poll()
+        } else if !want, let t = timer {
+            t.invalidate()
+            timer = nil
+        }
     }
 
     func setEnabled(_ on: Bool) {
         enabled = on
         UserDefaults.standard.set(on, forKey: "notificationPreviews")
-        if on { lastID = -1; poll() }
+        if on { lastID = -1 }
+        let wasPolling = timer != nil
+        updatePolling()
+        if on && wasPolling { poll() } // already running: read now, so the first look isn't up to 3 s away
     }
 
     func mute(_ bundleID: String) {
@@ -76,7 +109,7 @@ final class NotificationWatcher: ObservableObject {
     }
 
     private func poll() {
-        guard (enabled || historyEnabled), !isDemoMode else { return }
+        guard timer != nil, !isDemoMode else { return }
         tick += 1
         if !hasAccess && tick % 6 != 1 { return } // back off to ~9s while we lack permission
         let last = lastID
@@ -103,7 +136,7 @@ final class NotificationWatcher: ObservableObject {
                 if !fresh.isEmpty {
                     self.history = Array((fresh.reversed() + self.history).prefix(60))
                 }
-                if self.enabled, let item = fresh.last(where: { Date().timeIntervalSince($0.date) < 60 }) {
+                if self.enabled && self.previewsAllowed, let item = fresh.last(where: { Date().timeIntervalSince($0.date) < 60 }) {
                     self.onNotification?(item)
                 }
             }

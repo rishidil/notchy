@@ -39,6 +39,8 @@ struct SportsLine: Equatable {
     var symbol: String
     var text: String
     var others = 0
+    /// Just the score ("3–2"), for the smallest notch, which has no room for names or the clock. nil when there isn't one.
+    var compact: String?
 }
 
 final class NotchViewModel: ObservableObject {
@@ -148,6 +150,8 @@ final class NotchViewModel: ObservableObject {
     private var pendingCleanupNotice: Int?
     /// The "AI tab is off" notice asked for while the panel was open (the open panel draws no pop-ups): shown once it closes.
     private var pendingAIOffNotice = false
+    /// What a drop that lost its destination while its files loaded has to say, when the panel was open (see `run`).
+    private(set) var pendingDropNotice: String?
     /// Threads that needed you while the panel was open (it draws no pop-ups): their pop-ups are shown once the panel
     /// closes, one after another, for each that still needs you. The sound already played when it asked.
     private var heldNeedsYou = HeldNeedsYouThreads()
@@ -177,7 +181,9 @@ final class NotchViewModel: ObservableObject {
     let screenTime = ScreenTimeTracker()
     let agents = AgentsService()
     let sports = SportsService()
-    private(set) lazy var assistant = AssistantService(agents: agents)
+    /// A fixture for tests: no live service starts (see `init`). Set first, because the lazy `assistant` reads it.
+    private let isolated: Bool
+    private(set) lazy var assistant = AssistantService(agents: agents, checksAvailability: !isolated)
     let updater = UpdateService()
     let brief = BriefService()
     let voice = VoiceService()
@@ -214,6 +220,7 @@ final class NotchViewModel: ObservableObject {
     init(hasDynamicIsland: Bool, isolatedForTests: Bool = false) {
         // Set the display mode before any service decides whether to request Accessibility for media keys.
         self.hasDynamicIsland = hasDynamicIsland
+        self.isolated = isolatedForTests
         let defaults = UserDefaults.standard
         let savedOrder = isolatedForTests ? [] : (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
         tabOrder = savedOrder + NotchTab.allCases.filter { !savedOrder.contains($0) }
@@ -390,10 +397,13 @@ final class NotchViewModel: ObservableObject {
 
     /// What the daily brief is made from (all local).
     func briefInputs(now: Date = Date()) -> BriefService.Inputs {
-        let day = weather.days.first { Calendar.current.isDate($0.date, inSameDayAs: now) }
+        // Only a forecast fetched in the last few hours: the service is off unless the Weather tab is, and old numbers
+        // would read as today's weather.
+        let fresh = WeatherService.isFresh(weather.lastFetch, now: now)
+        let day = fresh ? weather.days.first { Calendar.current.isDate($0.date, inSameDayAs: now) } : nil
         return BriefService.Inputs(
             now: now, events: calendar.agenda, calendarAuthorized: calendar.authorized,
-            weatherNow: weather.current.map { ($0.temperature, $0.code) },
+            weatherNow: fresh ? weather.current.map { ($0.temperature, $0.code) } : nil,
             weatherToday: day.map { ($0.low, $0.high, $0.precipitation) },
             todos: todos.items.filter { !$0.done }.map(\.title),
             timerRemaining: timer.isActive ? timer.remaining(at: now) : nil,
@@ -504,7 +514,7 @@ final class NotchViewModel: ObservableObject {
         isTabEnabled(.agents) ? agents.start() : agents.stop()
         isTabEnabled(.sports) ? sports.start() : sports.stop()
         lyrics.isEnabled = isTabEnabled(.lyrics) || lyricsInNotch
-        notifications.historyEnabled = isTabEnabled(.notifications)
+        notifications.configure(previewsAllowed: allowsActivity(.notifications), historyEnabled: isTabEnabled(.notifications))
         updateSystemMonitor()
     }
 
@@ -577,7 +587,7 @@ final class NotchViewModel: ObservableObject {
     /// Shows a held reminder once there's room for it, if it still holds (Low Power Mode may have been turned on, or
     /// the Mac plugged in, meanwhile).
     private func releaseHeldBatteryReminder() {
-        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice || !heldNeedsYou.isEmpty
+        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice || pendingDropNotice != nil || !heldNeedsYou.isEmpty
                 || assistant.heldLinkQuestion != nil else { return }
         // On the next turn of the run loop, so whatever closed the island or the pop-up can finish first (a drop
         // that shows its own "Copied" pop-up, say); the reminder only shows if there's still room for it.
@@ -604,6 +614,10 @@ final class NotchViewModel: ObservableObject {
                     return
                 }
             }
+        }
+        if let notice = pendingDropNotice {
+            pendingDropNotice = nil
+            if present(Self.dropNoticeToast(notice), for: 4, kind: .feedback) == .shown { return } // the others follow when it goes
         }
         if pendingAIOffNotice {
             pendingAIOffNotice = false
@@ -728,7 +742,8 @@ final class NotchViewModel: ObservableObject {
         // Claude working on an answer you're not looking at.
         i.claudeWorking = assistant.isStreaming && !(isExpanded && tab == .claude)
         if isTabEnabled(.sports), let live = sports.liveGame, let league = sports.league(of: live.game) {
-            i.sports = SportsLine(symbol: league.symbol, text: live.game.liveLine, others: live.others)
+            i.sports = SportsLine(symbol: league.symbol, text: live.game.liveLine, others: live.others,
+                                  compact: live.game.compactScore)
         }
         i.musicPlaying = music.isPlaying && music.hasTrack
         i.lyricsInNotch = lyricsInNotch
@@ -951,7 +966,7 @@ final class NotchViewModel: ObservableObject {
         if minimal.size.isMinimal { return MinimalLayout.panelWidth(minimal.size, tabCount: tabs.count, notchWidth: notchSize.width) }
         return NotchSizing.width(largeTabs: largeTabs, tabCount: tabs.count, notchWidth: notchSize.width)
     }
-    var sideWidth: CGFloat { MinimalLayout.sideWidth(minimal.size, notchHeight: notchSize.height) }
+    var sideWidth: CGFloat { MinimalLayout.sideWidth(minimal.size, notchHeight: notchSize.height, activity: activity) }
 
     /// Small always-visible box to the left of the notch, so there's something to aim for when idle.
     var idleBadgeWidth: CGFloat { notchSize.height + 8 }
@@ -1100,6 +1115,23 @@ final class NotchViewModel: ObservableObject {
     /// the pop-up leaves it alone; moving on up into the notch puts the pop-up away and opens the island.
     static func isInNotchBand(_ point: CGPoint, screenFrame: CGRect, notchHeight: CGFloat) -> Bool {
         point.y >= screenFrame.maxY - notchHeight
+    }
+
+    /// Whether the pointer counts as being over the notch itself (which opens the island, putting a pop-up away).
+    /// At Small a notification is only the app's icon, beside the notch: that icon is the whole preview, so resting the
+    /// pointer on it to click it must not count. The rest of the notch still opens the island.
+    static func overNotchBand(_ point: CGPoint, screenFrame: CGRect, bandHeight: CGFloat, islandMidX: CGFloat, islandWidth: CGFloat,
+                              iconSlotWidth: CGFloat, smallNotificationShowing: Bool) -> Bool {
+        guard isInNotchBand(point, screenFrame: screenFrame, notchHeight: bandHeight) else { return false }
+        guard smallNotificationShowing else { return true }
+        let left = islandMidX - islandWidth / 2
+        return !(point.x >= left && point.x <= left + iconSlotWidth)
+    }
+
+    /// Small is showing a notification as its icon only (nothing below the notch to hover instead).
+    var showsSmallNotificationIcon: Bool {
+        if minimal.size == .small, case .notification = transient { return true }
+        return false
     }
 
     /// The question to put back on hold when hovering opens the island over the link pop-up (nothing if none was offered
@@ -1674,10 +1706,22 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
+    static func dropNoticeToast(_ text: String) -> Transient { .toast(symbol: "tray.and.arrow.down.fill", text: text, tint: .orange) }
+
+    /// The open panel draws no pop-ups, so a notice shown while it is open would expire unseen: it waits for the panel to
+    /// close, then shows. With the panel already closed it shows at once.
+    func showDropNotice(_ text: String) {
+        if isExpanded {
+            pendingDropNotice = text
+        } else {
+            show(Self.dropNoticeToast(text), for: 4, kind: .feedback)
+        }
+    }
+
     private func run(_ action: DropAction, on urls: [URL]) {
         if let notice = Self.droppedFilesNotice(action, aiOn: isTabEnabled(.claude), shelfOn: isTabEnabled(.shelf)) {
             // The drop was accepted before its files loaded; a size change since then took its destination away.
-            show(.toast(symbol: "tray.and.arrow.down.fill", text: notice, tint: .orange), for: 3, kind: .feedback)
+            showDropNotice(notice)
             return
         }
         switch action {

@@ -113,7 +113,7 @@ import Testing
               color: nil, location: nil, meetingURL: nil)
     }
 
-    @Test func anEventThatEndedNeverTakesARowFromTheNextOnes() {
+    @Test func anEventThatEndedNeverTakesARowFromTheNextOnes() throws {
         let now = Date()
         let agenda = [
             event("over", start: -3600, end: -60, now: now),     // ended since the last refresh
@@ -124,7 +124,8 @@ import Testing
         ]
         let rows = MinimalAgendaTab.upcoming(agenda, now: now)
         #expect(rows.map(\.id) == ["now", "b", "c"])
-        #expect(EventFormat.relative(rows[0], now: now).hasPrefix("Now"))
+        let first = try #require(rows.first) // an empty result fails here instead of crashing the test run
+        #expect(EventFormat.relative(first, now: now).hasPrefix("Now"))
         #expect(MinimalAgendaTab.upcoming([agenda[0]], now: now).isEmpty) // nothing left: the empty state shows
     }
 

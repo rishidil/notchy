@@ -372,7 +372,9 @@ final class NotchWindowController {
         }
         // The notch itself is the top strip; a pop-up hangs below it. Pointing at the notch opens the island even
         // while a notification is showing.
-        let overNotch = inside && NotchViewModel.isInNotchBand(location, screenFrame: screenFrame, notchHeight: vm.bandHeight)
+        let overNotch = inside && NotchViewModel.overNotchBand(location, screenFrame: screenFrame, bandHeight: vm.bandHeight,
+                                                               islandMidX: screenFrame.midX + vm.bodyOffsetX, islandWidth: vm.collapsedSize.width, iconSlotWidth: vm.sideWidth,
+                                                               smallNotificationShowing: vm.showsSmallNotificationIcon)
         vm.setHovering(inside || target == .passThrough, overNotch: overNotch)
         schedulePoll(engaged: inside || vm.isExpanded || fileDrag)
     }

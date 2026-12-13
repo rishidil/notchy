@@ -174,7 +174,9 @@ struct MinimalTrailing: View {
         case .agents(let running, let waiting): agentsCount(running: running, waiting: waiting)
         case .claude: if !small { claudeState }
         case .listening: symbol("waveform", style.icon, .white.opacity(0.7)).symbolEffect(.variableColor.iterative, options: .repeating)
-        case .sports(let line): if line.others > 0 { number("+\(line.others)", style.text, .white.opacity(0.6)) }
+        case .sports(let line):
+            if small, let score = line.compact { number(score, style.text, .white) }
+            else if line.others > 0 { number("+\(line.others)", style.text, .white.opacity(0.6)) }
         case .battery(let level, let onAC): number(small ? "\(level)" : "\(level)%", style.text, onAC ? .green : .white)
         case .hud(let kind): number("\(Int((vm.hudLevel(kind) * 100).rounded()))", style.text, .white.opacity(0.7))
         case .device(let d): if let level = d.battery?.lowest { BatteryRing(level: level, size: small ? 18 : 20) }

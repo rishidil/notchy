@@ -408,13 +408,20 @@ enum MinimalLayout {
     // MARK: Closed notch
 
     /// The width of the space on each side of the notch for the icon (left) and the number (right).
-    static func sideWidth(_ size: NotchSize, notchHeight: CGFloat) -> CGFloat {
+    /// Small makes room beside the notch for a live score ("3–2"), since an icon alone can't say who is winning.
+    static func sideWidth(_ size: NotchSize, notchHeight: CGFloat, activity: LiveActivity? = nil) -> CGFloat {
         switch size {
-        case .large: notchHeight + 14
-        case .medium: notchHeight + 6
-        case .small: max(24, notchHeight - 8)
+        case .large: return notchHeight + 14
+        case .medium: return notchHeight + 6
+        case .small:
+            let base = max(24, notchHeight - 8)
+            if case .sports(let line)? = activity, let score = line.compact { return max(base, scoreWidth(score)) }
+            return base
         }
     }
+
+    /// The width a score needs at Small's type size (10 pt, monospaced digits).
+    static func scoreWidth(_ score: String) -> CGFloat { ceil(CGFloat(score.count) * 6.4) + 8 }
 
     /// The height of the line under the notch for an activity, or 0 when everything fits beside the notch.
     /// Medium keeps a slim line only where words are the point (a pop-up's text, the score, the lyric, what you're saying).
@@ -444,7 +451,7 @@ enum MinimalLayout {
     /// The closed notch's size for a live activity (never `.none`: idle is drawn by the caller).
     static func collapsedSize(_ size: NotchSize, activity: LiveActivity, notch: CGSize, centerGap: CGFloat,
                               showsLyric: Bool = false) -> CGSize {
-        let wide = centerGap + 2 * sideWidth(size, notchHeight: notch.height)
+        let wide = centerGap + 2 * sideWidth(size, notchHeight: notch.height, activity: activity)
         let row = rowHeight(size, activity: activity, showsLyric: showsLyric)
         guard row > 0 else { return CGSize(width: wide, height: notch.height) }
         let width: CGFloat

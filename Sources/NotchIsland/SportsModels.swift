@@ -141,6 +141,16 @@ struct SportsGame: Identifiable, Equatable {
         return "\(a.label) \(a.shortScore) – \(b.shortScore) \(b.label)"
     }
 
+    /// "3–2": only the score, for the smallest notch. nil for a session, a score that isn't written yet, and anything too long
+    /// to read at that size (cricket's "159/4 v 148/9").
+    var compactScore: String? {
+        guard kind == .match, style != .cricket else { return nil }
+        let (a, b) = (first.shortScore, second.shortScore)
+        guard !a.isEmpty, !b.isEmpty, a.count <= 3, b.count <= 3,
+              !(a + b).unicodeScalars.contains(where: { !(CharacterSet.alphanumerics).contains($0) }) else { return nil }
+        return "\(a)–\(b)"
+    }
+
     /// The live activity: "BOS 3 – 2 NYR · 2nd 12:41". One line, never long.
     var liveLine: String {
         // A session's detail is "Lap 23/58 · L. Norris leads": the line keeps only the progress.
