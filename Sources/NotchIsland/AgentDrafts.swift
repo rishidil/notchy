@@ -27,4 +27,26 @@ struct AgentDrafts: Equatable {
         texts[key] = nil
         return text
     }
+
+    /// Gives `text` back after a send or answer failed, unless the person has typed something new there meanwhile.
+    mutating func restore(_ text: String, for key: Key?) {
+        guard let key, texts[key] == nil else { return }
+        texts[key] = text
+    }
+}
+
+/// Options ticked on a multi-select question, tied to the request they were ticked for: the ticks of one thread's
+/// question can never be read as another's, so "Done" only ever sends choices made on the question in front of you.
+struct AgentMultiPick: Equatable {
+    private var requestID: String?
+    private var labels: Set<String> = []
+
+    func picks(for requestID: String) -> Set<String> { self.requestID == requestID ? labels : [] }
+
+    mutating func toggle(_ label: String, for requestID: String) {
+        if self.requestID != requestID { self.requestID = requestID; labels = [] }
+        if labels.remove(label) == nil { labels.insert(label) }
+    }
+
+    mutating func clear() { requestID = nil; labels = [] }
 }

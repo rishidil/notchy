@@ -693,7 +693,7 @@ struct AgentsTab: View {
     /// Answers collected so far for the pending questions (question id → label, labels or typed text).
     @State private var answers: [String: Any] = [:]
     @State private var answeringID: String?
-    @State private var multiPick: Set<String> = []
+    @State private var multiPick = AgentMultiPick()
 
     var body: some View {
         if !agents.isInstalled {
@@ -725,10 +725,21 @@ struct AgentsTab: View {
             .onChange(of: focused) { vm.composerActive = $0 }
             // A thread picked from outside the tab (a pop-up, a jump to the waiting agent) closes a half-started new thread
             // (its draft is kept under its project).
-            .onChange(of: agents.selectedID) { old, new in if old != nil && new != nil { newIn = nil } }
-            .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick = [] } }
+            // Never while the composer has focus: the person is typing it. Answers collected for one thread's questions
+            // never carry over to another's.
+            .onChange(of: agents.selectedID) { old, new in
+                if Self.closesNewThread(old: old, new: new, composerFocused: focused) { newIn = nil }
+                answers = [:]; answeringID = nil; multiPick.clear()
+            }
+            .onChange(of: newIn?.id) { if $0 != nil { agents.newThreadComposerOpened() } }
+            .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick.clear() } }
             .onDisappear { vm.composerActive = false }
         }
+    }
+
+    /// A thread picked from outside the tab closes a half-started new thread, unless the person is typing in it.
+    static func closesNewThread(old: String?, new: String?, composerFocused: Bool) -> Bool {
+        old != nil && new != nil && !composerFocused
     }
 
     /// Whose draft the composer shows: the new thread being started, or else the selected thread.
@@ -985,15 +996,17 @@ struct AgentsTab: View {
         // Only the draft of the thread (or new thread) on screen is sent, and only that draft is cleared.
         let key = draftKey
         guard let text = drafts.take(for: key) else { return }
+        // If it doesn't go through, the text comes back (unless something new was typed there meanwhile).
+        let restore: (Bool) -> Void = { ok in if !ok { drafts.restore(text, for: key) } }
         if let r = request, let q = currentQuestion, q.allowCustom {
-            answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r)
+            answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r, completion: restore)
             return
         }
         if let p = newIn {
-            agents.startThread(text, in: p)
+            agents.startThread(text, in: p, completion: restore)
             newIn = nil
         } else if case .thread(let id)? = key {
-            agents.send(text, to: id)
+            agents.send(text, to: id, completion: restore)
         }
     }
 
@@ -1045,11 +1058,11 @@ struct AgentsTab: View {
                     ScrollsWhenTall(maxHeight: 52) {
                         WrapStack(spacing: 5, lineSpacing: 5) {
                             ForEach(q.options, id: \.self) { o in
-                                let picked = multiPick.contains(o.label)
+                                let picked = multiPick.picks(for: r.id).contains(o.label)
                                 PillButton(title: o.label, symbol: q.multiSelect ? (picked ? "checkmark.square.fill" : "square") : nil,
                                            tint: picked ? .orange.opacity(0.9) : .white.opacity(0.14), foreground: picked ? .black : .white) {
                                     if q.multiSelect {
-                                        if picked { multiPick.remove(o.label) } else { multiPick.insert(o.label) }
+                                        multiPick.toggle(o.label, for: r.id)
                                     } else {
                                         answer(q, with: o.value ?? o.label, in: r)
                                     }
@@ -1058,11 +1071,12 @@ struct AgentsTab: View {
                                 .disabled(busy)
                             }
                             if q.multiSelect {
-                                PillButton(title: "Done", symbol: "arrow.right", tint: multiPick.isEmpty ? .white.opacity(0.08) : .orange.opacity(0.9),
-                                           foreground: multiPick.isEmpty ? .white.opacity(0.4) : .black) {
-                                    answer(q, with: q.options.map(\.label).filter { multiPick.contains($0) }, in: r)
+                                PillButton(title: "Done", symbol: "arrow.right", tint: multiPick.picks(for: r.id).isEmpty ? .white.opacity(0.08) : .orange.opacity(0.9),
+                                           foreground: multiPick.picks(for: r.id).isEmpty ? .white.opacity(0.4) : .black) {
+                                    let ticked = multiPick.picks(for: r.id)
+                                    answer(q, with: q.options.map(\.label).filter { ticked.contains($0) }, in: r)
                                 }
-                                .disabled(multiPick.isEmpty || busy)
+                                .disabled(multiPick.picks(for: r.id).isEmpty || busy)
                             }
                         }
                     }
@@ -1073,13 +1087,14 @@ struct AgentsTab: View {
     }
 
     /// Records an answer; once every question has one, sends them all to T3 Code.
-    private func answer(_ q: AgentsService.PendingRequest.Question, with value: Any, in r: AgentsService.PendingRequest) {
+    private func answer(_ q: AgentsService.PendingRequest.Question, with value: Any, in r: AgentsService.PendingRequest,
+                        completion: ((Bool) -> Void)? = nil) {
         guard case .questions(let qs) = r.kind else { return }
         if answeringID != r.id { answers = [:]; answeringID = r.id }
         answers[q.id] = value
-        multiPick = []
+        multiPick.clear()
         if qs.allSatisfy({ answers[$0.id] != nil }) {
-            agents.respond(to: r, answers: answers)
+            agents.respond(to: r, answers: answers, completion: completion)
         }
     }
 

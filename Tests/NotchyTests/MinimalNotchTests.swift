@@ -688,9 +688,60 @@ struct MinimalNotchTests {
         #expect(!NotchViewModel.needsYouPlaysSound(NotchViewModel.needsYouAlert(.ownedByAppleIsland, isExpanded: false)))
     }
 
-    @Test func aWaitingThreadIsSelectedUnlessTheComposerHasFocus() {
-        #expect(NotchViewModel.selectsWaitingThreadNow(composerFocused: false))
-        #expect(!NotchViewModel.selectsWaitingThreadNow(composerFocused: true))
+    @Test func aWaitingThreadNeverTakesTheSelectionFromAnOpenPanel() {
+        // Collapsed and idle: switching is fine.
+        #expect(NotchViewModel.selectsWaitingThread(isExpanded: false, composerFocused: false, selectedNeedsAttention: false))
+        // Open: the card under the pointer must not turn into another thread's request.
+        #expect(!NotchViewModel.selectsWaitingThread(isExpanded: true, composerFocused: false, selectedNeedsAttention: false))
+        // Typing, or the selected thread itself needs you: stay.
+        #expect(!NotchViewModel.selectsWaitingThread(isExpanded: false, composerFocused: true, selectedNeedsAttention: false))
+        #expect(!NotchViewModel.selectsWaitingThread(isExpanded: false, composerFocused: false, selectedNeedsAttention: true))
+    }
+
+    @Test func aHeldNeedsYouPopUpIsDroppedOnceThatThreadIsHandled() {
+        #expect(NotchViewModel.heldNeedsYou("B", afterHandling: "B") == nil)
+        #expect(NotchViewModel.heldNeedsYou("B", afterHandling: "A") == "B")
+        #expect(NotchViewModel.heldNeedsYou("B", afterHandling: nil) == "B")
+        #expect(NotchViewModel.heldNeedsYou(nil, afterHandling: "B") == nil)
+    }
+
+    @Test func aNewThreadComposerIsNotClosedWhileTyping() {
+        #expect(AgentsTab.closesNewThread(old: "A", new: "B", composerFocused: false))
+        #expect(!AgentsTab.closesNewThread(old: "A", new: "B", composerFocused: true))
+        #expect(!AgentsTab.closesNewThread(old: nil, new: "B", composerFocused: false))
+    }
+
+    @Test func aStartedThreadIsNotSelectedOverANewerComposer() {
+        #expect(AgentsService.selectsStartedThread(epochAtStart: 2, epochNow: 2))
+        #expect(!AgentsService.selectsStartedThread(epochAtStart: 2, epochNow: 3))
+    }
+
+    @Test func ticksBelongToTheirQuestion() {
+        var picks = AgentMultiPick()
+        picks.toggle("x", for: "reqA")
+        picks.toggle("y", for: "reqA")
+        #expect(picks.picks(for: "reqA") == ["x", "y"])
+        // Another thread's question never sees them, and ticking there starts fresh.
+        #expect(picks.picks(for: "reqB").isEmpty)
+        picks.toggle("z", for: "reqB")
+        #expect(picks.picks(for: "reqB") == ["z"] && picks.picks(for: "reqA").isEmpty)
+        picks.toggle("z", for: "reqB")
+        #expect(picks.picks(for: "reqB").isEmpty)
+        picks.toggle("x", for: "reqA"); picks.clear()
+        #expect(picks.picks(for: "reqA").isEmpty)
+    }
+
+    @Test func aFailedSendGivesTheDraftBack() {
+        var drafts = AgentDrafts()
+        drafts.set("hello", for: .thread("A"))
+        let text = drafts.take(for: .thread("A"))
+        #expect(text == "hello" && drafts.text(for: .thread("A")) == "")
+        drafts.restore("hello", for: .thread("A"))
+        #expect(drafts.text(for: .thread("A")) == "hello")
+        // Something typed meanwhile is never overwritten.
+        drafts.set("newer", for: .thread("A"))
+        drafts.restore("older", for: .thread("A"))
+        #expect(drafts.text(for: .thread("A")) == "newer")
     }
 
     @Test func clickingTheNeedsYouPopUpOpensTheWaitingThread() {

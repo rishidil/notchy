@@ -249,6 +249,10 @@ final class NotchViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &bag)
+        // A thread the person answers, or sees on the open Agents tab, needs no held pop-up (the thread list may not have
+        // refreshed yet, and would still say it needs them).
+        agents.onUserResponded = { [weak self] id in self?.agentThreadHandled(id) }
+        agents.$selectedID.dropFirst().sink { [weak self] id in self?.agentThreadShown(id) }.store(in: &bag)
 
         // Look up lyrics when the track changes.
         Publishers.CombineLatest3(music.$title, music.$artist, music.$duration)
@@ -493,6 +497,7 @@ final class NotchViewModel: ObservableObject {
         updateSystemMonitor()
         agents.setVisible(isExpanded && tab == .agents)
         guard isExpanded else { return }
+        agentThreadShown(agents.selectedID)
         if tab == .weather { weather.refreshIfStale() }
         if tab == .sports { sports.refreshIfStale() }
         if tab == .claude { assistant.refreshAvailability() }
@@ -983,10 +988,15 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    /// Switches to the Agents tab with a thread that needs you selected.
-    private func showWaitingAgent() {
+    /// Switches to the Agents tab with a thread that needs you selected. `preferring` is the thread a pop-up was about.
+    /// An open panel keeps its selection (see `selectsWaitingThread`).
+    private func showWaitingAgent(preferring target: String? = nil) {
         guard isTabEnabled(.agents), let first = agents.waitingThreads.first else { return }
-        if agents.selected?.needsAttention != true { agents.selectedID = first.id }
+        let pick = agents.waitingThreads.first { $0.id == target } ?? first
+        if Self.selectsWaitingThread(isExpanded: isExpanded, composerFocused: composerActive,
+                                     selectedNeedsAttention: agents.selected?.needsAttention == true) {
+            agents.selectedID = pick.id
+        }
         tab = .agents
     }
 
@@ -1068,8 +1078,10 @@ final class NotchViewModel: ObservableObject {
             if hovering {
                 guard Self.hoverOpens(transientIsInteractive: self.transientIsInteractive, overNotch: self.isOverNotch) else { return }
                 // A held battery reminder stays held: the island is opening, so it's for when it closes again.
+                // Read which thread the pop-up is about before dismissing it clears that.
+                let target = self.agentTargetForTransient
                 if self.transientIsInteractive { self.dismissTransient(releasingHeldReminder: false) }
-                self.expand(jumpToWaitingAgent: true)
+                self.expand(jumpToWaitingAgent: true, preferredThread: target)
             } else if self.menuOpen || NSEvent.pressedMouseButtons & 1 != 0 || self.dropPreview
                         || (self.composerActive && self.panelIsKey) {
                 self.scheduleHover(false) // a menu is open or a drag is in progress: check again shortly
@@ -1088,15 +1100,16 @@ final class NotchViewModel: ObservableObject {
     /// Counts opens, so delayed work from an earlier open (like the daily brief) can't act on a later one.
     private(set) var openCount = 0
 
-    func expand(jumpToWaitingAgent: Bool = false, allowBrief: Bool = true) {
+    func expand(jumpToWaitingAgent: Bool = false, allowBrief: Bool = true, preferredThread: String? = nil) {
         guard !isExpanded else { return }
         let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsCompact || minimal.size.isMinimal, activity: activity,
                                   transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount)
-        if jumped { showWaitingAgent() }
+        if jumped { showWaitingAgent(preferring: preferredThread) }
         openCount += 1
         let thisOpen = openCount // callbacks below belong to this open only
         updateIsland()
         withAnimation(Self.spring) { isExpanded = true }
+        agentThreadShown(agents.selectedID)
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         guard !isDemoMode else { return }
         // Refresh once the open animation has finished, so the work (and the redraws it causes) can't make it stutter.
@@ -1293,12 +1306,36 @@ final class NotchViewModel: ObservableObject {
         target.flatMap { threadIDs.contains($0) ? $0 : nil }
     }
 
-    /// Whether a thread that needs you may take over the Agents selection right away: not while the composer has keyboard
-    /// focus (the person is typing). The pop-up still opens that thread when clicked.
-    static func selectsWaitingThreadNow(composerFocused: Bool) -> Bool { !composerFocused }
+    /// Whether a thread that needs you may take over the Agents selection right away. Never while the panel is open (the
+    /// card under the pointer must not change into another thread's request: a click would approve what wasn't seen),
+    /// nor while the composer has keyboard focus, nor away from a thread that itself needs you. The pop-up (held until the
+    /// panel closes) still opens that thread when clicked.
+    static func selectsWaitingThread(isExpanded: Bool, composerFocused: Bool, selectedNeedsAttention: Bool) -> Bool {
+        !isExpanded && !composerFocused && !selectedNeedsAttention
+    }
+
+    /// The held "needs you" thread after the person dealt with `handled` (answered it, or saw it on the Agents tab).
+    /// A held pop-up for a request they already handled would announce something that's gone.
+    static func heldNeedsYou(_ held: String?, afterHandling handled: String?) -> String? {
+        held != nil && held == handled ? nil : held
+    }
+
+    /// Drops the held pop-up when that thread was just answered or is showing on the open Agents tab.
+    func agentThreadHandled(_ id: String?) {
+        pendingNeedsYouThread = Self.heldNeedsYou(pendingNeedsYouThread, afterHandling: id)
+    }
+
+    /// The Agents tab is open on `id`: the person can see that thread, so nothing is left to announce for it.
+    private func agentThreadShown(_ id: String?) {
+        guard isExpanded, tab == .agents else { return }
+        agentThreadHandled(id)
+    }
 
     private func agentNeedsYou(_ t: AgentsService.AgentThread) {
-        if Self.selectsWaitingThreadNow(composerFocused: composerActive) { agents.selectedID = t.id }
+        if Self.selectsWaitingThread(isExpanded: isExpanded, composerFocused: composerActive,
+                                     selectedNeedsAttention: agents.selected?.needsAttention == true) {
+            agents.selectedID = t.id
+        }
         let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
         let popUp = Transient.toast(symbol: toast.symbol, text: toast.text, tint: .orange)
         let outcome = Self.popUpOutcome(popUp, tab: .agents, hasDynamicIsland: hasDynamicIsland, native: native, minimal: minimal,
@@ -1307,7 +1344,9 @@ final class NotchViewModel: ObservableObject {
         if Self.needsYouPlaysSound(alert) { NSSound(named: "Tink")?.play() }
         switch alert {
         case .none: break
-        case .holdUntilClosed: pendingNeedsYouThread = t.id
+        case .holdUntilClosed:
+            // Already on screen (the Agents tab shows it): nothing to hold.
+            pendingNeedsYouThread = tab == .agents && agents.selectedID == t.id ? nil : t.id
         case .showNow: showNeedsYouToast(t)
         }
     }
@@ -1655,7 +1694,7 @@ final class NotchViewModel: ObservableObject {
             openedFromMenuBar = true
             if isExpanded { openCount += 1 } // Cancel a scheduled daily brief that could replace this tab.
             tab = target
-            if target == .agents { showWaitingAgent() }
+            if target == .agents { showWaitingAgent() } // keeps the open panel's thread: see `selectsWaitingThread`
             expand(allowBrief: false)
         case "open":
             dropPreview = false

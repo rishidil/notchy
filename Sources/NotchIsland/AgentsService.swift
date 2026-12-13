@@ -151,6 +151,8 @@ final class AgentsService: ObservableObject {
     /// Fired when a thread stops running, or starts needing input.
     var onFinished: ((AgentThread) -> Void)?
     var onNeedsInput: ((AgentThread) -> Void)?
+    /// Fired when the person answers, approves, denies or messages a thread (before T3 Code's list shows it).
+    var onUserResponded: ((String) -> Void)?
 
     var runningCount: Int { threads.filter(\.isRunning).count }
     var runningThreads: [AgentThread] { threads.filter(\.isRunning) }
@@ -527,9 +529,11 @@ final class AgentsService: ObservableObject {
     // MARK: Actions
 
     /// Sends a message to a thread. A busy agent gets it as its next turn (nothing is interrupted).
-    func send(_ text: String, to threadID: String) {
+    /// `completion` says whether it went through, so the caller can give the text back to the person when it didn't.
+    func send(_ text: String, to threadID: String, completion: ((Bool) -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let cli = cliPath, !message.isEmpty else { return }
+        guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
+        onUserResponded?(threadID)
         sending = true
         lastError = nil
         queue.async { [weak self] in
@@ -538,16 +542,27 @@ final class AgentsService: ObservableObject {
                 guard let self else { return }
                 self.sending = false
                 if !ok { self.lastError = "Couldn't send. Is T3 Code running?" }
+                completion?(ok)
                 self.refresh(force: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.loadMessages() }
             }
         }
     }
 
-    /// Starts a new thread in a project and selects it.
-    func startThread(_ text: String, in project: Project) {
+    /// Bumped whenever the person opens a new-thread composer in the Agents tab.
+    private(set) var newThreadComposerEpoch = 0
+
+    func newThreadComposerOpened() { newThreadComposerEpoch += 1 }
+
+    /// A thread that was just started is selected only if no other new-thread composer was opened meanwhile (that one
+    /// would be closed under the person's hands).
+    static func selectsStartedThread(epochAtStart: Int, epochNow: Int) -> Bool { epochAtStart == epochNow }
+
+    /// Starts a new thread in a project and selects it (unless another new-thread composer was opened since).
+    func startThread(_ text: String, in project: Project, completion: ((Bool) -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let cli = cliPath, !message.isEmpty else { return }
+        guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
+        let epoch = newThreadComposerEpoch
         sending = true
         lastError = nil
         queue.async { [weak self] in
@@ -564,8 +579,10 @@ final class AgentsService: ObservableObject {
                 guard let self else { return }
                 self.sending = false
                 if out == nil { self.lastError = "Couldn't start a thread. Is T3 Code running?" }
+                completion?(out != nil)
                 self.refresh(force: true)
-                if let newID, !newID.isEmpty { self.selectedID = newID }
+                if let newID, !newID.isEmpty,
+                   Self.selectsStartedThread(epochAtStart: epoch, epochNow: self.newThreadComposerEpoch) { self.selectedID = newID }
             }
         }
     }
@@ -620,9 +637,11 @@ final class AgentsService: ObservableObject {
     }
 
     /// Approves/declines an approval (`decision`) or answers questions (`answers`: question id → label, labels or text).
-    func respond(to request: PendingRequest, decision: String? = nil, answers: [String: Any]? = nil) {
-        guard let cli = cliPath, responding == nil else { return }
-        if isDemoMode { pending.removeAll { $0.id == request.id }; return }
+    func respond(to request: PendingRequest, decision: String? = nil, answers: [String: Any]? = nil,
+                 completion: ((Bool) -> Void)? = nil) {
+        guard let cli = cliPath, responding == nil else { completion?(false); return }
+        onUserResponded?(request.threadID)
+        if isDemoMode { pending.removeAll { $0.id == request.id }; completion?(true); return }
         responding = request.id
         lastError = nil
         queue.async { [weak self] in
@@ -637,7 +656,8 @@ final class AgentsService: ObservableObject {
                 guard let self else { return }
                 self.responding = nil
                 self.remoteConnected = T3Remote.shared.isConnected
-                if let failure { self.lastError = failure; return }
+                if let failure { self.lastError = failure; completion?(false); return }
+                completion?(true)
                 self.pending.removeAll { $0.id == request.id }
                 self.refresh(force: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.loadPending(); self.loadMessages() }
