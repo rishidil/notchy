@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.22.0: a smaller notch
+
+- **Pick a notch size.** Open **Settings → Notch size** and choose **Large** (the notch you know), **Medium** or
+  **Small**. Medium and Small aren't just scaled down: they're rebuilt to show only the essentials.
+- **Medium** is slimmer. Live activities are an icon and a short number or word beside the notch, with one slim line
+  underneath only where words matter (a notification, a pop-up, a score). The open panel is narrower and denser.
+- **Small** is barely wider than the notch itself: just icons, dots and numbers, with a timer ring that empties as
+  time runs out. Short text pop-ups (like "Path copied") and "Timer finished" get a slim line of text under the notch. The open panel is one small column with only the tabs you choose.
+- **You decide what shows.** For Medium and Small, tick the live activities you want in the closed notch (timer,
+  agents, AI, meeting, music, scores, notifications, battery, devices, volume, updates) and the tabs you want in the
+  open panel. Small starts with your timer, agents that need you, the AI answering, meetings about to start and music; Medium adds a few more.
+- Medium and Small follow Large for the AI tab: if AI is on at Large it's on at Medium and Small too, so hold-to-talk,
+  `notchy://ask` and "Ask Claude" on a dropped file work out of the box. If you turned AI off at Large, it stays off
+  at the other sizes until you turn it on there, so nothing starts listening that you switched off. A size follows
+  Large until you change its own tabs; after that it keeps its own AI choice, so turn AI off there too. Ticking an
+  activity whose tab is already there doesn't count as changing the tabs. With AI off, hold-to-talk stops listening (it says so in Settings) and a
+  question that needs the AI tells you it's off, and the notice opens the settings for the size you're using. Turning
+  AI off also drops a question an Ask link was holding for you.
+- **Settings → Permissions** now asks for Bluetooth when **Devices connecting** is on at Medium or Small, even without
+  the Bluetooth tab, and **Allow All** includes it. Those connection pop-ups need no background checking, so they cost
+  nothing while nothing connects.
+- Medium and Small also work on a MacBook with Apple's Dynamic Island, and follow the tab order you set in
+  **Settings → Tabs**, which now tells you when Medium or Small is the one in use. Apple's island still keeps what it
+  shows (music, volume and brightness, AirPods and Beats connecting), so Notchy never shows those twice, whatever
+  the size, and music and volume have no switch on that Mac.
+- Pop-ups about something you just did ("Path copied", "Compressing…") always show, and Notchy updates are their own
+  switch, on by default. Live scores work at Small too.
+- Switching size animates. Large looks and works as before; at any size, holding the talk key or opening an Ask link
+  while the AI tab is off now shows a short notice. Changing the size never changes your Large tabs.
+- **Agents: a click can't approve something you didn't see.** Approve, Deny and answer buttons wait a moment after a
+  new request appears (or the panel opens), so a double-click can't land on the next request. A question that appears
+  while you type is never answered by Return until you've seen it, a thread you start no longer pulls you away from
+  one you're typing in, and links from other apps don't switch tabs while the panel is open. An Ask link's question
+  waits for you meanwhile: it fills an empty AI tab when you open it yourself, or a pop-up offers it once the panel
+  closes. It never overwrites what you've typed and is never sent for you. After you answer a request, the next Return
+  sends your message, and a request that isn't waiting any more says so.
+  A message or new thread that T3 Code may have received, but Notchy couldn't confirm (it timed out, say), comes back
+  into the box with a note to check T3 Code first, and the next Return waits once so it isn't sent twice. A thread
+  that fails to start after you've closed or reopened its box never puts the old text into the new one, and a link's
+  "AI is off" notice never replaces a pop-up that's already showing.
+  A message that fails to send while you're on another tab comes back into its box when you return, and holding the
+  talk key with AI off waits instead of replacing a pop-up you can click (an agent that needs you, an update).
+  Hovering the notch opens the agent the pop-up named, even if another one is waiting too.
+- **Medium fits more Macs.** With a wide notch, Medium's tabs move to their own row instead of pushing the battery
+  and gear off the panel, and Home's switches always fit. Small's notification setting now says it shows the app's
+  icon. A paused timer no longer redraws the notch every second.
+
 ## 1.21.0: one island, never twice
 
 On a MacBook Pro with Apple's Dynamic Island, Notchy now works with it instead of beside it, and doesn't show the

@@ -123,7 +123,26 @@ final class BluetoothService: NSObject, ObservableObject {
         connectNote = IOBluetoothDevice.register(forConnectNotifications: self, selector: #selector(deviceConnected(_:device:)))
         reload()
         refreshBatteries(full: true)
-        timer = Timer.every(120) { [weak self] _ in self?.refreshBatteries(full: false) }
+        updateBatteryTimer()
+    }
+
+    /// The two-minute battery refresh is for the Bluetooth tab. "Devices connecting" alone only listens for connections
+    /// (an event, free while idle): the connection itself refreshes that one device's battery before its pop-up.
+    var pollsBatteries = false {
+        didSet { if pollsBatteries != oldValue { updateBatteryTimer() } }
+    }
+
+    /// Whether the battery timer should be ticking: only while observing and the tab wants levels.
+    static func runsBatteryTimer(isRunning: Bool, pollsBatteries: Bool) -> Bool { isRunning && pollsBatteries }
+
+    private func updateBatteryTimer() {
+        if Self.runsBatteryTimer(isRunning: isRunning, pollsBatteries: pollsBatteries) {
+            guard timer == nil else { return }
+            timer = Timer.every(120) { [weak self] _ in self?.refreshBatteries(full: false) }
+        } else {
+            timer?.invalidate()
+            timer = nil
+        }
     }
 
     func stop() {

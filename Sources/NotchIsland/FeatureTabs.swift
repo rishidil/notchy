@@ -162,8 +162,16 @@ struct WeatherTab: View {
 
 // MARK: - To-Do
 
+/// The columns of a list of cards: two, or one at Small (its panel is too narrow for two to be readable).
+extension View {
+    static func columns(_ single: Bool, spacing: CGFloat) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: spacing), count: single ? 1 : 2)
+    }
+}
+
 struct TodoTab: View {
     @ObservedObject var todos: TodoStore
+    @EnvironmentObject var vm: NotchViewModel
     @State private var draft = ""
     @FocusState private var focused: Bool
     private func focusSoon() {
@@ -198,7 +206,7 @@ struct TodoTab: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 4) {
+                    LazyVGrid(columns: Self.columns(vm.minimal.size == .small, spacing: 10), spacing: 4) {
                         ForEach(todos.items) { item in row(item) }
                     }
                 }
@@ -570,6 +578,7 @@ struct ScreenTimeTab: View {
 
 struct NotificationsTab: View {
     @ObservedObject var notifications: NotificationWatcher
+    @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
         if !notifications.hasAccess {
@@ -586,7 +595,7 @@ struct NotificationsTab: View {
                     PillButton(title: "Clear", symbol: "xmark") { notifications.clearHistory() }
                 }
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    LazyVGrid(columns: Self.columns(vm.minimal.size == .small, spacing: 8), spacing: 8) {
                         ForEach(notifications.history) { row($0) }
                     }
                 }
@@ -677,13 +686,24 @@ struct DropActionsView: View {
 struct AgentsTab: View {
     @ObservedObject var agents: AgentsService
     @EnvironmentObject var vm: NotchViewModel
-    @State private var draft = ""
+    /// Drafts per thread (and per new-thread project): the composer shows the selected thread's own text.
+    @State private var drafts = AgentDrafts()
     @State private var newIn: AgentsService.Project?
     @FocusState private var focused: Bool
     /// Answers collected so far for the pending questions (question id → label, labels or typed text).
     @State private var answers: [String: Any] = [:]
     @State private var answeringID: String?
-    @State private var multiPick: Set<String> = []
+    @State private var multiPick = AgentMultiPick()
+    /// Which request's buttons are on (they wait a moment after a different request appears), and the one-shot that
+    /// re-renders them when the wait is over. Nothing ticks while idle.
+    @State private var arming = ApprovalArmingState()
+    @State private var armTick = 0
+    @State private var armTimer = OneShotTimer()
+    /// The request showing when each draft was begun, and a short notice for a Return that was held back.
+    @State private var draftTags = DraftRequestTags()
+    @State private var notice: String?
+    /// Drafts whose send may have gone through unseen: the next Return holds once.
+    @State private var unconfirmed = UnconfirmedSends()
 
     var body: some View {
         if !agents.isInstalled {
@@ -697,20 +717,182 @@ struct AgentsTab: View {
                             subtitle: "Add a project in T3 Code, or add its folder in Settings → Connections.",
                             button: "Open T3 Code") { agents.openInT3(nil) }
         } else {
-            HStack(alignment: .top, spacing: 14) {
-                threadList.frame(width: 236)
-                Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Group {
+                if vm.minimal.size.isMinimal {
+                    // Medium and Small have room for one column: a thread picker on top, the selected thread below.
+                    VStack(alignment: .leading, spacing: 6) {
+                        compactThreadPicker
+                        detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: 14) {
+                        threadList.frame(width: 236)
+                        Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                        detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                }
             }
             .onChange(of: focused) { vm.composerActive = $0 }
-            .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick = [] } }
-            .onDisappear { vm.composerActive = false }
+            // A request (or, in a set of questions, the question) that appears, or shows again after a tab switch or the
+            // panel opening, is shown before it can be acted on: its buttons stay off for a moment, so a click meant for
+            // the one before it can't land on it. A draft that was there before is held once (what it was typed for is unknown).
+            .onAppear { seedDraftTag(); takeFailedTexts(); giveBackTypedAnswer(); showRequest(); agents.setShowsComposer(activeNew != nil) }
+            .onChange(of: activeNew?.id) { _, id in agents.setShowsComposer(id != nil) }
+            .onChange(of: armKey) { _, _ in showRequest() }
+            .onChange(of: draftKey) { _, _ in seedDraftTag(); takeFailedTexts() }
+            .onChange(of: agents.failedTexts) { _, _ in takeFailedTexts() }
+            .onChange(of: vm.isExpanded) { _, _ in showRequest(); seedDraftTag() }
+            // A thread picked from outside the tab (a pop-up, a jump to the waiting agent) closes a half-started new thread
+            // (its draft is kept under its project).
+            // Never while the composer has focus: the person is typing it. Answers collected for one thread's questions
+            // never carry over to another's.
+            .onChange(of: agents.selectedID) { old, new in
+                if Self.closesNewThread(old: old, new: new, composerFocused: focused), newIn != nil { closeComposer() }
+                answers = [:]; answeringID = nil; multiPick.clear(); notice = nil
+            }
+            .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick.clear() } }
+            // A typed answer whose set failed comes back when its question shows again (never over a newer draft).
+            .onChange(of: currentQuestion?.id) { _, _ in giveBackTypedAnswer() }
+            .onDisappear { vm.composerActive = false; armTimer.cancel(); agents.setShowsComposer(false) }
         }
+    }
+
+    /// What the card's buttons are armed for: the request and the question showing in it.
+    private var armKey: String? {
+        request.map { ApprovalArming.key(requestID: $0.id, questionID: currentQuestion?.id) }
+    }
+
+    /// Marks the request (and question) on screen as just shown, and re-renders once when its wait is over.
+    private func showRequest() {
+        arming.show(armKey, now: Date())
+        armTimer.cancel()
+        guard armKey != nil else { return }
+        armTimer.schedule(after: ApprovalArming.delay) { armTick += 1 }
+    }
+
+    /// Takes back the failed text of the draft on screen (the service keeps it, so it is here even if the tab was rebuilt
+    /// while the command ran). Other drafts' texts stay in the service until their own thread or composer shows, so a tab
+    /// switch can't lose them. It only fills an empty draft, with the tag it had, and a send whose outcome is unknown
+    /// makes the next Return hold once.
+    private func takeFailedTexts() {
+        guard let failed = Self.failedTextToTake(visibleKey: draftKey, entries: agents.failedTexts,
+                                                 sessionNow: agents.composerSession, composer: newIn?.id) else { return }
+        agents.discardFailed(failed.key)
+        Self.apply(failed, drafts: &drafts, tags: &draftTags, unconfirmed: &unconfirmed, current: armKey)
+    }
+
+    /// The failed text to take now: only the entry for the draft actually showing (the selected thread, or the project's
+    /// new-thread composer), and only when `takesFailedText` agrees. Nil when there is none.
+    static func failedTextToTake(visibleKey: AgentDrafts.Key?, entries: [AgentDrafts.Key: AgentsService.FailedText],
+                                 sessionNow: Int, composer: String?) -> AgentsService.FailedText? {
+        guard let key = visibleKey, let failed = entries[key],
+              takesFailedText(key: key, sessionAtSubmit: failed.session, sessionNow: sessionNow, composer: composer,
+                              toProjectDraft: failed.toProjectDraft) else { return nil }
+        return failed
+    }
+
+    /// Puts a taken failed text into the drafts. Only an empty draft takes it (never over newer text); the draft's tag and
+    /// the unconfirmed hold come back with the text, and only with it.
+    static func apply(_ failed: AgentsService.FailedText, drafts: inout AgentDrafts, tags: inout DraftRequestTags,
+                      unconfirmed: inout UnconfirmedSends, current: String?) {
+        let restored = drafts.restore(failed.text, for: failed.key)
+        tags.restoreAfterFailure(failed.tag, for: failed.key, textRestored: restored, current: current)
+        if restored, failed.unconfirmed { unconfirmed.mark(failed.key) }
+    }
+
+    /// A draft already in the composer when the tab appears was typed before: its first Return is held once.
+    private func seedDraftTag() {
+        draftTags.seedUnknown(for: draftKey, draftIsEmpty: draft.isEmpty)
+    }
+
+    /// Runs a card action only for the request (and question) it was shown for, once its buttons are on.
+    private func act(on r: AgentsService.PendingRequest, question q: AgentsService.PendingRequest.Question? = nil,
+                     _ body: () -> Void) {
+        let shown = ApprovalArming.key(requestID: r.id, questionID: q?.id)
+        guard ApprovalArming.acceptsAction(displayedID: shown, currentID: armKey),
+              arming.isArmed(for: shown, now: Date()) else { return }
+        body()
+    }
+
+    /// Whether a finished start closes the new-thread composer: it went through, the composer on screen is still the one it
+    /// was started from (same project, and the person has opened or closed no composer since).
+    static func closesComposerAfterStart(ok: Bool, composer: String?, started: String, sessionAtSubmit: Int, sessionNow: Int) -> Bool {
+        ok && composer == started && sessionAtSubmit == sessionNow
+    }
+
+    /// Whether text that came back after a failure goes into the drafts now. A message for a thread always can (it only
+    /// fills an empty draft). A new-thread text goes back to the composer it was made from, or (once that composer is
+    /// closed) to the project's saved draft. While the person has a different composer open for the same project (opened
+    /// since), it waits: that one is theirs, and the old instructions would show up in it unasked. A start that failed
+    /// after its composer was gone (`toProjectDraft`) belongs to the project's saved draft: whichever composer for that
+    /// project shows next takes it (into an empty draft only; `apply` never overwrites).
+    static func takesFailedText(key: AgentDrafts.Key, sessionAtSubmit: Int, sessionNow: Int, composer: String?,
+                                toProjectDraft: Bool = false) -> Bool {
+        guard case .newThread(let project) = key else { return true }
+        return toProjectDraft || sessionAtSubmit == sessionNow || composer != project
+    }
+
+    /// Whether the composer a start was made from is still the one on screen when the start fails: the panel is open on
+    /// the Agents tab, showing a composer, it is still the one opened here, and none was opened or closed since.
+    static func originComposerOnScreen(panelOpen: Bool, showsComposer: Bool, composer: String?, started: String,
+                                       sessionAtSubmit: Int, sessionNow: Int) -> Bool {
+        panelOpen && showsComposer && composer == started && sessionAtSubmit == sessionNow
+    }
+
+    /// A thread picked from outside the tab closes a half-started new thread, unless the person is typing in it.
+    static func closesNewThread(old: String?, new: String?, composerFocused: Bool) -> Bool {
+        old != nil && new != nil && !composerFocused
+    }
+
+    /// Whose draft the composer shows: the new thread being started, or else the selected thread.
+    private var draftKey: AgentDrafts.Key? {
+        if let p = activeNew { return .newThread(p.id) }
+        return agents.selectedID.map { .thread($0) }
+    }
+
+    private var draft: String { drafts.text(for: draftKey) }
+
+    /// The new-thread composer on screen: the one opened here, or (after this tab was rebuilt) the one still waiting for
+    /// T3 Code to answer, as long as the person hasn't chosen anything else since.
+    private var activeNew: AgentsService.Project? {
+        if let newIn { return newIn }
+        return agents.startingProjectID.flatMap { id in agents.projects.first { $0.id == id } }
+    }
+
+    /// A new thread is being started from the open composer: it takes no more text until T3 Code answers.
+    private var isStarting: Bool { activeNew != nil && agents.startingProjectID == activeNew?.id }
+
+    private func openComposer(_ p: AgentsService.Project) {
+        agents.noteComposerChanged()
+        newIn = p
+        focused = true
+    }
+
+    /// Closes the new-thread composer (and tells the service, so a thread still starting doesn't take the selection).
+    private func closeComposer() {
+        agents.noteComposerChanged()
+        newIn = nil
+    }
+
+    private func pickThread(_ id: String) {
+        if activeNew != nil { agents.noteComposerChanged() } // the composer on screen goes away
+        newIn = nil
+        agents.pickThread(id)
+    }
+
+    private var draftBinding: Binding<String> {
+        Binding(get: { drafts.text(for: draftKey) }, set: { new in
+            let key = draftKey
+            draftTags.draftChanged(for: key, wasEmpty: drafts.text(for: key).isEmpty, isEmpty: new.isEmpty, current: armKey)
+            drafts.set(new, for: key)
+            if new.isEmpty { unconfirmed.clear(key) }
+            if notice != nil { notice = nil }
+        })
     }
 
     /// The selected thread's first pending approval or question set.
     private var request: AgentsService.PendingRequest? {
-        guard newIn == nil, let id = agents.selectedID else { return nil }
+        guard activeNew == nil, let id = agents.selectedID else { return nil }
         return agents.pending.first { $0.threadID == id }
     }
 
@@ -733,7 +915,7 @@ struct AgentsTab: View {
                 Spacer()
                 Menu {
                     ForEach(agents.projects) { p in
-                        Button(p.title) { newIn = p; draft = ""; focused = true }
+                        Button(p.title) { openComposer(p) }
                     }
                 } label: {
                     Label("New", systemImage: "plus").font(.system(size: 11, weight: .semibold))
@@ -754,11 +936,40 @@ struct AgentsTab: View {
         }
     }
 
+    /// Small's thread list: one menu showing the selected thread, with the others (and "New") inside.
+    private var compactThreadPicker: some View {
+        HStack(spacing: 6) {
+            Menu {
+                ForEach(agents.threads) { t in
+                    Button { pickThread(t.id) } label: { Text("\(t.title) · \(t.projectTitle) · \(statusText(t))") }
+                }
+                Divider()
+                ForEach(agents.projects) { p in
+                    Button("New thread in \(p.title)") { openComposer(p) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if let t = agents.selected { statusDot(t) }
+                    Text(agents.selected?.title ?? "Pick a thread").font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                    if let t = agents.selected {
+                        Text(t.projectTitle).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                    }
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            Spacer(minLength: 0)
+            if agents.runningCount > 0 {
+                Text("\(agents.runningCount) working").font(.system(size: 10.5, weight: .medium)).foregroundStyle(.green)
+            }
+        }
+    }
+
     private func row(_ t: AgentsService.AgentThread) -> some View {
-        let selected = newIn == nil && agents.selectedID == t.id
+        let selected = activeNew == nil && agents.selectedID == t.id
         return Button {
-            newIn = nil
-            agents.selectedID = t.id
+            pickThread(t.id)
         } label: {
             HStack(spacing: 8) {
                 statusDot(t)
@@ -798,18 +1009,26 @@ struct AgentsTab: View {
 
     @ViewBuilder private var detail: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let p = newIn {
+            if let p = activeNew {
                 HStack {
                     Label("New thread in \(p.title)", systemImage: "sparkles").font(.system(size: 12.5, weight: .semibold))
                     Spacer()
-                    PillButton(title: "Cancel") { newIn = nil }
+                    if isStarting { ProgressView().controlSize(.mini) }
+                    // Always a way out: while T3 Code answers, Close only stops waiting (the thread still starts there).
+                    PillButton(title: "Close") { cancelNew() }
                 }
-                Text("Describe what the agent should do. It starts right away in T3 Code.")
+                Text(isStarting ? "Starting in T3 Code… You can close this. The thread still starts."
+                         : "Describe what the agent should do. It starts right away in T3 Code.")
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
                 Spacer(minLength: 0)
             } else if let t = agents.selected {
                 HStack(spacing: 6) {
-                    Text(t.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                    if vm.minimal.size.isMinimal {
+                        // The picker above already names the thread; say how it's doing instead of repeating it.
+                        Text(statusText(t)).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    } else {
+                        Text(t.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                    }
                     if !t.model.isEmpty {
                         Text(t.model).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.5))
                             .padding(.horizontal, 5).padding(.vertical, 1)
@@ -824,6 +1043,9 @@ struct AgentsTab: View {
             }
             if let err = agents.lastError {
                 Text(err).font(.system(size: 10.5)).foregroundStyle(.orange)
+            }
+            if let notice {
+                Text(notice).font(.system(size: 10.5)).foregroundStyle(.orange)
             }
             composer
         }
@@ -874,7 +1096,8 @@ struct AgentsTab: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(m.isUser ? 0.6 : 0.9))
                     .lineLimit(request != nil ? 1 : (isLast ? 3 : 1))
-                    .truncationMode(isLast && request == nil ? .head : .tail)
+                    // A long reply at Large shows its end; at Medium and Small the message starts at its beginning and loses its end.
+                    .truncationMode(isLast && request == nil && !vm.minimal.size.isMinimal ? .head : .tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -882,7 +1105,8 @@ struct AgentsTab: View {
 
     private var composer: some View {
         HStack(spacing: 8) {
-            TextField(placeholder, text: $draft)
+            TextField(placeholder, text: draftBinding)
+                .disabled(isStarting)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .focused($focused)
@@ -897,34 +1121,90 @@ struct AgentsTab: View {
                 .background(Circle().fill(draft.isEmpty ? Color.white.opacity(0.12) : Color.purple))
             }
             .buttonStyle(PressableStyle())
-            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || agents.sending)
+            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || agents.sending || isStarting
+                       || Self.answerWaitsForResponse(answersQuestion: currentQuestion?.allowCustom == true, responding: agents.responding))
         }
         .padding(.leading, 10).padding(.trailing, 4).frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(focused ? 0.12 : 0.07)))
     }
 
+    private func cancelNew() {
+        if isStarting { agents.cancelStarting() }
+        closeComposer()
+    }
+
     private var placeholder: String {
-        if newIn != nil { return "What should the agent do?" }
+        if isStarting { return "Starting in T3 Code…" }
+        if activeNew != nil { return "What should the agent do?" }
         if let q = currentQuestion, q.allowCustom { return q.options.isEmpty ? "Type your answer…" : "Or type your own answer…" }
         if request?.isApproval == true { return "Or tell the agent what to do instead…" }
         return agents.selected?.isRunning == true ? "Queue a follow-up (sent when it's done)…" : "Message this agent…"
     }
 
     private func submit() {
-        let text = draft
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        if let r = request, let q = currentQuestion, q.allowCustom {
-            answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r)
-            draft = ""
+        // Only the draft of the thread (or new thread) on screen is sent, and only that draft is cleared.
+        let key = draftKey
+        guard !isStarting, !drafts.text(for: key).trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        // An answer waits while any response is on its way (only one goes at a time): the question stays as it is.
+        if Self.answerWaitsForResponse(answersQuestion: currentQuestion?.allowCustom == true, responding: agents.responding) {
+            notice = "Another answer is still being sent. Try again in a moment."
             return
         }
-        if let p = newIn {
-            agents.startThread(text, in: p)
-            newIn = nil
-        } else if let id = agents.selectedID {
-            agents.send(text, to: id)
+        // The last try may have gone through without Notchy hearing: the text came back, and this Return waits once.
+        if unconfirmed.holdsReturn(for: key) { notice = UnconfirmedSends.notice(for: key); return }
+        // A request that appeared (or went away) while the person typed never turns their text into an answer (or a
+        // message) unseen: the text stays, and a second Return goes through.
+        // (For a set of questions that is the request and the question showing: a draft typed for one never answers the next.)
+        let current = armKey
+        let decision = DraftSubmitDecision.decide(
+            requestAtTyping: draftTags.requestAtTyping(for: key), hasTag: draftTags.hasTag(for: key), current: current,
+            currentIsApproval: request?.isApproval == true, answersQuestion: currentQuestion?.allowCustom == true,
+            armed: armKey.map { arming.isArmed(for: $0, now: Date()) } ?? true)
+        if let held = decision.notice {
+            notice = held
+            if case .holdRequestChanged = decision { draftTags.acknowledge(for: key, current: current) }
+            return
         }
-        draft = ""
+        guard let text = drafts.take(for: key), let key else { return }
+        let tagBefore = draftTags.saved(for: key)
+        draftTags.clear(for: key)
+        notice = nil
+        // If it doesn't go through, the text comes back (unless something new was typed there meanwhile), with the tag it
+        // had before, never one for whatever shows by then: Return holds once if the card no longer shows what it was for.
+        // The service keeps it (and which attempt it was), so it survives this tab being rebuilt, and an older failure
+        // never takes the draft from a newer attempt.
+        let session = agents.composerSession
+        let attempt = agents.beginAttempt(for: key)
+        let restore: (Bool, Bool) -> Void = { ok, onScreen in
+            guard !ok else { return }
+            agents.parkFailed(.init(key: key, text: text, tag: tagBefore, session: session, attempt: attempt,
+                                    toProjectDraft: !onScreen))
+        }
+        let unconfirmedSend: () -> Void = { agents.markUnconfirmed(key, attempt: attempt) }
+        if let r = request, let q = currentQuestion, q.allowCustom {
+            // Kept with the request until every answer has gone through: whichever response fails gives it back.
+            answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r,
+                   typed: .init(questionID: q.id, key: key, text: text, tag: tagBefore))
+            return
+        }
+        if let p = activeNew {
+            // The composer stays on "Starting…" (kept in the service, so it survives this tab being rebuilt) until T3 Code
+            // answers, so typed text can't land on the thread behind it. A thread started from it takes the selection only
+            // if the person chose nothing else meanwhile.
+            agents.startThread(text, in: p, completion: { ok in
+                // Only the composer this start was made from closes: if the person closed it and opened another meanwhile
+                // (even for the same project), that one stays.
+                if Self.closesComposerAfterStart(ok: ok, composer: newIn?.id, started: p.id, sessionAtSubmit: session,
+                                                 sessionNow: agents.composerSession) { newIn = nil }
+                // A failure while that composer is on screen goes back to it; once it is gone (the panel closed, another
+                // tab or thread picked), it goes to the project's saved draft instead.
+                restore(ok, Self.originComposerOnScreen(panelOpen: vm.isExpanded, showsComposer: agents.showsComposer,
+                                                        composer: newIn?.id, started: p.id, sessionAtSubmit: session,
+                                                        sessionNow: agents.composerSession))
+            }, unconfirmed: unconfirmedSend)
+        } else if case .thread(let id) = key {
+            agents.send(text, to: id, completion: { restore($0, true) }, unconfirmed: unconfirmedSend)
+        }
     }
 
     // MARK: Approvals & questions
@@ -932,7 +1212,9 @@ struct AgentsTab: View {
     // Not optimized: Swift 6.3's release-mode inliner spins for 20+ minutes on this view builder. It's UI code, so
     // skipping optimization costs nothing noticeable.
     @_optimize(none) @ViewBuilder private func requestCard(_ r: AgentsService.PendingRequest, thread t: AgentsService.AgentThread) -> some View {
+        let _ = armTick // re-render when the wait after this request appeared is over
         let busy = agents.responding == r.id
+        let off = agents.responding != nil || !arming.isArmed(for: ApprovalArming.key(requestID: r.id, questionID: currentQuestion?.id), now: Date())
         VStack(alignment: .leading, spacing: 5) {
             switch r.kind {
             case .approval(let kind, let prompt, let reason, let options):
@@ -952,10 +1234,10 @@ struct AgentsTab: View {
                         PillButton(title: o.label, tint: Self.isAccept(o.decision) && o.decision == options.first?.decision
                                        ? .orange.opacity(0.9) : .white.opacity(0.14),
                                    foreground: Self.isAccept(o.decision) && o.decision == options.first?.decision ? .black : .white) {
-                            agents.respond(to: r, decision: o.decision)
+                            act(on: r) { agents.respond(to: r, decision: o.decision, completion: { if $0 { answeredByPerson(r) } }) }
                         }
                         .help(o.warning ?? o.label)
-                        .disabled(busy)
+                        .disabled(off)
                     }
                     if busy { ProgressView().controlSize(.mini) }
                     Spacer(minLength: 0)
@@ -975,42 +1257,95 @@ struct AgentsTab: View {
                     ScrollsWhenTall(maxHeight: 52) {
                         WrapStack(spacing: 5, lineSpacing: 5) {
                             ForEach(q.options, id: \.self) { o in
-                                let picked = multiPick.contains(o.label)
+                                let picked = multiPick.picks(for: r.id).contains(o.label)
                                 PillButton(title: o.label, symbol: q.multiSelect ? (picked ? "checkmark.square.fill" : "square") : nil,
                                            tint: picked ? .orange.opacity(0.9) : .white.opacity(0.14), foreground: picked ? .black : .white) {
-                                    if q.multiSelect {
-                                        if picked { multiPick.remove(o.label) } else { multiPick.insert(o.label) }
-                                    } else {
-                                        answer(q, with: o.value ?? o.label, in: r)
+                                    act(on: r, question: q) {
+                                        if q.multiSelect {
+                                            multiPick.toggle(o.label, for: r.id)
+                                        } else {
+                                            answer(q, with: o.value ?? o.label, in: r)
+                                        }
                                     }
                                 }
                                 .help(o.description)
-                                .disabled(busy)
+                                .disabled(off)
                             }
                             if q.multiSelect {
-                                PillButton(title: "Done", symbol: "arrow.right", tint: multiPick.isEmpty ? .white.opacity(0.08) : .orange.opacity(0.9),
-                                           foreground: multiPick.isEmpty ? .white.opacity(0.4) : .black) {
-                                    answer(q, with: q.options.map(\.label).filter { multiPick.contains($0) }, in: r)
+                                PillButton(title: "Done", symbol: "arrow.right", tint: multiPick.picks(for: r.id).isEmpty ? .white.opacity(0.08) : .orange.opacity(0.9),
+                                           foreground: multiPick.picks(for: r.id).isEmpty ? .white.opacity(0.4) : .black) {
+                                    act(on: r, question: q) {
+                                        let ticked = multiPick.picks(for: r.id)
+                                        answer(q, with: q.options.map(\.label).filter { ticked.contains($0) }, in: r)
+                                    }
                                 }
-                                .disabled(multiPick.isEmpty || busy)
+                                .disabled(multiPick.picks(for: r.id).isEmpty || off)
                             }
                         }
                     }
                     .layoutPriority(1) // the question gives up its second line before the answers get squeezed
+                    Button("Review in T3") { agents.openInT3(t) }
+                        .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
                 }
             }
         }
     }
 
-    /// Records an answer; once every question has one, sends them all to T3 Code.
-    private func answer(_ q: AgentsService.PendingRequest.Question, with value: Any, in r: AgentsService.PendingRequest) {
+    /// Records an answer; once every question has one, sends them all to T3 Code. `typed` is an answer the person typed:
+    /// it is kept until the set goes through, and comes back if it doesn't.
+    private func answer(_ q: AgentsService.PendingRequest.Question, with value: Any, in r: AgentsService.PendingRequest,
+                        typed: TypedAnswers.Entry? = nil) {
         guard case .questions(let qs) = r.kind else { return }
         if answeringID != r.id { answers = [:]; answeringID = r.id }
         answers[q.id] = value
-        multiPick = []
+        if let typed { agents.typedAnswers.remember(typed, for: r.id) }
+        multiPick.clear()
         if qs.allSatisfy({ answers[$0.id] != nil }) {
-            agents.respond(to: r, answers: answers)
+            agents.respond(to: r, answers: answers) { ok in
+                if ok {
+                    agents.typedAnswers.clear()
+                    answeredByPerson(r)
+                } else if answeringID == r.id {
+                    // Not sent (another response was on its way, or it failed): every question shows again, never as
+                    // answered, in one step, so the question on screen changes once and each typed answer comes back
+                    // under its own question (not q2's text under q1).
+                    answers = [:]
+                }
+            }
         }
+    }
+
+    /// Whether an answer must wait: a response is already being sent (only one goes at a time), and this Return would answer.
+    static func answerWaitsForResponse(answersQuestion: Bool, responding: String?) -> Bool {
+        answersQuestion && responding != nil
+    }
+
+    /// A question shows: the answer typed for it earlier (before its set failed) goes back into the draft, unless the
+    /// person has typed something there meanwhile.
+    private func giveBackTypedAnswer() {
+        guard let r = request, let q = currentQuestion else { return }
+        Self.giveBackTypedAnswer(&agents.typedAnswers, question: q.id, request: r.id, visibleKey: draftKey,
+                                 drafts: &drafts, tags: &draftTags, current: armKey)
+    }
+
+    /// Gives back the answer typed for this question, but only into the draft it was typed in and only when that draft is
+    /// empty. The entry is looked at first and removed once the text is really back; otherwise it stays for a later try.
+    @discardableResult
+    static func giveBackTypedAnswer(_ typed: inout TypedAnswers, question: String, request: String, visibleKey: AgentDrafts.Key?,
+                                    drafts: inout AgentDrafts, tags: inout DraftRequestTags, current: String?) -> Bool {
+        guard let entry = typed.peek(question: question, request: request), entry.key == visibleKey,
+              drafts.restore(entry.text, for: entry.key) else { return false }
+        typed.remove(question: question, request: request)
+        tags.restoreAfterFailure(entry.tag, for: entry.key, textRestored: true, current: current)
+        return true
+    }
+
+    /// The person's own answer to `r` went through. A message they have typed meanwhile was written with that request on
+    /// screen. If nothing shows next, the next Return sends it; if another request is queued, Return holds once so the
+    /// person sees that request first (`DraftRequestTags.retagAfterAnswer`).
+    private func answeredByPerson(_ r: AgentsService.PendingRequest) {
+        guard case .thread(let id)? = draftKey, id == r.threadID else { return }
+        draftTags.retagAfterAnswer(for: draftKey, draftIsEmpty: drafts.text(for: draftKey).isEmpty, current: armKey)
     }
 
     private static func isAccept(_ decision: String) -> Bool { decision.hasPrefix("accept") }

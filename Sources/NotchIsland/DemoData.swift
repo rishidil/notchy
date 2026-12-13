@@ -94,6 +94,43 @@ enum DemoData {
     static func showState(_ state: String, on vm: NotchViewModel, path: String? = nil) {
         guard isDemoMode else { return }
         vm.dropPreview = false
+        // size-<large|medium|small>-<any other state>: the same demo state at that size (not saved). With `all-` in front,
+        // every kind of live activity is on at that size, so pop-ups that are off by default can be shown too.
+        if state.hasPrefix("size-") {
+            let parts = state.dropFirst(5).split(separator: "-", maxSplits: 1).map(String.init)
+            guard let size = parts.first.flatMap(NotchSize.init(rawValue:)) else { return }
+            var rest = parts.count > 1 ? parts[1] : ""
+            let wantsAll = rest.hasPrefix("all-")
+            if wantsAll { rest.removeFirst(4) }
+            func configure() {
+                var config = MinimalConfig()
+                config.size = size
+                if wantsAll {
+                    // (Agents only for the agent states: turning them on adds the Agents tab, and agents outrank music and scores.)
+                    // Scores only for the score state, for the same reason (a live game outranks music).
+                    let agentState = rest.hasPrefix("agent") || rest.hasPrefix("approval")
+                    let scoreState = rest.hasPrefix("sports")
+                    for kind in NotchActivityKind.choices where (agentState || kind.requiredTab != .agents) && (scoreState || kind != .sports) {
+                        config.set(kind, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
+                    }
+                }
+                // A tab that's being shown is on at this size (To-Do, Notifications and Sports aren't there by default).
+                if rest.hasPrefix("tab-"), let t = NotchTab(rawValue: String(rest.dropFirst(4))) {
+                    config.setTab(t, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
+                }
+                vm.minimal = config
+                vm.demoSetSize(size)
+            }
+            vm.timer.cancel(); vm.voice.cancel(); vm.assistant.demoStopStreaming(); vm.agents.demoClearWaiting()
+            vm.dismissTransient(); vm.collapse()
+            if rest != "idle" {
+                vm.music.applyDemo(title: "Midnight Drive", artist: "Neon Coast", album: "Afterglow", duration: 214, position: 62, artwork: artwork())
+            }
+            configure()
+            // The state may change which tabs the sample data has on, so choose again with those.
+            if !rest.isEmpty { showState(rest, on: vm, path: path); configure() }
+            return
+        }
         switch state {
         case "hud": vm.collapse(); vm.show(.hud(.volume), for: 60)
         case "brightness": vm.collapse(); vm.show(.hud(.brightness), for: 60)
@@ -102,6 +139,7 @@ enum DemoData {
             vm.collapse()
             vm.showBatteryReminder(.init(severity: low ? .low : .critical, level: low ? 20 : 10, lowPowerModeOn: false))
         case "notification": vm.collapse(); vm.show(.notification(messageItem), for: 60)
+        case "ai-off": vm.collapse(); vm.showAIOffNotice() // what holding the talk key says when the AI tab is off
         case "device":
             vm.collapse()
             if let d = vm.bluetooth.devices.first { vm.show(.device(d), for: 60) }
@@ -188,6 +226,7 @@ enum DemoData {
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
+            if t == .claude { vm.assistant.demoQuick() } // one question with its answer, not what an earlier shot left
             vm.tab = t
             vm.expand()
         case "voice":
@@ -214,7 +253,7 @@ enum DemoData {
             vm.assistant.demoStreaming()
         case "claude-done":
             vm.collapse()
-            vm.show(.toast(symbol: "sparkle", text: "Claude · Q3 plan in one line: ship onboarding by Aug 15", tint: .claude), for: 60, tab: .claude)
+            vm.show(.toast(symbol: "sparkle", text: "Claude · Q3 plan in one line: ship onboarding by Aug 15", tint: .claude), for: 60, tab: .claude, kind: NotchViewModel.answerPopUpKind)
         case "approval", "question":
             vm.agents.applyDemoWaiting(question: state == "question")
             vm.tab = .agents

@@ -9,14 +9,20 @@ struct ExpandedView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if vm.tabsInOwnRow {
+            if vm.tabRowBelow {
+                // Small (and Medium with many tabs): the notch band holds the title, the tabs get a row of their own.
+                MinimalTopBand(title: (previewTab ?? vm.tab).shortTitle).frame(height: vm.notchSize.height)
+                HeaderBar(preview: $previewTab).frame(height: MinimalLayout.tabRowHeight)
+            } else if vm.tabsInOwnRow {
                 // A wide pill (or large tabs beside a notch) leaves too little room for all the tabs.
-                IslandTopBand(title: (previewTab ?? vm.tab).title).frame(height: vm.headerHeight)
+                IslandTopBand(title: vm.minimal.size.isMinimal ? (previewTab ?? vm.tab).shortTitle : (previewTab ?? vm.tab).title)
+                    .frame(height: vm.headerHeight)
                 HeaderBar(preview: $previewTab).frame(height: NotchViewModel.islandTabRowHeight)
             } else {
                 // A single header: beside the notch or a compact island, or entirely below a system card.
                 HeaderBar(preview: $previewTab).frame(height: vm.headerHeight)
             }
+            let pad = MinimalLayout.contentPadding(vm.minimal.size)
             Group {
                 if vm.showsDropActions {
                     DropActionsView()
@@ -24,8 +30,8 @@ struct ExpandedView: View {
                     switch vm.tab {
                     case .home: HomeTab()
                     case .claude: AssistantTab(claude: vm.assistant)
-                    case .calendar: CalendarTab(calendar: vm.calendar)
-                    case .timer: TimerTab(timer: vm.timer)
+                    case .calendar: if vm.minimal.size == .small { MinimalAgendaTab(calendar: vm.calendar) } else { CalendarTab(calendar: vm.calendar) }
+                    case .timer: if vm.minimal.size.isMinimal { MinimalTimerTab(timer: vm.timer) } else { TimerTab(timer: vm.timer) }
                     case .shelf: ShelfTab(files: vm.files)
                     case .weather: WeatherTab(weather: vm.weather)
                     case .sports: SportsTab(sports: vm.sports)
@@ -39,9 +45,9 @@ struct ExpandedView: View {
                     }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 10)
-            .padding(.bottom, 14)
+            .padding(.horizontal, pad.horizontal)
+            .padding(.top, pad.top)
+            .padding(.bottom, pad.bottom)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .foregroundStyle(.white)
@@ -85,9 +91,11 @@ struct HeaderBar: View {
                 HeaderTrailing()
             }
             .padding(.horizontal, 22)
+        } else if vm.tabRowBelow {
+            tabGroup(tabs, width: w).frame(maxWidth: .infinity)
         } else {
             let room = TabBarLayout.capacity(width: vm.expandedWidth, notchWidth: vm.notchSize.width, slot: w + 2,
-                                             trailingReserve: NotchSizing.trailingReserve(largeTabs: vm.largeTabs))
+                                             trailingReserve: vm.headerReserve)
             let leftCount = min(tabs.count, max(1, max(room.left, tabs.count - room.right)))
             HStack(spacing: 8) {
                 tabGroup(Array(tabs.prefix(leftCount)), width: w)
@@ -162,7 +170,7 @@ struct HeaderTrailing: View {
     var body: some View {
         let gearSize: CGFloat = vm.largeTabs ? NotchViewModel.islandButtonSize : 22
         HStack(spacing: 8) {
-            BatteryBadge(battery: vm.battery).fixedSize()
+            BatteryBadge(battery: vm.battery, compact: vm.minimal.size.isMinimal).fixedSize()
             Button { vm.openSettings() } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 13))
@@ -237,7 +245,8 @@ struct HomeTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if vm.brief.isVisible { BriefCard(brief: vm.brief) }
-            if vm.hasDynamicIsland { oneColumn } else { homeContent }
+            if vm.minimal.size.isMinimal { MinimalHome(size: vm.minimal.size, island: vm.hasDynamicIsland) }
+            else if vm.hasDynamicIsland { oneColumn } else { homeContent }
         }
         .fixedSize(horizontal: false, vertical: vm.hasDynamicIsland) // report the natural height, not the room it's given
         .background { if vm.hasDynamicIsland { HomeHeightReader() } }
@@ -440,8 +449,21 @@ struct NextEventRow: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
         .contentShape(Rectangle())
         .onTapGesture {
-            if calendar.authorized { vm.tab = .calendar } else { calendar.requestAccess() }
+            switch Self.tapAction(authorized: calendar.authorized, calendarTabEnabled: vm.isTabEnabled(.calendar)) {
+            case .openCalendar: vm.tab = .calendar
+            case .requestAccess: calendar.requestAccess()
+            case .nothing: break
+            }
         }
+    }
+
+    enum TapAction: Equatable { case openCalendar, requestAccess, nothing }
+
+    /// What a tap on the preview does. The permission prompt always works; the Calendar tab opens only where it is a tab
+    /// (at Small or Medium it may be turned off, and an open tab with no button for it would be a dead end).
+    static func tapAction(authorized: Bool, calendarTabEnabled: Bool) -> TapAction {
+        if !authorized { return .requestAccess }
+        return calendarTabEnabled ? .openCalendar : .nothing
     }
 
     private var title: String {
@@ -459,13 +481,19 @@ struct NextEventRow: View {
 enum EventFormat {
     static func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
 
-    static func relative(_ e: CalendarService.EventInfo) -> String {
-        let now = Date()
+    static func relative(_ e: CalendarService.EventInfo, now: Date = Date(), calendar: Calendar = .current) -> String {
+        // An all-day event has no clock time (its start is midnight), so say the day instead of "12:00 AM".
+        if e.isAllDay {
+            if e.start <= now && e.end > now { return "All day" }
+            if calendar.isDate(e.start, inSameDayAs: now) { return "Today · All day" }
+            if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(e.start, inSameDayAs: tomorrow) { return "Tomorrow · All day" }
+            return "\(e.start.formatted(date: .abbreviated, time: .omitted)) · All day"
+        }
         if e.start <= now { return "Now · until \(time(e.end))" }
         let mins = Int(ceil(e.start.timeIntervalSince(now) / 60))
         if mins < 60 { return "In \(mins) min · \(time(e.start))" }
-        if Calendar.current.isDateInToday(e.start) { return "Today · \(time(e.start))" }
-        if Calendar.current.isDateInTomorrow(e.start) { return "Tomorrow · \(time(e.start))" }
+        if calendar.isDate(e.start, inSameDayAs: now) { return "Today · \(time(e.start))" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(e.start, inSameDayAs: tomorrow) { return "Tomorrow · \(time(e.start))" }
         return e.start.formatted(date: .abbreviated, time: .shortened)
     }
 }

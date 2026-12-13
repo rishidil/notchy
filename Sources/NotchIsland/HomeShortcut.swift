@@ -74,7 +74,7 @@ enum HomeShortcut: String, CaseIterable, Identifiable {
 extension NotchViewModel {
     /// Does what the Home shortcut button is set to.
     func runHomeShortcut(_ shortcut: HomeShortcut) {
-        guard shortcut.isAvailable(enabledTabs: enabledTabs) else { return }
+        guard shortcut.isAvailable(enabledTabs: Set(tabs)) else { return }
         switch shortcut {
         case .askAI:
             withAnimation(Self.spring) { tab = .claude }
@@ -154,7 +154,7 @@ struct HomeShortcutButton: View {
 
     var body: some View {
         let s = vm.homeShortcut
-        if s.isAvailable(enabledTabs: vm.enabledTabs) {
+        if s.isAvailable(enabledTabs: Set(vm.tabs)) {
             if s == .talk { TalkShortcutButton(voice: vm.voice) { vm.runHomeShortcut(s) } } else {
                 ShortcutPill(title: s.title, symbol: s.symbol, tint: s.tint, help: s.menuTitle) { vm.runHomeShortcut(s) }
             }

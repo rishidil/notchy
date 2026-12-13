@@ -22,7 +22,7 @@ struct SportsTab: View {
                         PillButton(title: "Teams") { vm.openSportsPicker() }
                     }
                     ScrollView(.vertical, showsIndicators: false) {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                        LazyVGrid(columns: Self.columns(vm.minimal.size == .small, spacing: 8), spacing: 8) {
                             ForEach(today) { SportsCard(game: $0, symbol: sports.league(of: $0)?.symbol ?? NotchTab.sports.symbol) }
                         }
                     }

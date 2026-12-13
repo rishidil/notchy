@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SQLite3
 
 /// Shows and prompts T3 Code agents. Everything goes through T3 Code's own `t3 thread` CLI
@@ -151,6 +152,11 @@ final class AgentsService: ObservableObject {
     /// Fired when a thread stops running, or starts needing input.
     var onFinished: ((AgentThread) -> Void)?
     var onNeedsInput: ((AgentThread) -> Void)?
+    /// Fired when the person answers, approves or denies a thread's request (before T3 Code's list shows it). A plain
+    /// message does not fire it: it answers nothing.
+    /// The person answered a request on this thread. The second value says whether other requests on the same thread are
+    /// still waiting on them (so a held "needs you" alert for it still has something to announce).
+    var onUserResponded: ((_ threadID: String, _ othersStillPending: Bool) -> Void)?
 
     var runningCount: Int { threads.filter(\.isRunning).count }
     var runningThreads: [AgentThread] { threads.filter(\.isRunning) }
@@ -527,31 +533,172 @@ final class AgentsService: ObservableObject {
     // MARK: Actions
 
     /// Sends a message to a thread. A busy agent gets it as its next turn (nothing is interrupted).
-    func send(_ text: String, to threadID: String) {
+    /// `completion` says whether it went through, so the caller can give the text back to the person when it didn't.
+    /// `unconfirmed` is called (just after `completion(false)`) when the outcome is unknown: the command had the text and
+    /// ended without a clear answer, so T3 Code may have taken it.
+    func send(_ text: String, to threadID: String, completion: ((Bool) -> Void)? = nil, unconfirmed: (() -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let cli = cliPath, !message.isEmpty else { return }
+        guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
         sending = true
         lastError = nil
         queue.async { [weak self] in
-            let ok = Self.run(cli, ["thread", "send", threadID, "-"], stdin: message) != nil
+            let result = Self.runDetailed(cli, ["thread", "send", threadID, "-"], stdin: message)
+            let ok = result.output != nil
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.sending = false
-                if !ok { self.lastError = "Couldn't send. Is T3 Code running?" }
+                // A plain message answers no request, so it never counts as handling the thread (that is `respond`'s job).
+                let unknown = result.delivery == .unconfirmed
+                if !ok { self.lastError = unknown ? Self.unconfirmedSendMessage : "Couldn't send. Is T3 Code running?" }
+                completion?(ok)
+                if unknown { unconfirmed?() }
                 self.refresh(force: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.loadMessages() }
             }
         }
     }
 
-    /// Starts a new thread in a project and selects it.
-    func startThread(_ text: String, in project: Project) {
+    /// A new thread being started in a project, until T3 Code answers (up to 30 s). It lives here, not in the Agents tab,
+    /// so it survives the tab being rebuilt (a tab switch, the panel closing and opening): the composer stays on
+    /// "Starting…" and nothing typed meanwhile can land on the thread behind it.
+    struct Starting: Equatable {
+        let projectID: String
+        /// Tells this start from a later one in the same project.
+        let token: Int
+        /// `selectionPicks` when it began.
+        let picks: Int
+    }
+
+    @Published private(set) var starting: Starting?
+    private var startCount = 0
+
+    /// Counts the person's own choices of what the Agents tab shows: a thread picked (even the one already selected),
+    /// a new-thread composer opened or cancelled. A thread that was just started takes the selection only if this didn't
+    /// change meanwhile. Published so a pinned "Starting…" screen ends when they choose something else.
+    @Published private(set) var selectionPicks = 0
+
+    func notePicked() { selectionPicks += 1 }
+
+    /// The Agents tab is showing a new-thread composer, which takes the place of the selected thread's detail. Set by the
+    /// tab, so a "needs you" alert for the selected thread isn't treated as seen while the composer covers it.
+    @Published var showsComposer = false
+
+    /// Publishes only a real change (the tab calls this on every appear and composer switch).
+    func setShowsComposer(_ showing: Bool) { if showsComposer != showing { showsComposer = showing } }
+
+    /// Counts only the new-thread composers the person opens or closes (not a thread picked from a pop-up). A failed
+    /// start gives its text back to the composer it was made from, or to the project's draft once that composer is closed,
+    /// and never to a different composer opened since: that is what this tells apart. (Picks also count, but a pick alone
+    /// doesn't change which composer is on screen.)
+    @Published private(set) var composerSession = 0
+
+    /// A composer was opened or closed (also counts as a pick).
+    func noteComposerChanged() {
+        composerSession += 1
+        notePicked()
+    }
+
+    // MARK: Text that came back after a failed send
+
+    /// What a failed send, answer or start gives back. It lives here, not in the Agents tab, so it survives the tab being
+    /// rebuilt (a tab switch, the panel closing) while the command was still running; the tab takes it into its drafts.
+    struct FailedText: Equatable {
+        let key: AgentDrafts.Key
+        let text: String
+        /// The draft's tag when it was submitted, so the text comes back with the tag it had.
+        let tag: DraftRequestTags.Saved
+        /// `composerSession` when it was submitted.
+        let session: Int
+        /// Tells this attempt from a later one for the same draft.
+        let attempt: Int
+        /// The outcome is unknown (T3 Code may have taken it): the next Return holds once.
+        var unconfirmed = false
+        /// A new-thread start that failed after its composer had gone from the screen (closed, replaced by a pick or a tab
+        /// change): it goes to the project's saved draft the next time a composer for that project shows with an empty draft.
+        var toProjectDraft = false
+    }
+
+    /// Custom answers typed for the pending questions, kept here (not in the tab) until the whole set has gone through, so
+    /// a failed set gives them back even if the tab was rebuilt while it was sending. Bounded, and one request at a time.
+    var typedAnswers = TypedAnswers()
+
+    @Published private(set) var failedTexts: [AgentDrafts.Key: FailedText] = [:]
+    private var latestAttempt: [AgentDrafts.Key: Int] = [:]
+    private var attemptCount = 0
+
+    /// A new send, answer or start begins for this draft. Only the newest attempt for a draft gives its text back, so an
+    /// older failure can't claim the draft over it; one still waiting to be taken is replaced.
+    func beginAttempt(for key: AgentDrafts.Key) -> Int {
+        attemptCount += 1
+        latestAttempt[key] = attemptCount
+        if failedTexts[key] != nil { failedTexts[key] = nil }
+        return attemptCount
+    }
+
+    /// An attempt failed. Ignored when a newer attempt for the same draft began since.
+    func parkFailed(_ failed: FailedText) {
+        guard latestAttempt[failed.key] == failed.attempt else { return }
+        failedTexts[failed.key] = failed
+    }
+
+    /// The failed attempt's outcome is unknown (call it right after `parkFailed`).
+    func markUnconfirmed(_ key: AgentDrafts.Key, attempt: Int) {
+        guard latestAttempt[key] == attempt, var failed = failedTexts[key], failed.attempt == attempt, !failed.unconfirmed else { return }
+        failed.unconfirmed = true
+        failedTexts[key] = failed
+    }
+
+    /// The tab took (or dropped) a failed text.
+    func discardFailed(_ key: AgentDrafts.Key) {
+        if failedTexts[key] != nil { failedTexts[key] = nil }
+    }
+
+    /// A thread that needs the person is selected by the notch itself (nothing was open). Unlike `pickThread`, it isn't
+    /// the person choosing, so a thread being started keeps its composer pin and can still take the selection.
+    func selectWaiting(_ id: String) {
+        if selectedID != id { selectedID = id }
+    }
+
+    /// The person picked a thread (the same one again counts).
+    func pickThread(_ id: String) {
+        notePicked()
+        selectedID = id
+    }
+
+    /// The project whose new-thread composer must stay on "Starting…": only while the person hasn't chosen anything else.
+    static func pinnedProject(starting: Starting?, picksNow: Int) -> String? {
+        guard let starting, starting.picks == picksNow else { return nil }
+        return starting.projectID
+    }
+
+    var startingProjectID: String? { Self.pinnedProject(starting: starting, picksNow: selectionPicks) }
+
+    /// Stops waiting for a thread being started. T3 Code still starts it; it just doesn't take the selection.
+    func cancelStarting() {
+        notePicked()
+        starting = nil
+    }
+
+    /// Whether a thread that was just started takes the selection: only if the person chose nothing else since
+    /// (no thread picked, no composer opened or cancelled), and the selection is where it was.
+    static func selectsStartedThread(picksAtStart: Int, picksNow: Int, selectedAtStart: String?, selectedNow: String?) -> Bool {
+        picksAtStart == picksNow && selectedAtStart == selectedNow
+    }
+
+    /// Starts a new thread in a project and selects it (unless the person chose something else meanwhile).
+    /// `unconfirmed` works as in `send`.
+    func startThread(_ text: String, in project: Project, completion: ((Bool) -> Void)? = nil, unconfirmed: (() -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let cli = cliPath, !message.isEmpty else { return }
-        sending = true
+        guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
+        let picks = selectionPicks
+        let selectedAtStart = selectedID
+        startCount += 1
+        let mine = Starting(projectID: project.id, token: startCount, picks: picks)
+        starting = mine
         lastError = nil
         queue.async { [weak self] in
-            let out = Self.run(cli, ["thread", "start", "--json", project.path, "-"], stdin: message)
+            let result = Self.runDetailed(cli, ["thread", "start", "--json", project.path, "-"], stdin: message)
+            let out = result.output
             var newID: String?
             if let out {
                 if let obj = try? JSONSerialization.jsonObject(with: out) as? [String: Any] {
@@ -562,10 +709,15 @@ final class AgentsService: ObservableObject {
             }
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.sending = false
-                if out == nil { self.lastError = "Couldn't start a thread. Is T3 Code running?" }
+                if self.starting?.token == mine.token { self.starting = nil }
+                let unknown = result.delivery == .unconfirmed
+                if out == nil { self.lastError = unknown ? Self.unconfirmedStartMessage : "Couldn't start a thread. Is T3 Code running?" }
+                completion?(out != nil)
+                if unknown { unconfirmed?() }
                 self.refresh(force: true)
-                if let newID, !newID.isEmpty { self.selectedID = newID }
+                if let newID, !newID.isEmpty,
+                   Self.selectsStartedThread(picksAtStart: picks, picksNow: self.selectionPicks,
+                                             selectedAtStart: selectedAtStart, selectedNow: self.selectedID) { self.selectedID = newID }
             }
         }
     }
@@ -585,17 +737,26 @@ final class AgentsService: ObservableObject {
     func loadPending() {
         guard !isDemoMode, let id = selectedID else { return }
         queue.async { [weak self] in
-            let list = Self.pendingRequests(threadID: id)
+            guard let list = Self.readPending(threadID: id) else { return } // a failed read says nothing about the requests
             DispatchQueue.main.async {
-                guard let self, self.selectedID == id, self.pending != list else { return }
+                guard let self, self.selectedID == id else { return }
+                self.typedAnswers.prune(thread: id, live: Set(list.map(\.id)))
+                guard self.pending != list else { return }
                 self.pending = list
             }
         }
     }
 
+    /// The thread's pending requests, or nothing when T3 Code's database can't be read (see `readPending`).
     static func pendingRequests(threadID: String, databasePath: String = dbPath) -> [PendingRequest] {
+        readPending(threadID: threadID, databasePath: databasePath) ?? []
+    }
+
+    /// The thread's pending requests in the order T3 Code shows them. `nil` means the database couldn't be read (it
+    /// won't open, T3 Code changed its tables, or it stayed busy): that is not the same as "nothing is pending".
+    static func readPending(threadID: String, databasePath: String = dbPath) -> [PendingRequest]? {
         var db: OpaquePointer?
-        guard sqlite3_open_v2(databasePath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return [] }
+        guard sqlite3_open_v2(databasePath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return nil }
         defer { sqlite3_close(db) }
         sqlite3_busy_timeout(db, 200)
         let sql = """
@@ -605,31 +766,64 @@ final class AgentsService: ObservableObject {
         ORDER BY ti.ordinal
         """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, threadID, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
         var result: [PendingRequest] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let text = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }),
-                  let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
-                  let req = PendingRequest.parse(obj, threadID: threadID),
-                  !result.contains(where: { $0.id == req.id }) else { continue }
-            result.append(req)
+        var rc = sqlite3_step(stmt)
+        while rc == SQLITE_ROW {
+            if let text = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }),
+               let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+               let req = PendingRequest.parse(obj, threadID: threadID),
+               !result.contains(where: { $0.id == req.id }) {
+                result.append(req)
+            }
+            rc = sqlite3_step(stmt)
         }
-        return result
+        return rc == SQLITE_DONE ? result : nil
+    }
+
+    /// Sends one answer to T3 Code (the real thing unless a test swaps it, so a check that refused everything is caught).
+    var sendAnswer: (_ cli: String, _ request: PendingRequest, _ decision: String?, _ answers: [String: Any]?) throws -> Void = {
+        cli, request, decision, answers in
+        try T3Remote.shared.respond(cli: cli, threadID: request.threadID, requestID: request.id, decision: decision, answers: answers)
     }
 
     /// Approves/declines an approval (`decision`) or answers questions (`answers`: question id → label, labels or text).
-    func respond(to request: PendingRequest, decision: String? = nil, answers: [String: Any]? = nil) {
-        guard let cli = cliPath, responding == nil else { return }
-        if isDemoMode { pending.removeAll { $0.id == request.id }; return }
+    /// Only the thread's first pending request, as T3 Code has it right now, is ever answered (checked in its database
+    /// just before sending, for any thread): a click meant for one request never lands on its replacement.
+    /// `onFailure` gets the reason a try fails (instead of `lastError`, which belongs to the Agents tab), so a card
+    /// elsewhere shows only its own errors.
+    func respond(to request: PendingRequest, decision: String? = nil, answers: [String: Any]? = nil,
+                 databasePath: String = dbPath, completion: ((Bool) -> Void)? = nil, onFailure: ((String) -> Void)? = nil) {
+        guard let cli = cliPath, responding == nil else { completion?(false); return }
+        let send = sendAnswer
+        if isDemoMode {
+            let current = pending.first { $0.threadID == request.threadID }?.id
+            guard ApprovalArming.acceptsAction(displayedID: request.id, currentID: current) else { completion?(false); return }
+            let others = pending.contains { $0.threadID == request.threadID && $0.id != request.id }
+            onUserResponded?(request.threadID, others); pending.removeAll { $0.id == request.id }; completion?(true); return
+        }
         responding = request.id
-        lastError = nil
+        if onFailure == nil { lastError = nil }
         queue.async { [weak self] in
             var failure: String?
+            // Fails closed both ways: nothing is sent when the request is gone, and nothing when T3 Code can't be read.
+            let ids = Self.readPending(threadID: request.threadID, databasePath: databasePath)?.map(\.id)
+            let othersStillPending = ids?.contains { $0 != request.id } ?? false
+            if let refusal = ApprovalArming.refusal(requestID: request.id, pendingIDs: ids) {
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.responding = nil
+                    let message = ApprovalArming.message(for: refusal)
+                    if let onFailure { onFailure(message) } else { self.lastError = message }
+                    if ids != nil { self.loadPending() }
+                    completion?(false)
+                }
+                return
+            }
             do {
-                try T3Remote.shared.respond(cli: cli, threadID: request.threadID, requestID: request.id,
-                                            decision: decision, answers: answers)
+                try send(cli, request, decision, answers)
             } catch {
                 failure = error.localizedDescription
             }
@@ -637,8 +831,15 @@ final class AgentsService: ObservableObject {
                 guard let self else { return }
                 self.responding = nil
                 self.remoteConnected = T3Remote.shared.isConnected
-                if let failure { self.lastError = failure; return }
+                if let failure {
+                    if let onFailure { onFailure(failure) } else { self.lastError = failure }
+                    completion?(false)
+                    return
+                }
+                self.onUserResponded?(request.threadID, othersStillPending)
+                // Gone from the list before the caller hears of it, so it sees the request that comes next (or none).
                 self.pending.removeAll { $0.id == request.id }
+                completion?(true)
                 self.refresh(force: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.loadPending(); self.loadMessages() }
             }
@@ -692,9 +893,22 @@ final class AgentsService: ObservableObject {
         ]
         runningSince = ["t1": now.addingTimeInterval(-4 * 60)]
         selectedID = "t1"
-        messages = [Message(id: 0, role: "user", text: "Checkout fails when a coupon is applied twice. Can you fix it?"),
-                    Message(id: 1, role: "assistant", text: "Found it: the discount is applied before the cart is re-validated. Patching CartService and adding a regression test now.")]
+        messages = Self.demoCheckoutMessages
         loaded = true
+    }
+
+    private static let demoCheckoutMessages = [
+        Message(id: 0, role: "user", text: "Checkout fails when a coupon is applied twice. Can you fix it?"),
+        Message(id: 1, role: "assistant", text: "Found it: the discount is applied before the cart is re-validated. Patching CartService and adding a regression test now."),
+    ]
+
+    /// Demo: back to threads that are only working (nobody waiting on you). Selecting a thread doesn't reload its
+    /// messages in demo mode, so the conversation is put back with it.
+    func demoClearWaiting() {
+        threads.removeAll { $0.id == "t0" }
+        pending = []
+        selectedID = "t1"
+        messages = Self.demoCheckoutMessages
     }
 
     /// Demo: a thread waiting for approval (or with a question), selected.
@@ -763,6 +977,58 @@ final class AgentsService: ObservableObject {
     /// Runs a command and returns stdout on success (exit 0), nil otherwise. Off the main thread only.
     @discardableResult
     static func run(_ path: String, _ args: [String], stdin input: String? = nil) -> Data? {
+        runDetailed(path, args, stdin: input).output
+    }
+
+    /// How a command ended, told apart so a failed send is described truthfully.
+    enum CLIExit: Equatable {
+        /// The process never started.
+        case launchFailed
+        /// It ended by itself with this status (0 is success).
+        case exited(Int32)
+        /// It was ended by a signal it didn't handle (a crash, or someone else's kill).
+        case signaled(Int32)
+        /// Notchy stopped it after 30 seconds without an answer.
+        case timedOut
+    }
+
+    /// Whether what was typed reached T3 Code, as far as Notchy can tell.
+    enum Delivery: Equatable {
+        case delivered
+        /// Confirmed not sent: the command never started, or it ended with a clear error.
+        case notSent
+        /// The command had the text and then ended without a clear answer (a timeout, a signal): T3 Code may have taken it.
+        case unconfirmed
+    }
+
+    /// Pure: from how the command ended, and whether the text was handed to it first.
+    static func delivery(of exit: CLIExit, inputWritten: Bool) -> Delivery {
+        switch exit {
+        case .launchFailed: .notSent
+        case .exited(0): .delivered
+        case .exited: .notSent // a clear error exit
+        case .signaled, .timedOut: inputWritten ? .unconfirmed : .notSent
+        }
+    }
+
+    static let unconfirmedSendMessage = "Notchy couldn't confirm this was sent. Check the thread in T3 Code before sending it again."
+    static let unconfirmedStartMessage = "Notchy couldn't confirm the thread started. Check T3 Code before starting it again."
+
+    struct RunResult {
+        let output: Data?
+        let exit: CLIExit
+        let inputWritten: Bool
+        var delivery: Delivery { output != nil ? .delivered : AgentsService.delivery(of: exit, inputWritten: inputWritten) }
+    }
+
+    /// How long a command that ignores the polite stop gets before it is killed outright.
+    static let killGrace: TimeInterval = 2
+
+    /// Like `run`, but also says how the command ended. Off the main thread only.
+    /// The time limit starts before any text is written, and the text is written on its own queue, so a command that never
+    /// reads its input can't hold the caller past `timeout`. A command that ignores the stop is killed after `grace`.
+    static func runDetailed(_ path: String, _ args: [String], stdin input: String? = nil, timeout: TimeInterval = 30,
+                            grace: TimeInterval = killGrace) -> RunResult {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
@@ -772,18 +1038,57 @@ final class AgentsService: ObservableObject {
         p.standardError = FileHandle.nullDevice
         let inPipe = Pipe()
         if input != nil { p.standardInput = inPipe }
-        do { try p.run() } catch { return nil }
-        if let input {
-            inPipe.fileHandleForWriting.write(Data(input.utf8))
-            try? inPipe.fileHandleForWriting.close()
+        do { try p.run() } catch { return RunResult(output: nil, exit: .launchFailed, inputWritten: false) }
+        // Don't hang forever if the server is unresponsive: armed first, before anything is written.
+        // The watchdog and the writer each get their own thread. Dispatch's shared queues (and the pool the app and the tests
+        // run on) can all be busy or blocked on other commands, and a stop that waits in line behind them arrives too late.
+        let killedByTimeout = OSAllocatedUnfairLock(initialState: false)
+        let finished = OSAllocatedUnfairLock(initialState: false)
+        let finishedSignal = DispatchSemaphore(value: 0)
+        let pid = p.processIdentifier
+        /// Sends a signal only while the command is still running. `isRunning` turns false when Foundation reaps the child,
+        /// which can be well before `finished` (a helper may hold the output open after the command exits), so a command
+        /// that already exited is never reported as timed out and a reaped process number is never signalled.
+        func signal(_ sig: Int32, markTimedOut: Bool = false) -> Bool {
+            finished.withLock { done in
+                guard !done, p.isRunning else { return false }
+                if markTimedOut { killedByTimeout.withLock { $0 = true } }
+                kill(pid, sig)
+                return true
+            }
         }
-        // Don't hang forever if the server is unresponsive.
-        let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: killer)
+        let watchdog = Thread {
+            guard finishedSignal.wait(timeout: .now() + timeout) == .timedOut else { return }
+            guard signal(SIGTERM, markTimedOut: true) else { return }
+            guard finishedSignal.wait(timeout: .now() + grace) == .timedOut else { return }
+            _ = signal(SIGKILL) // it ignored the stop
+        }
+        watchdog.name = "Notchy command watchdog"
+        watchdog.qualityOfService = .userInitiated
+        watchdog.start()
+        let textHandedOver = OSAllocatedUnfairLock(initialState: false)
+        if let input {
+            let writer = inPipe.fileHandleForWriting
+            // A command that stops reading must not kill Notchy with SIGPIPE: the write fails instead.
+            _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+            let writerThread = Thread {
+                do {
+                    try writer.write(contentsOf: Data(input.utf8))
+                    textHandedOver.withLock { $0 = true } // all of it is in the pipe; the command acts when it sees the end
+                } catch {}
+                try? writer.close()
+            }
+            writerThread.name = "Notchy command input"
+            writerThread.start()
+        }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        killer.cancel()
-        return p.terminationStatus == 0 ? data : nil
+        finished.withLock { $0 = true }
+        finishedSignal.signal() // stands the watchdog down
+        let status = p.terminationStatus
+        let exit: CLIExit = killedByTimeout.withLock({ $0 }) ? .timedOut : p.terminationReason == .uncaughtSignal ? .signaled(status) : .exited(status)
+        return RunResult(output: status == 0 && exit == .exited(0) ? data : nil, exit: exit,
+                         inputWritten: input != nil && textHandedOver.withLock { $0 })
     }
 
     private static let isoFormatter: ISO8601DateFormatter = {

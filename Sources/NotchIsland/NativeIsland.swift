@@ -41,6 +41,7 @@ final class NativeIsland: IslandPublishing {
         Publishers.MergeMany([
             vm.$hasDynamicIsland.map { _ in () }.eraseToAnyPublisher(),
             vm.$enabledTabs.map { _ in () }.eraseToAnyPublisher(),
+            vm.$minimal.map { _ in () }.eraseToAnyPublisher(),
             vm.timer.objectWillChange.eraseToAnyPublisher(),
             vm.assistant.$isStreaming.map { _ in () }.eraseToAnyPublisher(),
             vm.assistant.$activity.map { _ in () }.eraseToAnyPublisher(),

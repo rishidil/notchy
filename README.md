@@ -44,6 +44,7 @@ volume/brightness, upcoming meetings and notification previews.
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
 | 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
+| 📏 **Notch size** | Choose **Large** (the notch you know), **Medium** or **Small** in **Settings → Notch size**. Medium and Small are rebuilt to show only the essentials: icons, short numbers and a smaller open panel. For each, you tick which live activities appear in the closed notch and which tabs appear in the open panel |
 | 🔋 **Battery** | Charging animation when you plug in, battery level in the header. When you're not plugged in, a reminder pops up at 20% and again at 10%; click it to turn on Low Power Mode (on Macs with a battery, turn the reminders off in **Settings → Features → Battery reminders**) |
 
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
@@ -52,7 +53,35 @@ order, toggle features, and grant only the permissions you need. Reopen it from 
 **Bigger tab buttons:** find the tabs hard to see or click? Choose **Settings → Features → Notch → Tab buttons → Large**.
 The buttons get bigger, and you can slide across them and lift on the one you want. **Automatic** (the default) uses
 Large on a Mac with a Dynamic Island and Standard on every other Mac. If many tabs are on, Large buttons that don't
-all fit beside the notch get a row of their own.
+all fit beside the notch get a row of their own. (The Large notch only: Medium and Small keep their own smaller buttons
+unless a Dynamic Island is in use.)
+
+#### Notch size: Large, Medium, Small
+
+**Settings → Notch size** has three sizes. **Large** is the notch Notchy has always had and keeps using your tabs from
+**Settings → Tabs**. **Medium** and **Small** are rebuilt for people who want less, and each has its own choices:
+
+| | Closed notch | Open panel |
+| --- | --- | --- |
+| **Large** | Icons plus a line of text under the notch | Every tab you turned on |
+| **Medium** | A slim icon and a short number or word beside the notch; one slim line underneath only for notifications, pop-ups, scores and what you're saying | Narrower and denser; the tabs you pick, plus a compact Home and Timer |
+| **Small** | Barely wider than the notch: icons, dots and numbers only (a ring for the timer, a dot when an agent works or needs you). Notification previews are just their icon; a short text pop-up (like “Path copied”) or “Timer finished” gets a slim line of text under the notch | A small single column with only the tabs you pick: Home, AI, Calendar, Timer, To-Do, Agents, Notifications, Sports. On a MacBook with a Dynamic Island, Medium and Small panels apply too, below Apple's island |
+
+Under **Show in Medium** and **Show in Small**, tick the live activities you want in the closed notch (timer, an
+agent needs you, agents working or done, AI answering, a meeting about to start, music, live scores, notifications,
+battery and charging, devices connecting, volume and brightness, updates and notices) and the tabs you want in the
+open panel, in the order you set in **Settings → Tabs**. Small starts with the timer, agents that need you, the AI
+answering, meetings, music and updates; Medium adds agents at work, notifications and battery. Medium and Small follow Large for the AI tab (on if Large has it on, off if you turned it off there) until you
+change that size's own tabs; after that, the size keeps its own AI choice, so turn AI off there too. Turn it
+off at a size and hold-to-talk stops there too (Settings says so next to the switch), and a link or a question that needs
+the AI tells you it's off instead of doing nothing. Hold-to-talk always shows, since it's you talking to Notchy, and
+short confirmations of things you just did ("Path copied", "Compressing…", "Low Power Mode is on") always show too.
+Activities that need a tab (agents, scores) turn that tab on for you. While Medium or Small is on, **Settings → Tabs**
+says so and points you to **Notch size**. While **Replace Apple's volume & brightness pop-up** is on, volume
+and brightness always show, so you never lose that feedback. On a MacBook with Apple's Dynamic Island, the sizes follow
+the same rule as Large: Apple's island keeps music, volume and brightness, and AirPods or Beats connecting, so those
+have no switch (Settings says so) and never show twice. Other devices still pop up in Notchy, and **Devices connecting**
+controls them. Switching size animates, and your choices are saved.
 
 ### MacBook Pro with a Dynamic Island
 
@@ -350,7 +379,7 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
 | Calendar | Calendars | Prompted on first launch |
 | Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on |
-| Bluetooth tab | Bluetooth | Prompted when the Bluetooth tab is on |
+| Bluetooth tab, or Devices connecting | Bluetooth | Prompted when the Bluetooth tab is on, or Devices connecting is on at Medium or Small |
 | Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |
 | Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it |
@@ -442,6 +471,8 @@ asked for permissions one more time.
 | `NotchWindowController.swift` | Transparent panel over the notch, notch geometry, mouse pass-through, file-drag detection |
 | `NotchViewModel.swift` | Expanded/collapsed state, live-activity priority, tabs, sizes, media-key handling |
 | `NotchViews.swift` | Notch shape, collapsed live activities, settings menu, shared components |
+| `MinimalNotch.swift` | Notch size (Large, Medium, Small): what shows at each size and the layout numbers (pure, tested) |
+| `MinimalClosedViews.swift`, `MinimalOpenViews.swift`, `MinimalSettings.swift`, `NotchViewModel+Minimal.swift` | Medium and Small: the closed notch, the compact open panel, the size picker and checklists in Settings |
 | `ExpandedViews.swift` | Expanded tabs: Home, Timer, Shelf |
 | `CalendarViews.swift`, `CalendarRange.swift`, `CalendarNavigation.swift` | Calendar tab: Day / Week / Month views, date math, loading and caching the visible range |
 | `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |

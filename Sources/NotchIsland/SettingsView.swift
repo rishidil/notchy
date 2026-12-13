@@ -46,11 +46,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 // MARK: - Root
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case tabs, features, connections, permissions, developer, about
+    case tabs, size, features, connections, permissions, developer, about
     var id: String { rawValue }
     var title: String {
         switch self {
         case .tabs: "Tabs"
+        case .size: "Notch size"
         case .features: "Features"
         case .connections: "Connections"
         case .permissions: "Permissions"
@@ -61,6 +62,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .tabs: "square.grid.2x2.fill"
+        case .size: "rectangle.compress.vertical"
         case .features: "slider.horizontal.3"
         case .connections: "link"
         case .permissions: "lock.shield.fill"
@@ -96,6 +98,7 @@ struct SettingsView: View {
                         if welcome && page == .tabs { welcomeBanner }
                         switch page {
                         case .tabs: TabsPage()
+                        case .size: NotchSizePage()
                         case .features: FeaturesPage()
                         case .connections: ConnectionsPage()
                         case .permissions: PermissionsPage()
@@ -208,7 +211,10 @@ private struct TabsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Your tabs",
-                       subtitle: "Turn on the tabs you want in the expanded notch, and drag to change their order.")
+                       subtitle: vm.minimal.size.isMinimal
+                           ? "These are the tabs of the Large notch. Drag to change their order: Medium and Small follow it too."
+                           : "Turn on the tabs you want in the expanded notch, and drag to change their order.")
+            if vm.minimal.size.isMinimal { sizeNote }
             preview
             List {
                 ForEach(vm.tabOrder) { t in row(t) }
@@ -225,25 +231,41 @@ private struct TabsPage: View {
         }
     }
 
+    /// At Medium and Small the tab switches here don't change what's showing, so say where the ones that do are.
+    private var sizeNote: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "info.circle.fill").foregroundStyle(.secondary)
+            Text("You're using the \(vm.minimal.size.title) notch. Choose its tabs in Settings → Notch size.")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Button("Go to Notch size") {
+                NotificationCenter.default.post(name: .showSettingsPage, object: SettingsPage.size)
+            }
+            .controlSize(.small)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05)))
+    }
+
     /// Miniature of the expanded notch header.
     private var preview: some View {
         HStack(spacing: 4) {
-            ForEach(vm.tabs) { t in
+            ForEach(vm.largeNotchTabs) { t in
                 Image(systemName: t.symbol)
                     .font(.system(size: 11, weight: .semibold))
                     .frame(width: 28, height: 22)
-                    .background(Capsule().fill(t == vm.tabs.first ? Color.white.opacity(0.18) : .clear))
-                    .foregroundStyle(t == vm.tabs.first ? .white : .white.opacity(0.55))
+                    .background(Capsule().fill(t == vm.largeNotchTabs.first ? Color.white.opacity(0.18) : .clear))
+                    .foregroundStyle(t == vm.largeNotchTabs.first ? .white : .white.opacity(0.55))
             }
         }
         .padding(.horizontal, 14).frame(height: 38)
         .background(UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16).fill(.black))
         .frame(maxWidth: .infinity)
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: vm.tabs)
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: vm.largeNotchTabs)
     }
 
     private func row(_ t: NotchTab) -> some View {
-        let on = vm.isTabEnabled(t)
+        let on = vm.enabledTabs.contains(t)
         return HStack(spacing: 12) {
             Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
             Image(systemName: t.symbol)
@@ -257,10 +279,10 @@ private struct TabsPage: View {
                 Text(t.blurb).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Toggle("", isOn: Binding(get: { on }, set: { vm.setTab(t, enabled: $0) }))
+            Toggle("", isOn: Binding(get: { on }, set: { vm.setLargeTab(t, enabled: $0) }))
                 .toggleStyle(.switch)
                 .labelsHidden()
-                .disabled(on && vm.tabs.count == 1)
+                .disabled(on && vm.largeNotchTabs.count == 1)
         }
         .frame(height: 44)
     }
@@ -516,6 +538,9 @@ private struct TabStylePicker: View {
             Text("Tab buttons")
             Text("Automatic uses Large on a MacBook Pro with a Dynamic Island and Standard on other Macs. Large buttons are easier to see and click; slide across them and lift on the one you want.")
         }
+        if let note = MinimalConfig.tabButtonsNote(size: vm.minimal.size, hasDynamicIsland: vm.hasDynamicIsland) {
+            Text(note).font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -536,7 +561,7 @@ private struct HomeShortcutPicker: View {
         let s = vm.homeShortcut
         if s == .off { return "The Home tab won't show a shortcut button." }
         if let tab = s.tab, !vm.isTabEnabled(tab) {
-            return "Turn on the \(tab.title) tab in Settings → Tabs to see this button."
+            return MinimalConfig.turnOnTabHelp(tab: tab, size: vm.minimal.size)
         }
         return "A one-click button on the Home tab, next to the quick toggles."
     }
@@ -939,8 +964,8 @@ private struct PermissionsPage: View {
                             open("Privacy_LocationServices")
                         }
                     }
-                    row("Bluetooth", symbol: "headphones", tint: .blue, needed: vm.isTabEnabled(.bluetooth),
-                        purpose: "Lists your devices and their battery levels", state: bluetoothState) {
+                    row("Bluetooth", symbol: "headphones", tint: .blue, needed: vm.needsBluetooth,
+                        purpose: "Lists your devices and their battery levels, and tells you when one connects", state: bluetoothState) {
                         if CBManager.authorization == .notDetermined { vm.bluetooth.start() } else { open("Privacy_Bluetooth") }
                     }
                     row("Accessibility", symbol: "accessibility", tint: .purple, needed: vm.usesHUDReplacement || voiceOn,

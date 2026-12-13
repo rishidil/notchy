@@ -29,6 +29,12 @@ final class BatteryMonitor: ObservableObject {
         }
     }
 
+    /// The power-source callback holds this object unretained: take it off the run loop before the object goes, so a late
+    /// reading never reaches freed memory (it happens when a model is created and dropped, as tests do).
+    deinit {
+        if let source { CFRunLoopSourceInvalidate(source) }
+    }
+
     private func update(initial: Bool) {
         guard let infoRef = IOPSCopyPowerSourcesInfo() else { return }
         let info = infoRef.takeRetainedValue()

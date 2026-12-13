@@ -12,6 +12,12 @@ struct PopUpHoverTests {
         #expect(NotchViewModel.hoverOpens(transientIsInteractive: true, overNotch: true))
     }
 
+    @Test func hoveringOverTheLinkPopUpKeepsItsQuestion() {
+        #expect(NotchViewModel.linkQuestionToRestore(offered: "What is a notch?", aiOn: true) == "What is a notch?")
+        #expect(NotchViewModel.linkQuestionToRestore(offered: nil, aiOn: true) == nil) // another pop-up: nothing to restore
+        #expect(NotchViewModel.linkQuestionToRestore(offered: "What is a notch?", aiOn: false) == nil) // AI tab off: dropped
+    }
+
     @Test func otherPopUpsStillOpenOnHover() {
         #expect(NotchViewModel.hoverOpens(transientIsInteractive: false, overNotch: false))
         #expect(NotchViewModel.hoverOpens(transientIsInteractive: false, overNotch: true))

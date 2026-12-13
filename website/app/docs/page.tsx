@@ -211,6 +211,34 @@ export default function DocsPage() {
               straight to its request on the Agents tab. With the setting off, agents show a line under the notch.
             </P>
             <P>
+              <strong className="text-foreground">Notch size</strong> (<Src file="MinimalNotch.swift" />,{" "}
+              <Src file="MinimalClosedViews.swift" />, <Src file="MinimalOpenViews.swift" />,{" "}
+              <Src file="MinimalSettings.swift" />) is <C>NotchSize</C>: Large (everything above, unchanged), Medium and
+              Small, chosen in Settings → Notch size. Medium and Small are not a scale factor. They draw live activities
+              their own way (an icon beside the notch and a short number; Small drops a slim line under the notch only for text pop-ups and &quot;Timer finished&quot;, Medium
+              only for notifications, pop-ups, scores, lyrics and what you&apos;re saying) and the open panel with a
+              narrower width, less padding, a compact Home and Timer and, at Small, a single column with the tabs in a
+              row of their own. <C>MinimalConfig</C> (pure and tested) holds the size and, per size, which{" "}
+              <C>NotchActivityKind</C>s may show and which tabs appear. <C>NotchViewModel.activity</C> first applies <C>IslandOwnership</C> (nothing
+              Apple&apos;s island shows appears here, at any size), then removes the kinds the size hides before choosing by
+              priority, so the next one in line shows. <C>show(_:for:)</C> checks the same two things in that order; it returns{" "}
+              <C>true</C> for a pop-up that was shown or that the size hides on purpose (so a score or device doesn&apos;t keep
+              coming back), and <C>false</C> only when Apple&apos;s island owns it. Settings lists no switch for a kind that
+              <C>IslandOwnership</C> gives entirely to Apple&apos;s island (<C>MinimalConfig.coveredByAppleIsland</C>: music, volume
+              and brightness), while Devices connecting stays because other devices still pop up in Notchy; activities that need a tab (agents, scores) need that tab on, and turning one on adds the tab. Hold-to-talk
+              always shows, and so do pop-ups that answer something you just did (<C>NotchActivityKind.feedback</C>, no switch in
+              Settings) and volume and brightness while Notchy replaces Apple&apos;s own pop-up. Medium and Small follow Large
+              for the AI tab until you change that size&apos;s own tabs (<C>MinimalConfig.defaultTabs</C>; ticking an activity whose tab is
+              already there changes nothing); after that the size keeps its own AI choice, so turn AI off there too. With it off, <C>VoiceService.canListen</C> stops hold-to-talk before it listens and{" "}
+              <C>showAIOffNotice</C> answers a <C>notchy://ask</C> link, so input is never dropped silently. Tabs follow the order
+              from Settings → Tabs. Type is
+              never under 9.5 pt. The choices live in UserDefaults (<C>notchSize</C>, <C>minimalActivities.&lt;size&gt;</C>,{" "}
+              <C>minimalTabs.&lt;size&gt;</C>). With a Dynamic Island, Medium and Small use <C>IslandLayout.panelWidth(size:)</C>: a narrower panel
+              that still keeps the middle of the top band clear (and slides below Apple&apos;s island), with Small&apos;s tabs
+              always in a row of their own. To see each size, run{" "}
+              <C>Notchy --demo --snapshots /tmp/shots --sizes</C>.
+            </P>
+            <P>
               <strong className="text-foreground">Sports</strong> (<Src file="SportsService.swift" />,{" "}
               <Src file="SportsModels.swift" />) shows live scores from ESPN&apos;s public scoreboard for the teams chosen in
               Settings → Features → Sports. ESPN&apos;s JSON is unofficial and untrusted: it is parsed defensively, every
@@ -429,7 +457,7 @@ export default function DocsPage() {
               rows={[
                 ["Claude API key", <>Keychain, service <C>dev.notchisland.app</C>, account <C>claude-api-key</C></>],
                 ["T3 Code access token", <>Keychain, account <C>t3-session</C> (revocable)</>],
-                ["Settings, tabs, AI engine choice, models, action/voice/brief settings", "UserDefaults (dev.notchisland.app)"],
+                ["Settings, tabs, notch size and what shows at each size, AI engine choice, models, action/voice/brief settings", "UserDefaults (dev.notchisland.app)"],
                 ["Claude Code answers", "Not saved by Notchy (the app is run with --no-session-persistence); the chat so far is kept in memory only, in an empty folder under ~/Library/Application Support/Notchy/ClaudeCode"],
                 ["Claude chats via T3 Code", "Threads in T3 Code's \"Notchy\" project; attachments under ~/Library/Application Support/Notchy/Chats/files"],
                 ["On-device and API chats", "In memory only, cleared on New Chat or quit"],

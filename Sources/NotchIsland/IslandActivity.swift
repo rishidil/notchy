@@ -25,11 +25,12 @@ extension NotchViewModel {
     var islandStatus: IslandStatus? {
         guard hasDynamicIsland else { return nil }
         let showAgents = isTabEnabled(.agents)
-        let showTimer = isTabEnabled(.timer)
+        let showTimer = isTabEnabled(.timer) && allowsActivity(.timer)
         return .current(phase: timer.phase, end: showTimer ? timer.endDate : nil,
                         paused: showTimer ? timer.pausedRemaining : nil,
-                        ai: isTabEnabled(.claude) && assistant.isStreaming ? assistant.activity : nil,
-                        running: showAgents ? agents.runningCount : 0, waiting: showAgents ? agents.attentionCount : 0)
+                        ai: isTabEnabled(.claude) && allowsActivity(.ai) && assistant.isStreaming ? assistant.activity : nil,
+                        running: showAgents && allowsActivity(.agentsWorking) ? agents.runningCount : 0,
+                        waiting: showAgents && allowsActivity(.agentsNeedYou) ? agents.attentionCount : 0)
     }
 }
 
@@ -74,8 +75,16 @@ final class IslandActivitySession {
     private var expiry: Task<Void, Never>?
     private var desired: IslandStatus?
     private var timerID: UUID?
+    /// The timer run whose Live Activity the person dismissed. It stays dismissed even if a size that hides timers takes
+    /// the request away and brings it back; a new timer (new ID) or an explicit retry can publish again.
+    private var dismissedTimerID: UUID?
+    /// The timer run behind the publication macOS is showing (nil when it isn't a timer). A dismissal belongs to this
+    /// run, never to the one currently wanted: a restart or a size change may have changed what's wanted while the
+    /// older publication was still on screen.
+    private var publishedTimerID: UUID?
     private var displayed: IslandStatus? {
         didSet {
+            if displayed == nil { publishedTimerID = nil }
             announceLive()
             updatePending()
         }
@@ -100,6 +109,13 @@ final class IslandActivitySession {
     }
 
     /// The destination Notchy is waiting on macOS for, if any.
+    /// Whether the serialized loop has something to do. A dismissed timer is never republished, but an unrelated
+    /// publication still on screen (e.g. agents shown while the timer was hidden) must still be ended.
+    private var hasWork: Bool {
+        guard desired != displayed, !rejected else { return false }
+        return !dismissed || (displayed != nil && displayed?.destination != desired?.destination)
+    }
+
     private func computePending() -> IslandStatus.Destination? {
         guard !stopped, !dismissed, !rejected, !pendingExpired, let wanted = desired?.destination,
               wanted != displayed?.destination else { return nil }
@@ -142,6 +158,9 @@ final class IslandActivitySession {
             rejected = false
             if !stalled { pendingExpired = false }
         }
+        if status?.destination == .timer, let timerID {
+            if timerID != dismissedTimerID { dismissedTimerID = nil } else { dismissed = true }
+        }
         self.timerID = status?.destination == .timer ? timerID : nil
         desired = status
         updatePending()
@@ -150,7 +169,7 @@ final class IslandActivitySession {
 
     func retry(explicit: Bool = false) {
         guard !stopped, desired != nil, rejected || (explicit && dismissed) else { return }
-        if explicit { dismissed = false }
+        if explicit { dismissed = false; dismissedTimerID = nil }
         if !stalled { pendingExpired = false }
         rejected = false
         updatePending()
@@ -183,7 +202,7 @@ final class IslandActivitySession {
     /// every call is slow) until a call comes back within the limit, or the last late call returns with nothing queued.
     private func answered(_ watch: Task<Void, Never>) {
         watch.cancel()
-        let anotherCallFollows = desired != displayed && !dismissed && !rejected
+        let anotherCallFollows = hasWork
         if callRanLate && anotherCallFollows { return }
         recover()
     }
@@ -208,7 +227,15 @@ final class IslandActivitySession {
             recover()
             wakeQuitWaiters()
         }
-        while desired != displayed && !dismissed && !rejected {
+        while hasWork {
+            if dismissed {
+                // Timer A stays dismissed; only clean up the unrelated publication.
+                displayed = nil
+                let guarded = watch()
+                await publisher.end()
+                answered(guarded)
+                continue
+            }
             guard let next = desired else {
                 displayed = nil
                 let guarded = watch()
@@ -218,21 +245,35 @@ final class IslandActivitySession {
             }
             if displayed == nil {
                 do {
+                    let run = next.destination == .timer ? timerID : nil
                     try publisher.start(next) { [weak self] in
                         guard let self else { return }
-                        self.dismissed = self.desired?.destination == self.displayed?.destination
+                        // The dismissed publication is the one on screen, whatever is wanted now.
+                        let shown = self.displayed?.destination
+                        let shownRun = self.publishedTimerID
+                        if shown == .timer { self.dismissedTimerID = shownRun }
+                        self.dismissed = shown == self.desired?.destination && (shown != .timer || shownRun == self.timerID)
                         self.displayed = nil // reports the change and updates `pending`
                         self.schedule()
                     }
+                    publishedTimerID = run
                     displayed = next
                 } catch {
                     rejected = true
                     updatePending()
                 }
             } else {
+                let run = next.destination == .timer ? timerID : nil
                 let guarded = watch()
                 await publisher.update(next)
-                if displayed != nil { displayed = next }
+                if displayed != nil {
+                    // A different run may have taken over while the call waited, with the same content as this update. The
+                    // screen then already shows what it wants, so the publication belongs to that run: otherwise dismissing
+                    // it would compare the old run's identity and publish the same content again.
+                    let wantsSame = desired == next
+                    publishedTimerID = wantsSame && next.destination == .timer ? timerID : run
+                    displayed = next
+                }
                 answered(guarded)
             }
         }

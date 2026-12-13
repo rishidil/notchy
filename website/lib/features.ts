@@ -91,7 +91,7 @@ export const FEATURES: Feature[] = [
     description:
       "Music controls, volume and brightness, your next meeting, quick toggles like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more.",
     clip: "home",
-    note: "Choose a shortcut in Settings → Features → Home → Shortcut button. On PROLED MacBooks, music stays in Apple’s Dynamic Island. In Settings → Features, use Show Notchy in the menu bar to hide the laptop icon or Dynamic Island → Automatic to reset detection (macOS 27 or later). For bigger, easier-to-click tabs on any Mac, choose Large in Settings → Features → Notch → Tab buttons.",
+    note: "Want less? Choose a Medium or Small notch in Settings → Notch size, then tick the live activities and tabs you want. Choose a shortcut in Settings → Features → Home → Shortcut button. On PROLED MacBooks, music stays in Apple’s Dynamic Island. In Settings → Features, use Show Notchy in the menu bar to hide the laptop icon or Dynamic Island → Automatic to reset detection (macOS 27 or later). For bigger, easier-to-click tabs on any Mac, choose Large in Settings → Features → Notch → Tab buttons (Large notch).",
     alt: "Hovering the notch opens Home: music controls, the next meeting, quick toggles and apps.",
   },
   {

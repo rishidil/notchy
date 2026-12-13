@@ -41,6 +41,9 @@ final class AssistantService: ObservableObject {
     @Published var linkDraft: String?
     /// A spoken question that arrived while an answer was still streaming, waiting in the composer.
     @Published var spokenDraft: String?
+    /// A link's question that came while the panel was open: kept here, away from the screen, until the person opens the
+    /// AI tab themselves or the panel closes (then a pop-up offers it). Not published: nothing redraws because of it.
+    private(set) var heldLinkQuestion: String?
     /// Longest question a link may fill in.
     static let maxLinkQuestion = 4_000
 
@@ -394,10 +397,31 @@ final class AssistantService: ObservableObject {
     /// Puts a question from a notchy://ask link in the composer for the user to review. Links can come from any
     /// website, so this never sends anything by itself.
     func prefill(fromLink text: String) {
-        let cleaned = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxLinkQuestion))
-        guard !cleaned.isEmpty else { return }
+        guard let cleaned = Self.cleanedLinkQuestion(text) else { return }
         linkDraft = cleaned
         focusRequest &+= 1
+    }
+
+    static func cleanedLinkQuestion(_ text: String) -> String? {
+        let cleaned = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLinkQuestion))
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// Keeps a link's question without showing it, focusing anything or touching any draft (the panel is open). The
+    /// newest link replaces an older one.
+    func holdLinkQuestion(_ text: String) {
+        heldLinkQuestion = Self.cleanedLinkQuestion(text)
+    }
+
+    /// Hands over the held question (once).
+    func takeHeldLinkQuestion() -> String? {
+        defer { heldLinkQuestion = nil }
+        return heldLinkQuestion
+    }
+
+    /// A link's question may only go into an empty composer: typed words are never overwritten.
+    static func linkQuestionMayFill(draft: String) -> Bool {
+        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Asks a question. `preferClaude` sends it to Claude even in Automatic mode ("Ask Claude instead").
@@ -601,10 +625,15 @@ final class AssistantService: ObservableObject {
         ]
     }
 
+    /// Demo: stop the pretend answer (so a later screenshot doesn't still show the AI working).
+    func demoStopStreaming() { isStreaming = false }
+
     func demoStreaming() {
         activeEngine = .claudeT3
-        messages.append(ChatMessage(role: .user, text: "What's the weather looking like for the Tahoe trip this weekend?"))
-        messages.append(ChatMessage(role: .assistant, text: "", engine: .claudeT3))
+        attachments = []
+        // Replaces the conversation, so a second pass (one per notch size in `--sizes`) doesn't pile up questions.
+        messages = [ChatMessage(role: .user, text: "What's the weather looking like for the Tahoe trip this weekend?"),
+                    ChatMessage(role: .assistant, text: "", engine: .claudeT3)]
         isStreaming = true
         activity = .searching("Lake Tahoe weather this weekend")
     }
