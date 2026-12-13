@@ -613,7 +613,14 @@ final class AgentsService: ObservableObject {
         let attempt: Int
         /// The outcome is unknown (T3 Code may have taken it): the next Return holds once.
         var unconfirmed = false
+        /// A new-thread start that failed after its composer had gone from the screen (closed, replaced by a pick or a tab
+        /// change): it goes to the project's saved draft the next time a composer for that project shows with an empty draft.
+        var toProjectDraft = false
     }
+
+    /// Custom answers typed for the pending questions, kept here (not in the tab) until the whole set has gone through, so
+    /// a failed set gives them back even if the tab was rebuilt while it was sending. Bounded, and one request at a time.
+    var typedAnswers = TypedAnswers()
 
     @Published private(set) var failedTexts: [AgentDrafts.Key: FailedText] = [:]
     private var latestAttempt: [AgentDrafts.Key: Int] = [:]
@@ -732,7 +739,9 @@ final class AgentsService: ObservableObject {
         queue.async { [weak self] in
             guard let list = Self.readPending(threadID: id) else { return } // a failed read says nothing about the requests
             DispatchQueue.main.async {
-                guard let self, self.selectedID == id, self.pending != list else { return }
+                guard let self, self.selectedID == id else { return }
+                self.typedAnswers.prune(thread: id, live: Set(list.map(\.id)))
+                guard self.pending != list else { return }
                 self.pending = list
             }
         }

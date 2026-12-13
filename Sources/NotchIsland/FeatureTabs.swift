@@ -694,8 +694,6 @@ struct AgentsTab: View {
     @State private var answers: [String: Any] = [:]
     @State private var answeringID: String?
     @State private var multiPick = AgentMultiPick()
-    /// Answers typed for the pending questions, kept until the whole set has gone through (a failed send gives them back).
-    @State private var typedAnswers = TypedAnswers()
     /// Which request's buttons are on (they wait a moment after a different request appears), and the one-shot that
     /// re-renders them when the wait is over. Nothing ticks while idle.
     @State private var arming = ApprovalArmingState()
@@ -738,7 +736,7 @@ struct AgentsTab: View {
             // A request (or, in a set of questions, the question) that appears, or shows again after a tab switch or the
             // panel opening, is shown before it can be acted on: its buttons stay off for a moment, so a click meant for
             // the one before it can't land on it. A draft that was there before is held once (what it was typed for is unknown).
-            .onAppear { seedDraftTag(); takeFailedTexts(); showRequest(); agents.setShowsComposer(activeNew != nil) }
+            .onAppear { seedDraftTag(); takeFailedTexts(); giveBackTypedAnswer(); showRequest(); agents.setShowsComposer(activeNew != nil) }
             .onChange(of: activeNew?.id) { _, id in agents.setShowsComposer(id != nil) }
             .onChange(of: armKey) { _, _ in showRequest() }
             .onChange(of: draftKey) { _, _ in seedDraftTag(); takeFailedTexts() }
@@ -788,7 +786,8 @@ struct AgentsTab: View {
     static func failedTextToTake(visibleKey: AgentDrafts.Key?, entries: [AgentDrafts.Key: AgentsService.FailedText],
                                  sessionNow: Int, composer: String?) -> AgentsService.FailedText? {
         guard let key = visibleKey, let failed = entries[key],
-              takesFailedText(key: key, sessionAtSubmit: failed.session, sessionNow: sessionNow, composer: composer) else { return nil }
+              takesFailedText(key: key, sessionAtSubmit: failed.session, sessionNow: sessionNow, composer: composer,
+                              toProjectDraft: failed.toProjectDraft) else { return nil }
         return failed
     }
 
@@ -824,10 +823,20 @@ struct AgentsTab: View {
     /// Whether text that came back after a failure goes into the drafts now. A message for a thread always can (it only
     /// fills an empty draft). A new-thread text goes back to the composer it was made from, or (once that composer is
     /// closed) to the project's saved draft. While the person has a different composer open for the same project (opened
-    /// since), it waits: that one is theirs, and the old instructions would show up in it unasked.
-    static func takesFailedText(key: AgentDrafts.Key, sessionAtSubmit: Int, sessionNow: Int, composer: String?) -> Bool {
+    /// since), it waits: that one is theirs, and the old instructions would show up in it unasked. A start that failed
+    /// after its composer was gone (`toProjectDraft`) belongs to the project's saved draft: whichever composer for that
+    /// project shows next takes it (into an empty draft only; `apply` never overwrites).
+    static func takesFailedText(key: AgentDrafts.Key, sessionAtSubmit: Int, sessionNow: Int, composer: String?,
+                                toProjectDraft: Bool = false) -> Bool {
         guard case .newThread(let project) = key else { return true }
-        return sessionAtSubmit == sessionNow || composer != project
+        return toProjectDraft || sessionAtSubmit == sessionNow || composer != project
+    }
+
+    /// Whether the composer a start was made from is still the one on screen when the start fails: the panel is open on
+    /// the Agents tab, showing a composer, it is still the one opened here, and none was opened or closed since.
+    static func originComposerOnScreen(panelOpen: Bool, showsComposer: Bool, composer: String?, started: String,
+                                       sessionAtSubmit: Int, sessionNow: Int) -> Bool {
+        panelOpen && showsComposer && composer == started && sessionAtSubmit == sessionNow
     }
 
     /// A thread picked from outside the tab closes a half-started new thread, unless the person is typing in it.
@@ -1166,9 +1175,10 @@ struct AgentsTab: View {
         // never takes the draft from a newer attempt.
         let session = agents.composerSession
         let attempt = agents.beginAttempt(for: key)
-        let restore: (Bool) -> Void = { ok in
+        let restore: (Bool, Bool) -> Void = { ok, onScreen in
             guard !ok else { return }
-            agents.parkFailed(.init(key: key, text: text, tag: tagBefore, session: session, attempt: attempt))
+            agents.parkFailed(.init(key: key, text: text, tag: tagBefore, session: session, attempt: attempt,
+                                    toProjectDraft: !onScreen))
         }
         let unconfirmedSend: () -> Void = { agents.markUnconfirmed(key, attempt: attempt) }
         if let r = request, let q = currentQuestion, q.allowCustom {
@@ -1186,10 +1196,14 @@ struct AgentsTab: View {
                 // (even for the same project), that one stays.
                 if Self.closesComposerAfterStart(ok: ok, composer: newIn?.id, started: p.id, sessionAtSubmit: session,
                                                  sessionNow: agents.composerSession) { newIn = nil }
-                restore(ok)
+                // A failure while that composer is on screen goes back to it; once it is gone (the panel closed, another
+                // tab or thread picked), it goes to the project's saved draft instead.
+                restore(ok, Self.originComposerOnScreen(panelOpen: vm.isExpanded, showsComposer: agents.showsComposer,
+                                                        composer: newIn?.id, started: p.id, sessionAtSubmit: session,
+                                                        sessionNow: agents.composerSession))
             }, unconfirmed: unconfirmedSend)
         } else if case .thread(let id) = key {
-            agents.send(text, to: id, completion: restore, unconfirmed: unconfirmedSend)
+            agents.send(text, to: id, completion: { restore($0, true) }, unconfirmed: unconfirmedSend)
         }
     }
 
@@ -1284,16 +1298,18 @@ struct AgentsTab: View {
         guard case .questions(let qs) = r.kind else { return }
         if answeringID != r.id { answers = [:]; answeringID = r.id }
         answers[q.id] = value
-        if let typed { typedAnswers.remember(typed, for: r.id) }
+        if let typed { agents.typedAnswers.remember(typed, for: r.id) }
         multiPick.clear()
         if qs.allSatisfy({ answers[$0.id] != nil }) {
             agents.respond(to: r, answers: answers) { ok in
                 if ok {
-                    typedAnswers.clear()
+                    agents.typedAnswers.clear()
                     answeredByPerson(r)
                 } else if answeringID == r.id {
-                    // Not sent (another response was on its way, or it failed): the question shows again, never as answered.
-                    answers[q.id] = nil
+                    // Not sent (another response was on its way, or it failed): every question shows again, never as
+                    // answered, in one step, so the question on screen changes once and each typed answer comes back
+                    // under its own question (not q2's text under q1).
+                    answers = [:]
                 }
             }
         }
@@ -1307,10 +1323,21 @@ struct AgentsTab: View {
     /// A question shows: the answer typed for it earlier (before its set failed) goes back into the draft, unless the
     /// person has typed something there meanwhile.
     private func giveBackTypedAnswer() {
-        guard let r = request, let q = currentQuestion,
-              let entry = typedAnswers.take(question: q.id, request: r.id), entry.key == draftKey else { return }
-        let restored = drafts.restore(entry.text, for: entry.key)
-        draftTags.restoreAfterFailure(entry.tag, for: entry.key, textRestored: restored, current: armKey)
+        guard let r = request, let q = currentQuestion else { return }
+        Self.giveBackTypedAnswer(&agents.typedAnswers, question: q.id, request: r.id, visibleKey: draftKey,
+                                 drafts: &drafts, tags: &draftTags, current: armKey)
+    }
+
+    /// Gives back the answer typed for this question, but only into the draft it was typed in and only when that draft is
+    /// empty. The entry is looked at first and removed once the text is really back; otherwise it stays for a later try.
+    @discardableResult
+    static func giveBackTypedAnswer(_ typed: inout TypedAnswers, question: String, request: String, visibleKey: AgentDrafts.Key?,
+                                    drafts: inout AgentDrafts, tags: inout DraftRequestTags, current: String?) -> Bool {
+        guard let entry = typed.peek(question: question, request: request), entry.key == visibleKey,
+              drafts.restore(entry.text, for: entry.key) else { return false }
+        typed.remove(question: question, request: request)
+        tags.restoreAfterFailure(entry.tag, for: entry.key, textRestored: true, current: current)
+        return true
     }
 
     /// The person's own answer to `r` went through. A message they have typed meanwhile was written with that request on

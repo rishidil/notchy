@@ -145,8 +145,9 @@ import Testing
         typealias VM = NotchViewModel
         let ai = VM.droppedFilesNotice(.askClaude, aiOn: false, shelfOn: true)
         let shelf = VM.droppedFilesNotice(.shelf, aiOn: true, shelfOn: false)
-        #expect(ai?.contains("Ask AI") == true && ai?.contains("again") == true)
-        #expect(shelf?.contains("Shelf") == true && shelf?.contains("again") == true)
+        #expect(ai == "Ask AI is off at this size. Files not sent.")
+        #expect(shelf == "Shelf is off at this size. Files not added.")
+        for text in [ai, shelf].compactMap({ $0 }) { #expect(!text.contains("again")) } // nothing the person can retry
         #expect(VM.droppedFilesNotice(.askClaude, aiOn: true, shelfOn: false) == nil)
         #expect(VM.droppedFilesNotice(.copyPath, aiOn: false, shelfOn: false) == nil)
         for text in [ai, shelf].compactMap({ $0 }) { #expect(text.count <= 45 && !text.contains("!")) }

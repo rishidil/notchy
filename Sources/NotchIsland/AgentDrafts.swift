@@ -99,11 +99,35 @@ struct TypedAnswers: Equatable {
 
     var isEmpty: Bool { entries.isEmpty }
 
+    /// A request has few questions; this keeps the store small whatever arrives.
+    static let maxEntries = 12
+
     /// Keeps `entry` for `requestID`. Answers kept for any other request are dropped, and a question has one entry.
     mutating func remember(_ entry: Entry, for requestID: String) {
         if self.requestID != requestID { self.requestID = requestID; entries = [] }
         entries.removeAll { $0.questionID == entry.questionID }
         entries.append(entry)
+        if entries.count > Self.maxEntries { entries.removeFirst(entries.count - Self.maxEntries) }
+    }
+
+    /// The answer typed for this question of this request, left in place (nil when there is none).
+    func peek(question questionID: String, request requestID: String) -> Entry? {
+        guard self.requestID == requestID else { return nil }
+        return entries.first { $0.questionID == questionID }
+    }
+
+    /// Drops the answer typed for this question of this request (after it was given back).
+    mutating func remove(question questionID: String, request requestID: String) {
+        guard self.requestID == requestID else { return }
+        entries.removeAll { $0.questionID == questionID }
+        if entries.isEmpty { self.requestID = nil }
+    }
+
+    /// `threadID`'s pending requests were just read: answers kept for one of its requests that is no longer there go.
+    /// Answers for another thread's request stay (that thread's list isn't known here).
+    mutating func prune(thread threadID: String, live requestIDs: Set<String>) {
+        guard let requestID, !requestIDs.contains(requestID), entries.allSatisfy({ $0.key == .thread(threadID) }) else { return }
+        clear()
     }
 
     /// Takes back the answer typed for this question of this request, once (nil when there is none).

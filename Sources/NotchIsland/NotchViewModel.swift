@@ -1663,13 +1663,13 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    /// What a drop that was accepted but can't be completed says: which destination is off, and to try again.
+    /// What a drop that was accepted but can't be completed says: which destination is off, and that nothing was done.
     /// Nil when the destination is there.
     static func droppedFilesNotice(_ action: DropAction, aiOn: Bool, shelfOn: Bool) -> String? {
         guard !dropDestinationAvailable(action, aiOn: aiOn, shelfOn: shelfOn) else { return nil }
         switch action {
-        case .askClaude: return "Ask AI is off. Drop again to retry."
-        case .shelf: return "Shelf is off at this size. Drop again."
+        case .askClaude: return "Ask AI is off at this size. Files not sent."
+        case .shelf: return "Shelf is off at this size. Files not added."
         default: return nil
         }
     }
