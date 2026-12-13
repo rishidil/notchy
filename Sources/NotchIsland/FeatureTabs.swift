@@ -702,8 +702,6 @@ struct AgentsTab: View {
     /// The request showing when each draft was begun, and a short notice for a Return that was held back.
     @State private var draftTags = DraftRequestTags()
     @State private var notice: String?
-    /// The project whose new thread is being started (the composer stays on "Starting…" until T3 Code answers).
-    @State private var startingIn: String?
 
     var body: some View {
         if !agents.isInstalled {
@@ -745,10 +743,9 @@ struct AgentsTab: View {
             // Never while the composer has focus: the person is typing it. Answers collected for one thread's questions
             // never carry over to another's.
             .onChange(of: agents.selectedID) { old, new in
-                if Self.closesNewThread(old: old, new: new, composerFocused: focused) { newIn = nil }
+                if Self.closesNewThread(old: old, new: new, composerFocused: focused), newIn != nil { closeComposer() }
                 answers = [:]; answeringID = nil; multiPick.clear(); notice = nil
             }
-            .onChange(of: newIn?.id) { if $0 != nil { agents.newThreadComposerOpened() } }
             .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick.clear() } }
             .onDisappear { vm.composerActive = false; armTimer.cancel() }
         }
@@ -788,14 +785,38 @@ struct AgentsTab: View {
 
     /// Whose draft the composer shows: the new thread being started, or else the selected thread.
     private var draftKey: AgentDrafts.Key? {
-        if let p = newIn { return .newThread(p.id) }
+        if let p = activeNew { return .newThread(p.id) }
         return agents.selectedID.map { .thread($0) }
     }
 
     private var draft: String { drafts.text(for: draftKey) }
 
+    /// The new-thread composer on screen: the one opened here, or (after this tab was rebuilt) the one still waiting for
+    /// T3 Code to answer, as long as the person hasn't chosen anything else since.
+    private var activeNew: AgentsService.Project? {
+        if let newIn { return newIn }
+        return agents.startingProjectID.flatMap { id in agents.projects.first { $0.id == id } }
+    }
+
     /// A new thread is being started from the open composer: it takes no more text until T3 Code answers.
-    private var isStarting: Bool { newIn != nil && startingIn == newIn?.id }
+    private var isStarting: Bool { activeNew != nil && agents.startingProjectID == activeNew?.id }
+
+    private func openComposer(_ p: AgentsService.Project) {
+        agents.notePicked()
+        newIn = p
+        focused = true
+    }
+
+    /// Closes the new-thread composer (and tells the service, so a thread still starting doesn't take the selection).
+    private func closeComposer() {
+        agents.notePicked()
+        newIn = nil
+    }
+
+    private func pickThread(_ id: String) {
+        newIn = nil
+        agents.pickThread(id)
+    }
 
     private var draftBinding: Binding<String> {
         Binding(get: { drafts.text(for: draftKey) }, set: { new in
@@ -808,7 +829,7 @@ struct AgentsTab: View {
 
     /// The selected thread's first pending approval or question set.
     private var request: AgentsService.PendingRequest? {
-        guard newIn == nil, let id = agents.selectedID else { return nil }
+        guard activeNew == nil, let id = agents.selectedID else { return nil }
         return agents.pending.first { $0.threadID == id }
     }
 
@@ -831,7 +852,7 @@ struct AgentsTab: View {
                 Spacer()
                 Menu {
                     ForEach(agents.projects) { p in
-                        Button(p.title) { newIn = p; focused = true }
+                        Button(p.title) { openComposer(p) }
                     }
                 } label: {
                     Label("New", systemImage: "plus").font(.system(size: 11, weight: .semibold))
@@ -857,11 +878,11 @@ struct AgentsTab: View {
         HStack(spacing: 6) {
             Menu {
                 ForEach(agents.threads) { t in
-                    Button { newIn = nil; agents.selectedID = t.id } label: { Text("\(t.title) · \(t.projectTitle) · \(statusText(t))") }
+                    Button { pickThread(t.id) } label: { Text("\(t.title) · \(t.projectTitle) · \(statusText(t))") }
                 }
                 Divider()
                 ForEach(agents.projects) { p in
-                    Button("New thread in \(p.title)") { newIn = p; focused = true }
+                    Button("New thread in \(p.title)") { openComposer(p) }
                 }
             } label: {
                 HStack(spacing: 6) {
@@ -883,10 +904,9 @@ struct AgentsTab: View {
     }
 
     private func row(_ t: AgentsService.AgentThread) -> some View {
-        let selected = newIn == nil && agents.selectedID == t.id
+        let selected = activeNew == nil && agents.selectedID == t.id
         return Button {
-            newIn = nil
-            agents.selectedID = t.id
+            pickThread(t.id)
         } label: {
             HStack(spacing: 8) {
                 statusDot(t)
@@ -926,13 +946,16 @@ struct AgentsTab: View {
 
     @ViewBuilder private var detail: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let p = newIn {
+            if let p = activeNew {
                 HStack {
                     Label("New thread in \(p.title)", systemImage: "sparkles").font(.system(size: 12.5, weight: .semibold))
                     Spacer()
-                    if isStarting { ProgressView().controlSize(.mini) } else { PillButton(title: "Cancel") { newIn = nil } }
+                    if isStarting { ProgressView().controlSize(.mini) }
+                    // Always a way out: while T3 Code answers, Cancel only stops waiting (the thread still starts there).
+                    PillButton(title: "Cancel") { cancelNew() }
                 }
-                Text(isStarting ? "Starting…" : "Describe what the agent should do. It starts right away in T3 Code.")
+                Text(isStarting ? "Starting in T3 Code… Cancel stops waiting; it still starts there."
+                         : "Describe what the agent should do. It starts right away in T3 Code.")
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
                 Spacer(minLength: 0)
             } else if let t = agents.selected {
@@ -1041,9 +1064,14 @@ struct AgentsTab: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(focused ? 0.12 : 0.07)))
     }
 
+    private func cancelNew() {
+        if isStarting { agents.cancelStarting() }
+        closeComposer()
+    }
+
     private var placeholder: String {
-        if isStarting { return "Starting…" }
-        if newIn != nil { return "What should the agent do?" }
+        if isStarting { return "Starting in T3 Code…" }
+        if activeNew != nil { return "What should the agent do?" }
         if let q = currentQuestion, q.allowCustom { return q.options.isEmpty ? "Type your answer…" : "Or type your own answer…" }
         if request?.isApproval == true { return "Or tell the agent what to do instead…" }
         return agents.selected?.isRunning == true ? "Queue a follow-up (sent when it's done)…" : "Message this agent…"
@@ -1076,12 +1104,11 @@ struct AgentsTab: View {
             answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r, completion: restore)
             return
         }
-        if let p = newIn {
-            // The composer stays on "Starting…" until T3 Code answers, so typed text can't land on the thread behind it.
-            // (A thread started from it takes the selection; if the person moved elsewhere meanwhile, nothing moves.)
-            startingIn = p.id
+        if let p = activeNew {
+            // The composer stays on "Starting…" (kept in the service, so it survives this tab being rebuilt) until T3 Code
+            // answers, so typed text can't land on the thread behind it. A thread started from it takes the selection only
+            // if the person chose nothing else meanwhile.
             agents.startThread(text, in: p) { ok in
-                if startingIn == p.id { startingIn = nil }
                 if ok, newIn?.id == p.id { newIn = nil }
                 restore(ok)
             }
@@ -1167,6 +1194,8 @@ struct AgentsTab: View {
                         }
                     }
                     .layoutPriority(1) // the question gives up its second line before the answers get squeezed
+                    Button("Review in T3") { agents.openInT3(t) }
+                        .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
                 }
             }
         }

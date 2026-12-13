@@ -548,25 +548,62 @@ final class AgentsService: ObservableObject {
         }
     }
 
-    /// Bumped whenever the person opens a new-thread composer in the Agents tab.
-    private(set) var newThreadComposerEpoch = 0
-
-    func newThreadComposerOpened() { newThreadComposerEpoch += 1 }
-
-    /// Whether a thread that was just started takes the selection: only if the person is still on the new-thread composer
-    /// they started it from (no other composer opened, no other thread picked meanwhile). The composer stays on "Starting…"
-    /// until then, so nothing typed meanwhile can land on another agent.
-    static func selectsStartedThread(epochAtStart: Int, epochNow: Int, selectedAtStart: String?, selectedNow: String?) -> Bool {
-        epochAtStart == epochNow && selectedAtStart == selectedNow
+    /// A new thread being started in a project, until T3 Code answers (up to 30 s). It lives here, not in the Agents tab,
+    /// so it survives the tab being rebuilt (a tab switch, the panel closing and opening): the composer stays on
+    /// "Starting…" and nothing typed meanwhile can land on the thread behind it.
+    struct Starting: Equatable {
+        let projectID: String
+        /// Tells this start from a later one in the same project.
+        let token: Int
+        /// `selectionPicks` when it began.
+        let picks: Int
     }
 
-    /// Starts a new thread in a project and selects it (unless another new-thread composer was opened since).
+    @Published private(set) var starting: Starting?
+    private var startCount = 0
+
+    /// Counts the person's own choices of what the Agents tab shows: a thread picked (even the one already selected),
+    /// a new-thread composer opened or cancelled. A thread that was just started takes the selection only if this didn't
+    /// change meanwhile. Published so a pinned "Starting…" screen ends when they choose something else.
+    @Published private(set) var selectionPicks = 0
+
+    func notePicked() { selectionPicks += 1 }
+
+    /// The person picked a thread (the same one again counts).
+    func pickThread(_ id: String) {
+        notePicked()
+        selectedID = id
+    }
+
+    /// The project whose new-thread composer must stay on "Starting…": only while the person hasn't chosen anything else.
+    static func pinnedProject(starting: Starting?, picksNow: Int) -> String? {
+        guard let starting, starting.picks == picksNow else { return nil }
+        return starting.projectID
+    }
+
+    var startingProjectID: String? { Self.pinnedProject(starting: starting, picksNow: selectionPicks) }
+
+    /// Stops waiting for a thread being started. T3 Code still starts it; it just doesn't take the selection.
+    func cancelStarting() {
+        notePicked()
+        starting = nil
+    }
+
+    /// Whether a thread that was just started takes the selection: only if the person chose nothing else since
+    /// (no thread picked, no composer opened or cancelled), and the selection is where it was.
+    static func selectsStartedThread(picksAtStart: Int, picksNow: Int, selectedAtStart: String?, selectedNow: String?) -> Bool {
+        picksAtStart == picksNow && selectedAtStart == selectedNow
+    }
+
+    /// Starts a new thread in a project and selects it (unless the person chose something else meanwhile).
     func startThread(_ text: String, in project: Project, completion: ((Bool) -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
-        let epoch = newThreadComposerEpoch
+        let picks = selectionPicks
         let selectedAtStart = selectedID
-        sending = true
+        startCount += 1
+        let mine = Starting(projectID: project.id, token: startCount, picks: picks)
+        starting = mine
         lastError = nil
         queue.async { [weak self] in
             let out = Self.run(cli, ["thread", "start", "--json", project.path, "-"], stdin: message)
@@ -580,12 +617,12 @@ final class AgentsService: ObservableObject {
             }
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.sending = false
+                if self.starting?.token == mine.token { self.starting = nil }
                 if out == nil { self.lastError = "Couldn't start a thread. Is T3 Code running?" }
                 completion?(out != nil)
                 self.refresh(force: true)
                 if let newID, !newID.isEmpty,
-                   Self.selectsStartedThread(epochAtStart: epoch, epochNow: self.newThreadComposerEpoch,
+                   Self.selectsStartedThread(picksAtStart: picks, picksNow: self.selectionPicks,
                                              selectedAtStart: selectedAtStart, selectedNow: self.selectedID) { self.selectedID = newID }
             }
         }
@@ -606,7 +643,7 @@ final class AgentsService: ObservableObject {
     func loadPending() {
         guard !isDemoMode, let id = selectedID else { return }
         queue.async { [weak self] in
-            let list = Self.pendingRequests(threadID: id)
+            guard let list = Self.readPending(threadID: id) else { return } // a failed read says nothing about the requests
             DispatchQueue.main.async {
                 guard let self, self.selectedID == id, self.pending != list else { return }
                 self.pending = list
@@ -614,9 +651,16 @@ final class AgentsService: ObservableObject {
         }
     }
 
+    /// The thread's pending requests, or nothing when T3 Code's database can't be read (see `readPending`).
     static func pendingRequests(threadID: String, databasePath: String = dbPath) -> [PendingRequest] {
+        readPending(threadID: threadID, databasePath: databasePath) ?? []
+    }
+
+    /// The thread's pending requests in the order T3 Code shows them. `nil` means the database couldn't be read (it
+    /// won't open, T3 Code changed its tables, or it stayed busy): that is not the same as "nothing is pending".
+    static func readPending(threadID: String, databasePath: String = dbPath) -> [PendingRequest]? {
         var db: OpaquePointer?
-        guard sqlite3_open_v2(databasePath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return [] }
+        guard sqlite3_open_v2(databasePath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return nil }
         defer { sqlite3_close(db) }
         sqlite3_busy_timeout(db, 200)
         let sql = """
@@ -626,25 +670,30 @@ final class AgentsService: ObservableObject {
         ORDER BY ti.ordinal
         """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, threadID, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
         var result: [PendingRequest] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let text = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }),
-                  let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
-                  let req = PendingRequest.parse(obj, threadID: threadID),
-                  !result.contains(where: { $0.id == req.id }) else { continue }
-            result.append(req)
+        var rc = sqlite3_step(stmt)
+        while rc == SQLITE_ROW {
+            if let text = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }),
+               let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+               let req = PendingRequest.parse(obj, threadID: threadID),
+               !result.contains(where: { $0.id == req.id }) {
+                result.append(req)
+            }
+            rc = sqlite3_step(stmt)
         }
-        return result
+        return rc == SQLITE_DONE ? result : nil
     }
 
     /// Approves/declines an approval (`decision`) or answers questions (`answers`: question id → label, labels or text).
     /// Only the thread's first pending request, as T3 Code has it right now, is ever answered (checked in its database
     /// just before sending, for any thread): a click meant for one request never lands on its replacement.
+    /// `onFailure` gets the reason a try fails (instead of `lastError`, which belongs to the Agents tab), so a card
+    /// elsewhere shows only its own errors.
     func respond(to request: PendingRequest, decision: String? = nil, answers: [String: Any]? = nil,
-                 databasePath: String = dbPath, completion: ((Bool) -> Void)? = nil) {
+                 databasePath: String = dbPath, completion: ((Bool) -> Void)? = nil, onFailure: ((String) -> Void)? = nil) {
         guard let cli = cliPath, responding == nil else { completion?(false); return }
         if isDemoMode {
             let current = pending.first { $0.threadID == request.threadID }?.id
@@ -652,16 +701,18 @@ final class AgentsService: ObservableObject {
             onUserResponded?(request.threadID); pending.removeAll { $0.id == request.id }; completion?(true); return
         }
         responding = request.id
-        lastError = nil
+        if onFailure == nil { lastError = nil }
         queue.async { [weak self] in
             var failure: String?
-            let ids = Self.pendingRequests(threadID: request.threadID, databasePath: databasePath).map(\.id)
-            if !ApprovalArming.isFirstPending(requestID: request.id, pendingIDs: ids) {
+            // Fails closed both ways: nothing is sent when the request is gone, and nothing when T3 Code can't be read.
+            let ids = Self.readPending(threadID: request.threadID, databasePath: databasePath)?.map(\.id)
+            if !ApprovalArming.isFirstPending(requestID: request.id, pendingIDs: ids ?? []) {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.responding = nil
-                    self.lastError = ApprovalArming.requestChangedMessage
-                    self.loadPending()
+                    let message = ids == nil ? ApprovalArming.couldntCheckMessage : ApprovalArming.requestChangedMessage
+                    if let onFailure { onFailure(message) } else { self.lastError = message }
+                    if ids != nil { self.loadPending() }
                     completion?(false)
                 }
                 return
@@ -676,7 +727,11 @@ final class AgentsService: ObservableObject {
                 guard let self else { return }
                 self.responding = nil
                 self.remoteConnected = T3Remote.shared.isConnected
-                if let failure { self.lastError = failure; completion?(false); return }
+                if let failure {
+                    if let onFailure { onFailure(failure) } else { self.lastError = failure }
+                    completion?(false)
+                    return
+                }
                 self.onUserResponded?(request.threadID)
                 completion?(true)
                 self.pending.removeAll { $0.id == request.id }

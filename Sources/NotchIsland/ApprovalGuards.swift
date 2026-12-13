@@ -31,6 +31,8 @@ enum ApprovalArming {
     }
 
     static let requestChangedMessage = "That request changed. Check the new one, then try again."
+    /// T3 Code's list couldn't be read, so nothing was sent.
+    static let couldntCheckMessage = "Couldn't check this request. Review it in T3 Code."
 }
 
 /// Which request's buttons are armed. Compared with the clock at click time, so nothing runs while idle (the view only
@@ -59,7 +61,8 @@ enum DraftSubmitDecision: Equatable {
         case approval
         /// The request the text was for is gone.
         case handled
-        /// The draft was typed before the panel was closed or the tab left; nothing new is known.
+        /// The draft was typed before the panel was closed or the tab left, and a request is on screen now: what the
+        /// text was typed for is unknown, so it is held until the person has seen the request.
         case reopened
     }
 
@@ -76,7 +79,8 @@ enum DraftSubmitDecision: Equatable {
         case .holdRequestChanged(.question(takesText: false)): "A question appeared above. Press Return again to send your message."
         case .holdRequestChanged(.approval): "An approval is waiting above. Press Return again to send your message."
         case .holdRequestChanged(.handled): "That request was handled. Press Return again to send your message."
-        case .holdRequestChanged(.reopened), .holdJustAppeared: "Press Return again in a moment."
+        case .holdRequestChanged(.reopened): "Check the request above, then press Return again."
+        case .holdJustAppeared: "Press Return again in a moment."
         case .send, .answer: nil
         }
     }
@@ -84,9 +88,14 @@ enum DraftSubmitDecision: Equatable {
     static func decide(requestAtTyping: String?, hasTag: Bool, current: String?, currentIsApproval: Bool = false,
                        answersQuestion: Bool, armed: Bool) -> Self {
         if hasTag, requestAtTyping != current {
-            let appeared: Appeared = current == nil ? (requestAtTyping == DraftRequestTags.unknownRequest ? .reopened : .handled)
-                : currentIsApproval ? .approval : .question(takesText: answersQuestion)
-            return .holdRequestChanged(appeared)
+            if requestAtTyping == DraftRequestTags.unknownRequest {
+                // A draft from before the view was here. With nothing on screen it can only go to its own thread, so
+                // it is sent; with a request on screen the person looks first.
+                if current != nil { return .holdRequestChanged(.reopened) }
+            } else {
+                let appeared: Appeared = current == nil ? .handled : currentIsApproval ? .approval : .question(takesText: answersQuestion)
+                return .holdRequestChanged(appeared)
+            }
         }
         guard answersQuestion else { return .send }
         return armed ? .answer : .holdJustAppeared
@@ -99,7 +108,8 @@ struct DraftRequestTags: Equatable {
     private struct Tag: Equatable { let requestID: String? }
     private var tags: [AgentDrafts.Key: Tag] = [:]
 
-    /// Stands for "typed before this view was here": it never equals a real request, so the first Return is held once.
+    /// Stands for "typed before this view was here": it never equals a real request, so the first Return is held once
+    /// when a request is on screen.
     static let unknownRequest = "\u{0}unknown"
 
     /// A draft that is already there when the view appears (its tag was lost with the view) is held once.

@@ -101,12 +101,12 @@ struct ApprovalGuardTests {
     }
 
     @Test func aStartedThreadOnlyMovesTheSelectionWhenNothingChanged() {
-        func selects(epoch: Int = 1, A: String? = "A", now: String? = "A") -> Bool {
-            AgentsService.selectsStartedThread(epochAtStart: 1, epochNow: epoch, selectedAtStart: A, selectedNow: now)
+        func selects(picks: Int = 1, A: String? = "A", now: String? = "A") -> Bool {
+            AgentsService.selectsStartedThread(picksAtStart: 1, picksNow: picks, selectedAtStart: A, selectedNow: now)
         }
         #expect(selects())
-        #expect(!selects(epoch: 2))
-        #expect(!selects(now: "X")) // the person clicked another thread meanwhile
+        #expect(!selects(picks: 2)) // a thread picked (even the same one) or a composer opened or cancelled
+        #expect(!selects(now: "X")) // the selection moved some other way
         #expect(!selects(now: nil))
         #expect(selects(A: nil, now: nil))
     }
@@ -114,10 +114,156 @@ struct ApprovalGuardTests {
     @Test func aStartedThreadTakesTheSelectionWhileThePanelIsOpen() {
         // Return in the new-thread composer keeps focus and the draft is cleared, yet the person is still on the
         // composer they started from: the new thread is selected (the focus no longer matters).
-        #expect(AgentsService.selectsStartedThread(epochAtStart: 4, epochNow: 4, selectedAtStart: "A", selectedNow: "A"))
+        #expect(AgentsService.selectsStartedThread(picksAtStart: 4, picksNow: 4, selectedAtStart: "A", selectedNow: "A"))
         // They picked another thread or reopened the composer: nothing moves.
-        #expect(!AgentsService.selectsStartedThread(epochAtStart: 4, epochNow: 4, selectedAtStart: "A", selectedNow: "B"))
-        #expect(!AgentsService.selectsStartedThread(epochAtStart: 4, epochNow: 5, selectedAtStart: "A", selectedNow: "A"))
+        #expect(!AgentsService.selectsStartedThread(picksAtStart: 4, picksNow: 4, selectedAtStart: "A", selectedNow: "B"))
+        #expect(!AgentsService.selectsStartedThread(picksAtStart: 4, picksNow: 5, selectedAtStart: "A", selectedNow: "A"))
+    }
+
+    // MARK: "Starting…" outlives the view
+
+    /// A `t3` that takes a moment to answer, as T3 Code does when it starts a thread.
+    private func slowCLI(_ dir: TempDir) -> String {
+        let path = dir.url.appendingPathComponent("t3").path
+        let script = "#!/bin/bash\ncat > /dev/null\nsleep 0.5\necho '{\"threadId\":\"NEW\"}'\n"
+        FileManager.default.createFile(atPath: path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
+        return path
+    }
+
+    private let project = AgentsService.Project(id: "P", title: "Project", path: "/tmp/p")
+
+    private func started(_ agents: AgentsService, inProject p: AgentsService.Project? = nil) async -> Bool {
+        await withCheckedContinuation { cont in
+            agents.startThread("hello", in: p ?? project) { cont.resume(returning: $0) }
+        }
+    }
+
+    @Test func theStartingPinLivesInTheServiceAndEndsWhenAnythingElseIsChosen() {
+        let s = AgentsService.Starting(projectID: "P", token: 1, picks: 3)
+        #expect(AgentsService.pinnedProject(starting: s, picksNow: 3) == "P")
+        #expect(AgentsService.pinnedProject(starting: s, picksNow: 4) == nil)
+        #expect(AgentsService.pinnedProject(starting: nil, picksNow: 3) == nil)
+    }
+
+    @Test func aRebuiltTabStillShowsStartingAndTheStartedThreadTakesTheSelection() async {
+        // Scenario A: started in P with X behind it, then the tab is rebuilt before T3 answers.
+        let dir = TempDir()
+        let agents = AgentsService()
+        agents.overrideCLI(slowCLI(dir))
+        agents.selectedID = "X"
+        async let ok = started(agents)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        // A new view reads this from the service, not from its own state.
+        #expect(agents.starting?.projectID == "P")
+        #expect(agents.startingProjectID == "P")
+        #expect(await ok)
+        // The selection follows in the same step as the completion (on the main queue); give it a moment.
+        for _ in 0..<50 where agents.selectedID != "NEW" { try? await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(agents.starting == nil)
+        #expect(agents.selectedID == "NEW")
+    }
+
+    @Test func pickingTheSelectedThreadAgainKeepsItAfterTheStartedThreadComesBack() async {
+        // Scenario B: while "Starting…" shows, the person picks X (already selected) from the thread menu.
+        let dir = TempDir()
+        let agents = AgentsService()
+        agents.overrideCLI(slowCLI(dir))
+        agents.selectedID = "X"
+        async let ok = started(agents)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        agents.pickThread("X") // selectedID doesn't change, the pick still counts
+        #expect(agents.startingProjectID == nil) // the pinned screen ends with the pick
+        #expect(await ok)
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        #expect(agents.selectedID == "X")
+    }
+
+    @Test func cancelStoppingToWaitLeavesTheSelectionAloneAndTheThreadStillStarts() async {
+        let dir = TempDir()
+        let agents = AgentsService()
+        agents.overrideCLI(slowCLI(dir))
+        agents.selectedID = "X"
+        async let ok = started(agents)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        agents.cancelStarting()
+        #expect(agents.starting == nil && agents.startingProjectID == nil)
+        #expect(await ok) // T3 Code still started it
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        #expect(agents.selectedID == "X")
+    }
+
+    @Test func openingOrCancellingAComposerCountsAsAChoice() {
+        let agents = AgentsService()
+        let before = agents.selectionPicks
+        agents.notePicked()
+        agents.pickThread("A")
+        agents.pickThread("A")
+        #expect(agents.selectionPicks == before + 3)
+    }
+
+    @Test func startingNeedsNoSendingFlagSoCancelLeavesTheComposerUsable() async {
+        let dir = TempDir()
+        let agents = AgentsService()
+        agents.overrideCLI(slowCLI(dir))
+        async let ok = started(agents)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        #expect(!agents.sending)
+        _ = await ok
+    }
+
+    // MARK: A failed read is not "request gone"
+
+    @Test func aDatabaseThatCantBeReadIsNotAnEmptyList() throws {
+        let missing = TempDir().url.appendingPathComponent("none.sqlite").path
+        #expect(AgentsService.readPending(threadID: "chat", databasePath: missing) == nil)
+
+        // T3 Code renamed a table: the query can't run.
+        let dir = TempDir()
+        let path = dir.url.appendingPathComponent("statev3.sqlite").path
+        var db: OpaquePointer?
+        sqlite3_open(path, &db)
+        sqlite3_exec(db, "CREATE TABLE something_else (id TEXT);", nil, nil, nil)
+        sqlite3_close(db)
+        #expect(AgentsService.readPending(threadID: "chat", databasePath: path) == nil)
+        #expect(AgentsService.pendingRequests(threadID: "chat", databasePath: path).isEmpty) // callers that only look still get []
+
+        // A readable database with nothing pending is an empty list, not a failure.
+        let fake = FakeT3()
+        #expect(AgentsService.readPending(threadID: "chat", databasePath: fake.db)?.isEmpty == true)
+    }
+
+    @Test func aFailedReadFailsClosedWithItsOwnMessage() async {
+        let dir = TempDir()
+        let path = dir.url.appendingPathComponent("statev3.sqlite").path
+        var db: OpaquePointer?
+        sqlite3_open(path, &db)
+        sqlite3_exec(db, "CREATE TABLE something_else (id TEXT);", nil, nil, nil)
+        sqlite3_close(db)
+        let log = dir.url.appendingPathComponent("calls.log").path
+        let cli = dir.url.appendingPathComponent("t3").path
+        FileManager.default.createFile(atPath: cli, contents: Data("#!/bin/bash\necho \"$*\" >> '\(log)'\n".utf8),
+                                       attributes: [.posixPermissions: 0o755])
+        let agents = AgentsService()
+        agents.overrideCLI(cli)
+        nonisolated(unsafe) var own: String?
+        let outcome: Bool = await withCheckedContinuation { cont in
+            agents.respond(to: request("R", thread: "chat"), decision: "accept", databasePath: path,
+                           completion: { cont.resume(returning: $0) }, onFailure: { own = $0 })
+        }
+        #expect(outcome == false)
+        #expect(own == ApprovalArming.couldntCheckMessage)
+        #expect(ApprovalArming.couldntCheckMessage == "Couldn't check this request. Review it in T3 Code.")
+        #expect(agents.lastError == nil) // a card that asked for its own error doesn't touch the Agents tab's
+        #expect(agents.responding == nil)
+        #expect(!FileManager.default.fileExists(atPath: log)) // nothing was sent
+
+        // Without its own handler the message lands in lastError, and it is not the "request changed" one.
+        let outcome2: Bool = await withCheckedContinuation { cont in
+            agents.respond(to: request("R", thread: "chat"), decision: "accept", databasePath: path) { cont.resume(returning: $0) }
+        }
+        #expect(outcome2 == false)
+        #expect(agents.lastError == ApprovalArming.couldntCheckMessage)
+        #expect(agents.lastError != ApprovalArming.requestChangedMessage)
     }
 
     @Test func aSetOfQuestionsReArmsForEachQuestion() {
@@ -210,20 +356,25 @@ struct ApprovalGuardTests {
         #expect(tags.requestAtTyping(for: key) == "Q")
         tags.clear(for: key)
 
-        // A question appeared while the panel was closed: the first Return is held, the second goes through.
+        // A question is on screen after the panel was closed: the first Return is held, the second goes through.
         tags.seedUnknown(for: key, draftIsEmpty: false)
         let first = D.decide(requestAtTyping: tags.requestAtTyping(for: key), hasTag: tags.hasTag(for: key), current: "Q",
                              answersQuestion: true, armed: true)
-        #expect(first == .holdRequestChanged(.question(takesText: true)))
+        #expect(first == .holdRequestChanged(.reopened))
         tags.acknowledge(for: key, current: "Q")
         #expect(D.decide(requestAtTyping: tags.requestAtTyping(for: key), hasTag: true, current: "Q", answersQuestion: true, armed: true) == .answer)
 
-        // With no request showing, an unknown draft is still held once, with nothing new to report.
+        // With no request showing, an unknown draft goes straight out: drafts belong to their thread, so it can't misroute.
         tags.clear(for: key)
         tags.seedUnknown(for: key, draftIsEmpty: false)
         let quiet = D.decide(requestAtTyping: tags.requestAtTyping(for: key), hasTag: true, current: nil, answersQuestion: false, armed: true)
-        #expect(quiet == .holdRequestChanged(.reopened))
-        #expect(quiet.notice == "Press Return again in a moment.")
+        #expect(quiet == .send)
+
+        // With an approval on screen it is held once, and the notice says what to do.
+        let approval = D.decide(requestAtTyping: DraftRequestTags.unknownRequest, hasTag: true, current: "A", currentIsApproval: true,
+                                answersQuestion: false, armed: true)
+        #expect(approval == .holdRequestChanged(.reopened))
+        #expect(approval.notice == "Check the request above, then press Return again.")
     }
 
     @Test func aDraftRemembersTheRequestItWasBegunUnder() {

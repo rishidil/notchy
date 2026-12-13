@@ -995,7 +995,7 @@ final class NotchViewModel: ObservableObject {
         let pick = agents.waitingThreads.first { $0.id == target } ?? first
         if Self.selectsWaitingThread(isExpanded: isExpanded, composerFocused: composerActive,
                                      selectedNeedsAttention: agents.selected?.needsAttention == true) {
-            agents.selectedID = pick.id
+            agents.pickThread(pick.id)
         }
         tab = .agents
     }
@@ -1183,7 +1183,7 @@ final class NotchViewModel: ObservableObject {
                 // A "needs you" pop-up opens the thread it is about, even if the selection was left alone while typing.
                 if t == .agents,
                    let id = Self.popUpTargetSelection(target: agentTargetForTransient, threadIDs: agents.threads.map(\.id)) {
-                    agents.selectedID = id
+                    agents.pickThread(id)
                 }
                 tab = t
                 dismissTransient()
@@ -1338,7 +1338,7 @@ final class NotchViewModel: ObservableObject {
     private func agentNeedsYou(_ t: AgentsService.AgentThread) {
         if Self.selectsWaitingThread(isExpanded: isExpanded, composerFocused: composerActive,
                                      selectedNeedsAttention: agents.selected?.needsAttention == true) {
-            agents.selectedID = t.id
+            agents.pickThread(t.id)
         }
         let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
         let popUp = Transient.toast(symbol: toast.symbol, text: toast.text, tint: .orange)

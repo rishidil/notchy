@@ -469,6 +469,8 @@ struct PendingCard: View {
     @State private var arming = ApprovalArmingState()
     @State private var armTick = 0
     @State private var armTimer = OneShotTimer()
+    /// This card's own error (the Agents tab's errors are not shown here).
+    @State private var error: String?
 
     /// The one question this card can answer on its own (nil: review it in T3 Code instead).
     static func answerableQuestion(in request: AgentsService.PendingRequest) -> AgentsService.PendingRequest.Question? {
@@ -505,7 +507,7 @@ struct PendingCard: View {
                     ForEach(options, id: \.self) { o in
                         PillButton(title: o.label, tint: o.decision == options.first?.decision ? .orange.opacity(0.9) : .white.opacity(0.14),
                                    foreground: o.decision == options.first?.decision ? .black : .white) {
-                            act(shown) { agents.respond(to: request, decision: o.decision) }
+                            act(shown) { respond(decision: o.decision) }
                         }
                         .disabled(off)
                     }
@@ -516,7 +518,7 @@ struct PendingCard: View {
                     WrapStack(spacing: 5, lineSpacing: 5) { // inside the chat, which scrolls up and down
                         ForEach(q.options, id: \.self) { o in
                             PillButton(title: o.label) {
-                                act(shown) { agents.respond(to: request, answers: [q.id: o.value ?? o.label]) }
+                                act(shown) { respond(answers: [q.id: o.value ?? o.label]) }
                             }
                             .help(o.description)
                             .disabled(off)
@@ -531,15 +533,28 @@ struct PendingCard: View {
                     }
                 }
             }
-            if let err = agents.lastError { Text(err).font(.system(size: 10)).foregroundStyle(.orange) }
+            if let error {
+                HStack(spacing: 8) {
+                    Text(error).font(.system(size: 10)).foregroundStyle(.orange)
+                    if error == ApprovalArming.couldntCheckMessage {
+                        PillButton(title: "Review in T3", tint: .orange.opacity(0.9), foreground: .black) { agents.openInT3(nil) }
+                    }
+                }
+            }
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.08)))
         .onAppear { showRequest() }
-        .onChange(of: armKey) { _ in showRequest() }
+        .onChange(of: armKey) { _ in showRequest(); error = nil }
         .onChange(of: vm.isExpanded) { _ in showRequest() }
         .onDisappear { armTimer.cancel() }
+    }
+
+    /// Answers through the service; a failure shows here, under this card, and nowhere else.
+    private func respond(decision: String? = nil, answers: [String: Any]? = nil) {
+        error = nil
+        agents.respond(to: request, decision: decision, answers: answers, onFailure: { error = $0 })
     }
 }
 
