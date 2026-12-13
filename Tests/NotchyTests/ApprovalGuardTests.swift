@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import NotchIsland
 
@@ -46,36 +47,111 @@ struct ApprovalGuardTests {
         #expect(!ApprovalArming.acceptsAction(displayedID: "A", currentID: nil))
     }
 
-    @Test func theServiceIgnoresAnApprovalThatIsNoLongerCurrent() {
+    // MARK: Which request an answer may go to
+
+    @Test func onlyTheFirstPendingRequestIsAnswered() {
+        #expect(ApprovalArming.isFirstPending(requestID: "A", pendingIDs: ["A", "B"]))
+        #expect(!ApprovalArming.isFirstPending(requestID: "B", pendingIDs: ["A", "B"])) // not first
+        #expect(!ApprovalArming.isFirstPending(requestID: "A", pendingIDs: ["C"])) // replaced
+        #expect(!ApprovalArming.isFirstPending(requestID: "A", pendingIDs: [])) // no longer pending
+        #expect(ApprovalArming.requestChangedMessage.contains("Check the new one"))
+        #expect(!ApprovalArming.requestChangedMessage.contains("!"))
+    }
+
+    /// Adds a pending approval to the scratch database, the way T3 Code stores it.
+    private func addPending(_ fake: FakeT3, thread: String, id: String, ordinal: Int) {
+        var db: OpaquePointer?
+        sqlite3_open(fake.db, &db)
+        defer { sqlite3_close(db) }
+        let payload = #"{"type":"approval_request","requestId":"\#(id)","requestKind":"command","prompt":"ls"}"#
+        sqlite3_exec(db, """
+        INSERT INTO orchestration_v2_projection_turn_items VALUES ('i-\(id)','\(thread)','r1',\(ordinal),'approval_request','pending','\(payload)');
+        INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('\(id)','\(thread)','approval','pending','{}');
+        """, nil, nil, nil)
+    }
+
+    private func request(_ id: String, thread: String) -> AgentsService.PendingRequest {
+        AgentsService.PendingRequest(id: id, threadID: thread, kind: .approval(
+            requestKind: "command", prompt: "ls", reason: nil, options: AgentsService.PendingRequest.defaultApprovalOptions))
+    }
+
+    @Test func aRequestOnAnUnselectedThreadIsStillReadFromTheDatabase() {
+        // The AI tab answers requests from Notchy's own chat thread, which is never the Agents tab's selection.
+        let fake = FakeT3()
+        addPending(fake, thread: "chat", id: "Q1", ordinal: 1)
+        addPending(fake, thread: "chat", id: "Q2", ordinal: 2)
+        let ids = AgentsService.pendingRequests(threadID: "chat", databasePath: fake.db).map(\.id)
+        #expect(ids == ["Q1", "Q2"])
+        #expect(ApprovalArming.isFirstPending(requestID: "Q1", pendingIDs: ids))
+        #expect(!ApprovalArming.isFirstPending(requestID: "Q2", pendingIDs: ids))
+    }
+
+    @Test func theServiceRefusesARequestThatIsNoLongerCurrentAndSaysSo() async {
+        let fake = FakeT3()
+        addPending(fake, thread: "chat", id: "NEW", ordinal: 1)
         let agents = AgentsService()
         agents.overrideCLI("/usr/bin/true")
-        // Nothing pending (the request was answered or replaced): the click is refused before anything is sent.
-        let stale = AgentsService.PendingRequest(id: "gone", threadID: "t1", kind: .approval(
-            requestKind: "command", prompt: "rm -rf build", reason: nil, options: AgentsService.PendingRequest.defaultApprovalOptions))
-        var results: [Bool] = []
-        agents.respond(to: stale, decision: "accept") { results.append($0) }
-        #expect(results == [false])
-        #expect(agents.responding == nil && agents.lastError == nil)
+        let outcome: Bool = await withCheckedContinuation { cont in
+            // The click was shown for "OLD"; T3 Code now has "NEW" in front: nothing is sent.
+            agents.respond(to: request("OLD", thread: "chat"), decision: "accept", databasePath: fake.db) { cont.resume(returning: $0) }
+        }
+        #expect(outcome == false)
+        #expect(agents.responding == nil)
+        #expect(agents.lastError == ApprovalArming.requestChangedMessage)
     }
 
     @Test func aStartedThreadOnlyMovesTheSelectionWhenNothingChanged() {
-        func selects(epoch: Int = 1, A: String? = "A", now: String? = "A", follow: Bool = true) -> Bool {
-            AgentsService.selectsStartedThread(epochAtStart: 1, epochNow: epoch, selectedAtStart: A, selectedNow: now, mayFollow: follow)
+        func selects(epoch: Int = 1, A: String? = "A", now: String? = "A") -> Bool {
+            AgentsService.selectsStartedThread(epochAtStart: 1, epochNow: epoch, selectedAtStart: A, selectedNow: now)
         }
         #expect(selects())
         #expect(!selects(epoch: 2))
         #expect(!selects(now: "X")) // the person clicked another thread meanwhile
         #expect(!selects(now: nil))
-        #expect(!selects(follow: false))
         #expect(selects(A: nil, now: nil))
     }
 
-    @Test func aStartedThreadWaitsForAnOpenPanelToBeIdle() {
-        typealias VM = NotchViewModel
-        #expect(VM.startedThreadMayTakeSelection(isExpanded: false, composerFocused: true, draftActive: true))
-        #expect(VM.startedThreadMayTakeSelection(isExpanded: true, composerFocused: false, draftActive: false))
-        #expect(!VM.startedThreadMayTakeSelection(isExpanded: true, composerFocused: true, draftActive: false))
-        #expect(!VM.startedThreadMayTakeSelection(isExpanded: true, composerFocused: false, draftActive: true))
+    @Test func aStartedThreadTakesTheSelectionWhileThePanelIsOpen() {
+        // Return in the new-thread composer keeps focus and the draft is cleared, yet the person is still on the
+        // composer they started from: the new thread is selected (the focus no longer matters).
+        #expect(AgentsService.selectsStartedThread(epochAtStart: 4, epochNow: 4, selectedAtStart: "A", selectedNow: "A"))
+        // They picked another thread or reopened the composer: nothing moves.
+        #expect(!AgentsService.selectsStartedThread(epochAtStart: 4, epochNow: 4, selectedAtStart: "A", selectedNow: "B"))
+        #expect(!AgentsService.selectsStartedThread(epochAtStart: 4, epochNow: 5, selectedAtStart: "A", selectedNow: "A"))
+    }
+
+    @Test func aSetOfQuestionsReArmsForEachQuestion() {
+        // Questions in one set share a request ID and show one at a time in the same card.
+        let q1 = ApprovalArming.key(requestID: "R", questionID: "q1")
+        let q2 = ApprovalArming.key(requestID: "R", questionID: "q2")
+        #expect(q1 != q2)
+        #expect(ApprovalArming.key(requestID: "R", questionID: nil) == "R")
+        var state = ApprovalArmingState()
+        state.show(q1, now: t0)
+        #expect(state.isArmed(for: q1, now: t0.addingTimeInterval(1)))
+        // Question 1 is answered and question 2 takes its place: a double-click (or Done) finds it disarmed.
+        let answered = t0.addingTimeInterval(1.1)
+        state.show(q2, now: answered)
+        #expect(!state.isArmed(for: q2, now: answered.addingTimeInterval(0.1)))
+        #expect(!state.isArmed(for: q1, now: answered.addingTimeInterval(5)))
+        // A button shown for question 1 is not valid once question 2 is current.
+        #expect(!ApprovalArming.acceptsAction(displayedID: q1, currentID: q2))
+        #expect(state.isArmed(for: q2, now: answered.addingTimeInterval(0.7)))
+    }
+
+    @Test func theAssistantCardOnlyAnswersASingleQuestion() {
+        func question(_ id: String, multi: Bool = false, options: [String] = ["Yes", "No"]) -> AgentsService.PendingRequest.Question {
+            .init(id: id, header: "H", question: "Q \(id)", options: options.map { .init(label: $0, description: "") }, multiSelect: multi)
+        }
+        func request(_ qs: [AgentsService.PendingRequest.Question]) -> AgentsService.PendingRequest {
+            .init(id: "R", threadID: "chat", kind: .questions(qs))
+        }
+        #expect(PendingCard.answerableQuestion(in: request([question("a")]))?.id == "a")
+        // Several questions, a pick-many, or free text only: never answered from the AI tab (nothing is filled in).
+        #expect(PendingCard.answerableQuestion(in: request([question("a"), question("b")])) == nil)
+        #expect(PendingCard.answerableQuestion(in: request([question("a", multi: true)])) == nil)
+        #expect(PendingCard.answerableQuestion(in: request([question("a", options: [])])) == nil)
+        #expect(PendingCard.answerableQuestion(in: self.request("X", thread: "t")) == nil)
     }
 
     @Test func aLinkNeverMovesAnOpenPanelToAnotherTab() {
@@ -87,28 +163,67 @@ struct ApprovalGuardTests {
 
     @Test func returnWaitsWhenTheRequestChangedWhileTyping() {
         typealias D = DraftSubmitDecision
-        // Typed with no request; a question appeared: hold, and say why.
+        // Typed with no request; a question appeared: hold, and say what the next Return does.
         let appeared = D.decide(requestAtTyping: nil, hasTag: true, current: "Q", answersQuestion: true, armed: true)
-        #expect(appeared == .holdRequestChanged(requestAppeared: true))
-        #expect(appeared.notice?.contains("new request") == true)
+        #expect(appeared == .holdRequestChanged(.question(takesText: true)))
+        #expect(appeared.notice == "A question appeared above. Press Return again to answer it with your text.")
+        // A question that takes no typed answer: the next Return sends the message.
+        let noText = D.decide(requestAtTyping: nil, hasTag: true, current: "Q", answersQuestion: false, armed: true)
+        #expect(noText.notice == "A question appeared above. Press Return again to send your message.")
+        // An approval appeared.
+        let approval = D.decide(requestAtTyping: nil, hasTag: true, current: "A", currentIsApproval: true, answersQuestion: false, armed: true)
+        #expect(approval == .holdRequestChanged(.approval))
+        #expect(approval.notice == "An approval is waiting above. Press Return again to send your message.")
         // Typed an answer to Q; it was handled elsewhere: don't send it as a message.
         let gone = D.decide(requestAtTyping: "Q", hasTag: true, current: nil, answersQuestion: false, armed: true)
-        #expect(gone == .holdRequestChanged(requestAppeared: false))
+        #expect(gone == .holdRequestChanged(.handled))
         // Another request replaced it.
         #expect(D.decide(requestAtTyping: "Q1", hasTag: true, current: "Q2", answersQuestion: true, armed: true)
-                == .holdRequestChanged(requestAppeared: true))
+                == .holdRequestChanged(.question(takesText: true)))
         // Plain cases still work.
         #expect(D.decide(requestAtTyping: nil, hasTag: true, current: nil, answersQuestion: false, armed: true) == .send)
         #expect(D.decide(requestAtTyping: "Q", hasTag: true, current: "Q", answersQuestion: true, armed: true) == .answer)
         #expect(D.decide(requestAtTyping: nil, hasTag: false, current: "Q", answersQuestion: false, armed: true) == .send)
         // Answering waits while the card has just appeared; a plain message doesn't.
-        #expect(D.decide(requestAtTyping: "Q", hasTag: true, current: "Q", answersQuestion: true, armed: false) == .holdJustAppeared)
+        let waiting = D.decide(requestAtTyping: "Q", hasTag: true, current: "Q", answersQuestion: true, armed: false)
+        #expect(waiting == .holdJustAppeared)
+        #expect(waiting.notice == "Press Return again in a moment.")
         #expect(D.decide(requestAtTyping: "Q", hasTag: true, current: "Q", answersQuestion: false, armed: false) == .send)
-        #expect(D.holdJustAppeared.notice?.contains("!") == false)
-        for held in [D.holdRequestChanged(requestAppeared: true), .holdRequestChanged(requestAppeared: false), .holdJustAppeared] {
+        for held in [D.holdRequestChanged(.question(takesText: true)), .holdRequestChanged(.question(takesText: false)),
+                     .holdRequestChanged(.approval), .holdRequestChanged(.handled), .holdRequestChanged(.reopened), .holdJustAppeared] {
             #expect(held.notice?.contains("!") == false)
         }
         #expect(D.send.notice == nil && D.answer.notice == nil)
+    }
+
+    @Test func aDraftFromBeforeTheViewAppearedIsHeldOnce() {
+        typealias D = DraftSubmitDecision
+        var tags = DraftRequestTags()
+        let key = AgentDrafts.Key.thread("T")
+        // Nothing to seed for an empty draft, or one that already has a tag.
+        tags.seedUnknown(for: key, draftIsEmpty: true)
+        #expect(!tags.hasTag(for: key))
+        tags.seedUnknown(for: key, draftIsEmpty: false)
+        #expect(tags.hasTag(for: key))
+        tags.acknowledge(for: key, current: "Q")
+        tags.seedUnknown(for: key, draftIsEmpty: false)
+        #expect(tags.requestAtTyping(for: key) == "Q")
+        tags.clear(for: key)
+
+        // A question appeared while the panel was closed: the first Return is held, the second goes through.
+        tags.seedUnknown(for: key, draftIsEmpty: false)
+        let first = D.decide(requestAtTyping: tags.requestAtTyping(for: key), hasTag: tags.hasTag(for: key), current: "Q",
+                             answersQuestion: true, armed: true)
+        #expect(first == .holdRequestChanged(.question(takesText: true)))
+        tags.acknowledge(for: key, current: "Q")
+        #expect(D.decide(requestAtTyping: tags.requestAtTyping(for: key), hasTag: true, current: "Q", answersQuestion: true, armed: true) == .answer)
+
+        // With no request showing, an unknown draft is still held once, with nothing new to report.
+        tags.clear(for: key)
+        tags.seedUnknown(for: key, draftIsEmpty: false)
+        let quiet = D.decide(requestAtTyping: tags.requestAtTyping(for: key), hasTag: true, current: nil, answersQuestion: false, armed: true)
+        #expect(quiet == .holdRequestChanged(.reopened))
+        #expect(quiet.notice == "Press Return again in a moment.")
     }
 
     @Test func aDraftRemembersTheRequestItWasBegunUnder() {

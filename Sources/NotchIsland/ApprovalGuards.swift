@@ -17,6 +17,20 @@ enum ApprovalArming {
     static func acceptsAction(displayedID: String, currentID: String?) -> Bool {
         displayedID == currentID
     }
+
+    /// What the buttons on a card are armed for: the request, and (questions in one set share a request ID and are shown
+    /// one at a time) the question showing now. A new question re-arms the card, so a double-click can't answer the next one.
+    static func key(requestID: String, questionID: String?) -> String {
+        questionID.map { "\(requestID)#\($0)" } ?? requestID
+    }
+
+    /// Whether `requestID` is still the request an answer should go to: the first one T3 Code has pending for its thread
+    /// (read fresh from its database, for any thread, selected in the Agents tab or not).
+    static func isFirstPending(requestID: String, pendingIDs: [String]) -> Bool {
+        acceptsAction(displayedID: requestID, currentID: pendingIDs.first)
+    }
+
+    static let requestChangedMessage = "That request changed. Check the new one, then try again."
 }
 
 /// Which request's buttons are armed. Compared with the clock at click time, so nothing runs while idle (the view only
@@ -39,24 +53,41 @@ struct ApprovalArmingState: Equatable {
 
 /// What Return does in the Agents composer, decided from the request the person was looking at when they began typing.
 enum DraftSubmitDecision: Equatable {
+    /// What is now on screen that the held text could end up answering.
+    enum Appeared: Equatable {
+        case question(takesText: Bool)
+        case approval
+        /// The request the text was for is gone.
+        case handled
+        /// The draft was typed before the panel was closed or the tab left; nothing new is known.
+        case reopened
+    }
+
     case send
     case answer
     /// The request changed while typing: keep the text and ask for another Return.
-    case holdRequestChanged(requestAppeared: Bool)
+    case holdRequestChanged(Appeared)
     /// The card just appeared; answering waits a moment.
     case holdJustAppeared
 
     var notice: String? {
         switch self {
-        case .holdRequestChanged(requestAppeared: true): "A new request is waiting above. Check it, then press Return again."
-        case .holdRequestChanged(requestAppeared: false): "That request was handled. Press Return again to send your message."
-        case .holdJustAppeared: "A new request just appeared. Press Return again in a moment."
+        case .holdRequestChanged(.question(takesText: true)): "A question appeared above. Press Return again to answer it with your text."
+        case .holdRequestChanged(.question(takesText: false)): "A question appeared above. Press Return again to send your message."
+        case .holdRequestChanged(.approval): "An approval is waiting above. Press Return again to send your message."
+        case .holdRequestChanged(.handled): "That request was handled. Press Return again to send your message."
+        case .holdRequestChanged(.reopened), .holdJustAppeared: "Press Return again in a moment."
         case .send, .answer: nil
         }
     }
 
-    static func decide(requestAtTyping: String?, hasTag: Bool, current: String?, answersQuestion: Bool, armed: Bool) -> Self {
-        if hasTag, requestAtTyping != current { return .holdRequestChanged(requestAppeared: current != nil) }
+    static func decide(requestAtTyping: String?, hasTag: Bool, current: String?, currentIsApproval: Bool = false,
+                       answersQuestion: Bool, armed: Bool) -> Self {
+        if hasTag, requestAtTyping != current {
+            let appeared: Appeared = current == nil ? (requestAtTyping == DraftRequestTags.unknownRequest ? .reopened : .handled)
+                : currentIsApproval ? .approval : .question(takesText: answersQuestion)
+            return .holdRequestChanged(appeared)
+        }
         guard answersQuestion else { return .send }
         return armed ? .answer : .holdJustAppeared
     }
@@ -67,6 +98,15 @@ enum DraftSubmitDecision: Equatable {
 struct DraftRequestTags: Equatable {
     private struct Tag: Equatable { let requestID: String? }
     private var tags: [AgentDrafts.Key: Tag] = [:]
+
+    /// Stands for "typed before this view was here": it never equals a real request, so the first Return is held once.
+    static let unknownRequest = "\u{0}unknown"
+
+    /// A draft that is already there when the view appears (its tag was lost with the view) is held once.
+    mutating func seedUnknown(for key: AgentDrafts.Key?, draftIsEmpty: Bool) {
+        guard let key, !draftIsEmpty, tags[key] == nil else { return }
+        tags[key] = Tag(requestID: Self.unknownRequest)
+    }
 
     mutating func draftChanged(for key: AgentDrafts.Key?, wasEmpty: Bool, isEmpty: Bool, current: String?) {
         guard let key else { return }

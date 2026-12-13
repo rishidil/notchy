@@ -553,16 +553,12 @@ final class AgentsService: ObservableObject {
 
     func newThreadComposerOpened() { newThreadComposerEpoch += 1 }
 
-    /// Whether a thread that was just started may take over the selection: only if no other new-thread composer was opened
-    /// and the person picked no other thread meanwhile (typing and Return would go to the wrong agent), and `mayFollow`
-    /// (the panel is closed, or its composer has no focus and no text).
-    static func selectsStartedThread(epochAtStart: Int, epochNow: Int, selectedAtStart: String?, selectedNow: String?,
-                                     mayFollow: Bool) -> Bool {
-        epochAtStart == epochNow && selectedAtStart == selectedNow && mayFollow
+    /// Whether a thread that was just started takes the selection: only if the person is still on the new-thread composer
+    /// they started it from (no other composer opened, no other thread picked meanwhile). The composer stays on "Starting…"
+    /// until then, so nothing typed meanwhile can land on another agent.
+    static func selectsStartedThread(epochAtStart: Int, epochNow: Int, selectedAtStart: String?, selectedNow: String?) -> Bool {
+        epochAtStart == epochNow && selectedAtStart == selectedNow
     }
-
-    /// Asked when a started thread is ready: is the person free to be moved to it? (Set by the island.)
-    var mayFollowStartedThread: () -> Bool = { true }
 
     /// Starts a new thread in a project and selects it (unless another new-thread composer was opened since).
     func startThread(_ text: String, in project: Project, completion: ((Bool) -> Void)? = nil) {
@@ -590,8 +586,7 @@ final class AgentsService: ObservableObject {
                 self.refresh(force: true)
                 if let newID, !newID.isEmpty,
                    Self.selectsStartedThread(epochAtStart: epoch, epochNow: self.newThreadComposerEpoch,
-                                             selectedAtStart: selectedAtStart, selectedNow: self.selectedID,
-                                             mayFollow: self.mayFollowStartedThread()) { self.selectedID = newID }
+                                             selectedAtStart: selectedAtStart, selectedNow: self.selectedID) { self.selectedID = newID }
             }
         }
     }
@@ -646,17 +641,31 @@ final class AgentsService: ObservableObject {
     }
 
     /// Approves/declines an approval (`decision`) or answers questions (`answers`: question id → label, labels or text).
+    /// Only the thread's first pending request, as T3 Code has it right now, is ever answered (checked in its database
+    /// just before sending, for any thread): a click meant for one request never lands on its replacement.
     func respond(to request: PendingRequest, decision: String? = nil, answers: [String: Any]? = nil,
-                 completion: ((Bool) -> Void)? = nil) {
+                 databasePath: String = dbPath, completion: ((Bool) -> Void)? = nil) {
         guard let cli = cliPath, responding == nil else { completion?(false); return }
-        // The request this click was shown for must still be the one in front of the person (never act on its replacement).
-        let current = pending.first { $0.threadID == request.threadID }?.id
-        guard ApprovalArming.acceptsAction(displayedID: request.id, currentID: current) else { completion?(false); return }
-        if isDemoMode { onUserResponded?(request.threadID); pending.removeAll { $0.id == request.id }; completion?(true); return }
+        if isDemoMode {
+            let current = pending.first { $0.threadID == request.threadID }?.id
+            guard ApprovalArming.acceptsAction(displayedID: request.id, currentID: current) else { completion?(false); return }
+            onUserResponded?(request.threadID); pending.removeAll { $0.id == request.id }; completion?(true); return
+        }
         responding = request.id
         lastError = nil
         queue.async { [weak self] in
             var failure: String?
+            let ids = Self.pendingRequests(threadID: request.threadID, databasePath: databasePath).map(\.id)
+            if !ApprovalArming.isFirstPending(requestID: request.id, pendingIDs: ids) {
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.responding = nil
+                    self.lastError = ApprovalArming.requestChangedMessage
+                    self.loadPending()
+                    completion?(false)
+                }
+                return
+            }
             do {
                 try T3Remote.shared.respond(cli: cli, threadID: request.threadID, requestID: request.id,
                                             decision: decision, answers: answers)

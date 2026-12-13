@@ -712,8 +712,8 @@ struct MinimalNotchTests {
     }
 
     @Test func aStartedThreadIsNotSelectedOverANewerComposer() {
-        #expect(AgentsService.selectsStartedThread(epochAtStart: 2, epochNow: 2, selectedAtStart: "A", selectedNow: "A", mayFollow: true))
-        #expect(!AgentsService.selectsStartedThread(epochAtStart: 2, epochNow: 3, selectedAtStart: "A", selectedNow: "A", mayFollow: true))
+        #expect(AgentsService.selectsStartedThread(epochAtStart: 2, epochNow: 2, selectedAtStart: "A", selectedNow: "A"))
+        #expect(!AgentsService.selectsStartedThread(epochAtStart: 2, epochNow: 3, selectedAtStart: "A", selectedNow: "A"))
     }
 
     @Test func ticksBelongToTheirQuestion() {

@@ -201,8 +201,6 @@ final class NotchViewModel: ObservableObject {
     private var menuOpen = false
     /// A text field in the island has focus (Claude or Agents composer): stay open until the user clicks elsewhere.
     var composerActive = false
-    /// The Agents composer holds text (set by the Agents tab; false when the tab isn't showing).
-    var agentsDraftActive = false
     /// The island's panel currently has keyboard focus.
     var panelIsKey = false
     /// Frames of the drop-action tiles, in the island's coordinate space.
@@ -254,11 +252,6 @@ final class NotchViewModel: ObservableObject {
         // A thread the person answers, or sees on the open Agents tab, needs no held pop-up (the thread list may not have
         // refreshed yet, and would still say it needs them).
         agents.onUserResponded = { [weak self] id in self?.agentThreadHandled(id) }
-        agents.mayFollowStartedThread = { [weak self] in
-            guard let self else { return true }
-            return Self.startedThreadMayTakeSelection(isExpanded: self.isExpanded, composerFocused: self.composerActive,
-                                                      draftActive: self.agentsDraftActive)
-        }
         agents.$selectedID.dropFirst().sink { [weak self] id in self?.agentThreadShown(id) }.store(in: &bag)
 
         // Look up lyrics when the track changes.
@@ -1311,12 +1304,6 @@ final class NotchViewModel: ObservableObject {
     /// Which thread clicking a "needs you" pop-up selects: the one it is about, if it is still in the list.
     static func popUpTargetSelection(target: String?, threadIDs: [String]) -> String? {
         target.flatMap { threadIDs.contains($0) ? $0 : nil }
-    }
-
-    /// Whether a thread the person just started may take over the Agents selection: while the panel is open only if they
-    /// aren't typing (no focus, no text), so Return and typed text never move to another agent.
-    static func startedThreadMayTakeSelection(isExpanded: Bool, composerFocused: Bool, draftActive: Bool) -> Bool {
-        !isExpanded || (!composerFocused && !draftActive)
     }
 
     /// A `notchy://` link may change tabs only while the panel is closed: an open panel's content never moves under the

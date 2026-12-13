@@ -459,11 +459,40 @@ enum Markdown {
 // MARK: - Approvals in a T3 Code chat
 
 /// When Claude (via T3 Code) needs an approval or asks a question mid-answer, answer it right in the chat.
-private struct PendingCard: View {
+/// Like the Agents tab, its buttons wait a moment after a different request appears (or the card shows again), and
+/// only answer the request they were shown for. Only a single, one-choice question is answered here; anything longer is
+/// reviewed in T3 Code, so no answer is ever filled in for a question the person didn't see.
+struct PendingCard: View {
     let request: AgentsService.PendingRequest
     @ObservedObject var agents: AgentsService
+    @EnvironmentObject var vm: NotchViewModel
+    @State private var arming = ApprovalArmingState()
+    @State private var armTick = 0
+    @State private var armTimer = OneShotTimer()
+
+    /// The one question this card can answer on its own (nil: review it in T3 Code instead).
+    static func answerableQuestion(in request: AgentsService.PendingRequest) -> AgentsService.PendingRequest.Question? {
+        guard case .questions(let qs) = request.kind, qs.count == 1, let q = qs.first, !q.multiSelect, !q.options.isEmpty else { return nil }
+        return q
+    }
+
+    private var armKey: String { ApprovalArming.key(requestID: request.id, questionID: Self.answerableQuestion(in: request)?.id) }
+
+    private func showRequest() {
+        arming.show(armKey, now: Date())
+        armTimer.schedule(after: ApprovalArming.delay) { armTick += 1 }
+    }
+
+    /// Runs a button's action only for the request it was shown for, once its buttons are on.
+    private func act(_ shownFor: String, _ body: () -> Void) {
+        guard ApprovalArming.acceptsAction(displayedID: shownFor, currentID: armKey), arming.isArmed(for: shownFor, now: Date()) else { return }
+        body()
+    }
 
     var body: some View {
+        let _ = armTick // re-render when the wait after this request appeared is over
+        let shown = armKey
+        let off = agents.responding == request.id || !arming.isArmed(for: shown, now: Date())
         VStack(alignment: .leading, spacing: 5) {
             switch request.kind {
             case .approval(_, let prompt, let reason, let options):
@@ -476,24 +505,29 @@ private struct PendingCard: View {
                     ForEach(options, id: \.self) { o in
                         PillButton(title: o.label, tint: o.decision == options.first?.decision ? .orange.opacity(0.9) : .white.opacity(0.14),
                                    foreground: o.decision == options.first?.decision ? .black : .white) {
-                            agents.respond(to: request, decision: o.decision)
+                            act(shown) { agents.respond(to: request, decision: o.decision) }
                         }
-                        .disabled(agents.responding == request.id)
+                        .disabled(off)
                     }
                 }
             case .questions(let qs):
-                if let q = qs.first {
+                if let q = Self.answerableQuestion(in: request) {
                     Text(q.question).font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange).lineLimit(2)
                     WrapStack(spacing: 5, lineSpacing: 5) { // inside the chat, which scrolls up and down
                         ForEach(q.options, id: \.self) { o in
                             PillButton(title: o.label) {
-                                var answers: [String: Any] = [:]
-                                for other in qs { answers[other.id] = other.id == q.id ? (o.value ?? o.label) : (other.options.first?.label ?? "") }
-                                agents.respond(to: request, answers: answers)
+                                act(shown) { agents.respond(to: request, answers: [q.id: o.value ?? o.label]) }
                             }
                             .help(o.description)
-                            .disabled(agents.responding == request.id)
+                            .disabled(off)
                         }
+                    }
+                } else {
+                    // Several questions, or a pick-many: they're answered one at a time in T3 Code, never filled in here.
+                    HStack(spacing: 8) {
+                        Label(qs.count > 1 ? "Claude has questions for you" : "Claude has a question for you", systemImage: "hand.raised.fill")
+                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange)
+                        PillButton(title: "Review in T3", tint: .orange.opacity(0.9), foreground: .black) { agents.openInT3(nil) }
                     }
                 }
             }
@@ -502,6 +536,10 @@ private struct PendingCard: View {
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.08)))
+        .onAppear { showRequest() }
+        .onChange(of: armKey) { _ in showRequest() }
+        .onChange(of: vm.isExpanded) { _ in showRequest() }
+        .onDisappear { armTimer.cancel() }
     }
 }
 
