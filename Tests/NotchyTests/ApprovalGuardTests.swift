@@ -404,7 +404,10 @@ struct ApprovalGuardTests {
         let count = Count()
         timer.schedule(after: 0.05) { count.n += 1 }
         timer.schedule(after: 0.05) { count.n += 10 } // replaces the first
-        try await Task.sleep(nanoseconds: 300_000_000)
+        // Wait for the timer to fire (up to 3 s on a busy machine) rather than guessing how long it takes.
+        let deadline = Date().addingTimeInterval(3)
+        while count.n == 0 && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        try await Task.sleep(nanoseconds: 100_000_000) // a replaced timer must not fire late
         #expect(count.n == 10)
         timer.schedule(after: 0.05) { count.n += 100 }
         timer.cancel()

@@ -1018,32 +1018,49 @@ final class AgentsService: ObservableObject {
         if input != nil { p.standardInput = inPipe }
         do { try p.run() } catch { return RunResult(output: nil, exit: .launchFailed, inputWritten: false) }
         // Don't hang forever if the server is unresponsive: armed first, before anything is written.
+        // The watchdog and the writer each get their own thread. Dispatch's shared queues (and the pool the app and the tests
+        // run on) can all be busy or blocked on other commands, and a stop that waits in line behind them arrives too late.
         let killedByTimeout = OSAllocatedUnfairLock(initialState: false)
-        let killer = DispatchWorkItem {
-            guard p.isRunning else { return }
-            killedByTimeout.withLock { $0 = true }
-            p.terminate()
-            DispatchQueue.global().asyncAfter(deadline: .now() + grace) {
-                if p.isRunning { kill(p.processIdentifier, SIGKILL) } // it ignored the stop
+        let finished = OSAllocatedUnfairLock(initialState: false)
+        let finishedSignal = DispatchSemaphore(value: 0)
+        let pid = p.processIdentifier
+        /// Sends a signal only while the command hasn't been reaped (so a reused process number is never hit).
+        func signal(_ sig: Int32, markTimedOut: Bool = false) -> Bool {
+            finished.withLock { done in
+                guard !done else { return false }
+                if markTimedOut { killedByTimeout.withLock { $0 = true } }
+                kill(pid, sig)
+                return true
             }
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+        let watchdog = Thread {
+            guard finishedSignal.wait(timeout: .now() + timeout) == .timedOut else { return }
+            guard signal(SIGTERM, markTimedOut: true) else { return }
+            guard finishedSignal.wait(timeout: .now() + grace) == .timedOut else { return }
+            _ = signal(SIGKILL) // it ignored the stop
+        }
+        watchdog.name = "Notchy command watchdog"
+        watchdog.qualityOfService = .userInitiated
+        watchdog.start()
         let textHandedOver = OSAllocatedUnfairLock(initialState: false)
         if let input {
             let writer = inPipe.fileHandleForWriting
             // A command that stops reading must not kill Notchy with SIGPIPE: the write fails instead.
             _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
-            DispatchQueue.global().async {
+            let writerThread = Thread {
                 do {
                     try writer.write(contentsOf: Data(input.utf8))
                     textHandedOver.withLock { $0 = true } // all of it is in the pipe; the command acts when it sees the end
                 } catch {}
                 try? writer.close()
             }
+            writerThread.name = "Notchy command input"
+            writerThread.start()
         }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        killer.cancel()
+        finished.withLock { $0 = true }
+        finishedSignal.signal() // stands the watchdog down
         let status = p.terminationStatus
         let exit: CLIExit = killedByTimeout.withLock({ $0 }) ? .timedOut : p.terminationReason == .uncaughtSignal ? .signaled(status) : .exited(status)
         return RunResult(output: status == 0 && exit == .exited(0) ? data : nil, exit: exit,

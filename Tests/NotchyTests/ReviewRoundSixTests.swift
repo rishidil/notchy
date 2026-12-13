@@ -196,9 +196,10 @@ import Testing
         #expect(NotchViewModel.aiOffNoticeWaits(isExpanded: false, fromLink: false, popUpShowing: true, actionablePopUpShowing: true))
         #expect(!NotchViewModel.aiOffNoticeWaits(isExpanded: false, fromLink: false, popUpShowing: false, actionablePopUpShowing: false))
     }
+}
 
-    // MARK: The T3 command runner
-
+/// Real child processes with real timers: kept apart and one at a time so they don't compete with each other.
+@Suite("The T3 command runner", .serialized) struct CommandRunnerTests {
     private func script(_ dir: TempDir, _ body: String) -> String {
         let path = dir.url.appendingPathComponent("t3").path
         FileManager.default.createFile(atPath: path, contents: Data("#!/bin/bash\n\(body)\n".utf8), attributes: [.posixPermissions: 0o755])
@@ -207,11 +208,11 @@ import Testing
 
     @Test func aCommandThatNeverReadsItsInputStillTimesOut() {
         let dir = TempDir()
-        let path = script(dir, "exec sleep 30") // never reads stdin
-        let big = String(repeating: "x", count: 4_000_000) // far more than a pipe holds
+        let path = script(dir, "exec sleep 5") // never reads stdin
+        let big = String(repeating: "x", count: 1_000_000) // far more than a pipe holds
         let started = Date()
         let r = AgentsService.runDetailed(path, ["thread", "send", "T", "-"], stdin: big, timeout: 0.4, grace: 0.4)
-        #expect(Date().timeIntervalSince(started) < 10)
+        #expect(Date().timeIntervalSince(started) < 4)
         #expect(r.output == nil && r.exit == .timedOut)
         #expect(!r.inputWritten) // it never took the text, so it is not "maybe sent"
         #expect(r.delivery == .notSent)
@@ -219,24 +220,24 @@ import Testing
 
     @Test func aCommandThatIgnoresTheStopIsKilled() {
         let dir = TempDir()
-        let path = script(dir, "trap '' TERM\nexec sleep 30") // ignores the polite stop
+        let path = script(dir, "trap '' TERM\nexec sleep 5") // ignores the polite stop
         let started = Date()
         let r = AgentsService.runDetailed(path, [], timeout: 0.3, grace: 0.3)
-        #expect(Date().timeIntervalSince(started) < 10)
+        #expect(Date().timeIntervalSince(started) < 4)
         #expect(r.exit == .timedOut && r.output == nil)
     }
 
     @Test func aCommandThatStopsReadingDoesNotKillTheApp() {
         let dir = TempDir()
         let path = script(dir, "exit 1") // closes its input without reading it
-        let big = String(repeating: "x", count: 4_000_000)
+        let big = String(repeating: "x", count: 1_000_000)
         let r = AgentsService.runDetailed(path, [], stdin: big, timeout: 10)
         #expect(r.exit == .exited(1) && r.delivery == .notSent) // and nothing raised SIGPIPE
     }
 
     @Test func aCommandThatTookAllTheTextThenTimedOutIsUnconfirmed() {
         let dir = TempDir()
-        let path = script(dir, "cat > /dev/null\nexec sleep 30")
+        let path = script(dir, "cat > /dev/null\nexec sleep 5")
         let r = AgentsService.runDetailed(path, [], stdin: "hello", timeout: 0.5, grace: 0.3)
         #expect(r.exit == .timedOut && r.inputWritten && r.delivery == .unconfirmed)
     }

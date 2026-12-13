@@ -74,7 +74,7 @@ struct AssistantServiceTests {
         #expect(s.isStreaming)
         await waitUntilIdle(s)
         #expect(!s.isStreaming)
-        #expect(s.messages.count == 2)
+        try #require(s.messages.count == 2)
         #expect(s.messages[0].text == "Hi Claude")
         #expect(s.messages[1].text == "Hello there")
         #expect(s.messages[1].engine == .claudeAPI)
@@ -89,7 +89,7 @@ struct AssistantServiceTests {
         s.send("And again?")
         await waitUntilIdle(s)
         let second = try #require(MockAPI.bodies.last?["messages"] as? [[String: Any]])
-        #expect(second.count == 3)
+        try #require(second.count == 3) // a failure here must not crash the run on the lines below
         #expect(second[1]["role"] as? String == "assistant")
         #expect(second[1]["content"] as? String == "Hello there")
         #expect(((second[2]["content"] as? [[String: Any]])?.last?["text"]) as? String == "And again?")
