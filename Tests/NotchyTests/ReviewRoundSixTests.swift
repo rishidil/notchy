@@ -206,50 +206,56 @@ import Testing
         return path
     }
 
-    @Test func aCommandThatNeverReadsItsInputStillTimesOut() {
+    @Test func aCommandThatNeverReadsItsInputStillTimesOut() async {
         let dir = TempDir()
         let path = script(dir, "exec sleep 5") // never reads stdin
         let big = String(repeating: "x", count: 1_000_000) // far more than a pipe holds
         let started = Date()
-        let r = AgentsService.runDetailed(path, ["thread", "send", "T", "-"], stdin: big, timeout: 0.4, grace: 0.4)
+        let r = await offPool { AgentsService.runDetailed(path, ["thread", "send", "T", "-"], stdin: big, timeout: 0.4, grace: 0.4) }
         #expect(Date().timeIntervalSince(started) < 4)
         #expect(r.output == nil && r.exit == .timedOut)
         #expect(!r.inputWritten) // it never took the text, so it is not "maybe sent"
         #expect(r.delivery == .notSent)
     }
 
-    @Test func aCommandThatIgnoresTheStopIsKilled() {
+    @Test func aCommandThatIgnoresTheStopIsKilled() async {
         let dir = TempDir()
         let path = script(dir, "trap '' TERM\nexec sleep 5") // ignores the polite stop
         let started = Date()
-        let r = AgentsService.runDetailed(path, [], timeout: 0.3, grace: 0.3)
+        let r = await offPool { AgentsService.runDetailed(path, [], timeout: 0.3, grace: 0.3) }
         #expect(Date().timeIntervalSince(started) < 4)
         #expect(r.exit == .timedOut && r.output == nil)
     }
 
-    @Test func aCommandThatAlreadyExitedIsNotReportedAsTimedOut() {
+    @Test func aCommandThatAlreadyExitedIsNotReportedAsTimedOut() async {
         let dir = TempDir()
         // Exits at once with success, but a helper keeps the output open past the time limit. (The limit leaves bash time
         // to start on a busy test machine: only the helper, not the command, may outlast it.)
         let path = script(dir, "echo ok\n(sleep 3.5) &\nexit 0")
-        let r = AgentsService.runDetailed(path, [], timeout: 2, grace: 0.3)
+        let r = await offPool { AgentsService.runDetailed(path, [], timeout: 2, grace: 0.3) }
         #expect(r.exit == .exited(0))
         #expect(r.output.map { String(decoding: $0, as: UTF8.self) } == "ok\n")
         #expect(r.delivery == .delivered)
     }
 
-    @Test func aCommandThatStopsReadingDoesNotKillTheApp() {
+    @Test func aCommandThatStopsReadingDoesNotKillTheApp() async {
         let dir = TempDir()
         let path = script(dir, "exit 1") // closes its input without reading it
         let big = String(repeating: "x", count: 1_000_000)
-        let r = AgentsService.runDetailed(path, [], stdin: big, timeout: 10)
+        let r = await offPool { AgentsService.runDetailed(path, [], stdin: big, timeout: 10) }
         #expect(r.exit == .exited(1) && r.delivery == .notSent) // and nothing raised SIGPIPE
     }
 
-    @Test func aCommandThatTookAllTheTextThenTimedOutIsUnconfirmed() {
+    @Test func aCommandThatTookAllTheTextThenTimedOutIsUnconfirmed() async {
         let dir = TempDir()
         let path = script(dir, "cat > /dev/null\nexec sleep 5")
-        let r = AgentsService.runDetailed(path, [], stdin: "hello", timeout: 0.5, grace: 0.3)
+        let r = await offPool { AgentsService.runDetailed(path, [], stdin: "hello", timeout: 0.5, grace: 0.3) }
         #expect(r.exit == .timedOut && r.inputWritten && r.delivery == .unconfirmed)
     }
+}
+
+/// Runs a blocking command on its own thread, so process tests never tie up Swift's small shared test thread pool (on a
+/// 3-core CI runner that starved the streaming tests running alongside).
+func offPool<T>(_ body: @escaping () -> T) async -> T {
+    await withCheckedContinuation { c in Thread { c.resume(returning: body()) }.start() }
 }

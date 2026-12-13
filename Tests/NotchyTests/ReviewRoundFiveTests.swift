@@ -89,15 +89,15 @@ struct ReviewRoundFiveTests {
         #expect(A.delivery(of: .timedOut, inputWritten: false) == .notSent) // it never had the text
     }
 
-    @Test func aTimedOutRunReportsAnUnknownOutcome() {
+    @Test func aTimedOutRunReportsAnUnknownOutcome() async {
         let dir = TempDir()
         let path = dir.url.appendingPathComponent("t3").path
         FileManager.default.createFile(atPath: path, contents: Data("#!/bin/bash\ncat > /dev/null\nsleep 5\n".utf8),
                                        attributes: [.posixPermissions: 0o755])
-        let r = AgentsService.runDetailed(path, ["thread", "send", "T", "-"], stdin: "hello", timeout: 0.3)
+        let r = await offPool { AgentsService.runDetailed(path, ["thread", "send", "T", "-"], stdin: "hello", timeout: 0.3) }
         #expect(r.output == nil && r.exit == .timedOut && r.inputWritten)
         #expect(r.delivery == .unconfirmed)
-        #expect(AgentsService.runDetailed("/nonexistent/t3", [], stdin: "x").delivery == .notSent)
+        #expect(await offPool { AgentsService.runDetailed("/nonexistent/t3", [], stdin: "x") }.delivery == .notSent)
     }
 
     private func cli(_ dir: TempDir, _ body: String) -> String {
