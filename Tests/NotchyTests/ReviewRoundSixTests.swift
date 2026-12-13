@@ -227,6 +227,17 @@ import Testing
         #expect(r.exit == .timedOut && r.output == nil)
     }
 
+    @Test func aCommandThatAlreadyExitedIsNotReportedAsTimedOut() {
+        let dir = TempDir()
+        // Exits at once with success, but a helper keeps the output open past the time limit. (The limit leaves bash time
+        // to start on a busy test machine: only the helper, not the command, may outlast it.)
+        let path = script(dir, "echo ok\n(sleep 3.5) &\nexit 0")
+        let r = AgentsService.runDetailed(path, [], timeout: 2, grace: 0.3)
+        #expect(r.exit == .exited(0))
+        #expect(r.output.map { String(decoding: $0, as: UTF8.self) } == "ok\n")
+        #expect(r.delivery == .delivered)
+    }
+
     @Test func aCommandThatStopsReadingDoesNotKillTheApp() {
         let dir = TempDir()
         let path = script(dir, "exit 1") // closes its input without reading it

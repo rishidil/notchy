@@ -1027,10 +1027,12 @@ final class AgentsService: ObservableObject {
         let finished = OSAllocatedUnfairLock(initialState: false)
         let finishedSignal = DispatchSemaphore(value: 0)
         let pid = p.processIdentifier
-        /// Sends a signal only while the command hasn't been reaped (so a reused process number is never hit).
+        /// Sends a signal only while the command is still running. `isRunning` turns false when Foundation reaps the child,
+        /// which can be well before `finished` (a helper may hold the output open after the command exits), so a command
+        /// that already exited is never reported as timed out and a reaped process number is never signalled.
         func signal(_ sig: Int32, markTimedOut: Bool = false) -> Bool {
             finished.withLock { done in
-                guard !done else { return false }
+                guard !done, p.isRunning else { return false }
                 if markTimedOut { killedByTimeout.withLock { $0 = true } }
                 kill(pid, sig)
                 return true
