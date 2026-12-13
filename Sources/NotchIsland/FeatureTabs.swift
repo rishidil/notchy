@@ -772,17 +772,33 @@ struct AgentsTab: View {
         armTimer.schedule(after: ApprovalArming.delay) { armTick += 1 }
     }
 
-    /// Takes back the text of sends that failed (kept by the service, so it is here even if the tab was rebuilt while the
-    /// command ran). It only fills an empty draft, with the tag it had, and a send whose outcome is unknown makes the next
-    /// Return hold once.
+    /// Takes back the failed text of the draft on screen (the service keeps it, so it is here even if the tab was rebuilt
+    /// while the command ran). Other drafts' texts stay in the service until their own thread or composer shows, so a tab
+    /// switch can't lose them. It only fills an empty draft, with the tag it had, and a send whose outcome is unknown
+    /// makes the next Return hold once.
     private func takeFailedTexts() {
-        for (key, failed) in agents.failedTexts
-        where Self.takesFailedText(key: key, sessionAtSubmit: failed.session, sessionNow: agents.composerSession, composer: newIn?.id) {
-            agents.discardFailed(key)
-            let restored = drafts.restore(failed.text, for: key)
-            draftTags.restoreAfterFailure(failed.tag, for: key, textRestored: restored, current: armKey)
-            if restored, failed.unconfirmed { unconfirmed.mark(key) }
-        }
+        guard let failed = Self.failedTextToTake(visibleKey: draftKey, entries: agents.failedTexts,
+                                                 sessionNow: agents.composerSession, composer: newIn?.id) else { return }
+        agents.discardFailed(failed.key)
+        Self.apply(failed, drafts: &drafts, tags: &draftTags, unconfirmed: &unconfirmed, current: armKey)
+    }
+
+    /// The failed text to take now: only the entry for the draft actually showing (the selected thread, or the project's
+    /// new-thread composer), and only when `takesFailedText` agrees. Nil when there is none.
+    static func failedTextToTake(visibleKey: AgentDrafts.Key?, entries: [AgentDrafts.Key: AgentsService.FailedText],
+                                 sessionNow: Int, composer: String?) -> AgentsService.FailedText? {
+        guard let key = visibleKey, let failed = entries[key],
+              takesFailedText(key: key, sessionAtSubmit: failed.session, sessionNow: sessionNow, composer: composer) else { return nil }
+        return failed
+    }
+
+    /// Puts a taken failed text into the drafts. Only an empty draft takes it (never over newer text); the draft's tag and
+    /// the unconfirmed hold come back with the text, and only with it.
+    static func apply(_ failed: AgentsService.FailedText, drafts: inout AgentDrafts, tags: inout DraftRequestTags,
+                      unconfirmed: inout UnconfirmedSends, current: String?) {
+        let restored = drafts.restore(failed.text, for: failed.key)
+        tags.restoreAfterFailure(failed.tag, for: failed.key, textRestored: restored, current: current)
+        if restored, failed.unconfirmed { unconfirmed.mark(failed.key) }
     }
 
     /// A draft already in the composer when the tab appears was typed before: its first Return is held once.

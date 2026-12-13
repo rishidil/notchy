@@ -173,3 +173,73 @@ import Testing
                 == MinimalLayout.bodyExtra(.small, tab: .home, briefVisible: false, dropActions: false)) // Small's column is wide enough
     }
 }
+
+/// A failed text waits in the service until its own draft is the one on screen.
+@Suite("Failed text waits for its draft") struct FailedTextWaitsTests {
+    private func parked(_ agents: AgentsService, _ key: AgentDrafts.Key, text: String, session: Int = 1, unconfirmed: Bool = false) {
+        let attempt = agents.beginAttempt(for: key)
+        agents.parkFailed(.init(key: key, text: text, tag: DraftRequestTags().saved(for: key), session: session, attempt: attempt))
+        if unconfirmed { agents.markUnconfirmed(key, attempt: attempt) }
+    }
+
+    /// One appearance of the tab: its drafts are fresh (view state), it takes only what belongs to the key showing.
+    @MainActor private func appear(_ agents: AgentsService, showing key: AgentDrafts.Key, composer: String?,
+                                   drafts: inout AgentDrafts, unconfirmed: inout UnconfirmedSends) {
+        var tags = DraftRequestTags()
+        guard let failed = AgentsTab.failedTextToTake(visibleKey: key, entries: agents.failedTexts,
+                                                      sessionNow: agents.composerSession, composer: composer) else { return }
+        agents.discardFailed(failed.key)
+        AgentsTab.apply(failed, drafts: &drafts, tags: &tags, unconfirmed: &unconfirmed, current: nil)
+    }
+
+    @MainActor @Test func aTextParkedForAComposerSurvivesAnotherThreadShowingFirst() {
+        let agents = AgentsService()
+        let composer = AgentDrafts.Key.newThread("P")
+        parked(agents, composer, text: "start it", session: agents.composerSession, unconfirmed: true)
+
+        // The tab appears showing thread X, then goes away: its drafts go with it.
+        var drafts = AgentDrafts(), held = UnconfirmedSends()
+        appear(agents, showing: .thread("X"), composer: nil, drafts: &drafts, unconfirmed: &held)
+        #expect(drafts.text(for: composer) == "" && drafts.text(for: .thread("X")) == "")
+        #expect(agents.failedTexts[composer]?.text == "start it") // still waiting in the service
+        #expect(agents.failedTexts[composer]?.unconfirmed == true)
+
+        // It appears again showing P's composer: the text and the unconfirmed hold are back.
+        drafts = AgentDrafts(); held = UnconfirmedSends()
+        appear(agents, showing: composer, composer: "P", drafts: &drafts, unconfirmed: &held)
+        #expect(drafts.text(for: composer) == "start it")
+        #expect(held.isHolding(composer))
+        #expect(agents.failedTexts[composer] == nil)
+    }
+
+    @MainActor @Test func onlyTheEntryForTheShowingKeyIsTaken() {
+        let agents = AgentsService()
+        parked(agents, .thread("X"), text: "for x")
+        parked(agents, .thread("Y"), text: "for y")
+        let taken = AgentsTab.failedTextToTake(visibleKey: .thread("X"), entries: agents.failedTexts, sessionNow: 1, composer: nil)
+        #expect(taken?.text == "for x")
+        #expect(AgentsTab.failedTextToTake(visibleKey: nil, entries: agents.failedTexts, sessionNow: 1, composer: nil) == nil)
+        #expect(AgentsTab.failedTextToTake(visibleKey: .thread("Z"), entries: agents.failedTexts, sessionNow: 1, composer: nil) == nil)
+        #expect(agents.failedTexts.count == 2) // one entry per key
+    }
+
+    @MainActor @Test func aNewerDraftIsNeverOverwrittenAndTheHoldStaysOff() {
+        let agents = AgentsService()
+        let key = AgentDrafts.Key.thread("X")
+        parked(agents, key, text: "old", unconfirmed: true)
+        var drafts = AgentDrafts(), held = UnconfirmedSends()
+        drafts.set("typed since", for: key)
+        appear(agents, showing: key, composer: nil, drafts: &drafts, unconfirmed: &held)
+        #expect(drafts.text(for: key) == "typed since")
+        #expect(!held.isHolding(key)) // the hold belongs to the text that came back, not to the newer one
+    }
+
+    @MainActor @Test func theNewestAttemptWinsAndTheStoreStaysAtOneEntryPerKey() {
+        let agents = AgentsService()
+        let key = AgentDrafts.Key.thread("X")
+        parked(agents, key, text: "first")
+        parked(agents, key, text: "second")
+        #expect(agents.failedTexts.count == 1)
+        #expect(agents.failedTexts[key]?.text == "second")
+    }
+}
