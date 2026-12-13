@@ -22,6 +22,10 @@
   switch, on by default. Live scores work at Small too.
 - Switching size animates. Large looks and works as before; at any size, holding the talk key or opening an Ask link
   while the AI tab is off now shows a short notice. Changing the size never changes your Large tabs.
+- **Agents: a click can't approve something you didn't see.** Approve, Deny and answer buttons wait a moment after a
+  new request appears (or the panel opens), so a double-click can't land on the next request. A question that appears
+  while you type is never answered by Return until you've seen it, a thread you start no longer pulls you away from
+  one you're typing in, and links from other apps don't switch tabs while the panel is open.
 
 ## 1.21.0: one island, never twice
 

@@ -201,6 +201,8 @@ final class NotchViewModel: ObservableObject {
     private var menuOpen = false
     /// A text field in the island has focus (Claude or Agents composer): stay open until the user clicks elsewhere.
     var composerActive = false
+    /// The Agents composer holds text (set by the Agents tab; false when the tab isn't showing).
+    var agentsDraftActive = false
     /// The island's panel currently has keyboard focus.
     var panelIsKey = false
     /// Frames of the drop-action tiles, in the island's coordinate space.
@@ -252,6 +254,11 @@ final class NotchViewModel: ObservableObject {
         // A thread the person answers, or sees on the open Agents tab, needs no held pop-up (the thread list may not have
         // refreshed yet, and would still say it needs them).
         agents.onUserResponded = { [weak self] id in self?.agentThreadHandled(id) }
+        agents.mayFollowStartedThread = { [weak self] in
+            guard let self else { return true }
+            return Self.startedThreadMayTakeSelection(isExpanded: self.isExpanded, composerFocused: self.composerActive,
+                                                      draftActive: self.agentsDraftActive)
+        }
         agents.$selectedID.dropFirst().sink { [weak self] id in self?.agentThreadShown(id) }.store(in: &bag)
 
         // Look up lyrics when the track changes.
@@ -1306,6 +1313,16 @@ final class NotchViewModel: ObservableObject {
         target.flatMap { threadIDs.contains($0) ? $0 : nil }
     }
 
+    /// Whether a thread the person just started may take over the Agents selection: while the panel is open only if they
+    /// aren't typing (no focus, no text), so Return and typed text never move to another agent.
+    static func startedThreadMayTakeSelection(isExpanded: Bool, composerFocused: Bool, draftActive: Bool) -> Bool {
+        !isExpanded || (!composerFocused && !draftActive)
+    }
+
+    /// A `notchy://` link may change tabs only while the panel is closed: an open panel's content never moves under the
+    /// pointer because of something a website opened.
+    static func urlMayChangeTab(isExpanded: Bool) -> Bool { !isExpanded }
+
     /// Whether a thread that needs you may take over the Agents selection right away. Never while the panel is open (the
     /// card under the pointer must not change into another thread's request: a click would approve what wasn't seen),
     /// nor while the composer has keyboard focus, nor away from a thread that itself needs you. The pop-up (held until the
@@ -1689,17 +1706,17 @@ final class NotchViewModel: ObservableObject {
         case "activity":
             guard let destination = IslandStatus.destination(for: url),
                   let target = NotchTab(rawValue: destination.rawValue), isTabEnabled(target) else { return }
+            guard Self.urlMayChangeTab(isExpanded: isExpanded) else { openCount += 1; return } // open panel: leave it alone
             dropPreview = false
             hoverWork?.cancel()
             openedFromMenuBar = true
-            if isExpanded { openCount += 1 } // Cancel a scheduled daily brief that could replace this tab.
             tab = target
             if target == .agents { showWaitingAgent() } // keeps the open panel's thread: see `selectsWaitingThread`
             expand(allowBrief: false)
         case "open":
             dropPreview = false
             // Only a tab this size offers; otherwise the open panel keeps the tab it has.
-            if let t = q("tab").flatMap(NotchTab.init(rawValue:)), isTabEnabled(t) { tab = t }
+            if Self.urlMayChangeTab(isExpanded: isExpanded), let t = q("tab").flatMap(NotchTab.init(rawValue:)), isTabEnabled(t) { tab = t }
             expand()
         case "collapse":
             dropPreview = false

@@ -694,6 +694,14 @@ struct AgentsTab: View {
     @State private var answers: [String: Any] = [:]
     @State private var answeringID: String?
     @State private var multiPick = AgentMultiPick()
+    /// Which request's buttons are on (they wait a moment after a different request appears), and the one-shot that
+    /// re-renders them when the wait is over. Nothing ticks while idle.
+    @State private var arming = ApprovalArmingState()
+    @State private var armTick = 0
+    @State private var armTimer = OneShotTimer()
+    /// The request showing when each draft was begun, and a short notice for a Return that was held back.
+    @State private var draftTags = DraftRequestTags()
+    @State private var notice: String?
 
     var body: some View {
         if !agents.isInstalled {
@@ -723,18 +731,39 @@ struct AgentsTab: View {
                 }
             }
             .onChange(of: focused) { vm.composerActive = $0 }
+            .onChange(of: draft.isEmpty) { vm.agentsDraftActive = !$0 }
+            // A request that appears (or shows again after a tab switch or the panel opening) is shown before it can be
+            // acted on: its buttons stay off for a moment, so a click meant for the one before it can't land on it.
+            .onAppear { vm.agentsDraftActive = !draft.isEmpty; showRequest() }
+            .onChange(of: request?.id) { _, _ in showRequest() }
+            .onChange(of: vm.isExpanded) { _, _ in showRequest() }
             // A thread picked from outside the tab (a pop-up, a jump to the waiting agent) closes a half-started new thread
             // (its draft is kept under its project).
             // Never while the composer has focus: the person is typing it. Answers collected for one thread's questions
             // never carry over to another's.
             .onChange(of: agents.selectedID) { old, new in
                 if Self.closesNewThread(old: old, new: new, composerFocused: focused) { newIn = nil }
-                answers = [:]; answeringID = nil; multiPick.clear()
+                answers = [:]; answeringID = nil; multiPick.clear(); notice = nil
             }
             .onChange(of: newIn?.id) { if $0 != nil { agents.newThreadComposerOpened() } }
             .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick.clear() } }
-            .onDisappear { vm.composerActive = false }
+            .onDisappear { vm.composerActive = false; vm.agentsDraftActive = false; armTimer.cancel() }
         }
+    }
+
+    /// Marks the request on screen as just shown, and re-renders once when its wait is over.
+    private func showRequest() {
+        arming.show(request?.id, now: Date())
+        armTimer.cancel()
+        guard request != nil else { return }
+        armTimer.schedule(after: ApprovalArming.delay) { armTick += 1 }
+    }
+
+    /// Runs a card action only for the request it was shown for, once that request's buttons are on.
+    private func act(on r: AgentsService.PendingRequest, _ body: () -> Void) {
+        guard ApprovalArming.acceptsAction(displayedID: r.id, currentID: request?.id),
+              arming.isArmed(for: r.id, now: Date()) else { return }
+        body()
     }
 
     /// A thread picked from outside the tab closes a half-started new thread, unless the person is typing in it.
@@ -751,7 +780,12 @@ struct AgentsTab: View {
     private var draft: String { drafts.text(for: draftKey) }
 
     private var draftBinding: Binding<String> {
-        Binding(get: { drafts.text(for: draftKey) }, set: { drafts.set($0, for: draftKey) })
+        Binding(get: { drafts.text(for: draftKey) }, set: { new in
+            let key = draftKey
+            draftTags.draftChanged(for: key, wasEmpty: drafts.text(for: key).isEmpty, isEmpty: new.isEmpty, current: request?.id)
+            drafts.set(new, for: key)
+            if notice != nil { notice = nil }
+        })
     }
 
     /// The selected thread's first pending approval or question set.
@@ -906,6 +940,9 @@ struct AgentsTab: View {
             if let err = agents.lastError {
                 Text(err).font(.system(size: 10.5)).foregroundStyle(.orange)
             }
+            if let notice {
+                Text(notice).font(.system(size: 10.5)).foregroundStyle(.orange)
+            }
             composer
         }
     }
@@ -995,9 +1032,26 @@ struct AgentsTab: View {
     private func submit() {
         // Only the draft of the thread (or new thread) on screen is sent, and only that draft is cleared.
         let key = draftKey
+        guard !drafts.text(for: key).trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        // A request that appeared (or went away) while the person typed never turns their text into an answer (or a
+        // message) unseen: the text stays, and a second Return goes through.
+        let current = request?.id
+        let decision = DraftSubmitDecision.decide(
+            requestAtTyping: draftTags.requestAtTyping(for: key), hasTag: draftTags.hasTag(for: key), current: current,
+            answersQuestion: currentQuestion?.allowCustom == true,
+            armed: current.map { arming.isArmed(for: $0, now: Date()) } ?? true)
+        if let held = decision.notice {
+            notice = held
+            if case .holdRequestChanged = decision { draftTags.acknowledge(for: key, current: current) }
+            return
+        }
         guard let text = drafts.take(for: key) else { return }
+        draftTags.clear(for: key)
+        notice = nil
         // If it doesn't go through, the text comes back (unless something new was typed there meanwhile).
-        let restore: (Bool) -> Void = { ok in if !ok { drafts.restore(text, for: key) } }
+        let restore: (Bool) -> Void = { ok in
+            if !ok { drafts.restore(text, for: key); draftTags.acknowledge(for: key, current: request?.id) }
+        }
         if let r = request, let q = currentQuestion, q.allowCustom {
             answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r, completion: restore)
             return
@@ -1015,7 +1069,9 @@ struct AgentsTab: View {
     // Not optimized: Swift 6.3's release-mode inliner spins for 20+ minutes on this view builder. It's UI code, so
     // skipping optimization costs nothing noticeable.
     @_optimize(none) @ViewBuilder private func requestCard(_ r: AgentsService.PendingRequest, thread t: AgentsService.AgentThread) -> some View {
+        let _ = armTick // re-render when the wait after this request appeared is over
         let busy = agents.responding == r.id
+        let off = busy || !arming.isArmed(for: r.id, now: Date())
         VStack(alignment: .leading, spacing: 5) {
             switch r.kind {
             case .approval(let kind, let prompt, let reason, let options):
@@ -1035,10 +1091,10 @@ struct AgentsTab: View {
                         PillButton(title: o.label, tint: Self.isAccept(o.decision) && o.decision == options.first?.decision
                                        ? .orange.opacity(0.9) : .white.opacity(0.14),
                                    foreground: Self.isAccept(o.decision) && o.decision == options.first?.decision ? .black : .white) {
-                            agents.respond(to: r, decision: o.decision)
+                            act(on: r) { agents.respond(to: r, decision: o.decision) }
                         }
                         .help(o.warning ?? o.label)
-                        .disabled(busy)
+                        .disabled(off)
                     }
                     if busy { ProgressView().controlSize(.mini) }
                     Spacer(minLength: 0)
@@ -1061,22 +1117,26 @@ struct AgentsTab: View {
                                 let picked = multiPick.picks(for: r.id).contains(o.label)
                                 PillButton(title: o.label, symbol: q.multiSelect ? (picked ? "checkmark.square.fill" : "square") : nil,
                                            tint: picked ? .orange.opacity(0.9) : .white.opacity(0.14), foreground: picked ? .black : .white) {
-                                    if q.multiSelect {
-                                        multiPick.toggle(o.label, for: r.id)
-                                    } else {
-                                        answer(q, with: o.value ?? o.label, in: r)
+                                    act(on: r) {
+                                        if q.multiSelect {
+                                            multiPick.toggle(o.label, for: r.id)
+                                        } else {
+                                            answer(q, with: o.value ?? o.label, in: r)
+                                        }
                                     }
                                 }
                                 .help(o.description)
-                                .disabled(busy)
+                                .disabled(off)
                             }
                             if q.multiSelect {
                                 PillButton(title: "Done", symbol: "arrow.right", tint: multiPick.picks(for: r.id).isEmpty ? .white.opacity(0.08) : .orange.opacity(0.9),
                                            foreground: multiPick.picks(for: r.id).isEmpty ? .white.opacity(0.4) : .black) {
-                                    let ticked = multiPick.picks(for: r.id)
-                                    answer(q, with: q.options.map(\.label).filter { ticked.contains($0) }, in: r)
+                                    act(on: r) {
+                                        let ticked = multiPick.picks(for: r.id)
+                                        answer(q, with: q.options.map(\.label).filter { ticked.contains($0) }, in: r)
+                                    }
                                 }
-                                .disabled(multiPick.picks(for: r.id).isEmpty || busy)
+                                .disabled(multiPick.picks(for: r.id).isEmpty || off)
                             }
                         }
                     }

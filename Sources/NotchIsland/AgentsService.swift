@@ -533,7 +533,6 @@ final class AgentsService: ObservableObject {
     func send(_ text: String, to threadID: String, completion: ((Bool) -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
-        onUserResponded?(threadID)
         sending = true
         lastError = nil
         queue.async { [weak self] in
@@ -541,7 +540,7 @@ final class AgentsService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.sending = false
-                if !ok { self.lastError = "Couldn't send. Is T3 Code running?" }
+                if ok { self.onUserResponded?(threadID) } else { self.lastError = "Couldn't send. Is T3 Code running?" }
                 completion?(ok)
                 self.refresh(force: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.loadMessages() }
@@ -554,15 +553,23 @@ final class AgentsService: ObservableObject {
 
     func newThreadComposerOpened() { newThreadComposerEpoch += 1 }
 
-    /// A thread that was just started is selected only if no other new-thread composer was opened meanwhile (that one
-    /// would be closed under the person's hands).
-    static func selectsStartedThread(epochAtStart: Int, epochNow: Int) -> Bool { epochAtStart == epochNow }
+    /// Whether a thread that was just started may take over the selection: only if no other new-thread composer was opened
+    /// and the person picked no other thread meanwhile (typing and Return would go to the wrong agent), and `mayFollow`
+    /// (the panel is closed, or its composer has no focus and no text).
+    static func selectsStartedThread(epochAtStart: Int, epochNow: Int, selectedAtStart: String?, selectedNow: String?,
+                                     mayFollow: Bool) -> Bool {
+        epochAtStart == epochNow && selectedAtStart == selectedNow && mayFollow
+    }
+
+    /// Asked when a started thread is ready: is the person free to be moved to it? (Set by the island.)
+    var mayFollowStartedThread: () -> Bool = { true }
 
     /// Starts a new thread in a project and selects it (unless another new-thread composer was opened since).
     func startThread(_ text: String, in project: Project, completion: ((Bool) -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
         let epoch = newThreadComposerEpoch
+        let selectedAtStart = selectedID
         sending = true
         lastError = nil
         queue.async { [weak self] in
@@ -582,7 +589,9 @@ final class AgentsService: ObservableObject {
                 completion?(out != nil)
                 self.refresh(force: true)
                 if let newID, !newID.isEmpty,
-                   Self.selectsStartedThread(epochAtStart: epoch, epochNow: self.newThreadComposerEpoch) { self.selectedID = newID }
+                   Self.selectsStartedThread(epochAtStart: epoch, epochNow: self.newThreadComposerEpoch,
+                                             selectedAtStart: selectedAtStart, selectedNow: self.selectedID,
+                                             mayFollow: self.mayFollowStartedThread()) { self.selectedID = newID }
             }
         }
     }
@@ -640,8 +649,10 @@ final class AgentsService: ObservableObject {
     func respond(to request: PendingRequest, decision: String? = nil, answers: [String: Any]? = nil,
                  completion: ((Bool) -> Void)? = nil) {
         guard let cli = cliPath, responding == nil else { completion?(false); return }
-        onUserResponded?(request.threadID)
-        if isDemoMode { pending.removeAll { $0.id == request.id }; completion?(true); return }
+        // The request this click was shown for must still be the one in front of the person (never act on its replacement).
+        let current = pending.first { $0.threadID == request.threadID }?.id
+        guard ApprovalArming.acceptsAction(displayedID: request.id, currentID: current) else { completion?(false); return }
+        if isDemoMode { onUserResponded?(request.threadID); pending.removeAll { $0.id == request.id }; completion?(true); return }
         responding = request.id
         lastError = nil
         queue.async { [weak self] in
@@ -657,6 +668,7 @@ final class AgentsService: ObservableObject {
                 self.responding = nil
                 self.remoteConnected = T3Remote.shared.isConnected
                 if let failure { self.lastError = failure; completion?(false); return }
+                self.onUserResponded?(request.threadID)
                 completion?(true)
                 self.pending.removeAll { $0.id == request.id }
                 self.refresh(force: true)
