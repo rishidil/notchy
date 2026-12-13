@@ -1217,7 +1217,8 @@ struct AgentsTab: View {
     }
 
     /// The person's own answer to `r` went through. A message they have typed meanwhile was written with that request on
-    /// screen, so it now belongs to whatever shows next (or nothing): the next Return sends it, no second one needed.
+    /// screen. If nothing shows next, the next Return sends it; if another request is queued, Return holds once so the
+    /// person sees that request first (`DraftRequestTags.retagAfterAnswer`).
     private func answeredByPerson(_ r: AgentsService.PendingRequest) {
         guard case .thread(let id)? = draftKey, id == r.threadID else { return }
         draftTags.retagAfterAnswer(for: draftKey, draftIsEmpty: drafts.text(for: draftKey).isEmpty, current: request?.id)
