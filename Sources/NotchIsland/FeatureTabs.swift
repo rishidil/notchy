@@ -722,8 +722,9 @@ struct AgentsTab: View {
                 }
             }
             .onChange(of: focused) { vm.composerActive = $0 }
+            .onChange(of: draft) { vm.agentsDraftActive = !$0.isEmpty }
             .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick = [] } }
-            .onDisappear { vm.composerActive = false }
+            .onDisappear { vm.composerActive = false; vm.agentsDraftActive = false }
         }
     }
 

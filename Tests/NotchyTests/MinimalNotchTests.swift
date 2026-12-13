@@ -688,6 +688,21 @@ struct MinimalNotchTests {
         #expect(!NotchViewModel.playsSound(.ownedByAppleIsland))
     }
 
+    @Test func aThreadThatNeedsYouNeverTakesOverADraft() {
+        #expect(NotchViewModel.retargetsAgentSelection(hasDraft: false, composerFocused: false))
+        #expect(!NotchViewModel.retargetsAgentSelection(hasDraft: true, composerFocused: false))
+        #expect(!NotchViewModel.retargetsAgentSelection(hasDraft: false, composerFocused: true))
+        #expect(!NotchViewModel.retargetsAgentSelection(hasDraft: true, composerFocused: true))
+    }
+
+    @Test func theMediumNotificationRowKeepsSubtitleAndBody() {
+        let row = MinimalNotificationRow.self
+        #expect(row.detail(subtitle: "Offsite plans", body: "See you at 9") == "Offsite plans · See you at 9")
+        #expect(row.detail(subtitle: "", body: "See you at 9") == "See you at 9")
+        #expect(row.detail(subtitle: "Offsite plans", body: "") == "Offsite plans")
+        #expect(row.detail(subtitle: "", body: "") == "")
+    }
+
     @Test func theNeedsYouSoundStaysQuietWhileThePanelIsOpen() {
         // The open panel draws no pop-ups: a toast stored then is never seen, so there's nothing to chime for.
         #expect(NotchViewModel.playsSound(.shown, isExpanded: false))

@@ -196,6 +196,8 @@ final class NotchViewModel: ObservableObject {
     private var menuOpen = false
     /// A text field in the island has focus (Claude or Agents composer): stay open until the user clicks elsewhere.
     var composerActive = false
+    /// The Agents composer holds text typed for the selected thread.
+    var agentsDraftActive = false
     /// The island's panel currently has keyboard focus.
     var panelIsKey = false
     /// Frames of the drop-action tiles, in the island's coordinate space.
@@ -301,7 +303,11 @@ final class NotchViewModel: ObservableObject {
         }
         agents.onNeedsInput = { [weak self] t in
             guard let self else { return }
-            self.agents.selectedID = t.id // so clicking the pop-up opens the thread that needs you
+            // So clicking the pop-up opens the thread that needs you, but never while the person is typing a message:
+            // that text was written for the thread they have open.
+            if Self.retargetsAgentSelection(hasDraft: self.agentsDraftActive, composerFocused: self.composerActive) {
+                self.agents.selectedID = t.id
+            }
             let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
             let outcome = self.present(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents)
             if Self.playsSound(outcome, isExpanded: self.isExpanded) {
@@ -978,7 +984,10 @@ final class NotchViewModel: ObservableObject {
     /// Switches to the Agents tab with a thread that needs you selected.
     private func showWaitingAgent() {
         guard isTabEnabled(.agents), let first = agents.waitingThreads.first else { return }
-        if agents.selected?.needsAttention != true { agents.selectedID = first.id }
+        if agents.selected?.needsAttention != true,
+           Self.retargetsAgentSelection(hasDraft: agentsDraftActive, composerFocused: composerActive) {
+            agents.selectedID = first.id
+        }
         tab = .agents
     }
 
@@ -1260,6 +1269,10 @@ final class NotchViewModel: ObservableObject {
     /// A sound goes with a pop-up only when the pop-up really appeared: not when this size hides it or Apple's island
     /// shows it.
     /// Only the closed notch draws pop-ups; while the panel is open the pop-up is kept but not seen, so no sound then.
+    /// Whether a thread that needs you may take over the Agents selection. Never while the composer holds a draft or has
+    /// focus: sending would deliver text meant for one thread to another, or answer its question by mistake.
+    static func retargetsAgentSelection(hasDraft: Bool, composerFocused: Bool) -> Bool { !hasDraft && !composerFocused }
+
     static func playsSound(_ outcome: PopUpOutcome, isExpanded: Bool = false) -> Bool { outcome == .shown && !isExpanded }
 
     /// The device pop-up only exists on the closed island.

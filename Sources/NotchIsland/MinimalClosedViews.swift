@@ -284,6 +284,11 @@ struct MinimalRow: View {
 struct MinimalNotificationRow: View {
     let item: NotificationItem
 
+    /// "Subtitle · body" on one line (the end truncates); either one alone when the other is empty.
+    static func detail(subtitle: String, body: String) -> String {
+        [subtitle, body].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             Group {
@@ -296,7 +301,7 @@ struct MinimalNotificationRow: View {
             .frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title.isEmpty ? item.appName : item.title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
-                Text(item.body.isEmpty ? item.subtitle : item.body).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                Text(Self.detail(subtitle: item.subtitle, body: item.body)).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
             }
             Spacer(minLength: 0)
         }

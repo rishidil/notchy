@@ -166,6 +166,72 @@ struct IslandActivityTests {
         #expect(publisher.events == [.start(timer), .start(timer)])
     }
 
+    @Test @MainActor func restoringADismissedTimerStillEndsAnAgentsPublicationInBetween() async {
+        let publisher = Publisher()
+        var visible: IslandStatus.Destination?
+        let session = IslandActivitySession(publisher: publisher) { visible = $0 }
+        let run = UUID()
+        let timer = IslandStatus.timer(.timer, end: now)
+        let agents = IslandStatus.agents(running: 1, waiting: 0)
+        session.set(timer, timerID: run)
+        await session.settle()
+        publisher.dismiss?()
+        session.set(nil, timerID: run)
+        session.set(agents)
+        await session.settle()
+        #expect(visible == .agents)
+        session.set(timer, timerID: run) // the dismissed timer comes back while agents is still published
+        await session.settle()
+        #expect(publisher.events == [.start(timer), .start(agents), .end])
+        #expect(visible == nil)
+        session.set(timer, timerID: UUID())
+        await session.settle()
+        #expect(publisher.events.last == .start(timer))
+    }
+
+    @Test @MainActor func dismissingTheOldPublicationDuringARestartDoesNotDismissTheNewRun() async {
+        let publisher = Publisher()
+        let session = IslandActivitySession(publisher: publisher) { _ in }
+        let first = UUID(), second = UUID()
+        let old = IslandStatus.timer(.timer, end: now)
+        let new = IslandStatus.timer(.timer, end: now.addingTimeInterval(60))
+        session.set(old, timerID: first)
+        await session.settle()
+        publisher.duringUpdate = { [weak publisher] in publisher?.dismiss?() } // swiped while the restart is in flight
+        session.set(new, timerID: second)
+        await session.settle()
+        #expect(publisher.events == [.start(old), .update(new), .start(new)]) // the new run still publishes
+        publisher.duringUpdate = nil
+        session.set(nil)
+        session.set(old, timerID: first) // the swiped run stays dismissed, even after the new one goes away
+        await session.settle()
+        #expect(!publisher.events.dropFirst(3).contains(.start(old)))
+    }
+
+    @Test @MainActor func aDismissalArrivingAfterASizeHidesTheTimerStillRemembersItsRun() async {
+        let publisher = Publisher()
+        let session = IslandActivitySession(publisher: publisher) { _ in }
+        let run = UUID()
+        let timer = IslandStatus.timer(.timer, end: now)
+        let agents = IslandStatus.agents(running: 1, waiting: 0)
+        session.set(timer, timerID: run)
+        await session.settle()
+        // A size hides the timer while an update is pending, and the old publication is dismissed in that window.
+        publisher.duringUpdate = { [weak session, weak publisher] in
+            session?.set(nil)
+            publisher?.dismiss?()
+        }
+        session.set(agents)
+        await session.settle()
+        publisher.duringUpdate = nil
+        session.set(timer, timerID: run) // back at a size that shows timers: the dismissed run must not return
+        await session.settle()
+        #expect(publisher.events == [.start(timer), .update(agents)])
+        session.set(timer, timerID: UUID())
+        await session.settle()
+        #expect(publisher.events.last == .start(timer))
+    }
+
     @Test @MainActor func dismissalRestoresLocalPanelUntilExplicitRequestOrNewTask() async {
         let publisher = Publisher()
         var visible: IslandStatus.Destination?
