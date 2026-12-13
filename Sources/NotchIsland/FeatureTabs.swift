@@ -951,10 +951,10 @@ struct AgentsTab: View {
                     Label("New thread in \(p.title)", systemImage: "sparkles").font(.system(size: 12.5, weight: .semibold))
                     Spacer()
                     if isStarting { ProgressView().controlSize(.mini) }
-                    // Always a way out: while T3 Code answers, Cancel only stops waiting (the thread still starts there).
-                    PillButton(title: "Cancel") { cancelNew() }
+                    // Always a way out: while T3 Code answers, Close only stops waiting (the thread still starts there).
+                    PillButton(title: "Close") { cancelNew() }
                 }
-                Text(isStarting ? "Starting in T3 Code… Cancel stops waiting; it still starts there."
+                Text(isStarting ? "Starting in T3 Code… You can close this. The thread still starts."
                          : "Describe what the agent should do. It starts right away in T3 Code.")
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
                 Spacer(minLength: 0)
@@ -1144,7 +1144,7 @@ struct AgentsTab: View {
                         PillButton(title: o.label, tint: Self.isAccept(o.decision) && o.decision == options.first?.decision
                                        ? .orange.opacity(0.9) : .white.opacity(0.14),
                                    foreground: Self.isAccept(o.decision) && o.decision == options.first?.decision ? .black : .white) {
-                            act(on: r) { agents.respond(to: r, decision: o.decision) }
+                            act(on: r) { agents.respond(to: r, decision: o.decision, completion: { if $0 { answeredByPerson(r) } }) }
                         }
                         .help(o.warning ?? o.label)
                         .disabled(off)
@@ -1209,8 +1209,18 @@ struct AgentsTab: View {
         answers[q.id] = value
         multiPick.clear()
         if qs.allSatisfy({ answers[$0.id] != nil }) {
-            agents.respond(to: r, answers: answers, completion: completion)
+            agents.respond(to: r, answers: answers) { ok in
+                if ok { answeredByPerson(r) }
+                completion?(ok)
+            }
         }
+    }
+
+    /// The person's own answer to `r` went through. A message they have typed meanwhile was written with that request on
+    /// screen, so it now belongs to whatever shows next (or nothing): the next Return sends it, no second one needed.
+    private func answeredByPerson(_ r: AgentsService.PendingRequest) {
+        guard case .thread(let id)? = draftKey, id == r.threadID else { return }
+        draftTags.retagAfterAnswer(for: draftKey, draftIsEmpty: drafts.text(for: draftKey).isEmpty, current: request?.id)
     }
 
     private static func isAccept(_ decision: String) -> Bool { decision.hasPrefix("accept") }

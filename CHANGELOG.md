@@ -25,7 +25,10 @@
 - **Agents: a click can't approve something you didn't see.** Approve, Deny and answer buttons wait a moment after a
   new request appears (or the panel opens), so a double-click can't land on the next request. A question that appears
   while you type is never answered by Return until you've seen it, a thread you start no longer pulls you away from
-  one you're typing in, and links from other apps don't switch tabs while the panel is open.
+  one you're typing in, and links from other apps don't switch tabs while the panel is open. An Ask link's question
+  waits for you meanwhile: it fills an empty AI tab when you open it yourself, or a pop-up offers it once the panel
+  closes. It never overwrites what you've typed and is never sent for you. After you answer a request, the next Return
+  sends your message, and a request that was already answered says so.
 
 ## 1.21.0: one island, never twice
 

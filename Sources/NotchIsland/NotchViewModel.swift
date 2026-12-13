@@ -562,7 +562,8 @@ final class NotchViewModel: ObservableObject {
     /// Shows a held reminder once there's room for it, if it still holds (Low Power Mode may have been turned on, or
     /// the Mac plugged in, meanwhile).
     private func releaseHeldBatteryReminder() {
-        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice || pendingNeedsYouThread != nil else { return }
+        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice || pendingNeedsYouThread != nil
+                || assistant.heldLinkQuestion != nil else { return }
         // On the next turn of the run loop, so whatever closed the island or the pop-up can finish first (a drop
         // that shows its own "Copied" pop-up, say); the reminder only shows if there's still room for it.
         DispatchQueue.main.async { [weak self] in self?.showHeldBatteryReminderIfRoom() }
@@ -576,6 +577,14 @@ final class NotchViewModel: ObservableObject {
             if isTabEnabled(.agents), let t = agents.threads.first(where: { $0.id == id }), t.needsAttention {
                 showNeedsYouToast(t)
                 return // the other held notices follow when this pop-up goes
+            }
+        }
+        if assistant.heldLinkQuestion != nil {
+            // The panel is closed: offer the question. With the AI tab switched off meanwhile it is dropped, not used.
+            let question = assistant.takeHeldLinkQuestion()
+            if isTabEnabled(.claude), let question {
+                if present(.toast(symbol: "link", text: Self.askLinkNoticeText, tint: .claude), for: 8, kind: .feedback,
+                           action: { [weak self] in self?.openAITab(prefill: question) }) == .shown { return }
             }
         }
         if pendingAIOffNotice {
@@ -1306,6 +1315,24 @@ final class NotchViewModel: ObservableObject {
         target.flatMap { threadIDs.contains($0) ? $0 : nil }
     }
 
+    /// What a `notchy://ask` link does with its question: open the AI tab now (panel closed), or keep it until the panel is
+    /// closed (open panel: nothing on screen changes).
+    enum AskLinkDelivery: Equatable { case openAITab, holdUntilClosed }
+
+    static func askLinkDelivery(isExpanded: Bool) -> AskLinkDelivery { isExpanded ? .holdUntilClosed : .openAITab }
+
+    /// The pop-up that offers a held link question. Constant words on purpose: the question itself is never shown here.
+    static let askLinkNoticeText = "A link has a question for you"
+
+    /// Opens the panel on the AI tab with a link's question in the composer (to be read and sent by the person, never
+    /// sent by this). Only called with the panel closed, or from the pop-up the person clicked.
+    private func openAITab(prefill: String?) {
+        guard isTabEnabled(.claude) else { showAIOffNotice(); return }
+        tab = .claude
+        expand(allowBrief: false)
+        if let question = prefill { assistant.prefill(fromLink: question) } else { assistant.focusRequest &+= 1 }
+    }
+
     /// A `notchy://` link may change tabs only while the panel is closed: an open panel's content never moves under the
     /// pointer because of something a website opened.
     static func urlMayChangeTab(isExpanded: Bool) -> Bool { !isExpanded }
@@ -1721,9 +1748,14 @@ final class NotchViewModel: ObservableObject {
             // open a notchy:// link, so a person has to read the text and press Send (see AssistantService.prefill).
             // With the AI tab off it only shows the notice: the link's text is never used.
             guard case .open(let prefill) = Self.askLinkAction(for: url, aiOn: isTabEnabled(.claude)) else { showAIOffNotice(); return }
-            tab = .claude
-            expand()
-            if let question = prefill { assistant.prefill(fromLink: question) } else { assistant.focusRequest &+= 1 }
+            switch Self.askLinkDelivery(isExpanded: isExpanded) {
+            case .holdUntilClosed:
+                // An open panel never moves, takes focus or changes a draft because of a link. The question waits (it is
+                // placed if the person opens the AI tab themselves, or offered in a pop-up once the panel closes).
+                if let question = prefill { assistant.holdLinkQuestion(question) }
+            case .openAITab:
+                openAITab(prefill: prefill)
+            }
         case "demo":
             DemoData.showState(q("state") ?? "", on: self, path: q("path"))
         default:

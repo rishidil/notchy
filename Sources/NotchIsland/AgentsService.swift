@@ -687,6 +687,12 @@ final class AgentsService: ObservableObject {
         return rc == SQLITE_DONE ? result : nil
     }
 
+    /// Sends one answer to T3 Code (the real thing unless a test swaps it, so a check that refused everything is caught).
+    var sendAnswer: (_ cli: String, _ request: PendingRequest, _ decision: String?, _ answers: [String: Any]?) throws -> Void = {
+        cli, request, decision, answers in
+        try T3Remote.shared.respond(cli: cli, threadID: request.threadID, requestID: request.id, decision: decision, answers: answers)
+    }
+
     /// Approves/declines an approval (`decision`) or answers questions (`answers`: question id → label, labels or text).
     /// Only the thread's first pending request, as T3 Code has it right now, is ever answered (checked in its database
     /// just before sending, for any thread): a click meant for one request never lands on its replacement.
@@ -695,6 +701,7 @@ final class AgentsService: ObservableObject {
     func respond(to request: PendingRequest, decision: String? = nil, answers: [String: Any]? = nil,
                  databasePath: String = dbPath, completion: ((Bool) -> Void)? = nil, onFailure: ((String) -> Void)? = nil) {
         guard let cli = cliPath, responding == nil else { completion?(false); return }
+        let send = sendAnswer
         if isDemoMode {
             let current = pending.first { $0.threadID == request.threadID }?.id
             guard ApprovalArming.acceptsAction(displayedID: request.id, currentID: current) else { completion?(false); return }
@@ -706,11 +713,11 @@ final class AgentsService: ObservableObject {
             var failure: String?
             // Fails closed both ways: nothing is sent when the request is gone, and nothing when T3 Code can't be read.
             let ids = Self.readPending(threadID: request.threadID, databasePath: databasePath)?.map(\.id)
-            if !ApprovalArming.isFirstPending(requestID: request.id, pendingIDs: ids ?? []) {
+            if let refusal = ApprovalArming.refusal(requestID: request.id, pendingIDs: ids) {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.responding = nil
-                    let message = ids == nil ? ApprovalArming.couldntCheckMessage : ApprovalArming.requestChangedMessage
+                    let message = ApprovalArming.message(for: refusal)
                     if let onFailure { onFailure(message) } else { self.lastError = message }
                     if ids != nil { self.loadPending() }
                     completion?(false)
@@ -718,8 +725,7 @@ final class AgentsService: ObservableObject {
                 return
             }
             do {
-                try T3Remote.shared.respond(cli: cli, threadID: request.threadID, requestID: request.id,
-                                            decision: decision, answers: answers)
+                try send(cli, request, decision, answers)
             } catch {
                 failure = error.localizedDescription
             }
@@ -733,8 +739,9 @@ final class AgentsService: ObservableObject {
                     return
                 }
                 self.onUserResponded?(request.threadID)
-                completion?(true)
+                // Gone from the list before the caller hears of it, so it sees the request that comes next (or none).
                 self.pending.removeAll { $0.id == request.id }
+                completion?(true)
                 self.refresh(force: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.loadPending(); self.loadMessages() }
             }

@@ -62,20 +62,32 @@ struct AssistantTab: View {
                 draftFromLink = false
                 claude.spokenDraft = nil
             }
-            .onChange(of: claude.linkDraft) { text in
-                guard let text else { return }
-                draft = text
-                draftFromLink = true
-                claude.linkDraft = nil
-            }
+            .onChange(of: claude.linkDraft) { _ in applyLinkDraft() }
             .onChange(of: focused) { vm.composerActive = $0 }
             .onAppear {
                 claude.prewarm()
+                // A link's question that arrived while the panel was open, or just before this tab was built: placed now,
+                // into an empty composer only (see `AssistantService.linkQuestionMayFill`).
+                applyLinkDraft()
+                if AssistantService.linkQuestionMayFill(draft: draft), let held = claude.takeHeldLinkQuestion() {
+                    draft = held
+                    draftFromLink = true
+                }
                 // A focus request can arrive just before the tab appears (the Home shortcut button, a link).
                 if !claude.attachments.isEmpty || claude.focusRequest != claude.handledFocusRequest { focusSoon() }
             }
             .onDisappear { vm.composerActive = false }
         }
+    }
+
+    /// Places a link's question in the composer for review, never over text the person typed (it is dropped then: the
+    /// link is untrusted, and the person's own words come first).
+    private func applyLinkDraft() {
+        guard let text = claude.linkDraft else { return }
+        claude.linkDraft = nil
+        guard AssistantService.linkQuestionMayFill(draft: draft) else { return }
+        draft = text
+        draftFromLink = true
     }
 
     private func focusSoon() {
@@ -471,6 +483,9 @@ struct PendingCard: View {
     @State private var armTimer = OneShotTimer()
     /// This card's own error (the Agents tab's errors are not shown here).
     @State private var error: String?
+    /// The request this card answered successfully. The list behind the card updates a moment later, so until the
+    /// request itself changes the card stays off: a second click must not reach whatever T3 Code shows next.
+    @State private var answeredID: String?
 
     /// The one question this card can answer on its own (nil: review it in T3 Code instead).
     static func answerableQuestion(in request: AgentsService.PendingRequest) -> AgentsService.PendingRequest.Question? {
@@ -487,14 +502,15 @@ struct PendingCard: View {
 
     /// Runs a button's action only for the request it was shown for, once its buttons are on.
     private func act(_ shownFor: String, _ body: () -> Void) {
-        guard ApprovalArming.acceptsAction(displayedID: shownFor, currentID: armKey), arming.isArmed(for: shownFor, now: Date()) else { return }
+        guard answeredID != request.id,
+              ApprovalArming.acceptsAction(displayedID: shownFor, currentID: armKey), arming.isArmed(for: shownFor, now: Date()) else { return }
         body()
     }
 
     var body: some View {
         let _ = armTick // re-render when the wait after this request appeared is over
         let shown = armKey
-        let off = agents.responding == request.id || !arming.isArmed(for: shown, now: Date())
+        let off = agents.responding == request.id || answeredID == request.id || !arming.isArmed(for: shown, now: Date())
         VStack(alignment: .leading, spacing: 5) {
             switch request.kind {
             case .approval(_, let prompt, let reason, let options):
@@ -554,7 +570,9 @@ struct PendingCard: View {
     /// Answers through the service; a failure shows here, under this card, and nowhere else.
     private func respond(decision: String? = nil, answers: [String: Any]? = nil) {
         error = nil
-        agents.respond(to: request, decision: decision, answers: answers, onFailure: { error = $0 })
+        let answered = request.id
+        agents.respond(to: request, decision: decision, answers: answers,
+                       completion: { ok in if ok { answeredID = answered } }, onFailure: { error = $0 })
     }
 }
 

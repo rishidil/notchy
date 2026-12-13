@@ -89,6 +89,7 @@ struct ApprovalGuardTests {
     @Test func theServiceRefusesARequestThatIsNoLongerCurrentAndSaysSo() async {
         let fake = FakeT3()
         addPending(fake, thread: "chat", id: "NEW", ordinal: 1)
+        addPending(fake, thread: "chat", id: "OLD", ordinal: 2) // still waiting, but no longer first
         let agents = AgentsService()
         agents.overrideCLI("/usr/bin/true")
         let outcome: Bool = await withCheckedContinuation { cont in

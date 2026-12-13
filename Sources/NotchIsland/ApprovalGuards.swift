@@ -30,7 +30,28 @@ enum ApprovalArming {
         acceptsAction(displayedID: requestID, currentID: pendingIDs.first)
     }
 
+    /// Why an answer isn't sent, told apart so the message is true: T3 Code's list couldn't be read, the request is no
+    /// longer pending (answered, here or in T3 Code), or a different request is now first.
+    enum Refusal: Equatable { case couldntCheck, gone, changed }
+
+    /// `nil` means the request is still first and may be sent. `pendingIDs` is `nil` when the list couldn't be read.
+    static func refusal(requestID: String, pendingIDs: [String]?) -> Refusal? {
+        guard let pendingIDs else { return .couldntCheck }
+        if isFirstPending(requestID: requestID, pendingIDs: pendingIDs) { return nil }
+        return pendingIDs.contains(requestID) ? .changed : .gone
+    }
+
+    static func message(for refusal: Refusal) -> String {
+        switch refusal {
+        case .couldntCheck: couldntCheckMessage
+        case .gone: alreadyAnsweredMessage
+        case .changed: requestChangedMessage
+        }
+    }
+
     static let requestChangedMessage = "That request changed. Check the new one, then try again."
+    /// The request isn't waiting any more (it was answered, here or in T3 Code): nothing is sent.
+    static let alreadyAnsweredMessage = "That request was already answered."
     /// T3 Code's list couldn't be read, so nothing was sent.
     static let couldntCheckMessage = "Couldn't check this request. Review it in T3 Code."
 }
@@ -126,6 +147,14 @@ struct DraftRequestTags: Equatable {
     /// The person has seen the current request: the next Return goes through.
     mutating func acknowledge(for key: AgentDrafts.Key?, current: String?) {
         guard let key else { return }
+        tags[key] = Tag(requestID: current)
+    }
+
+    /// The person's own answer just went through: a draft they have typed was written with the request that was showing
+    /// before, which is now answered, so it belongs to whatever shows now (or to nothing) and the next Return sends it.
+    /// A different request appearing afterwards still holds it once.
+    mutating func retagAfterAnswer(for key: AgentDrafts.Key?, draftIsEmpty: Bool, current: String?) {
+        guard let key, !draftIsEmpty else { return }
         tags[key] = Tag(requestID: current)
     }
 
