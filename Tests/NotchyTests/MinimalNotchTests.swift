@@ -681,18 +681,51 @@ struct MinimalNotchTests {
         small.size = .small
         small.setTab(.agents, on: true, for: .small)
         let shown = NotchViewModel.popUpOutcome(toast, tab: .agents, hasDynamicIsland: false, native: .init(), minimal: small, largeTabs: [.agents])
-        #expect(shown == .shown && NotchViewModel.playsSound(shown))
+        #expect(shown == .shown && NotchViewModel.needsYouPlaysSound(NotchViewModel.needsYouAlert(shown, isExpanded: false)))
         small.set(.agentsNeedYou, on: false, for: .small)
         let hidden = NotchViewModel.popUpOutcome(toast, tab: .agents, hasDynamicIsland: false, native: .init(), minimal: small, largeTabs: [.agents])
-        #expect(hidden == .hiddenBySize && !NotchViewModel.playsSound(hidden))
-        #expect(!NotchViewModel.playsSound(.ownedByAppleIsland))
+        #expect(hidden == .hiddenBySize && !NotchViewModel.needsYouPlaysSound(NotchViewModel.needsYouAlert(hidden, isExpanded: false)))
+        #expect(!NotchViewModel.needsYouPlaysSound(NotchViewModel.needsYouAlert(.ownedByAppleIsland, isExpanded: false)))
     }
 
-    @Test func aThreadThatNeedsYouNeverTakesOverADraft() {
-        #expect(NotchViewModel.retargetsAgentSelection(hasDraft: false, composerFocused: false))
-        #expect(!NotchViewModel.retargetsAgentSelection(hasDraft: true, composerFocused: false))
-        #expect(!NotchViewModel.retargetsAgentSelection(hasDraft: false, composerFocused: true))
-        #expect(!NotchViewModel.retargetsAgentSelection(hasDraft: true, composerFocused: true))
+    @Test func aWaitingThreadIsSelectedUnlessTheComposerHasFocus() {
+        #expect(NotchViewModel.selectsWaitingThreadNow(composerFocused: false))
+        #expect(!NotchViewModel.selectsWaitingThreadNow(composerFocused: true))
+    }
+
+    @Test func clickingTheNeedsYouPopUpOpensTheWaitingThread() {
+        // Thread A is open and typed in (selection left alone); B asks: the pop-up's target is B.
+        #expect(NotchViewModel.popUpTargetSelection(target: "B", threadIDs: ["A", "B"]) == "B")
+        // A thread that has since disappeared selects nothing.
+        #expect(NotchViewModel.popUpTargetSelection(target: "B", threadIDs: ["A"]) == nil)
+        #expect(NotchViewModel.popUpTargetSelection(target: nil, threadIDs: ["A", "B"]) == nil)
+    }
+
+    @Test func draftsBelongToTheirThread() {
+        var drafts = AgentDrafts()
+        drafts.set("for A", for: .thread("A"))
+        drafts.set("for B", for: .thread("B"))
+        drafts.set("brand new", for: .newThread("p1"))
+        // Switching threads swaps the visible draft and loses nothing.
+        #expect(drafts.text(for: .thread("A")) == "for A")
+        #expect(drafts.text(for: .thread("B")) == "for B")
+        #expect(drafts.text(for: .newThread("p1")) == "brand new")
+        #expect(drafts.text(for: .thread("C")) == "")
+        #expect(drafts.text(for: nil) == "")
+        // Sending takes only the selected thread's draft and clears only it.
+        #expect(drafts.take(for: .thread("B")) == "for B")
+        #expect(drafts.text(for: .thread("B")) == "")
+        #expect(drafts.text(for: .thread("A")) == "for A")
+        #expect(drafts.text(for: .newThread("p1")) == "brand new")
+        // A blank draft sends nothing and clears nothing; no key sends nothing.
+        drafts.set("   ", for: .thread("C"))
+        #expect(drafts.take(for: .thread("C")) == nil)
+        #expect(drafts.text(for: .thread("C")) == "   ")
+        drafts.set("x", for: nil)
+        #expect(drafts.take(for: nil) == nil)
+        // Emptying a draft removes it.
+        drafts.set("", for: .thread("A"))
+        #expect(drafts == { var d = AgentDrafts(); d.set("brand new", for: .newThread("p1")); d.set("   ", for: .thread("C")); return d }())
     }
 
     @Test func theMediumNotificationRowKeepsSubtitleAndBody() {
@@ -703,10 +736,18 @@ struct MinimalNotchTests {
         #expect(row.detail(subtitle: "", body: "") == "")
     }
 
-    @Test func theNeedsYouSoundStaysQuietWhileThePanelIsOpen() {
-        // The open panel draws no pop-ups: a toast stored then is never seen, so there's nothing to chime for.
-        #expect(NotchViewModel.playsSound(.shown, isExpanded: false))
-        #expect(!NotchViewModel.playsSound(.shown, isExpanded: true))
+    @Test func aNeedsYouAlertIsHeldWhileThePanelIsOpenNeverLost() {
+        // Closed: the pop-up shows now, with the sound.
+        #expect(NotchViewModel.needsYouAlert(.shown, isExpanded: false) == .showNow)
+        // Open: the sound is the immediate cue, the pop-up waits for the panel to close.
+        let open = NotchViewModel.needsYouAlert(.shown, isExpanded: true)
+        #expect(open == .holdUntilClosed && NotchViewModel.needsYouPlaysSound(open))
+        // Hidden by this size, or Apple's island owns it: nothing, open or closed.
+        for expanded in [false, true] {
+            #expect(NotchViewModel.needsYouAlert(.hiddenBySize, isExpanded: expanded) == .none)
+            #expect(NotchViewModel.needsYouAlert(.ownedByAppleIsland, isExpanded: expanded) == .none)
+        }
+        #expect(!NotchViewModel.needsYouPlaysSound(.none))
     }
 
     @Test func largeTurningOnAgentsOnlyAddsItWhereSomethingTickedNeedsIt() {

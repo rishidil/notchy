@@ -49,7 +49,7 @@ final class NotchViewModel: ObservableObject {
         didSet {
             // What a click does belongs to the pop-up showing: once it's gone, a click on the island mustn't still
             // switch to its tab or run its action (it used to open Agents after any agent pop-up had come and gone).
-            if transient == nil { tabForTransient = nil; actionForTransient = nil; kindForTransient = nil }
+            if transient == nil { tabForTransient = nil; actionForTransient = nil; kindForTransient = nil; agentTargetForTransient = nil }
         }
     }
     /// Direction of the latest volume/brightness change (drives the sweep direction) and a counter bumped on every change.
@@ -148,6 +148,11 @@ final class NotchViewModel: ObservableObject {
     private var pendingCleanupNotice: Int?
     /// The "AI tab is off" notice asked for while the panel was open (the open panel draws no pop-ups): shown once it closes.
     private var pendingAIOffNotice = false
+    /// A thread that needed you while the panel was open (it draws no pop-ups): its pop-up is shown once the panel closes,
+    /// if that thread still needs you. The sound already played when it asked.
+    private var pendingNeedsYouThread: String?
+    /// The thread the current "needs you" pop-up is about: clicking the pop-up opens it.
+    private var agentTargetForTransient: String?
     /// All tabs in the user's order, and which of them are switched on.
     @Published private(set) var tabOrder: [NotchTab]
     @Published private(set) var enabledTabs: Set<NotchTab>
@@ -196,8 +201,6 @@ final class NotchViewModel: ObservableObject {
     private var menuOpen = false
     /// A text field in the island has focus (Claude or Agents composer): stay open until the user clicks elsewhere.
     var composerActive = false
-    /// The Agents composer holds text typed for the selected thread.
-    var agentsDraftActive = false
     /// The island's panel currently has keyboard focus.
     var panelIsKey = false
     /// Frames of the drop-action tiles, in the island's coordinate space.
@@ -303,16 +306,7 @@ final class NotchViewModel: ObservableObject {
         }
         agents.onNeedsInput = { [weak self] t in
             guard let self else { return }
-            // So clicking the pop-up opens the thread that needs you, but never while the person is typing a message:
-            // that text was written for the thread they have open.
-            if Self.retargetsAgentSelection(hasDraft: self.agentsDraftActive, composerFocused: self.composerActive) {
-                self.agents.selectedID = t.id
-            }
-            let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
-            let outcome = self.present(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents)
-            if Self.playsSound(outcome, isExpanded: self.isExpanded) {
-                NSSound(named: "Tink")?.play()
-            }
+            self.agentNeedsYou(t)
         }
         sports.onScore = { [weak self] text in
             // False when it isn't shown, so that score isn't counted as announced.
@@ -563,7 +557,7 @@ final class NotchViewModel: ObservableObject {
     /// Shows a held reminder once there's room for it, if it still holds (Low Power Mode may have been turned on, or
     /// the Mac plugged in, meanwhile).
     private func releaseHeldBatteryReminder() {
-        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice else { return }
+        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice || pendingNeedsYouThread != nil else { return }
         // On the next turn of the run loop, so whatever closed the island or the pop-up can finish first (a drop
         // that shows its own "Copied" pop-up, say); the reminder only shows if there's still room for it.
         DispatchQueue.main.async { [weak self] in self?.showHeldBatteryReminderIfRoom() }
@@ -571,6 +565,14 @@ final class NotchViewModel: ObservableObject {
 
     private func showHeldBatteryReminderIfRoom() {
         guard !isExpanded, transient == nil else { return }
+        if let id = pendingNeedsYouThread {
+            pendingNeedsYouThread = nil
+            // Only if it still needs you: an answered request has nothing left to announce.
+            if isTabEnabled(.agents), let t = agents.threads.first(where: { $0.id == id }), t.needsAttention {
+                showNeedsYouToast(t)
+                return // the other held notices follow when this pop-up goes
+            }
+        }
         if pendingAIOffNotice {
             pendingAIOffNotice = false
             if !isTabEnabled(.claude) { showAIOffNotice(); return } // the other held notices follow when it goes
@@ -984,10 +986,7 @@ final class NotchViewModel: ObservableObject {
     /// Switches to the Agents tab with a thread that needs you selected.
     private func showWaitingAgent() {
         guard isTabEnabled(.agents), let first = agents.waitingThreads.first else { return }
-        if agents.selected?.needsAttention != true,
-           Self.retargetsAgentSelection(hasDraft: agentsDraftActive, composerFocused: composerActive) {
-            agents.selectedID = first.id
-        }
+        if agents.selected?.needsAttention != true { agents.selectedID = first.id }
         tab = .agents
     }
 
@@ -1168,6 +1167,11 @@ final class NotchViewModel: ObservableObject {
                 toRequest = true // the orange "needs you" dot opens the request (and keeps it on screen)
             } else if let t = Self.tabForTap(transientShowing: transient != nil, tabForTransient: tabForTransient),
                       isTabEnabled(t) {
+                // A "needs you" pop-up opens the thread it is about, even if the selection was left alone while typing.
+                if t == .agents,
+                   let id = Self.popUpTargetSelection(target: agentTargetForTransient, threadIDs: agents.threads.map(\.id)) {
+                    agents.selectedID = id
+                }
                 tab = t
                 dismissTransient()
             }
@@ -1261,19 +1265,59 @@ final class NotchViewModel: ObservableObject {
         tabForTransient = tab
         kindForTransient = kind
         actionForTransient = action
+        agentTargetForTransient = nil
         withAnimation(Self.spring) { transient = t }
         scheduleTransientDismiss(after: seconds)
         return outcome
     }
 
-    /// A sound goes with a pop-up only when the pop-up really appeared: not when this size hides it or Apple's island
-    /// shows it.
-    /// Only the closed notch draws pop-ups; while the panel is open the pop-up is kept but not seen, so no sound then.
-    /// Whether a thread that needs you may take over the Agents selection. Never while the composer holds a draft or has
-    /// focus: sending would deliver text meant for one thread to another, or answer its question by mistake.
-    static func retargetsAgentSelection(hasDraft: Bool, composerFocused: Bool) -> Bool { !hasDraft && !composerFocused }
+    /// What happens when a T3 Code thread starts needing you.
+    enum NeedsYouAlert: Equatable {
+        /// This size hides the pop-up, or Apple's island owns it: no pop-up, no sound.
+        case none
+        /// The closed notch shows the pop-up now, with the sound.
+        case showNow
+        /// The open panel draws no pop-ups: the sound plays now (the cue), the pop-up is held until the panel closes.
+        case holdUntilClosed
+    }
 
-    static func playsSound(_ outcome: PopUpOutcome, isExpanded: Bool = false) -> Bool { outcome == .shown && !isExpanded }
+    static func needsYouAlert(_ outcome: PopUpOutcome, isExpanded: Bool) -> NeedsYouAlert {
+        guard outcome == .shown else { return .none }
+        return isExpanded ? .holdUntilClosed : .showNow
+    }
+
+    static func needsYouPlaysSound(_ alert: NeedsYouAlert) -> Bool { alert != .none }
+
+    /// Which thread clicking a "needs you" pop-up selects: the one it is about, if it is still in the list.
+    static func popUpTargetSelection(target: String?, threadIDs: [String]) -> String? {
+        target.flatMap { threadIDs.contains($0) ? $0 : nil }
+    }
+
+    /// Whether a thread that needs you may take over the Agents selection right away: not while the composer has keyboard
+    /// focus (the person is typing). The pop-up still opens that thread when clicked.
+    static func selectsWaitingThreadNow(composerFocused: Bool) -> Bool { !composerFocused }
+
+    private func agentNeedsYou(_ t: AgentsService.AgentThread) {
+        if Self.selectsWaitingThreadNow(composerFocused: composerActive) { agents.selectedID = t.id }
+        let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
+        let popUp = Transient.toast(symbol: toast.symbol, text: toast.text, tint: .orange)
+        let outcome = Self.popUpOutcome(popUp, tab: .agents, hasDynamicIsland: hasDynamicIsland, native: native, minimal: minimal,
+                                        hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs))
+        let alert = Self.needsYouAlert(outcome, isExpanded: isExpanded)
+        if Self.needsYouPlaysSound(alert) { NSSound(named: "Tink")?.play() }
+        switch alert {
+        case .none: break
+        case .holdUntilClosed: pendingNeedsYouThread = t.id
+        case .showNow: showNeedsYouToast(t)
+        }
+    }
+
+    private func showNeedsYouToast(_ t: AgentsService.AgentThread) {
+        let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
+        if present(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents) == .shown {
+            agentTargetForTransient = t.id
+        }
+    }
 
     /// The device pop-up only exists on the closed island.
     static func canShowDevicePopup(isExpanded: Bool) -> Bool { !isExpanded }

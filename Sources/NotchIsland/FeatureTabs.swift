@@ -686,7 +686,8 @@ struct DropActionsView: View {
 struct AgentsTab: View {
     @ObservedObject var agents: AgentsService
     @EnvironmentObject var vm: NotchViewModel
-    @State private var draft = ""
+    /// Drafts per thread (and per new-thread project): the composer shows the selected thread's own text.
+    @State private var drafts = AgentDrafts()
     @State private var newIn: AgentsService.Project?
     @FocusState private var focused: Bool
     /// Answers collected so far for the pending questions (question id → label, labels or typed text).
@@ -722,10 +723,24 @@ struct AgentsTab: View {
                 }
             }
             .onChange(of: focused) { vm.composerActive = $0 }
-            .onChange(of: draft) { vm.agentsDraftActive = !$0.isEmpty }
+            // A thread picked from outside the tab (a pop-up, a jump to the waiting agent) closes a half-started new thread
+            // (its draft is kept under its project).
+            .onChange(of: agents.selectedID) { old, new in if old != nil && new != nil { newIn = nil } }
             .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick = [] } }
-            .onDisappear { vm.composerActive = false; vm.agentsDraftActive = false }
+            .onDisappear { vm.composerActive = false }
         }
+    }
+
+    /// Whose draft the composer shows: the new thread being started, or else the selected thread.
+    private var draftKey: AgentDrafts.Key? {
+        if let p = newIn { return .newThread(p.id) }
+        return agents.selectedID.map { .thread($0) }
+    }
+
+    private var draft: String { drafts.text(for: draftKey) }
+
+    private var draftBinding: Binding<String> {
+        Binding(get: { drafts.text(for: draftKey) }, set: { drafts.set($0, for: draftKey) })
     }
 
     /// The selected thread's first pending approval or question set.
@@ -753,7 +768,7 @@ struct AgentsTab: View {
                 Spacer()
                 Menu {
                     ForEach(agents.projects) { p in
-                        Button(p.title) { newIn = p; draft = ""; focused = true }
+                        Button(p.title) { newIn = p; focused = true }
                     }
                 } label: {
                     Label("New", systemImage: "plus").font(.system(size: 11, weight: .semibold))
@@ -783,7 +798,7 @@ struct AgentsTab: View {
                 }
                 Divider()
                 ForEach(agents.projects) { p in
-                    Button("New thread in \(p.title)") { newIn = p; draft = ""; focused = true }
+                    Button("New thread in \(p.title)") { newIn = p; focused = true }
                 }
             } label: {
                 HStack(spacing: 6) {
@@ -938,7 +953,7 @@ struct AgentsTab: View {
 
     private var composer: some View {
         HStack(spacing: 8) {
-            TextField(placeholder, text: $draft)
+            TextField(placeholder, text: draftBinding)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .focused($focused)
@@ -967,20 +982,19 @@ struct AgentsTab: View {
     }
 
     private func submit() {
-        let text = draft
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        // Only the draft of the thread (or new thread) on screen is sent, and only that draft is cleared.
+        let key = draftKey
+        guard let text = drafts.take(for: key) else { return }
         if let r = request, let q = currentQuestion, q.allowCustom {
             answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r)
-            draft = ""
             return
         }
         if let p = newIn {
             agents.startThread(text, in: p)
             newIn = nil
-        } else if let id = agents.selectedID {
+        } else if case .thread(let id)? = key {
             agents.send(text, to: id)
         }
-        draft = ""
     }
 
     // MARK: Approvals & questions
