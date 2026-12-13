@@ -736,8 +736,8 @@ struct AgentsTab: View {
             // A request (or, in a set of questions, the question) that appears, or shows again after a tab switch or the
             // panel opening, is shown before it can be acted on: its buttons stay off for a moment, so a click meant for
             // the one before it can't land on it. A draft that was there before is held once (what it was typed for is unknown).
-            .onAppear { seedDraftTag(); takeFailedTexts(); showRequest(); agents.showsComposer = activeNew != nil }
-            .onChange(of: activeNew?.id) { _, id in agents.showsComposer = id != nil }
+            .onAppear { seedDraftTag(); takeFailedTexts(); showRequest(); agents.setShowsComposer(activeNew != nil) }
+            .onChange(of: activeNew?.id) { _, id in agents.setShowsComposer(id != nil) }
             .onChange(of: armKey) { _, _ in showRequest() }
             .onChange(of: draftKey) { _, _ in seedDraftTag(); takeFailedTexts() }
             .onChange(of: agents.failedTexts) { _, _ in takeFailedTexts() }
@@ -751,7 +751,7 @@ struct AgentsTab: View {
                 answers = [:]; answeringID = nil; multiPick.clear(); notice = nil
             }
             .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick.clear() } }
-            .onDisappear { vm.composerActive = false; armTimer.cancel(); agents.showsComposer = false }
+            .onDisappear { vm.composerActive = false; armTimer.cancel(); agents.setShowsComposer(false) }
         }
     }
 

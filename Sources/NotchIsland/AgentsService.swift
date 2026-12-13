@@ -581,6 +581,9 @@ final class AgentsService: ObservableObject {
     /// tab, so a "needs you" alert for the selected thread isn't treated as seen while the composer covers it.
     @Published var showsComposer = false
 
+    /// Publishes only a real change (the tab calls this on every appear and composer switch).
+    func setShowsComposer(_ showing: Bool) { if showsComposer != showing { showsComposer = showing } }
+
     /// Counts only the new-thread composers the person opens or closes (not a thread picked from a pop-up). A failed
     /// start gives its text back to the composer it was made from, or to the project's draft once that composer is closed,
     /// and never to a different composer opened since: that is what this tells apart. (Picks also count, but a pick alone
