@@ -66,13 +66,15 @@ struct ReviewRoundFiveTests {
     // MARK: A late failed start
 
     @Test func aFailedStartOnlyPutsTextBackWhereItWasTyped() {
-        func recovers(picks: Int, now: Int, composer: String?) -> Bool {
-            AgentsTab.recoversTextAfterFailedStart(picksAtSubmit: picks, picksNow: now, composer: composer, started: "P")
+        func takes(session: Int, now: Int, composer: String?) -> Bool {
+            AgentsTab.takesFailedText(key: .newThread("P"), sessionAtSubmit: session, sessionNow: now, composer: composer)
         }
-        #expect(recovers(picks: 3, now: 3, composer: "P")) // same composer, nothing chosen since
-        #expect(recovers(picks: 3, now: 4, composer: nil)) // closed: kept in the project's saved draft
-        #expect(recovers(picks: 3, now: 4, composer: "Q")) // another project's composer is open
-        #expect(!recovers(picks: 3, now: 5, composer: "P")) // closed and reopened for the same project: that one is the person's
+        #expect(takes(session: 3, now: 3, composer: "P")) // same composer, none opened or closed since
+        #expect(takes(session: 3, now: 3, composer: nil)) // the tab was rebuilt: kept in the project's saved draft
+        #expect(takes(session: 3, now: 4, composer: nil)) // closed: kept in the project's saved draft
+        #expect(takes(session: 3, now: 4, composer: "Q")) // another project's composer is open
+        #expect(!takes(session: 3, now: 5, composer: "P")) // closed and reopened for the same project: that one is the person's
+        #expect(AgentsTab.takesFailedText(key: .thread("T"), sessionAtSubmit: 1, sessionNow: 9, composer: "P")) // a thread's draft is its own
     }
 
     // MARK: Failures told apart
@@ -109,9 +111,14 @@ struct ReviewRoundFiveTests {
         let dir = TempDir()
         let agents = AgentsService()
         agents.overrideCLI(cli(dir, "kill -9 $$"))
-        let (ok, unknown) = await withCheckedContinuation { (cont: CheckedContinuation<(Bool, Bool), Never>) in
-            var okResult = true
-            agents.send("hello", to: "T", completion: { okResult = $0 }, unconfirmed: { cont.resume(returning: (okResult, true) ) })
+        // Resume from the ordinary completion, one turn later (after `unconfirmed` would have run): a callback that never
+        // comes fails the check below instead of leaving the test waiting forever.
+        var ok = true, unknown = false
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            agents.send("hello", to: "T", completion: { result in
+                ok = result
+                DispatchQueue.main.async { cont.resume() }
+            }, unconfirmed: { unknown = true })
         }
         #expect(!ok && unknown)
         #expect(agents.lastError == AgentsService.unconfirmedSendMessage)
@@ -135,13 +142,16 @@ struct ReviewRoundFiveTests {
         let agents = AgentsService()
         agents.overrideCLI(cli(dir, "kill -9 $$"))
         let project = AgentsService.Project(id: "P", title: "P", path: "/tmp/p")
-        let ok = await withCheckedContinuation { (cont: CheckedContinuation<(Bool, Bool), Never>) in
-            var okResult = true
-            agents.startThread("do it", in: project, completion: { okResult = $0 }, unconfirmed: { cont.resume(returning: (okResult, true)) })
+        var ok = true, unknown = false
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            agents.startThread("do it", in: project, completion: { result in
+                ok = result
+                DispatchQueue.main.async { cont.resume() }
+            }, unconfirmed: { unknown = true })
         }
-        #expect(!ok.0 && ok.1)
+        #expect(!ok && unknown)
         #expect(agents.lastError == AgentsService.unconfirmedStartMessage)
-        #expect(AgentsService.unconfirmedStartMessage.contains("Check T3 Code before starting it again."))
+        #expect(AgentsService.unconfirmedStartMessage == "Notchy couldn't confirm the thread started. Check T3 Code before starting it again.")
         #expect(AgentsService.unconfirmedSendMessage.contains("Check the thread in T3 Code before sending it again."))
     }
 

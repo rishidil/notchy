@@ -736,9 +736,11 @@ struct AgentsTab: View {
             // A request (or, in a set of questions, the question) that appears, or shows again after a tab switch or the
             // panel opening, is shown before it can be acted on: its buttons stay off for a moment, so a click meant for
             // the one before it can't land on it. A draft that was there before is held once (what it was typed for is unknown).
-            .onAppear { seedDraftTag(); showRequest() }
+            .onAppear { seedDraftTag(); takeFailedTexts(); showRequest(); agents.showsComposer = activeNew != nil }
+            .onChange(of: activeNew?.id) { _, id in agents.showsComposer = id != nil }
             .onChange(of: armKey) { _, _ in showRequest() }
-            .onChange(of: draftKey) { _, _ in seedDraftTag() }
+            .onChange(of: draftKey) { _, _ in seedDraftTag(); takeFailedTexts() }
+            .onChange(of: agents.failedTexts) { _, _ in takeFailedTexts() }
             .onChange(of: vm.isExpanded) { _, _ in showRequest(); seedDraftTag() }
             // A thread picked from outside the tab (a pop-up, a jump to the waiting agent) closes a half-started new thread
             // (its draft is kept under its project).
@@ -749,7 +751,7 @@ struct AgentsTab: View {
                 answers = [:]; answeringID = nil; multiPick.clear(); notice = nil
             }
             .onChange(of: agents.lastError) { if $0 != nil { answers = [:]; answeringID = nil; multiPick.clear() } }
-            .onDisappear { vm.composerActive = false; armTimer.cancel() }
+            .onDisappear { vm.composerActive = false; armTimer.cancel(); agents.showsComposer = false }
         }
     }
 
@@ -764,6 +766,19 @@ struct AgentsTab: View {
         armTimer.cancel()
         guard armKey != nil else { return }
         armTimer.schedule(after: ApprovalArming.delay) { armTick += 1 }
+    }
+
+    /// Takes back the text of sends that failed (kept by the service, so it is here even if the tab was rebuilt while the
+    /// command ran). It only fills an empty draft, with the tag it had, and a send whose outcome is unknown makes the next
+    /// Return hold once.
+    private func takeFailedTexts() {
+        for (key, failed) in agents.failedTexts
+        where Self.takesFailedText(key: key, sessionAtSubmit: failed.session, sessionNow: agents.composerSession, composer: newIn?.id) {
+            agents.discardFailed(key)
+            let restored = drafts.restore(failed.text, for: key)
+            draftTags.restoreAfterFailure(failed.tag, for: key, textRestored: restored, current: armKey)
+            if restored, failed.unconfirmed { unconfirmed.mark(key) }
+        }
     }
 
     /// A draft already in the composer when the tab appears was typed before: its first Return is held once.
@@ -782,16 +797,17 @@ struct AgentsTab: View {
 
     /// Whether a finished start closes the new-thread composer: it went through, the composer on screen is still the one it
     /// was started from (same project, and the person has opened or closed no composer since).
-    static func closesComposerAfterStart(ok: Bool, composer: String?, started: String, picksAtSubmit: Int, picksNow: Int) -> Bool {
-        ok && composer == started && picksAtSubmit == picksNow
+    static func closesComposerAfterStart(ok: Bool, composer: String?, started: String, sessionAtSubmit: Int, sessionNow: Int) -> Bool {
+        ok && composer == started && sessionAtSubmit == sessionNow
     }
 
-    /// Whether a start that failed puts the person's text back. Only into the composer it was made from, or (when the
-    /// composer was closed since) into the project's saved draft, which `drafts.restore` fills only while it is empty.
-    /// Never into a composer the person opened since for the same project: it is theirs, and the old instructions would
-    /// show up in it unasked.
-    static func recoversTextAfterFailedStart(picksAtSubmit: Int, picksNow: Int, composer: String?, started: String) -> Bool {
-        picksAtSubmit == picksNow || composer != started
+    /// Whether text that came back after a failure goes into the drafts now. A message for a thread always can (it only
+    /// fills an empty draft). A new-thread text goes back to the composer it was made from, or (once that composer is
+    /// closed) to the project's saved draft. While the person has a different composer open for the same project (opened
+    /// since), it waits: that one is theirs, and the old instructions would show up in it unasked.
+    static func takesFailedText(key: AgentDrafts.Key, sessionAtSubmit: Int, sessionNow: Int, composer: String?) -> Bool {
+        guard case .newThread(let project) = key else { return true }
+        return sessionAtSubmit == sessionNow || composer != project
     }
 
     /// A thread picked from outside the tab closes a half-started new thread, unless the person is typing in it.
@@ -818,18 +834,19 @@ struct AgentsTab: View {
     private var isStarting: Bool { activeNew != nil && agents.startingProjectID == activeNew?.id }
 
     private func openComposer(_ p: AgentsService.Project) {
-        agents.notePicked()
+        agents.noteComposerChanged()
         newIn = p
         focused = true
     }
 
     /// Closes the new-thread composer (and tells the service, so a thread still starting doesn't take the selection).
     private func closeComposer() {
-        agents.notePicked()
+        agents.noteComposerChanged()
         newIn = nil
     }
 
     private func pickThread(_ id: String) {
+        if activeNew != nil { agents.noteComposerChanged() } // the composer on screen goes away
         newIn = nil
         agents.pickThread(id)
     }
@@ -1113,17 +1130,21 @@ struct AgentsTab: View {
             if case .holdRequestChanged = decision { draftTags.acknowledge(for: key, current: current) }
             return
         }
-        guard let text = drafts.take(for: key) else { return }
+        guard let text = drafts.take(for: key), let key else { return }
         let tagBefore = draftTags.saved(for: key)
         draftTags.clear(for: key)
         notice = nil
         // If it doesn't go through, the text comes back (unless something new was typed there meanwhile), with the tag it
         // had before, never one for whatever shows by then: Return holds once if the card no longer shows what it was for.
+        // The service keeps it (and which attempt it was), so it survives this tab being rebuilt, and an older failure
+        // never takes the draft from a newer attempt.
+        let session = agents.composerSession
+        let attempt = agents.beginAttempt(for: key)
         let restore: (Bool) -> Void = { ok in
             guard !ok else { return }
-            let restored = drafts.restore(text, for: key)
-            draftTags.restoreAfterFailure(tagBefore, for: key, textRestored: restored, current: armKey)
+            agents.parkFailed(.init(key: key, text: text, tag: tagBefore, session: session, attempt: attempt))
         }
+        let unconfirmedSend: () -> Void = { agents.markUnconfirmed(key, attempt: attempt) }
         if let r = request, let q = currentQuestion, q.allowCustom {
             answer(q, with: text.trimmingCharacters(in: .whitespacesAndNewlines), in: r, completion: restore)
             return
@@ -1132,24 +1153,15 @@ struct AgentsTab: View {
             // The composer stays on "Starting…" (kept in the service, so it survives this tab being rebuilt) until T3 Code
             // answers, so typed text can't land on the thread behind it. A thread started from it takes the selection only
             // if the person chose nothing else meanwhile.
-            let picks = agents.selectionPicks
-            // The text comes back after a failure only where the person can still see the composer it was typed in.
-            func recovers() -> Bool {
-                Self.recoversTextAfterFailedStart(picksAtSubmit: picks, picksNow: agents.selectionPicks, composer: newIn?.id, started: p.id)
-            }
             agents.startThread(text, in: p, completion: { ok in
                 // Only the composer this start was made from closes: if the person closed it and opened another meanwhile
                 // (even for the same project), that one stays.
-                if Self.closesComposerAfterStart(ok: ok, composer: newIn?.id, started: p.id, picksAtSubmit: picks,
-                                                 picksNow: agents.selectionPicks) { newIn = nil }
-                if ok || recovers() { restore(ok) }
-            }, unconfirmed: {
-                if recovers(), drafts.text(for: key) == text { unconfirmed.mark(key) }
-            })
-        } else if case .thread(let id)? = key {
-            agents.send(text, to: id, completion: restore, unconfirmed: {
-                if drafts.text(for: key) == text { unconfirmed.mark(key) }
-            })
+                if Self.closesComposerAfterStart(ok: ok, composer: newIn?.id, started: p.id, sessionAtSubmit: session,
+                                                 sessionNow: agents.composerSession) { newIn = nil }
+                restore(ok)
+            }, unconfirmed: unconfirmedSend)
+        } else if case .thread(let id) = key {
+            agents.send(text, to: id, completion: restore, unconfirmed: unconfirmedSend)
         }
     }
 

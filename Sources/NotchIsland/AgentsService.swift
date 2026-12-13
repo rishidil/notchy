@@ -577,6 +577,70 @@ final class AgentsService: ObservableObject {
 
     func notePicked() { selectionPicks += 1 }
 
+    /// The Agents tab is showing a new-thread composer, which takes the place of the selected thread's detail. Set by the
+    /// tab, so a "needs you" alert for the selected thread isn't treated as seen while the composer covers it.
+    @Published var showsComposer = false
+
+    /// Counts only the new-thread composers the person opens or closes (not a thread picked from a pop-up). A failed
+    /// start gives its text back to the composer it was made from, or to the project's draft once that composer is closed,
+    /// and never to a different composer opened since: that is what this tells apart. (Picks also count, but a pick alone
+    /// doesn't change which composer is on screen.)
+    @Published private(set) var composerSession = 0
+
+    /// A composer was opened or closed (also counts as a pick).
+    func noteComposerChanged() {
+        composerSession += 1
+        notePicked()
+    }
+
+    // MARK: Text that came back after a failed send
+
+    /// What a failed send, answer or start gives back. It lives here, not in the Agents tab, so it survives the tab being
+    /// rebuilt (a tab switch, the panel closing) while the command was still running; the tab takes it into its drafts.
+    struct FailedText: Equatable {
+        let key: AgentDrafts.Key
+        let text: String
+        /// The draft's tag when it was submitted, so the text comes back with the tag it had.
+        let tag: DraftRequestTags.Saved
+        /// `composerSession` when it was submitted.
+        let session: Int
+        /// Tells this attempt from a later one for the same draft.
+        let attempt: Int
+        /// The outcome is unknown (T3 Code may have taken it): the next Return holds once.
+        var unconfirmed = false
+    }
+
+    @Published private(set) var failedTexts: [AgentDrafts.Key: FailedText] = [:]
+    private var latestAttempt: [AgentDrafts.Key: Int] = [:]
+    private var attemptCount = 0
+
+    /// A new send, answer or start begins for this draft. Only the newest attempt for a draft gives its text back, so an
+    /// older failure can't claim the draft over it; one still waiting to be taken is replaced.
+    func beginAttempt(for key: AgentDrafts.Key) -> Int {
+        attemptCount += 1
+        latestAttempt[key] = attemptCount
+        if failedTexts[key] != nil { failedTexts[key] = nil }
+        return attemptCount
+    }
+
+    /// An attempt failed. Ignored when a newer attempt for the same draft began since.
+    func parkFailed(_ failed: FailedText) {
+        guard latestAttempt[failed.key] == failed.attempt else { return }
+        failedTexts[failed.key] = failed
+    }
+
+    /// The failed attempt's outcome is unknown (call it right after `parkFailed`).
+    func markUnconfirmed(_ key: AgentDrafts.Key, attempt: Int) {
+        guard latestAttempt[key] == attempt, var failed = failedTexts[key], failed.attempt == attempt, !failed.unconfirmed else { return }
+        failed.unconfirmed = true
+        failedTexts[key] = failed
+    }
+
+    /// The tab took (or dropped) a failed text.
+    func discardFailed(_ key: AgentDrafts.Key) {
+        if failedTexts[key] != nil { failedTexts[key] = nil }
+    }
+
     /// The person picked a thread (the same one again counts).
     func pickThread(_ id: String) {
         notePicked()
@@ -926,7 +990,7 @@ final class AgentsService: ObservableObject {
     }
 
     static let unconfirmedSendMessage = "Notchy couldn't confirm this was sent. Check the thread in T3 Code before sending it again."
-    static let unconfirmedStartMessage = "Notchy couldn't confirm this was sent. Check T3 Code before starting it again."
+    static let unconfirmedStartMessage = "Notchy couldn't confirm the thread started. Check T3 Code before starting it again."
 
     struct RunResult {
         let output: Data?
@@ -935,8 +999,14 @@ final class AgentsService: ObservableObject {
         var delivery: Delivery { output != nil ? .delivered : AgentsService.delivery(of: exit, inputWritten: inputWritten) }
     }
 
+    /// How long a command that ignores the polite stop gets before it is killed outright.
+    static let killGrace: TimeInterval = 2
+
     /// Like `run`, but also says how the command ended. Off the main thread only.
-    static func runDetailed(_ path: String, _ args: [String], stdin input: String? = nil, timeout: TimeInterval = 30) -> RunResult {
+    /// The time limit starts before any text is written, and the text is written on its own queue, so a command that never
+    /// reads its input can't hold the caller past `timeout`. A command that ignores the stop is killed after `grace`.
+    static func runDetailed(_ path: String, _ args: [String], stdin input: String? = nil, timeout: TimeInterval = 30,
+                            grace: TimeInterval = killGrace) -> RunResult {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
@@ -947,20 +1017,37 @@ final class AgentsService: ObservableObject {
         let inPipe = Pipe()
         if input != nil { p.standardInput = inPipe }
         do { try p.run() } catch { return RunResult(output: nil, exit: .launchFailed, inputWritten: false) }
-        if let input {
-            inPipe.fileHandleForWriting.write(Data(input.utf8))
-            try? inPipe.fileHandleForWriting.close()
-        }
-        // Don't hang forever if the server is unresponsive.
+        // Don't hang forever if the server is unresponsive: armed first, before anything is written.
         let killedByTimeout = OSAllocatedUnfairLock(initialState: false)
-        let killer = DispatchWorkItem { if p.isRunning { killedByTimeout.withLock { $0 = true }; p.terminate() } }
+        let killer = DispatchWorkItem {
+            guard p.isRunning else { return }
+            killedByTimeout.withLock { $0 = true }
+            p.terminate()
+            DispatchQueue.global().asyncAfter(deadline: .now() + grace) {
+                if p.isRunning { kill(p.processIdentifier, SIGKILL) } // it ignored the stop
+            }
+        }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+        let textHandedOver = OSAllocatedUnfairLock(initialState: false)
+        if let input {
+            let writer = inPipe.fileHandleForWriting
+            // A command that stops reading must not kill Notchy with SIGPIPE: the write fails instead.
+            _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+            DispatchQueue.global().async {
+                do {
+                    try writer.write(contentsOf: Data(input.utf8))
+                    textHandedOver.withLock { $0 = true } // all of it is in the pipe; the command acts when it sees the end
+                } catch {}
+                try? writer.close()
+            }
+        }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         killer.cancel()
         let status = p.terminationStatus
         let exit: CLIExit = killedByTimeout.withLock({ $0 }) ? .timedOut : p.terminationReason == .uncaughtSignal ? .signaled(status) : .exited(status)
-        return RunResult(output: status == 0 && exit == .exited(0) ? data : nil, exit: exit, inputWritten: input != nil)
+        return RunResult(output: status == 0 && exit == .exited(0) ? data : nil, exit: exit,
+                         inputWritten: input != nil && textHandedOver.withLock { $0 })
     }
 
     private static let isoFormatter: ISO8601DateFormatter = {

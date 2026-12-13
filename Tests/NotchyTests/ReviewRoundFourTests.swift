@@ -113,14 +113,14 @@ struct ReviewRoundFourTests {
 
     @Test func anOldStartNeverClosesANewerComposer() {
         // The composer it started from is still open.
-        #expect(AgentsTab.closesComposerAfterStart(ok: true, composer: "P", started: "P", picksAtSubmit: 3, picksNow: 3))
+        #expect(AgentsTab.closesComposerAfterStart(ok: true, composer: "P", started: "P", sessionAtSubmit: 3, sessionNow: 3))
         // Failed starts leave it open (the text comes back).
-        #expect(!AgentsTab.closesComposerAfterStart(ok: false, composer: "P", started: "P", picksAtSubmit: 3, picksNow: 3))
+        #expect(!AgentsTab.closesComposerAfterStart(ok: false, composer: "P", started: "P", sessionAtSubmit: 3, sessionNow: 3))
         // Closed and reopened for the same project meanwhile: the picks moved on, so the newer composer stays.
-        #expect(!AgentsTab.closesComposerAfterStart(ok: true, composer: "P", started: "P", picksAtSubmit: 3, picksNow: 5))
+        #expect(!AgentsTab.closesComposerAfterStart(ok: true, composer: "P", started: "P", sessionAtSubmit: 3, sessionNow: 5))
         // Another project's composer, or none at all.
-        #expect(!AgentsTab.closesComposerAfterStart(ok: true, composer: "Q", started: "P", picksAtSubmit: 3, picksNow: 3))
-        #expect(!AgentsTab.closesComposerAfterStart(ok: true, composer: nil, started: "P", picksAtSubmit: 3, picksNow: 3))
+        #expect(!AgentsTab.closesComposerAfterStart(ok: true, composer: "Q", started: "P", sessionAtSubmit: 3, sessionNow: 3))
+        #expect(!AgentsTab.closesComposerAfterStart(ok: true, composer: nil, started: "P", sessionAtSubmit: 3, sessionNow: 3))
     }
 
     // MARK: A plain message answers nothing

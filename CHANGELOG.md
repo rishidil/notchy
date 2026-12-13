@@ -40,6 +40,12 @@
   into the box with a note to check T3 Code first, and the next Return waits once so it isn't sent twice. A thread
   that fails to start after you've closed or reopened its box never puts the old text into the new one, and a link's
   "AI is off" notice never replaces a pop-up that's already showing.
+  A message that fails to send while you're on another tab comes back into its box when you return, and holding the
+  talk key with AI off waits instead of replacing a pop-up you can click (an agent that needs you, an update).
+  Hovering the notch opens the agent the pop-up named, even if another one is waiting too.
+- **Medium fits more Macs.** With a wide notch, Medium's tabs move to their own row instead of pushing the battery
+  and gear off the panel, and Home's switches always fit. Small's notification setting now says it shows the app's
+  icon. A paused timer no longer redraws the notch every second.
 
 ## 1.21.0: one island, never twice
 

@@ -266,7 +266,14 @@ final class IslandActivitySession {
                 let run = next.destination == .timer ? timerID : nil
                 let guarded = watch()
                 await publisher.update(next)
-                if displayed != nil { publishedTimerID = run; displayed = next }
+                if displayed != nil {
+                    // A different run may have taken over while the call waited, with the same content as this update. The
+                    // screen then already shows what it wants, so the publication belongs to that run: otherwise dismissing
+                    // it would compare the old run's identity and publish the same content again.
+                    let wantsSame = desired == next
+                    publishedTimerID = wantsSame && next.destination == .timer ? timerID : run
+                    displayed = next
+                }
                 answered(guarded)
             }
         }

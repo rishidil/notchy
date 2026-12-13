@@ -256,6 +256,11 @@ final class NotchViewModel: ObservableObject {
         // refreshed yet, and would still say it needs them).
         agents.onUserResponded = { [weak self] id in self?.agentThreadHandled(id) }
         agents.$selectedID.dropFirst().sink { [weak self] id in self?.agentThreadShown(id) }.store(in: &bag)
+        // The composer closing uncovers the selected thread's detail (`$` publishes before the value changes: pass it on).
+        agents.$showsComposer.dropFirst().sink { [weak self] showing in
+            guard !showing else { return }
+            self?.agentThreadShown(self?.agents.selectedID, composerShowing: false)
+        }.store(in: &bag)
 
         // Look up lyrics when the track changes.
         Publishers.CombineLatest3(music.$title, music.$artist, music.$duration)
@@ -923,7 +928,7 @@ final class NotchViewModel: ObservableObject {
     /// The same, at the size that's showing (Medium and Small show only the battery icon).
     var headerReserve: CGFloat { MinimalLayout.headerTrailingReserve(minimal.size) }
     /// Medium with many tabs, and Small, put the tabs in a row of their own under the notch.
-    var tabRowBelow: Bool { !hasDynamicIsland && minimal.size.isMinimal && !MinimalLayout.tabsBesideNotch(minimal.size, tabCount: tabs.count) }
+    var tabRowBelow: Bool { !hasDynamicIsland && minimal.size.isMinimal && !MinimalLayout.tabsBesideNotch(minimal.size, tabCount: tabs.count, notchWidth: notchSize.width) }
     /// The island grows a little wider when many tabs are on, instead of hiding the battery.
     var expandedWidth: CGFloat {
         if hasDynamicIsland {
@@ -1008,9 +1013,11 @@ final class NotchViewModel: ObservableObject {
     /// An open panel keeps its selection (see `selectsWaitingThread`).
     private func showWaitingAgent(preferring target: String? = nil) {
         guard isTabEnabled(.agents), let first = agents.waitingThreads.first else { return }
-        let pick = agents.waitingThreads.first { $0.id == target } ?? first
+        let named = agents.waitingThreads.first { $0.id == target }
+        let pick = named ?? first
         if Self.selectsWaitingThread(isExpanded: isExpanded, composerFocused: composerActive,
-                                     selectedNeedsAttention: agents.selected?.needsAttention == true) {
+                                     selectedNeedsAttention: agents.selected?.needsAttention == true,
+                                     namedByPopUp: named != nil) {
             agents.pickThread(pick.id)
         }
         tab = .agents
@@ -1226,7 +1233,8 @@ final class NotchViewModel: ObservableObject {
     /// it shows once the notch is free.
     func showAIOffNotice(fromLink: Bool = false) {
         // The open panel draws no pop-ups, so the notice would expire unseen: hold it until the notch closes.
-        guard !Self.aiOffNoticeWaits(isExpanded: isExpanded, fromLink: fromLink, popUpShowing: transient != nil) else {
+        guard !Self.aiOffNoticeWaits(isExpanded: isExpanded, fromLink: fromLink, popUpShowing: transient != nil,
+                                     actionablePopUpShowing: showingClickableToast && !showingAIOffNotice) else {
             pendingAIOffNotice = true
             return
         }
@@ -1237,9 +1245,18 @@ final class NotchViewModel: ObservableObject {
     }
 
     /// The notice is held while the panel is open, and (when a link asked) while any pop-up is showing, clickable or
-    /// not: a website never takes the place of a real notice.
-    static func aiOffNoticeWaits(isExpanded: Bool, fromLink: Bool, popUpShowing: Bool) -> Bool {
-        isExpanded || (fromLink && popUpShowing)
+    /// not: a website never takes the place of a real notice. Holding the talk key (your own action) shows it at once,
+    /// but never over a pop-up you can click to act on (an agent that needs you, an update): that one stays, and the
+    /// notice shows when it is gone. Why waiting, not re-offering: the held notice then goes out through the one path every
+    /// other held notice uses, and the pop-up is never shown twice.
+    static func aiOffNoticeWaits(isExpanded: Bool, fromLink: Bool, popUpShowing: Bool, actionablePopUpShowing: Bool = false) -> Bool {
+        isExpanded || (fromLink && popUpShowing) || actionablePopUpShowing
+    }
+
+    /// The AI-off notice itself is on screen (asking again just shows it again).
+    private var showingAIOffNotice: Bool {
+        if case .toast(_, let text, _) = transient { return text == Self.aiOffNoticeText }
+        return false
     }
 
     /// What clicking the notice does: the settings page for the size that is on now, or nothing once AI is back on.
@@ -1380,8 +1397,12 @@ final class NotchViewModel: ObservableObject {
     /// card under the pointer must not change into another thread's request: a click would approve what wasn't seen),
     /// nor while the composer has keyboard focus, nor away from a thread that itself needs you. The pop-up (held until the
     /// panel closes) still opens that thread when clicked.
-    static func selectsWaitingThread(isExpanded: Bool, composerFocused: Bool, selectedNeedsAttention: Bool) -> Bool {
-        !isExpanded && !composerFocused && !selectedNeedsAttention
+    /// Opening the closed notch onto a pop-up's own thread (`namedByPopUp`: still waiting) is the person choosing it, so it
+    /// is opened even when another thread also needs you.
+    static func selectsWaitingThread(isExpanded: Bool, composerFocused: Bool, selectedNeedsAttention: Bool,
+                                     namedByPopUp: Bool = false) -> Bool {
+        if namedByPopUp { return !isExpanded }
+        return !isExpanded && !composerFocused && !selectedNeedsAttention
     }
 
     /// Drops that thread's held pop-up when it was just answered or is showing on the open Agents tab. Others stay held.
@@ -1390,9 +1411,16 @@ final class NotchViewModel: ObservableObject {
     }
 
     /// The Agents tab is open on `id`: the person can see that thread, so nothing is left to announce for it.
-    private func agentThreadShown(_ id: String?) {
-        guard isExpanded, tab == .agents else { return }
+    private func agentThreadShown(_ id: String?, composerShowing: Bool? = nil) {
+        guard Self.threadDetailVisible(isExpanded: isExpanded, tab: tab, composerShowing: composerShowing ?? agents.showsComposer,
+                                       selectedID: id, thread: id) else { return }
         agentThreadHandled(id)
+    }
+
+    /// Whether the person can see this thread's own detail: the panel is open on the Agents tab with that thread selected,
+    /// and no new-thread composer covers it.
+    static func threadDetailVisible(isExpanded: Bool, tab: NotchTab, composerShowing: Bool, selectedID: String?, thread: String?) -> Bool {
+        isExpanded && tab == .agents && !composerShowing && thread != nil && selectedID == thread
     }
 
     private func agentNeedsYou(_ t: AgentsService.AgentThread) {
@@ -1409,8 +1437,13 @@ final class NotchViewModel: ObservableObject {
         switch alert {
         case .none: break
         case .holdUntilClosed:
-            // Already on screen (the Agents tab shows it): nothing to hold for this thread. Other threads' holds stay.
-            if tab == .agents && agents.selectedID == t.id { heldNeedsYou.handled(t.id) } else { heldNeedsYou.hold(t.id) }
+            // Its detail is on screen (not covered by a new-thread composer): nothing to hold for this thread. Other threads' holds stay.
+            if Self.threadDetailVisible(isExpanded: isExpanded, tab: tab, composerShowing: agents.showsComposer,
+                                        selectedID: agents.selectedID, thread: t.id) {
+                heldNeedsYou.handled(t.id)
+            } else {
+                heldNeedsYou.hold(t.id)
+            }
         case .showNow: showNeedsYouToast(t)
         }
     }
@@ -1476,6 +1509,7 @@ final class NotchViewModel: ObservableObject {
             voice.cancel() // also drops a start still waiting on permission
             // A link's question waits for the AI tab; with it off, the question is dropped, never kept for later.
             _ = assistant.takeHeldLinkQuestion()
+            assistant.linkDraft = nil // a question the (set-up) AI tab never took must not fill the composer after setup
             if offeredLinkQuestion != nil { offeredLinkQuestion = nil; dismissTransient() }
         }
         dropTransientIfNotAllowed()
@@ -1593,7 +1627,18 @@ final class NotchViewModel: ObservableObject {
         return true
     }
 
+    /// Whether a drop's destination is still there once its files have loaded: a size change meanwhile may have turned the
+    /// AI or the Shelf off, and nothing is attached to (or opens) a tab the person can't see.
+    static func dropDestinationAvailable(_ action: DropAction, aiOn: Bool, shelfOn: Bool) -> Bool {
+        switch action {
+        case .askClaude: aiOn
+        case .shelf: shelfOn
+        default: true
+        }
+    }
+
     private func run(_ action: DropAction, on urls: [URL]) {
+        guard Self.dropDestinationAvailable(action, aiOn: isTabEnabled(.claude), shelfOn: isTabEnabled(.shelf)) else { return }
         switch action {
         case .askClaude:
             assistant.attach(urls)
@@ -1647,6 +1692,7 @@ final class NotchViewModel: ObservableObject {
         replaceSystemHUD = on
         UserDefaults.standard.set(on, forKey: "replaceSystemHUD")
         if usesHUDReplacement { enableKeyTap() } else { stopKeyTap() }
+        dropTransientIfNotAllowed() // a volume pop-up on screen that the size only shows while replacing Apple's goes with it
     }
 
     /// Notchy draws volume and brightness itself only where Apple's Dynamic Island doesn't.

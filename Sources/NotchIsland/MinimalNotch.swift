@@ -80,6 +80,12 @@ enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// What the Settings checklist says at a size. Small has no room for the text of a notification, only the app's icon.
+    func detail(at size: NotchSize) -> String {
+        if self == .notifications, size == .small { return "The app's icon when a notification arrives" }
+        return detail
+    }
+
     var symbol: String {
         switch self {
         case .timer: "timer"
@@ -457,14 +463,32 @@ enum MinimalLayout {
 
     // MARK: Open panel
 
-    /// Medium puts the tabs beside the notch (like Large) while they fit; otherwise, and always at Small, they get their
-    /// own row under the notch.
-    static func tabsBesideNotch(_ size: NotchSize, tabCount: Int) -> Bool {
+    /// Medium puts the tabs beside the notch (like Large) while they fit there, in the widest panel Medium ever gets (the
+    /// notch's own width counts: a wide notch leaves less room beside it); otherwise, and always at Small, they get their
+    /// own row under the notch. The panel's width and its height both follow this one answer.
+    static func tabsBesideNotch(_ size: NotchSize, tabCount: Int, notchWidth: CGFloat) -> Bool {
         switch size {
         case .large: true
-        case .medium: tabCount <= 8
+        case .medium: tabCount <= 8 && mediumTabsFit(tabCount: tabCount, notchWidth: notchWidth)
         case .small: false
         }
+    }
+
+    static let mediumWidthRange: ClosedRange<CGFloat> = 460...560
+
+    /// Medium's panel width with its tabs beside the notch: as wide as they need, within `mediumWidthRange`.
+    private static func mediumBesideWidth(tabCount: Int, notchWidth: CGFloat) -> CGFloat {
+        let slot = headerTabWidth(.medium, tabCount: tabCount) + 2
+        let side = ceil((CGFloat(tabCount) * slot + headerTrailingReserve(.medium)) / 2) + slot
+        return min(mediumWidthRange.upperBound, max(mediumWidthRange.lowerBound, notchWidth + 2 * (side + TabBarLayout.sideMargin)))
+    }
+
+    /// Whether every tab fits beside the notch in that panel (the right side also holds the battery and the gear).
+    private static func mediumTabsFit(tabCount: Int, notchWidth: CGFloat) -> Bool {
+        let room = TabBarLayout.capacity(width: mediumBesideWidth(tabCount: tabCount, notchWidth: notchWidth), notchWidth: notchWidth,
+                                         slot: headerTabWidth(.medium, tabCount: tabCount) + 2,
+                                         trailingReserve: headerTrailingReserve(.medium))
+        return room.left + room.right >= tabCount
     }
 
     static let tabRowHeight: CGFloat = 30
@@ -489,13 +513,21 @@ enum MinimalLayout {
             let side = ceil((CGFloat(tabCount) * slot + headerTrailingReserve(.large)) / 2) + slot
             return min(740, max(640, notchWidth + 2 * (side + 34)))
         case .medium:
-            guard tabsBesideNotch(.medium, tabCount: tabCount) else { return 480 }
-            let slot = headerTabWidth(.medium, tabCount: tabCount) + 2
-            let side = ceil((CGFloat(tabCount) * slot + headerTrailingReserve(.medium)) / 2) + slot
-            return min(560, max(460, notchWidth + 2 * (side + 34)))
+            guard tabsBesideNotch(.medium, tabCount: tabCount, notchWidth: notchWidth) else { return 480 }
+            return mediumBesideWidth(tabCount: tabCount, notchWidth: notchWidth)
         case .small:
             return max(360, notchWidth + 2 * 88)
         }
+    }
+
+    /// Medium Home's two columns: the right one (five switches, a divider and the gaps around it) needs this much.
+    static let homeRightColumnNeeds: CGFloat = 227
+    /// The left column (what's playing, the sliders) is at most this wide, and shrinks, down to its floor, in a narrow panel.
+    static let homeLeftColumnRange: ClosedRange<CGFloat> = 190...224
+
+    /// How wide Home's left column is in a panel of this content width, so the switches always have the room they need.
+    static func homeLeftColumn(contentWidth: CGFloat) -> CGFloat {
+        min(homeLeftColumnRange.upperBound, max(homeLeftColumnRange.lowerBound, contentWidth - homeRightColumnNeeds))
     }
 
     /// The padding around a tab's content: horizontal, top, bottom.

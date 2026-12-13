@@ -53,13 +53,14 @@ struct MinimalHome: View {
     }
 
     private var columns: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let content = vm.expandedWidth - 2 * MinimalLayout.contentPadding(size).horizontal
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 10) {
                     CompactNowPlaying(music: vm.music)
                     LevelSliders(volume: vm.volume, brightness: vm.brightness)
                 }
-                .frame(width: 224)
+                .frame(width: MinimalLayout.homeLeftColumn(contentWidth: content))
                 Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 84)
                 VStack(alignment: .leading, spacing: 8) {
                     NextEventRow(calendar: vm.calendar)
@@ -150,12 +151,12 @@ struct MinimalTimerTab: View {
 
     private var running: some View {
         HStack(spacing: 16) {
-            TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-                let remaining = timer.remaining(at: ctx.date)
+            TimerClock(running: timer.isRunning, every: 0.25) { date in
+                let remaining = timer.remaining(at: date)
                 ZStack {
                     Circle().stroke(.white.opacity(0.12), lineWidth: 6)
                     Circle()
-                        .trim(from: 0, to: timer.progress(at: ctx.date))
+                        .trim(from: 0, to: timer.progress(at: date))
                         .stroke(accent, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.linear(duration: 0.25), value: remaining)

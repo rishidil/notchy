@@ -204,7 +204,7 @@ private struct ActivityChecklist: View {
                 // While Notchy replaces Apple's volume pop-up, its feedback always shows (hiding it would leave none).
                 let locked = kind == .volume && vm.usesHUDReplacement
                 ChecklistRow(symbol: kind.symbol, tint: kind.tint, title: kind.title,
-                             detail: locked ? "Always on while Notchy replaces Apple's volume and brightness pop-up." : kind.detail,
+                             detail: locked ? "Always on while Notchy replaces Apple's volume and brightness pop-up." : kind.detail(at: size),
                              isOn: locked || vm.showsActivity(kind, at: size)) { vm.setMinimalActivity(kind, on: $0, for: size) }
                     .disabled(locked)
                 if kind != kinds.last { Divider().padding(.leading, 52) }

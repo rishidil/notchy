@@ -481,8 +481,15 @@ struct PendingCard: View {
     @State private var arming = ApprovalArmingState()
     @State private var armTick = 0
     @State private var armTimer = OneShotTimer()
-    /// This card's own error (the Agents tab's errors are not shown here).
-    @State private var error: String?
+    /// This card's own error (the Agents tab's errors are not shown here), tied to the request that failed so a late
+    /// failure for an earlier request never shows under the next one.
+    @State private var failure: (requestID: String, text: String)?
+    private var error: String? { Self.visibleError(failure, for: request.id) }
+
+    /// A failure shows only under the request it was for.
+    static func visibleError(_ failure: (requestID: String, text: String)?, for requestID: String) -> String? {
+        failure?.requestID == requestID ? failure?.text : nil
+    }
     /// The request this card answered successfully. The list behind the card updates a moment later, so until the
     /// request itself changes the card stays off: a second click must not reach whatever T3 Code shows next.
     @State private var answeredID: String?
@@ -562,17 +569,17 @@ struct PendingCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.08)))
         .onAppear { showRequest() }
-        .onChange(of: armKey) { _ in showRequest(); error = nil }
+        .onChange(of: armKey) { _ in showRequest(); failure = nil }
         .onChange(of: vm.isExpanded) { _ in showRequest() }
         .onDisappear { armTimer.cancel() }
     }
 
     /// Answers through the service; a failure shows here, under this card, and nowhere else.
     private func respond(decision: String? = nil, answers: [String: Any]? = nil) {
-        error = nil
+        failure = nil
         let answered = request.id
         agents.respond(to: request, decision: decision, answers: answers,
-                       completion: { ok in if ok { answeredID = answered } }, onFailure: { error = $0 })
+                       completion: { ok in if ok { answeredID = answered } }, onFailure: { failure = (answered, $0) })
     }
 }
 

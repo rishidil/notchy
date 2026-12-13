@@ -118,8 +118,8 @@ struct MinimalLeading: View {
         if activity == .timerDone {
             symbol("bell.badge.fill", style.icon, .orange)
         } else if small {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                MinimalRing(progress: vm.timer.progress(at: ctx.date), color: timerColor.opacity(vm.timer.isRunning ? 1 : 0.5))
+            TimerClock(running: vm.timer.isRunning, every: 1) { date in
+                MinimalRing(progress: vm.timer.progress(at: date), color: timerColor.opacity(vm.timer.isRunning ? 1 : 0.5))
             }
         } else {
             symbol(vm.timer.phase?.symbol ?? "timer", style.icon, timerColor)
@@ -184,8 +184,8 @@ struct MinimalTrailing: View {
 
     /// Small: whole minutes left. Medium: the clock.
     private var timerText: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let remaining = vm.timer.remaining(at: ctx.date)
+        TimerClock(running: vm.timer.isRunning, every: 1) { date in
+            let remaining = vm.timer.remaining(at: date)
             let color = (vm.timer.phase?.color ?? .orange).opacity(vm.timer.isRunning ? 1 : 0.5)
             number(small ? Self.minutesLeft(remaining) : TimerService.shortFormat(remaining), style.text, color)
         }
@@ -335,6 +335,21 @@ struct MinimalDeviceRow: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 22)
+    }
+}
+
+/// Redraws a timer's time while it runs. A paused timer shows a fixed value, so nothing is scheduled until it resumes.
+struct TimerClock<Content: View>: View {
+    let running: Bool
+    let every: TimeInterval
+    @ViewBuilder let content: (Date) -> Content
+
+    var body: some View {
+        if running {
+            TimelineView(.periodic(from: .now, by: every)) { content($0.date) }
+        } else {
+            content(Date())
+        }
     }
 }
 

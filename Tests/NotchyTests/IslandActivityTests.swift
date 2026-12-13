@@ -208,6 +208,25 @@ struct IslandActivityTests {
         #expect(!publisher.events.dropFirst(3).contains(.start(old)))
     }
 
+    @Test @MainActor func aNewRunWithTheSameContentTakesOverThePublicationBeforeItSettles() async {
+        let publisher = Publisher()
+        let session = IslandActivitySession(publisher: publisher) { _ in }
+        let first = UUID(), second = UUID()
+        let running = IslandStatus.timer(.timer, end: now)
+        let paused = IslandStatus.paused(.timer, seconds: 60)
+        session.set(running, timerID: first)
+        await session.settle()
+        // While the update to "paused" waits, a new run starts and pauses straight away: the same paused content.
+        publisher.duringUpdate = { [weak session] in session?.set(paused, timerID: second) }
+        session.set(paused, timerID: first)
+        await session.settle()
+        publisher.duringUpdate = nil
+        #expect(publisher.events == [.start(running), .update(paused)])
+        publisher.dismiss?() // swiped: the publication on screen now belongs to the new run, so it stays dismissed
+        await session.settle()
+        #expect(publisher.events == [.start(running), .update(paused)])
+    }
+
     @Test @MainActor func aDismissalArrivingAfterASizeHidesTheTimerStillRemembersItsRun() async {
         let publisher = Publisher()
         let session = IslandActivitySession(publisher: publisher) { _ in }

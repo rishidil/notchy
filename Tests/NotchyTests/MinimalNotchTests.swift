@@ -566,7 +566,7 @@ struct MinimalNotchTests {
         for size in [NotchSize.medium, .small] {
             for tab in NotchTab.allCases {
                 for brief in [false, true] {
-                    let row = MinimalLayout.tabsBesideNotch(size, tabCount: 4) ? 0 : MinimalLayout.tabRowHeight
+                    let row = MinimalLayout.tabsBesideNotch(size, tabCount: 4, notchWidth: notch.width) ? 0 : MinimalLayout.tabRowHeight
                     let total = 38 + row + MinimalLayout.bodyExtra(size, tab: tab, briefVisible: brief, dropActions: false)
                     #expect(total <= 366, "\(size) \(tab) brief \(brief) = \(total)")
                 }
@@ -575,10 +575,10 @@ struct MinimalNotchTests {
     }
 
     @Test func tabsSitBesideTheNotchOnlyWhenTheyFit() {
-        #expect(MinimalLayout.tabsBesideNotch(.large, tabCount: 14))
-        #expect(MinimalLayout.tabsBesideNotch(.medium, tabCount: 4))
-        #expect(!MinimalLayout.tabsBesideNotch(.medium, tabCount: 12)) // their own row
-        #expect(!MinimalLayout.tabsBesideNotch(.small, tabCount: 3))
+        #expect(MinimalLayout.tabsBesideNotch(.large, tabCount: 14, notchWidth: notch.width))
+        #expect(MinimalLayout.tabsBesideNotch(.medium, tabCount: 4, notchWidth: notch.width))
+        #expect(!MinimalLayout.tabsBesideNotch(.medium, tabCount: 12, notchWidth: notch.width)) // their own row
+        #expect(!MinimalLayout.tabsBesideNotch(.small, tabCount: 3, notchWidth: notch.width))
         // Medium never grows past its limit, however many tabs.
         #expect(MinimalLayout.panelWidth(.medium, tabCount: 14, notchWidth: notch.width) <= 560)
         #expect(MinimalLayout.panelWidth(.medium, tabCount: 8, notchWidth: notch.width) <= 560)
