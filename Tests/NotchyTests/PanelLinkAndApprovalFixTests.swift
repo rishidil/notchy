@@ -74,7 +74,7 @@ struct PanelLinkAndApprovalFixTests {
         #expect(A.refusal(requestID: "A", pendingIDs: ["C"]) == .gone)         // replaced: A isn't waiting any more
         #expect(A.refusal(requestID: "A", pendingIDs: []) == .gone)            // nothing pending
         #expect(A.refusal(requestID: "A", pendingIDs: nil) == .couldntCheck)
-        #expect(A.message(for: .gone) == "That request was already answered.")
+        #expect(A.message(for: .gone) == "That request isn't waiting any more.")
         #expect(A.message(for: .changed) == A.requestChangedMessage)
         #expect(A.message(for: .couldntCheck) == A.couldntCheckMessage)
     }
@@ -112,7 +112,7 @@ struct PanelLinkAndApprovalFixTests {
         let agents = AgentsService()
         agents.overrideCLI("/usr/bin/true")
         let r = await respond(agents, request("A"), db: fake.db)
-        #expect(!r.ok && r.error == "That request was already answered.")
+        #expect(!r.ok && r.error == "That request isn't waiting any more.")
 
         // A different request in front keeps the "changed" wording.
         let other = scratch(pending: ["NEW", "A"])
@@ -175,18 +175,27 @@ struct PanelLinkAndApprovalFixTests {
                              answersQuestion: false, armed: true)
         #expect(later == .holdRequestChanged(.approval))
 
-        // The next request is what the text now belongs to when one is already showing.
+    }
+
+    @Test func aQueuedQuestionNeverGetsADraftWrittenAboutTheApproval() {
+        typealias D = DraftSubmitDecision
+        var tags = DraftRequestTags()
+        let key = AgentDrafts.Key.thread("T")
+        // Typed with approval A showing, question B queued behind it; Deny is pressed, so B shows now, unseen.
+        tags.draftChanged(for: key, wasEmpty: true, isEmpty: false, current: "A")
         tags.retagAfterAnswer(for: key, draftIsEmpty: false, current: "B")
-        #expect(D.decide(requestAtTyping: tags.requestAtTyping(for: key), hasTag: true, current: "B", currentIsApproval: true,
-                         answersQuestion: false, armed: true) == .send)
+        #expect(tags.requestAtTyping(for: key) == "A")
+        let decision = D.decide(requestAtTyping: tags.requestAtTyping(for: key), hasTag: tags.hasTag(for: key), current: "B",
+                                answersQuestion: true, armed: true)
+        #expect(decision == .holdRequestChanged(.question(takesText: true)))
     }
 
     @Test func retaggingOnlyTouchesANonEmptyDraftOfThatThread() {
         var tags = DraftRequestTags()
         let key = AgentDrafts.Key.thread("T")
-        tags.retagAfterAnswer(for: key, draftIsEmpty: true, current: "B")
+        tags.retagAfterAnswer(for: key, draftIsEmpty: true, current: nil)
         #expect(!tags.hasTag(for: key))
-        tags.retagAfterAnswer(for: nil, draftIsEmpty: false, current: "B")
+        tags.retagAfterAnswer(for: nil, draftIsEmpty: false, current: nil)
         #expect(tags == DraftRequestTags())
     }
 

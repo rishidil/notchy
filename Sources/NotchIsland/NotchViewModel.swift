@@ -49,7 +49,7 @@ final class NotchViewModel: ObservableObject {
         didSet {
             // What a click does belongs to the pop-up showing: once it's gone, a click on the island mustn't still
             // switch to its tab or run its action (it used to open Agents after any agent pop-up had come and gone).
-            if transient == nil { tabForTransient = nil; actionForTransient = nil; kindForTransient = nil; agentTargetForTransient = nil }
+            if transient == nil { tabForTransient = nil; actionForTransient = nil; kindForTransient = nil; agentTargetForTransient = nil; offeredLinkQuestion = nil }
         }
     }
     /// Direction of the latest volume/brightness change (drives the sweep direction) and a counter bumped on every change.
@@ -183,6 +183,9 @@ final class NotchViewModel: ObservableObject {
     let voice = VoiceService()
     /// Something to do when the user clicks the current pop-up (e.g. open the update screen).
     private var actionForTransient: (() -> Void)?
+    /// The Ask link's question the current pop-up offers. The pop-up's click action holds the only other copy, so
+    /// opening the island by hovering (which dismisses the pop-up) puts it back on hold instead of losing it.
+    private var offeredLinkQuestion: String?
     /// Tab to open when the user clicks the current pop-up (e.g. an agent finished).
     private var tabForTransient: NotchTab?
     /// The kind a pop-up was raised as, so a change of size can tell whether it is still allowed.
@@ -584,7 +587,10 @@ final class NotchViewModel: ObservableObject {
             let question = assistant.takeHeldLinkQuestion()
             if isTabEnabled(.claude), let question {
                 if present(.toast(symbol: "link", text: Self.askLinkNoticeText, tint: .claude), for: 8, kind: .feedback,
-                           action: { [weak self] in self?.openAITab(prefill: question) }) == .shown { return }
+                           action: { [weak self] in self?.openAITab(prefill: question) }) == .shown {
+                    offeredLinkQuestion = question
+                    return
+                }
             }
         }
         if pendingAIOffNotice {
@@ -1075,6 +1081,12 @@ final class NotchViewModel: ObservableObject {
         point.y >= screenFrame.maxY - notchHeight
     }
 
+    /// The question to put back on hold when hovering opens the island over the link pop-up (nothing if none was offered
+    /// or the AI tab has been switched off meanwhile).
+    static func linkQuestionToRestore(offered: String?, aiOn: Bool) -> String? {
+        aiOn ? offered : nil
+    }
+
     static func hoverOpens(transientIsInteractive: Bool, overNotch: Bool) -> Bool {
         !transientIsInteractive || overNotch
     }
@@ -1089,7 +1101,10 @@ final class NotchViewModel: ObservableObject {
                 // A held battery reminder stays held: the island is opening, so it's for when it closes again.
                 // Read which thread the pop-up is about before dismissing it clears that.
                 let target = self.agentTargetForTransient
+                let offered = self.offeredLinkQuestion
                 if self.transientIsInteractive { self.dismissTransient(releasingHeldReminder: false) }
+                // A link's question the pop-up was offering waits again (it fills the AI tab if it is opened empty).
+                if let q = Self.linkQuestionToRestore(offered: offered, aiOn: self.isTabEnabled(.claude)) { self.assistant.holdLinkQuestion(q) }
                 self.expand(jumpToWaitingAgent: true, preferredThread: target)
             } else if self.menuOpen || NSEvent.pressedMouseButtons & 1 != 0 || self.dropPreview
                         || (self.composerActive && self.panelIsKey) {
@@ -1288,6 +1303,7 @@ final class NotchViewModel: ObservableObject {
         kindForTransient = kind
         actionForTransient = action
         agentTargetForTransient = nil
+        offeredLinkQuestion = nil
         withAnimation(Self.spring) { transient = t }
         scheduleTransientDismiss(after: seconds)
         return outcome

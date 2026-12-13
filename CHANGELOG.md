@@ -28,7 +28,7 @@
   one you're typing in, and links from other apps don't switch tabs while the panel is open. An Ask link's question
   waits for you meanwhile: it fills an empty AI tab when you open it yourself, or a pop-up offers it once the panel
   closes. It never overwrites what you've typed and is never sent for you. After you answer a request, the next Return
-  sends your message, and a request that was already answered says so.
+  sends your message, and a request that isn't waiting any more says so.
 
 ## 1.21.0: one island, never twice
 

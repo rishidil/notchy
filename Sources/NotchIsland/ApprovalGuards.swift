@@ -51,7 +51,7 @@ enum ApprovalArming {
 
     static let requestChangedMessage = "That request changed. Check the new one, then try again."
     /// The request isn't waiting any more (it was answered, here or in T3 Code): nothing is sent.
-    static let alreadyAnsweredMessage = "That request was already answered."
+    static let alreadyAnsweredMessage = "That request isn't waiting any more."
     /// T3 Code's list couldn't be read, so nothing was sent.
     static let couldntCheckMessage = "Couldn't check this request. Review it in T3 Code."
 }
@@ -151,11 +151,12 @@ struct DraftRequestTags: Equatable {
     }
 
     /// The person's own answer just went through: a draft they have typed was written with the request that was showing
-    /// before, which is now answered, so it belongs to whatever shows now (or to nothing) and the next Return sends it.
-    /// A different request appearing afterwards still holds it once.
+    /// before, which is now answered. When nothing shows next, it belongs to nothing and the next Return sends it. When
+    /// another request is already queued behind it, the person hasn't seen that one, so the tag stays and the usual
+    /// "a question appeared above" hold applies. A different request appearing afterwards still holds it once.
     mutating func retagAfterAnswer(for key: AgentDrafts.Key?, draftIsEmpty: Bool, current: String?) {
-        guard let key, !draftIsEmpty else { return }
-        tags[key] = Tag(requestID: current)
+        guard let key, !draftIsEmpty, current == nil else { return }
+        tags[key] = Tag(requestID: nil)
     }
 
     mutating func clear(for key: AgentDrafts.Key?) {
