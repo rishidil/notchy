@@ -65,6 +65,8 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var homeShortcut = HomeShortcut.load()
     /// How big the tab buttons are (Settings → Features → Notch → Tab buttons).
     @Published private(set) var tabStyle = isDemoMode ? TabStyle.automatic : TabStyle.load()
+    /// What the island is made of: Black (default) or Liquid Glass (Settings → Features → Notch → Look).
+    @Published private(set) var islandLook = IslandLook.load()
     @Published private(set) var showIdleBadge = UserDefaults.standard.object(forKey: "showIdleBadge") as? Bool ?? true
     /// False on Macs/displays without a camera notch: the island then hides until it has something to show.
     @Published var hasNotch = true
@@ -1829,6 +1831,15 @@ final class NotchViewModel: ObservableObject {
         if !isDemoMode { UserDefaults.standard.set(style.rawValue, forKey: TabStyle.defaultsKey) }
         withAnimation(Self.spring) { tabStyle = style }
     }
+
+    func setIslandLook(_ look: IslandLook) {
+        guard look != islandLook else { return }
+        if !isDemoMode { UserDefaults.standard.set(look.rawValue, forKey: IslandLook.defaultsKey) }
+        withAnimation(Self.spring) { islandLook = look }
+    }
+
+    /// Height of the black strip around the camera that Liquid Glass keeps (none when the island floats below the top).
+    var cameraBandHeight: CGFloat { (hasNotch || hasDynamicIsland) && !isFloating ? notchSize.height : 0 }
 
     func setShowIdleBadge(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: "showIdleBadge")

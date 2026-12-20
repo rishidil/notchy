@@ -219,7 +219,7 @@ export default function DocsPage() {
                 ["Window", "A borderless, non-activating panel above the menu bar. Samples the pointer on a light timer (not every mouse event), passes clicks through outside the island, detects file drags. It takes the keyboard only while open on a tab with a text field, and lets go by ordering out and back in (resignKey() alone does nothing).", <Src key="w" file="NotchWindowController.swift" />],
                 ["Focus", "Notchy is an accessory app. While Settings is open it switches to a regular app with a standard menu (Notchy, Edit, Window). Whenever it is active with nothing on screen (Settings, a file picker or AirDrop finished, or 1.5 s after Show in Island unless another app took over), it hands activation back to the last app you used. Minimized Settings still counts as open. Event-driven: app-switch, window-close and sharing callbacks only, no polling. Quit only acts while Notchy is in front; Close and Minimize never act on the island.", <Src key="f" file="AppFocus.swift" />],
                 ["View model", "One ObservableObject: expanded/collapsed state, which live activity wins, tabs, sizes, drop actions, URL commands. Merges every service's changes into one publisher.", <Src key="v" file="NotchViewModel.swift" />],
-                ["Views", "The notch shape, collapsed live activities, the expanded tabs and Settings.", <span key="s"><Src file="NotchViews.swift" />, <Src file="ExpandedViews.swift" />, <Src file="HomeShortcut.swift" /> (the Home button; set in Settings → Features → Home → Shortcut button), <Src file="TabStyle.swift" /> (tab button size; set in Settings → Features → Notch → Tab buttons), <Src file="FeatureTabs.swift" />, <Src file="AssistantTab.swift" />, <Src file="SettingsView.swift" /></span>],
+                ["Views", "The notch shape, collapsed live activities, the expanded tabs and Settings.", <span key="s"><Src file="NotchViews.swift" />, <Src file="ExpandedViews.swift" />, <Src file="HomeShortcut.swift" /> (the Home button; set in Settings → Features → Home → Shortcut button), <Src file="TabStyle.swift" /> (tab button size; set in Settings → Features → Notch → Tab buttons), <Src file="IslandLook.swift" /> (Black or Liquid Glass; set in Settings → Features → Notch → Look. <C>IslandSurface</C> draws Apple&apos;s glass on macOS 26 and later, keeps the strip around the camera black and falls back to black with Reduce transparency), <Src file="FeatureTabs.swift" />, <Src file="AssistantTab.swift" />, <Src file="SettingsView.swift" /></span>],
                 ["Services", "One class per feature (music, calendar, weather, timers, Bluetooth, agents, AI…), each an ObservableObject started and stopped by the view model.", <span key="x"><Src file="AssistantService.swift" />, <Src file="AgentsService.swift" />, <Src file="MusicController.swift" />, …</span>],
               ]}
             />
@@ -258,7 +258,9 @@ export default function DocsPage() {
               <C>minimalTabs.&lt;size&gt;</C>). With a Dynamic Island, Medium and Small use <C>IslandLayout.panelWidth(size:)</C>: a narrower panel
               that still keeps the middle of the top band clear (and slides below Apple&apos;s island), with Small&apos;s tabs
               always in a row of their own. To see each size, run{" "}
-              <C>Notchy --demo --snapshots /tmp/shots --sizes</C>.
+              <C>Notchy --demo --snapshots /tmp/shots --sizes</C>. Snapshots can&apos;t capture Liquid Glass (the window
+              server draws it), so to check the glass look run <C>Notchy --demo --glass --show tab-home,notification</C>: it
+              shows each demo state on the real screen for five seconds, with sample data and nothing saved.
             </P>
             <P>
               <strong className="text-foreground">Sports</strong> (<Src file="SportsService.swift" />,{" "}
@@ -482,7 +484,7 @@ export default function DocsPage() {
               rows={[
                 ["Claude API key", <>Keychain, service <C>dev.notchisland.app</C>, account <C>claude-api-key</C></>],
                 ["T3 Code access token", <>Keychain, account <C>t3-session</C> (revocable)</>],
-                ["Settings, tabs, notch size and what shows at each size, AI engine choice, models, action/voice/brief settings", "UserDefaults (dev.notchisland.app)"],
+                ["Settings, tabs, notch size, look (Black or Liquid Glass) and what shows at each size, AI engine choice, models, action/voice/brief settings", "UserDefaults (dev.notchisland.app)"],
                 ["Claude Code answers", "Not saved by Notchy (the app is run with --no-session-persistence); the chat so far is kept in memory only, in an empty folder under ~/Library/Application Support/Notchy/ClaudeCode"],
                 ["Claude chats via T3 Code", "Threads in T3 Code's \"Notchy\" project; attachments under ~/Library/Application Support/Notchy/Chats/files"],
                 ["On-device and API chats", "In memory only, cleared on New Chat or quit"],

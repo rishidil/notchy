@@ -316,6 +316,7 @@ private struct FeaturesPage: View {
                         Toggle("Always show a small Notchy logo to click", isOn: Binding(get: { vm.showIdleLogoNoNotch }, set: { vm.setShowIdleLogoNoNotch($0) }))
                         Toggle("Show music & timer in the menu bar", isOn: Binding(get: { vm.showMenuBarActivities }, set: { vm.setShowMenuBarActivities($0) }))
                     }
+                    IslandLookPicker()
                     TabStylePicker()
                     Toggle("Show the current lyric under the notch", isOn: Binding(get: { vm.lyricsInNotch }, set: { vm.setLyricsInNotch($0) }))
                     if vm.isTabEnabled(.agents) {
@@ -521,6 +522,29 @@ struct CitySearch {
         results = []
         noResults = false
         searching = false
+    }
+}
+
+/// Settings → Features → Notch → Look.
+private struct IslandLookPicker: View {
+    @EnvironmentObject var vm: NotchViewModel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let available = IslandLook.glassAvailable
+        Picker(selection: Binding(get: { vm.islandLook }, set: { vm.setIslandLook($0) })) {
+            ForEach(IslandLook.allCases) { look in
+                Text(look.title).tag(look)
+            }
+        } label: {
+            Text("Look")
+            Text("Black matches the camera notch. Liquid Glass lets your wallpaper show through the open notch and pop-ups; the strip around the camera stays black.")
+        }
+        .disabled(!available)
+        if vm.islandLook == .glass || !available,
+           let note = IslandLook.unavailableNote(glassAvailable: available, reduceTransparency: reduceTransparency) {
+            Text(note).font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 

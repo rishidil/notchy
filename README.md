@@ -52,6 +52,11 @@ order, toggle features, and grant only the permissions you need. Reopen it from 
 open, Notchy shows in the Dock and the menu bar with its own menus, so copy, paste and ⌘W work as usual. Close it and
 Notchy leaves the Dock and hands the menu bar and keyboard back to the app you were using.
 
+**Liquid Glass look:** prefer glass to black? Choose **Settings → Features → Notch → Look → Liquid Glass** (macOS 26
+Tahoe or later). The open notch, pop-ups and the volume and brightness display let your wallpaper show through, while
+the strip around the camera stays black so the notch still looks like one piece. Black is the default. If **Reduce
+transparency** is on in **System Settings → Accessibility → Display**, the notch stays black.
+
 **Bigger tab buttons:** find the tabs hard to see or click? Choose **Settings → Features → Notch → Tab buttons → Large**.
 The buttons get bigger, and you can slide across them and lift on the one you want. **Automatic** (the default) uses
 Large on a Mac with a Dynamic Island and Standard on every other Mac. If many tabs are on, Large buttons that don't

@@ -1,0 +1,88 @@
+import AppKit
+import SwiftUI
+
+/// What the island is made of (Settings → Features → Notch → Look). Black is the default and matches the camera
+/// notch. Liquid Glass uses Apple's glass (macOS 26 and later) for the open island, pop-ups and anything that reaches
+/// past the menu bar, while the strip around the camera stays black so the notch still looks like one piece.
+enum IslandLook: String, CaseIterable, Identifiable {
+    case black, glass
+
+    static let defaultsKey = "islandLook"
+    static let fallback: IslandLook = .black
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .black: "Black"
+        case .glass: "Liquid Glass"
+        }
+    }
+
+    /// The saved choice; unknown or missing values mean Black. `--demo` saves nothing and uses `--glass` instead.
+    static func load(_ defaults: UserDefaults = .standard, arguments: [String] = CommandLine.arguments) -> IslandLook {
+        if arguments.contains("--demo") { return arguments.contains("--glass") ? .glass : .black }
+        return defaults.string(forKey: defaultsKey).flatMap(IslandLook.init(rawValue:)) ?? fallback
+    }
+
+    /// Whether this Mac can draw Liquid Glass (macOS 26 Tahoe or later).
+    static var glassAvailable: Bool {
+        if #available(macOS 26, *) { return true }
+        return false
+    }
+
+    /// The look actually drawn: glass only when it's chosen, the Mac supports it and Reduce transparency is off.
+    func effective(glassAvailable: Bool, reduceTransparency: Bool) -> IslandLook {
+        self == .glass && glassAvailable && !reduceTransparency ? .glass : .black
+    }
+
+    /// Why the setting can't take effect right now, in plain words (nil when it can).
+    static func unavailableNote(glassAvailable: Bool, reduceTransparency: Bool) -> String? {
+        if !glassAvailable { return "Liquid Glass needs macOS 26 Tahoe or later. The notch stays black." }
+        if reduceTransparency {
+            return "Reduce transparency is on in System Settings → Accessibility → Display, so the notch stays black."
+        }
+        return nil
+    }
+
+    /// The glass tint: dark enough that the notch's white text stays readable over a white wallpaper.
+    static let glassTint = 0.42
+    /// How far below the camera strip the black fades into glass, in points.
+    static let bandFade: CGFloat = 12
+
+    /// Where the black strip starts fading and where it is gone, as fractions of the black overlay's height
+    /// (the camera strip plus the fade). With no camera strip there's no black at all.
+    static func bandStops(band: CGFloat, fade: CGFloat = bandFade) -> (solid: CGFloat, clear: CGFloat)? {
+        guard band > 0 else { return nil }
+        let total = band + fade
+        return (band / total, 1)
+    }
+}
+
+/// The island's background: plain black, or Liquid Glass with the camera strip kept black. (The island clips it to its
+/// shape.)
+struct IslandSurface<S: Shape>: View {
+    let shape: S
+    let look: IslandLook
+    /// Height of the strip around the camera (0 on screens without a notch).
+    let band: CGFloat
+
+    var body: some View {
+        if look == .glass, #available(macOS 26, *) {
+            ZStack(alignment: .top) {
+                Color.clear.glassEffect(.regular.tint(Color.black.opacity(IslandLook.glassTint)), in: shape)
+                if let stops = IslandLook.bandStops(band: band) {
+                    // The physical notch is black: the strip beside it stays black and fades into the glass below,
+                    // so the camera cutout never shows as a black hole in a glass bar.
+                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: stops.solid),
+                                           .init(color: .black.opacity(0), location: stops.clear)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: band + IslandLook.bandFade)
+                        .allowsHitTesting(false)
+                }
+            }
+        } else {
+            shape.fill(Color.black)
+        }
+    }
+}
