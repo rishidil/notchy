@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.23.0: Liquid Glass
+
+- **A Liquid Glass look.** Choose **Settings → Features → Notch → Look → Liquid Glass** (macOS 26 or later). The open
+  notch, pop-ups and the volume and brightness display then let your wallpaper show through.
+- **Still one piece.** The strip around the camera stays black, so the notch keeps looking like part of your Mac.
+  The closed notch is plain black too.
+- **Black stays the default.** Nothing changes until you pick glass, and the notch stays black when **Reduce
+  transparency** is on in System Settings → Accessibility → Display.
+
 ## 1.22.3: Volume and brightness hand over instantly
 
 - **No more waiting for the notch to move.** On a MacBook Pro with Apple's Dynamic Island, Notchy now moves aside
