@@ -8,6 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/live-activity.sh
+use_buildable_sdk
 if supports_live_activities; then
   set -- -Xswiftc -DNOTCHY_ACTIVITYKIT -Xlinker -weak_framework -Xlinker ActivityKit "$@"
 fi

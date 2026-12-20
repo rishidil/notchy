@@ -8,6 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 source scripts/live-activity.sh
+use_buildable_sdk
 NATIVE=false
 if supports_live_activities; then
   NATIVE=true
