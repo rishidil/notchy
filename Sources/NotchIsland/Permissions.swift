@@ -92,7 +92,7 @@ enum Permissions {
         if needsVoice && microphone == .missing { steps.append { done in AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async(execute: done) } } }
         if needsVoice && speech == .missing { steps.append { done in SFSpeechRecognizer.requestAuthorization { _ in DispatchQueue.main.async(execute: done) } } }
         if needsLocation { steps.append { done in vm.weather.start(); vm.weather.requestLocation(); DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: done) } }
-        if needsBluetooth { steps.append { done in vm.bluetooth.start(); DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: done) } }
+        if needsBluetooth { steps.append { done in vm.bluetooth.requestAccess(); DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: done) } }
         // Apple Events: ask for each installed app (System Events is started if needed; others only if running).
         steps.append { done in
             DispatchQueue.global(qos: .userInitiated).async {

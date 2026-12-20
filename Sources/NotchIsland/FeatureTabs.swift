@@ -376,6 +376,11 @@ struct BluetoothTab: View {
                     NSWorkspace.shared.open(url)
                 }
             }
+        } else if bluetooth.needsPermission && !isDemoMode {
+            EmptyTabMessage(symbol: "headphones", title: "See your Bluetooth devices",
+                            subtitle: "Allow Bluetooth to see them and their battery levels here.", button: "Allow Bluetooth") {
+                bluetooth.requestAccess()
+            }
         } else if !bluetooth.powerOn && !isDemoMode {
             EmptyTabMessage(symbol: "antenna.radiowaves.left.and.right.slash", title: "Bluetooth is off",
                             button: "Bluetooth Settings") { bluetooth.openSettings() }
@@ -552,7 +557,7 @@ struct ScreenTimeTab: View {
                         .fill(isToday ? Color.purple : Color.white.opacity(0.22))
                         .frame(height: max(3, 40 * day.seconds / top))
                     Text(day.date.formatted(.dateTime.weekday(.narrow)))
-                        .font(.system(size: 8.5, weight: .semibold)).foregroundStyle(.white.opacity(isToday ? 0.9 : 0.4))
+                        .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.white.opacity(isToday ? 0.9 : 0.4))
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -1247,9 +1252,9 @@ struct AgentsTab: View {
             case .questions(let qs):
                 if let q = currentQuestion {
                     HStack(spacing: 5) {
-                        Text(q.header.uppercased()).font(.system(size: 9, weight: .bold)).foregroundStyle(.orange)
+                        Text(q.header.uppercased()).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.orange)
                         if qs.count > 1, let i = qs.firstIndex(of: q) {
-                            Text("\(i + 1) of \(qs.count)").font(.system(size: 9)).foregroundStyle(.white.opacity(0.4))
+                            Text("\(i + 1) of \(qs.count)").font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.4))
                         }
                         if busy { ProgressView().controlSize(.mini) }
                     }
