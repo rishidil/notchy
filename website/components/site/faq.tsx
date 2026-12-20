@@ -128,7 +128,9 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: (
       <p>
         Right-click the island, or click the ⚙︎ in the expanded view and choose{" "}
-        <b>Settings</b>. Turn on <b>Launch at Login</b> there so it starts with your Mac.
+        <b>Settings</b>. Turn on <b>Launch at Login</b> there so it starts with your Mac. While Settings is open,
+        Notchy appears in the Dock with its own menus (<b>Notchy → Quit Notchy</b> quits it); when you close Settings,
+        your menu bar and keyboard go straight back to the app you were using.
       </p>
     ),
   },

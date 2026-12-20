@@ -48,7 +48,9 @@ volume/brightness, upcoming meetings and notification previews.
 | 🔋 **Battery** | Charging animation when you plug in, battery level in the header. When you're not plugged in, a reminder pops up at 20% and again at 10%; click it to turn on Low Power Mode (on Macs with a battery, turn the reminders off in **Settings → Features → Battery reminders**) |
 
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
-order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**.
+order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**. While Settings is
+open, Notchy shows in the Dock and the menu bar with its own menus, so copy, paste and ⌘W work as usual. Close it and
+Notchy leaves the Dock and hands the menu bar and keyboard back to the app you were using.
 
 **Bigger tab buttons:** find the tabs hard to see or click? Choose **Settings → Features → Notch → Tab buttons → Large**.
 The buttons get bigger, and you can slide across them and lift on the one you want. **Automatic** (the default) uses
@@ -140,7 +142,8 @@ Works on any Mac with Apple silicon (M1 or newer) running macOS 14 Sonoma or lat
 To open Notchy, hover over the notch. On a PROLED MacBook Pro or another display without a notch, push the
 pointer to the very top center of the screen. You only do step 4 once.
 
-To quit or change settings, right-click the island or use the ⚙︎ in the expanded view.
+To quit or change settings, right-click the island or use the ⚙︎ in the expanded view. With Settings open, you can
+also choose **Notchy → Quit Notchy** in the menu bar or press ⌘Q.
 Turn on **Launch at Login** there so it starts with your Mac.
 
 ## Build from source
@@ -323,6 +326,9 @@ Good to know:
 - **Secrets stay put.** The Claude API key and the T3 Code token live in the keychain. The token is limited to reading
   and operating threads, expires after 30 days, is only ever sent to T3 Code on this Mac, and can be revoked in Settings.
 - **Updates are verified.** An update is installed only if it's signed with the same certificate as the running app.
+- **It never holds on to your keyboard.** The island takes typing only while it's open on a tab with a text field
+  (AI, To-Do, Agents), and gives it back to the app you were using as soon as it closes. Notchy only becomes the
+  active app while one of its own windows is open (Settings, a file picker), then hands the menu bar back.
 
 Found a security problem? Please open an issue on GitHub.
 
