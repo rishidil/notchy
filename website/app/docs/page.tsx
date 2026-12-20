@@ -172,6 +172,17 @@ export default function DocsPage() {
                 neither measurement is available, it allows for a compact island or a wider Now Playing pill.
               </li>
               <li>
+                Measuring is cheap but not free, so the regular measurement is slow (every 0.4 s with the panel
+                open, 0.8 s with a live activity, never when idle). Volume and brightness can’t wait for it: Apple’s
+                island grows for them right away. <Src file="AppleHUDHandover.swift" /> starts a short burst on the
+                change itself, from the CoreAudio volume listener, the brightness reading, or a listen-only
+                monitor for the media keys. It measures every 33 ms while Apple’s island moves and every 100 ms
+                while it holds still, follows it back and stops, at most four seconds after the last key. A size
+                Apple’s island grew to before is laid out on the key press itself, and forgotten if Apple’s island
+                doesn’t grow to it. Changes Notchy makes itself (its sliders) never jump ahead. These moves use a
+                quicker spring (<C>NotchViewModel.handoverSpring</C>) so both islands move together.
+              </li>
+              <li>
                 On a Dynamic Island display, the panel uses the status bar window level so the menu bar doesn’t
                 intercept its buttons. Visible controls accept taps regardless of pointer position. The native island
                 stays above the black background. With <strong>Large</strong> tab buttons (the Automatic choice here), tabs have

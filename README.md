@@ -115,6 +115,8 @@ display scaling.
 - Apple handles what macOS shows itself: music, volume and brightness, and AirPods or Beats headphones connecting.
   Notchy hides its own pop-ups for those. Other devices (keyboards, mice, speakers and so on) and call banners
   still get Notchy’s pop-up. Home keeps your other controls in one column.
+- When you change the volume or brightness, Notchy moves aside the moment you press the key, as Apple’s island
+  grows to show it, and slides back as soon as it shrinks, even with Notchy open.
 
 If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running
 macOS 27 or later. Choose **Automatic** to reset it. Changes take effect immediately on the built-in screen.
@@ -487,6 +489,7 @@ asked for permissions one more time.
 | `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
 | `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices), media-key event tap |
+| `AppleHUDHandover.swift`, `NotchViewModel+HUDHandover.swift` | With Apple's island: moving aside for its volume and brightness HUD the moment a key is pressed (short measurement burst, nothing between presses) |
 | `NotificationWatcher.swift` | Reads new entries from Notification Center's local database (read-only) |
 | `SystemServices.swift` | Battery (IOKit), Calendar (EventKit), quick toggles, app shelf |
 | `BatteryReminders.swift` | Low-battery reminder rules (pure, tested) and turning on Low Power Mode |

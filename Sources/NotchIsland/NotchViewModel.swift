@@ -4,7 +4,7 @@ import os
 import ServiceManagement
 import SwiftUI
 
-enum HUDKind: Equatable { case volume, brightness }
+enum HUDKind: Hashable { case volume, brightness }
 
 /// Short-lived things that pop out of the notch.
 enum Transient: Equatable {
@@ -75,6 +75,7 @@ final class NotchViewModel: ObservableObject {
             guard hasDynamicIsland != oldValue else { return }
             // Apple's island shows volume and brightness itself; intercepting the keys would only show them twice.
             if hasDynamicIsland { stopKeyTap() } else if replaceSystemHUD { enableKeyTap() }
+            updateMediaKeyMonitor()
             // Whatever Apple's island owns (volume, a connected device, a call) isn't shown here as well.
             if let transient, !Self.admits(transient, hasDynamicIsland: hasDynamicIsland, native: native) { dismissTransient() }
         }
@@ -120,7 +121,11 @@ final class NotchViewModel: ObservableObject {
     var measureIsland: (() -> DynamicIsland.Measurement?)? {
         didSet { islandTracker = DynamicIsland.Tracker() }
     }
-    private var islandTracker = DynamicIsland.Tracker()
+    var islandTracker = DynamicIsland.Tracker()
+    /// Handing the center over to Apple's island for volume and brightness (see `AppleHUDHandover`).
+    var hudHandover = AppleHUDHandover()
+    var handoverTimer: Timer?
+    var mediaKeyMonitors: [Any] = []
     /// Home's natural content height with a Dynamic Island (measured by the view), so the open island fits it exactly.
     @Published private(set) var homeContentHeight: CGFloat = 0
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
@@ -286,11 +291,16 @@ final class NotchViewModel: ObservableObject {
         // Event-driven (IOKit power notifications): nothing runs between battery changes.
         battery.onReading = { [weak self] in self?.checkBatteryReminder() }
         if !isolatedForTests { checkBatteryReminder() } // opening Notchy below 20% reminds once
-        volume.onChange = { [weak self] in self?.showHUD(.volume) }
+        volume.onChange = { [weak self] in
+            guard let self else { return }
+            self.appleHUDChanged(.volume, predict: !self.volume.changedByNotchyRecently)
+            self.showHUD(.volume)
+        }
         // With our key tap active, key presses show the HUD directly; poll-detected changes are things like
         // auto-brightness drift, which shouldn't keep popping the HUD.
         brightness.onChange = { [weak self] in
             guard let self, !self.keyTapActive else { return }
+            self.appleHUDChanged(.brightness, predict: !self.brightness.changedByNotchyRecently)
             self.showHUD(.brightness)
         }
         timer.onFinish = { [weak self] in self?.show(.timerDone, for: 10) }
@@ -354,6 +364,7 @@ final class NotchViewModel: ObservableObject {
             self?.handleMediaKey(key, fine: fine, isDown: isDown, isRepeat: isRepeat) ?? false
         }
         if usesHUDReplacement, !isolatedForTests { enableKeyTap() }
+        if !isolatedForTests { updateMediaKeyMonitor() }
 
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
@@ -1751,14 +1762,18 @@ final class NotchViewModel: ObservableObject {
             if islandBottom != 0 { islandBottom = 0 }
             return
         }
-        guard Efficiency.shared.isAwake else { return }
-        let measured = islandTracker.sample(measureIsland?())
+        guard Efficiency.shared.isAwake, !hudHandover.isActive else { return } // a hand-over burst is measuring
+        applyIsland(islandTracker.sample(measureIsland?()), animation: Self.spring)
+    }
+
+    /// Lays Notchy out around Apple's island as measured (nil: not found, so the usual estimate).
+    func applyIsland(_ measured: DynamicIsland.Measurement?, animation: Animation) {
         let gap = DynamicIsland.reservedWidth(cutout: notchSize.width, measured: measured?.width,
                                               musicPlaying: music.isPlaying && music.hasTrack)
         // Whole points: Apple's island animates, and sub-point wobble isn't worth a redraw.
         let bottom = (measured?.bottom ?? notchSize.height).rounded()
         guard gap != islandGap || bottom != islandBottom else { return }
-        withAnimation(Self.spring) {
+        withAnimation(animation) {
             islandGap = gap
             islandBottom = bottom
         }

@@ -10,6 +10,9 @@ final class VolumeController: ObservableObject {
     @Published private(set) var muted = false
     /// Fired when volume/mute changes (not when the output device switches).
     var onChange: (() -> Void)?
+    /// When Notchy itself last changed the volume (its slider or keys), so that change isn't taken for a key press.
+    private var ownChange: TimeInterval = 0
+    var changedByNotchyRecently: Bool { ProcessInfo.processInfo.systemUptime - ownChange < 0.5 }
 
     private var device = AudioDeviceID(kAudioObjectUnknown)
     private var volumeAddr = AudioObjectPropertyAddress(
@@ -65,6 +68,7 @@ final class VolumeController: ObservableObject {
     }
 
     func setVolume(_ v: Float) {
+        ownChange = ProcessInfo.processInfo.systemUptime
         var value = Float32(min(max(v, 0), 1))
         AudioObjectSetPropertyData(device, &volumeAddr, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
         volume = value
@@ -72,6 +76,7 @@ final class VolumeController: ObservableObject {
     }
 
     func setMuted(_ m: Bool) {
+        ownChange = ProcessInfo.processInfo.systemUptime
         var value = UInt32(m ? 1 : 0)
         AudioObjectSetPropertyData(device, &muteAddr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
         muted = m
@@ -92,6 +97,9 @@ final class VolumeController: ObservableObject {
 final class BrightnessController: ObservableObject {
     @Published private(set) var level: Float = 0
     var onChange: (() -> Void)?
+    /// When Notchy itself last changed the brightness (its slider or keys), so that change isn't taken for a key press.
+    private var ownChange: TimeInterval = 0
+    var changedByNotchyRecently: Bool { ProcessInfo.processInfo.systemUptime - ownChange < 1 }
 
     private typealias GetFn = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
     private typealias SetFn = @convention(c) (UInt32, Float) -> Int32
@@ -151,6 +159,7 @@ final class BrightnessController: ObservableObject {
     func set(_ value: Float) {
         guard let setFn else { return }
         let v = min(max(value, 0), 1)
+        ownChange = ProcessInfo.processInfo.systemUptime
         _ = setFn(displayID, v)
         level = v
         history = [v]
@@ -161,6 +170,7 @@ final class BrightnessController: ObservableObject {
         let s: Float = fine ? 1 / 64 : 1 / 16
         let current = read() ?? level
         let target = min(max(((current / s).rounded() + (up ? 1 : -1)) * s, 0), 1)
+        ownChange = ProcessInfo.processInfo.systemUptime
         _ = setFn(displayID, target)
         level = target
         history = [target]
