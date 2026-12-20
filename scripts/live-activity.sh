@@ -24,7 +24,7 @@ build_live_activity() {
     plutil -insert "$key" -string "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" "$extension/Contents/Info.plist"
   done
   xcrun swiftc -application-extension -parse-as-library -target arm64-apple-macosx27.3 \
-    -module-name NotchyLiveActivity -sdk "$(xcrun --sdk macosx --show-sdk-path)" -O -DNOTCHY_ACTIVITYKIT \
+    -module-name NotchyLiveActivity -sdk "$(xcrun --sdk "${SDKROOT:-macosx}" --show-sdk-path)" -O -DNOTCHY_ACTIVITYKIT \
     Sources/NotchIsland/IslandStatus.swift Sources/NotchyLiveActivity/NotchyLiveActivity.swift \
     -o "$extension/Contents/MacOS/NotchyLiveActivity"
   plutil -insert NSSupportsLiveActivities -bool YES "$app/Contents/Info.plist"

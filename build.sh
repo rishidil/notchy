@@ -14,7 +14,7 @@ if supports_live_activities; then
   NATIVE=true
   # Swift Build can otherwise stamp the deployment target (14.0) as the linked SDK too.
   swift build -c release -Xswiftc -DNOTCHY_ACTIVITYKIT -Xlinker -weak_framework -Xlinker ActivityKit \
-    -Xswiftc -Xclang-linker -Xswiftc "-isysroot$(xcrun --sdk macosx --show-sdk-path)"
+    -Xswiftc -Xclang-linker -Xswiftc "-isysroot$(xcrun --sdk "${SDKROOT:-macosx}" --show-sdk-path)"
 else
   echo "Building with the local island layout (native Live Activities need the macOS 27.3 SDK)."
   swift build -c release
