@@ -40,7 +40,7 @@ final class FileShelf: ObservableObject {
     func reveal(_ item: Item) { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
 
     func airDrop(_ selection: [Item]) {
-        NSApp.activate(ignoringOtherApps: true)
+        AppFocus.shared.activate()
         NSSharingService(named: .sendViaAirDrop)?.perform(withItems: selection.map(\.url))
     }
 

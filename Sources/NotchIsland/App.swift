@@ -6,7 +6,7 @@ enum NotchIslandMain {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.setActivationPolicy(.accessory) // no Dock icon, no menu bar
+        app.setActivationPolicy(.accessory) // no Dock icon; a regular app only while Settings is open (AppFocus)
         withExtendedLifetime(delegate) { app.run() }
     }
 }
@@ -19,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = Efficiency.shared // start CPU self-monitoring and sleep/wake tracking
         controller = NotchWindowController()
+        AppFocus.shared.openSettings = { [weak self] page in self?.controller?.viewModel.openSettings(page: page) }
+        AppFocus.shared.start() // main menu, and handing activation back when Notchy has nothing on screen
         controller?.show()
         if let pendingActivity {
             controller?.viewModel.handle(pendingActivity)

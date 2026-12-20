@@ -132,6 +132,8 @@ export default function DocsPage() {
               Notchy is a single native macOS app written in Swift with SwiftUI and AppKit, built with Swift Package Manager.
               It has no third-party dependencies. It runs as a background (menu-bar style) app with no Dock icon, draws a
               transparent panel over the notch, and grows that panel into live activities and an expanded island with tabs.
+              While Settings is open it shows in the Dock with its own menu bar; when Settings closes, or the island closes
+              after you typed in it, <Src file="AppFocus.swift" /> gives the menu bar and keyboard back to the app you were using.
             </P>
             <UL>
               <li>Requires Apple silicon and macOS 14+. The on-device AI engine needs macOS 26 with Apple Intelligence.</li>

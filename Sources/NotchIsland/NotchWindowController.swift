@@ -71,6 +71,7 @@ final class NotchWindowController {
         panel.ignoresMouseEvents = true
         panel.acceptsMouseMovedEvents = true
         panel.appearance = NSAppearance(named: .darkAqua)
+        panel.isExcludedFromWindowsMenu = true
 
         let host = NotchHostingView(rootView: NotchRootView(vm: vm))
         host.sizingOptions = []
@@ -100,9 +101,8 @@ final class NotchWindowController {
                 guard let self else { return }
                 let wantsKey = expanded && (tab == .todo || tab == .agents || tab == .claude) && !rendersHidden
                 self.panel.allowsKey = wantsKey
-                if !wantsKey && self.panel.isKeyWindow {
-                    self.panel.resignKey()
-                    NSWorkspace.shared.frontmostApplication?.activate()
+                if FocusRules.panelDropsKey(wantsKey: wantsKey, panelIsKey: self.panel.isKeyWindow) {
+                    self.dropKeyboard()
                 }
             }
             .store(in: &bag)
@@ -161,6 +161,17 @@ final class NotchWindowController {
 
     func show() {
         panel.orderFrontRegardless()
+    }
+
+    /// Gives the keyboard back to the app you were using. `resignKey()` is only a notification hook and doesn't do
+    /// this: a key window lets go of the keyboard only when another window becomes key or it leaves the screen. So the
+    /// panel steps off screen and straight back (same run loop turn, so nothing flickers); ordering a window front never
+    /// makes it key, and `allowsKey` is already false. The keyboard then returns to the active app: the one you were
+    /// using, or Settings when it's open.
+    private func dropKeyboard() {
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
+        AppFocus.shared.returnFocusIfIdle() // if Notchy itself was active with nothing else on screen
     }
 
     private var islandTimer: Timer?

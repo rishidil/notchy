@@ -13,10 +13,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
 
     func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs) {
+        AppFocus.shared.settingsWillOpen() // Dock icon and a working menu bar while Settings is open
         if let window {
             NotificationCenter.default.post(name: .showSettingsPage, object: page)
             window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            AppFocus.shared.activate()
             return
         }
         let root = SettingsView(welcome: welcome, initialPage: page) { [weak self] in self?.window?.close() }
@@ -34,12 +35,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         w.delegate = self
         window = w
         w.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        AppFocus.shared.activate()
     }
 
     func windowWillClose(_ notification: Notification) {
         UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
         window = nil
+        AppFocus.shared.settingsDidClose() // back out of the Dock; the app you were using gets its menus and keyboard back
     }
 }
 
@@ -1020,7 +1022,7 @@ private struct PermissionsPage: View {
 
     private func requestAll() {
         requesting = true
-        NSApp.activate(ignoringOtherApps: true)
+        AppFocus.shared.activate()
         Permissions.requestAll(vm: vm) { requesting = false }
     }
 

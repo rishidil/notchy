@@ -866,8 +866,10 @@ final class AgentsService: ObservableObject {
         panel.allowsMultipleSelection = true
         panel.prompt = "Add"
         panel.message = "Choose T3 Code project folders to show in Notchy"
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK else { return }
+        AppFocus.shared.activate()
+        let response = panel.runModal()
+        AppFocus.shared.returnFocusIfIdle() // opened from the island rather than Settings: give the keyboard back
+        guard response == .OK else { return }
         extraFolders = Array(Set(extraFolders + panel.urls.map(\.path))).sorted()
         UserDefaults.standard.set(extraFolders, forKey: "t3ExtraFolders")
         refresh(force: true)
