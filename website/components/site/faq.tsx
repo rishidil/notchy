@@ -125,6 +125,17 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    q: "Can the notch use Liquid Glass instead of black?",
+    a: (
+      <p>
+        Yes, on macOS 26 Tahoe or later. Choose <b>Settings → Features → Notch → Look → Liquid Glass</b>. The open
+        notch and pop-ups let your wallpaper show through, and the strip around the camera stays black so the notch
+        still looks like one piece. Black is the default. If <b>Reduce transparency</b> is on in System Settings →
+        Accessibility → Display, the notch stays black.
+      </p>
+    ),
+  },
+  {
     q: "How do I quit or change settings?",
     a: (
       <p>

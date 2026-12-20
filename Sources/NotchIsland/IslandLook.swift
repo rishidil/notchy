@@ -60,29 +60,41 @@ enum IslandLook: String, CaseIterable, Identifiable {
 }
 
 /// The island's background: plain black, or Liquid Glass with the camera strip kept black. (The island clips it to its
-/// shape.)
+/// shape.) Glass is drawn only while the island reaches past the camera strip (`raised`): a closed notch is all strip,
+/// so it stays plain black and costs nothing more than the Black look. Glass fades in and out as the island grows and
+/// shrinks.
 struct IslandSurface<S: Shape>: View {
     let shape: S
     let look: IslandLook
     /// Height of the strip around the camera (0 on screens without a notch).
     let band: CGFloat
+    /// The island is open or shows something taller than the camera strip.
+    let raised: Bool
 
     var body: some View {
-        if look == .glass, #available(macOS 26, *) {
-            ZStack(alignment: .top) {
-                Color.clear.glassEffect(.regular.tint(Color.black.opacity(IslandLook.glassTint)), in: shape)
-                if let stops = IslandLook.bandStops(band: band) {
-                    // The physical notch is black: the strip beside it stays black and fades into the glass below,
-                    // so the camera cutout never shows as a black hole in a glass bar.
-                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: stops.solid),
-                                           .init(color: .black.opacity(0), location: stops.clear)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: band + IslandLook.bandFade)
-                        .allowsHitTesting(false)
-                }
+        ZStack(alignment: .top) {
+            if look == .glass && (raised || band == 0), #available(macOS 26, *) {
+                glass.transition(.opacity)
+            } else {
+                shape.fill(Color.black).transition(.opacity)
             }
-        } else {
-            shape.fill(Color.black)
+        }
+        .animation(.easeInOut(duration: 0.2), value: raised)
+    }
+
+    @available(macOS 26, *)
+    private var glass: some View {
+        ZStack(alignment: .top) {
+            Color.clear.glassEffect(.regular.tint(Color.black.opacity(IslandLook.glassTint)), in: shape)
+            if let stops = IslandLook.bandStops(band: band) {
+                // The physical notch is black: the strip beside it stays black and fades into the glass below,
+                // so the camera cutout never shows as a black hole in a glass bar.
+                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: stops.solid),
+                                       .init(color: .black.opacity(0), location: stops.clear)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: band + IslandLook.bandFade)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }

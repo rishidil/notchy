@@ -51,8 +51,10 @@ The island is the product. Keep it calm, black and glanceable.
   Glass is Apple's own `glassEffect`, tinted dark (`IslandLook.glassTint`) so the same white text opacities and
   4–12% card fills read over light and dark wallpapers. All of it lives in `IslandSurface` (`IslandLook.swift`); views
   never draw their own glass or check the look. The strip around the camera (`cameraBandHeight`) stays black and fades
-  into the glass, because the physical notch is black and a glass bar with a black hole in it looks broken. Glass falls
-  back to black on macOS 14/15 and when Reduce transparency is on. Nothing in it animates on its own.
+  into the glass, because the physical notch is black and a glass bar with a black hole in it looks broken. A closed
+  notch is all camera strip, so it is drawn plain black with no glass layer (idle costs the same as Black); glass fades
+  in only while the island is open or taller than the strip. Glass falls back to black on macOS 14/15 and when Reduce
+  transparency is on. Nothing in it animates on its own.
 - **Text:** SF system font. Titles 12.5–13 pt semibold; body 11–12 pt; captions 9.5–10.5 pt. White at 0.9 (body),
   0.6 (secondary), 0.5 (captions), 0.35 (hints). Never smaller than 9.5 pt.
 - **Color means something:** each tab has one tint (`NotchTab.tint`); Claude is clay orange (`Color.claude`,

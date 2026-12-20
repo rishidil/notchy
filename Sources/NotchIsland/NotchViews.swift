@@ -104,7 +104,7 @@ struct NotchRootView: View {
                                compact: vm.hasDynamicIsland && !raised)
         let look = vm.islandLook.effective(glassAvailable: IslandLook.glassAvailable, reduceTransparency: reduceTransparency)
         ZStack(alignment: .top) {
-            IslandSurface(shape: shape, look: look, band: vm.cameraBandHeight)
+            IslandSurface(shape: shape, look: look, band: vm.cameraBandHeight, raised: raised)
             if vm.isExpanded {
                 ExpandedView()
                     .frame(width: vm.expandedSize.width, height: vm.expandedSize.height)
