@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.22.2: Your menus and keyboard stay yours
+
+- **Menus keep working.** The menu bar no longer stops responding while Notchy's Settings is open, or after you
+  close it: the app you were using gets its menus back right away.
+- **Typing goes where you expect.** When the island closes, or you leave a tab you were typing in, the keyboard goes
+  straight back to the app you were using. Before, keystrokes could vanish into the hidden island.
+- **Settings behaves like a normal window.** While it's open, Notchy shows in the Dock with its own menus, so copy,
+  paste, select all and Command-W work. The Dock icon goes away when you close Settings.
+
 ## 1.22.1: Ready for the new MacBook Pro
 
 - **No more freeze at launch.** Notchy no longer stops responding when it starts before you've answered macOS's
