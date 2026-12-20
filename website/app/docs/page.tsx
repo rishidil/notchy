@@ -480,6 +480,11 @@ open "notchy://settings?page=connections"`}</Pre>
 ./build.sh install    # build, copy to /Applications, launch
 ./scripts/test.sh     # unit tests (offline, a few seconds)`}</Pre>
             <P>
+              Both scripts check that the SDK can compile SwiftUI&apos;s <C>@State</C>. The macOS 27.3 SDK needs a macro
+              plugin that only Xcode includes, so with just the Command Line Tools they use the newest installed SDK that
+              works and print its name. Those builds use Notchy&apos;s own island layout instead of Live Activities.
+            </P>
+            <P>
               The test suite (Swift Testing) covers the Claude request builder and stream parser (text, thinking, web search,
               citations, paused turns, refusals, fallbacks), attachments, engine routing, the on-device prompt, the whole
               API conversation against a mocked server, the Claude Code engine against a fake <C>claude</C> script (arguments, stdin, stream parsing, cancel and timeout, actions as proposals), and the T3 Code chat engine end to end against a fake <C>t3</C>{" "}

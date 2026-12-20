@@ -144,6 +144,9 @@ Turn on **Launch at Login** there so it starts with your Mac.
 ## Build from source
 
 Requires an Apple Silicon Mac with macOS 14+ and the Xcode Command Line Tools (`xcode-select --install`).
+With only the Command Line Tools, the macOS 27.3 SDK can't compile SwiftUI's `@State` (its macro plugin comes with
+Xcode), so `./build.sh` and `./scripts/test.sh` use the newest installed SDK that can and say so. Builds made that way
+use Notchy's own island layout instead of Apple's Live Activities.
 
 ```bash
 git clone https://github.com/rishidil/notchy.git

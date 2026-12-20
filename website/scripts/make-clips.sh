@@ -21,6 +21,8 @@ for tool in ffmpeg cwebp node swift; do command -v "$tool" >/dev/null || { echo 
 ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libsvtav1 || { echo "FFmpeg needs libsvtav1 (brew install ffmpeg)" >&2; exit 1; }
 
 # 1. Frames from demo mode, kept lossless (PNG).
+source scripts/live-activity.sh
+use_buildable_sdk # Command Line Tools only: pick an SDK whose SwiftUI compiles without Xcode's macros
 swift build >/dev/null
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

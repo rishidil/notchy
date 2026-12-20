@@ -8,7 +8,8 @@ style, and the performance and security rules every change must follow. The
 ## Setup
 
 - Apple silicon Mac with macOS 26 and **Xcode 26** (the on-device AI engine needs the macOS 26 SDK). The app itself
-  runs on macOS 14+.
+  runs on macOS 14+. With only the Command Line Tools, the scripts fall back to the newest installed SDK whose
+  SwiftUI compiles without Xcode's macro plugins (the 27.3 SDK needs them) and print which one they used.
 - Node 22 for the website.
 
 ```bash
