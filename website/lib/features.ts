@@ -164,6 +164,7 @@ export const FEATURES: Feature[] = [
     tagline: "Your devices and their batteries.",
     description:
       "See when your AirPods connect, check every device's battery, and connect or disconnect in a click.",
+    note: "The first time, press Allow Bluetooth in the Bluetooth tab (or Allow All in Settings → Permissions).",
     clip: "bluetooth",
     alt: "AirPods connect with a pop-up, then the Bluetooth tab shows each device's battery.",
   },

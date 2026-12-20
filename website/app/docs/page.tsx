@@ -142,7 +142,9 @@ export default function DocsPage() {
                 models</a> (<C>Mac17,10</C> through <C>Mac17,13</C>). For unlisted models, it checks for both Multi-Touch
                 and a camera cutout using <a className="underline" href="https://developer.apple.com/documentation/appkit/nsscreen">NSScreen</a>.
                 On MacBooks with macOS 27 or later, <strong>Settings → Features → Dynamic Island</strong> lets you
-                override Automatic with On or Off. The override only applies to the built-in screen.
+                override Automatic with On or Off. The override only applies to the built-in screen. The top band
+                follows the taller of the camera safe area and the menu bar (capped at 48 points): on a 14-inch
+                MacBook Pro with M5 Pro and macOS 27 that&apos;s 45 points, so the title, battery and gear sit inside it.
               </li>
               <li>
                 Apple’s <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111467/">Live
@@ -377,7 +379,10 @@ export default function DocsPage() {
               asks for whatever the enabled features need in a row (calendar, microphone and speech recognition for
               voice, location, Bluetooth, Apple Events for System Events, Music, Spotify and Amphetamine, and
               Accessibility). Full Disk Access can only be granted in System Settings, so that pane is opened. Anything
-              skipped is still asked the first time a feature needs it.
+              skipped is still asked the first time a feature needs it. Bluetooth is the exception: IOBluetooth waits on
+              the main thread while its prompt is open, so <Src file="BluetoothService.swift" /> only starts once the
+              permission is decided, and asks through CoreBluetooth (which doesn&apos;t block) when you press Allow
+              Bluetooth in the tab, Settings → Permissions or Allow All.
             </P>
 
             <H2 id="security">Security model</H2>
