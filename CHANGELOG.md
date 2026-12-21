@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.25.7: Claude via T3 Code answers no longer go missing
+
+- **Slow replies from Claude via T3 Code now show up.** When T3 Code was busy, it could finish a chat a moment before
+  saving Claude's reply, and Notchy showed "(No answer)" even though Claude had answered. Notchy now waits up to 10
+  seconds for the reply. If it still doesn't come, Notchy tells you to open the chat in T3 Code to read it.
+
 ## 1.25.6: Set a to-do's priority without hovering
 
 - **Every open to-do shows its flag.** Before, the priority flag only appeared when the pointer was over a to-do, so

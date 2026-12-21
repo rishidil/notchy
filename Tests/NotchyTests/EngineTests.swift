@@ -249,6 +249,77 @@ struct T3ChatEngineTests {
         #expect(try String(contentsOfFile: fake.log, encoding: .utf8).contains("thread send th1 -"))
     }
 
+    /// Runs one question through a T3 chat engine whose database reads come from `reads` (call number → snapshot),
+    /// so a test decides exactly when the reply appears without sleeping. Returns the result and how many reads ran.
+    private func askWithScriptedReads(grace: TimeInterval = T3ChatEngine.replyGrace,
+                                      _ reads: @escaping @Sendable (Int) -> T3ChatDB.Snapshot?) async -> (EngineResult, Int) {
+        let fake = FakeT3()
+        // Only `project add` touches the database; `thread send` just succeeds, so nothing writes behind the test's back.
+        let script = """
+        #!/bin/bash
+        if [ "$1 $2" = "project add" ]; then
+          sqlite3 '\(fake.db)' "INSERT INTO projection_projects VALUES ('p1','Notchy','${@: -1}',NULL,NULL);"
+        fi
+        cat >/dev/null
+        echo '{}'
+        """
+        FileManager.default.createFile(atPath: fake.cli, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
+        let chats = TempDir()
+        let old = (T3ChatDB.path, T3ChatEngine.folder, T3ChatEngine.createThread, T3ChatEngine.readSnapshot,
+                   T3ChatEngine.pollInterval, T3ChatEngine.replyGrace)
+        defer {
+            (T3ChatDB.path, T3ChatEngine.folder, T3ChatEngine.createThread, T3ChatEngine.readSnapshot,
+             T3ChatEngine.pollInterval, T3ChatEngine.replyGrace) = old
+        }
+        T3ChatDB.path = fake.db
+        T3ChatEngine.folder = chats.url
+        T3ChatEngine.createThread = { _, _, _, _, _ in "th1" }
+        T3ChatEngine.pollInterval = 1_000_000 // 1 ms: the test is driven by read count, not time
+        T3ChatEngine.replyGrace = grace
+        let lock = NSLock()
+        nonisolated(unsafe) var count = 0
+        T3ChatEngine.readSnapshot = { _, _ in
+            lock.lock(); count += 1; let n = count; lock.unlock()
+            return reads(n)
+        }
+        let agents = AgentsService()
+        agents.overrideCLI(fake.cli)
+        let engine = T3ChatEngine(agents: agents, model: "claude-sonnet-5-5")
+        let result = await engine.ask("What's the capital of Japan?", files: [], context: nil) { _ in }
+        lock.lock(); defer { lock.unlock() }
+        return (result, count)
+    }
+
+    nonisolated private static func finished(_ text: String) -> T3ChatDB.Snapshot {
+        T3ChatDB.Snapshot(text: text, activity: .writing, finished: true, failed: false, pending: nil)
+    }
+
+    /// T3 Code under load can mark a run completed well before it writes the reply. Notchy used to give up after
+    /// about a second and show "(No answer)" for a real answer.
+    @Test(.timeLimit(.minutes(1)))
+    func aReplyWrittenAfterTheRunFinishesStillShows() async {
+        // The run reads as finished with no reply for 20 reads (far past the old one-second allowance), then the reply lands.
+        let (result, reads) = await askWithScriptedReads { n in Self.finished(n <= 20 ? "" : "Tokyo is the capital.") }
+        #expect(result == .answer(text: "Tokyo is the capital.", sources: [], note: nil))
+        #expect(reads == 21) // stopped reading as soon as the reply arrived
+    }
+
+    /// A reply that never arrives still ends the turn, with a message that says where to look, once the grace is over.
+    @Test(.timeLimit(.minutes(1)))
+    func aReplyThatNeverComesEndsWithAClearMessageAfterTheGrace() async {
+        let started = Date()
+        let (result, reads) = await askWithScriptedReads(grace: 0.25) { _ in Self.finished("") }
+        #expect(result == .failure(T3ChatEngine.noReplyMessage))
+        #expect(T3ChatEngine.noReplyMessage.contains("Open the chat in T3 Code"))
+        #expect(Date().timeIntervalSince(started) >= 0.25) // kept reading for the whole grace
+        #expect(reads > 1)
+    }
+
+    /// The default grace is long enough for a busy T3 Code, and bounded so a chat never polls for long after it's done.
+    @Test func theReplyGraceIsBounded() {
+        #expect(T3ChatEngine.replyGrace >= 5 && T3ChatEngine.replyGrace <= 15)
+    }
+
     @Test func noT3ShowsAHelpfulError() async {
         let agents = AgentsService()
         agents.overrideCLI(nil)
