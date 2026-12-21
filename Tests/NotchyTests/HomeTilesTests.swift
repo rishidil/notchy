@@ -131,32 +131,54 @@ struct HomeTilesTests {
         #expect(HomeGrid.rowHeights(HomeGrid.pack([.large]), minHeights: [106]) == [0, 106 - HomeGrid.rowSpacing])
     }
 
-    /// The default layouts are today's Home, tile for tile, in its reading order.
-    @Test func theDefaultLayoutIsTodaysHome() {
-        #expect(HomeLayout.standard(dynamicIsland: true).tiles.map(\.kind) == [.nextEvent, .toggles, .askAI, .volume, .brightness, .apps])
+    /// The default layouts (the Home tiles revamp): with a Dynamic Island no music (Apple's island shows it), the
+    /// calendar beside weather and the timer, the switches beside Ask AI, the sliders, the apps; with a notch, now
+    /// playing (Large) on the left of the first two rows. Each tile hides or shows by its own default.
+    @Test func theDefaultLayouts() {
+        #expect(HomeLayout.standard(dynamicIsland: true).tiles.map(\.kind)
+                == [.nextEvent, .weather, .timer, .toggles, .askAI, .volume, .brightness, .apps])
         #expect(HomeLayout.standard(dynamicIsland: false).tiles.map(\.kind)
-                == [.nowPlaying, .nextEvent, .apps, .toggles, .askAI, .volume, .brightness])
-        // Today's Home always shows the next event row and (without an island) the now playing card, even when empty.
-        #expect(HomeLayout.standard(dynamicIsland: false).tiles.filter { [.nowPlaying, .nextEvent].contains($0.kind) }
-            .allSatisfy { !$0.hidesWhenEmpty })
+                == [.nowPlaying, .nextEvent, .weather, .timer, .toggles, .askAI, .volume, .brightness, .apps])
         for island in [true, false] {
             let layout = HomeLayout.standard(dynamicIsland: island)
             #expect(HomeLayout(tiles: layout.tiles) == layout, "valid as it is")
-            #expect(layout.tiles.allSatisfy { $0.toggle == nil }, "the switches tile holds all the switches")
+            #expect(layout.tiles.allSatisfy { $0.hidesWhenEmpty == $0.kind.hidesWhenEmptyByDefault(size: $0.size) })
+            #expect(layout.tiles.first { $0.kind == .toggles }?.shownToggles == [.keepAwake, .mute, .darkMode])
+            #expect(layout.tiles.first { $0.kind == .timer }?.hidesWhenEmpty == false, "an idle timer offers quick starts")
+            #expect(layout.tiles.first { $0.kind == .nextEvent }?.hidesWhenEmpty == true, "a free day packs the calendar out")
         }
     }
 
-    /// The standard layout's rows, with the labelled switches (48 pt, a card row) and 28 pt sliders, 8 pt apart:
-    /// with a Dynamic Island the next event 44, the switches beside the shortcut 48, the sliders 28, the apps 35.
+    /// The default grids, row by row: 184 pt with a Dynamic Island (48, 48, 28, 36 and 8 pt gaps), 240 with a notch.
     @Test func theDefaultGridRowsFitTheirControls() {
         for width in [432.0, 592.0, 692.0] as [CGFloat] {
-            #expect(abs(HomeGrid.arrange(HomeLayout.standard(dynamicIsland: true).tiles, width: width).height - (44 + 48 + 28 + 35 + 3 * 8)) < 0.01)
-            // Now playing (Large, 101) beside the next event (44) and the apps (35, grown to 49), then the switches row and the sliders.
-            #expect(abs(HomeGrid.arrange(HomeLayout.standard(dynamicIsland: false).tiles, width: width).height - (44 + 49 + 48 + 28 + 3 * 8)) < 0.01)
+            #expect(abs(HomeGrid.arrange(HomeLayout.standard(dynamicIsland: true).tiles, width: width).height - 184) < 0.01)
+            #expect(abs(HomeGrid.arrange(HomeLayout.standard(dynamicIsland: false).tiles, width: width).height - 240) < 0.01)
         }
-        let island = HomeGrid.arrange(HomeLayout.standard(dynamicIsland: true).tiles, width: 592).items
-        #expect(island.map(\.frame.minY) == [0, 52, 52, 108, 108, 144])
-        #expect(island.map(\.frame.height) == [44, 48, 48, 28, 28, 35])
+        let island = HomeGrid.arrange(HomeLayout.standard(dynamicIsland: true).tiles, width: 640).items
+        #expect(island.map(\.frame.minY) == [0, 0, 0, 56, 56, 112, 112, 148])
+        #expect(island.map(\.frame.height) == [48, 48, 48, 48, 48, 28, 28, 36], "Ask AI gets its row; its field sits at the top")
+        #expect(island.map(\.frame.width) == [316, 154, 154, 316, 316, 316, 316, 640])
+        let notch = HomeGrid.arrange(HomeLayout.standard(dynamicIsland: false).tiles, width: 640).items
+        #expect(notch.map(\.frame.origin) == [CGPoint(x: 0, y: 0), CGPoint(x: 324, y: 0), CGPoint(x: 324, y: 56), CGPoint(x: 486, y: 56),
+                                               CGPoint(x: 0, y: 112), CGPoint(x: 324, y: 112), CGPoint(x: 0, y: 168), CGPoint(x: 324, y: 168),
+                                               CGPoint(x: 0, y: 204)])
+    }
+
+    /// On a free day (no music, nothing left on the calendar) the defaults close up instead of showing empty cards: the
+    /// notch Mac's Home becomes the Dynamic Island's, one row shorter than with a calendar.
+    @Test func aFreeDayClosesUpTheDefaults() {
+        func free(_ tile: HomeTile) -> HomeTileContent {
+            tile.kind == .nowPlaying || (tile.kind == .nextEvent && tile.size != .small) ? .empty : .content
+        }
+        for island in [true, false] {
+            let shown = HomeGrid.visibleTiles(.standard(dynamicIsland: island), content: free)
+            #expect(!shown.contains { $0.kind == .nowPlaying || $0.kind == .nextEvent })
+            let items = HomeGrid.arrange(shown, width: 640).items
+            #expect(items.first { $0.tile.kind == .weather }?.frame.minY == 0)
+            #expect(items.first { $0.tile.kind == .toggles }?.frame.minY == 0, "the switches move up beside weather and the timer")
+            #expect(HomeGrid.arrange(shown, width: 640).height < 184, "shorter than a day with plans: \(island)")
+        }
     }
 
     @Test func everyTileDeclaresSizesItCanUse() {
@@ -217,6 +239,7 @@ struct HomeTilesTests {
         """)
         #expect(mixed?.tiles == [
             HomeTile(.weather, .small, hidesWhenEmpty: false),
+            HomeTile(.todos, .small), // Small to-dos are new in 1.31.0
             HomeTile(.toggles, .small, toggle: .mute), // a second Mute is dropped: one tile per switch
             // An unknown switch ("selfDestruct") is dropped, not guessed.
             HomeTile(.toggles, .wide), // only a Small tile holds a single switch; one row of all of them
@@ -241,7 +264,7 @@ struct HomeTilesTests {
         #expect(layout.tiles == [HomeTile(.weather, .small)])
         #expect(layout.adding(.weather) == layout, "one weather tile")
         layout = layout.adding(.nowPlaying, size: .tallWide) // unsupported size: its smallest
-        #expect(layout.tiles.last == HomeTile(.nowPlaying, .medium))
+        #expect(layout.tiles.last == HomeTile(.nowPlaying, .small))
         layout = layout.adding(.toggles, toggle: .mute).adding(.toggles, toggle: .darkMode)
         #expect(layout.tiles.count == 4)
         #expect(layout.adding(.toggles, toggle: .mute) == layout, "one tile per switch")
@@ -249,7 +272,7 @@ struct HomeTilesTests {
         #expect(layout.tiles.first == HomeTile(.toggles, .small, toggle: .darkMode))
         #expect(layout.moving(from: 99, to: 0) == layout)
         #expect(layout.moving(from: 0, to: 99).tiles.last == layout.tiles.first)
-        #expect(layout.resizing(at: 1, to: .large) == layout, "weather can't be Large")
+        #expect(layout.resizing(at: 1, to: .tallWide) == layout, "weather can't be Tall")
         #expect(layout.resizing(at: 1, to: .medium).tiles[1].size == .medium)
         #expect(layout.resizing(at: 0, to: .wide).tiles[0] == HomeTile(.toggles, .wide), "a wide switches tile holds them all")
         // [Dark Mode, weather, now playing, Mute]: making both switches a row of all of them keeps only the first.
@@ -279,7 +302,7 @@ struct HomeTilesTests {
         }
         #expect(shown.map(\.kind) == [.nextEvent, .volume])
         // The next event's row and volume's own row (sliders don't share a row with other tiles).
-        #expect(HomeGrid.arrange(shown, width: 600).height == 44 + HomeGrid.rowSpacing + HomeGrid.controlHeight, "the island shrinks to fit")
+        #expect(HomeGrid.arrange(shown, width: 600).height == HomeGrid.cellHeight + HomeGrid.rowSpacing + HomeGrid.controlHeight, "the island shrinks to fit")
         // Identity is the kind (and the switch), so the tiles left keep theirs when others hide.
         #expect(HomeGrid.arrange(shown, width: 600).items.map(\.id) == ["nextEvent", "volume"])
     }
@@ -390,7 +413,8 @@ struct HomeTilesIslandTests {
         let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         DemoData.apply(to: vm)
         defer { vm.timer.cancel(); vm.collapse() }
-        vm.demoSetHomeLayout(.demoSample)
+        // An idle timer shows quick starts by default; this one hides when idle, so starting it changes the grid.
+        vm.demoSetHomeLayout(HomeLayout(tiles: HomeLayout.demoSample.tiles.map { $0.kind == .timer ? HomeTile(.timer, .medium, hidesWhenEmpty: true) : $0 }))
         vm.tab = .home
         vm.expand()
         #expect(vm.lastHomeGridHeight == vm.openHomeGridHeight && vm.lastHomeGridHeight != nil)
@@ -418,7 +442,6 @@ struct HomeTilesIslandTests {
         func height<V: View>(_ view: V, width: CGFloat = 300) -> CGFloat {
             NSHostingView(rootView: view.environmentObject(vm).frame(width: width).fixedSize(horizontal: false, vertical: true)).fittingSize.height
         }
-        #expect(height(NextEventRow(calendar: vm.calendar)) == HomeTile(.nextEvent, .wide).minHeight)
         #expect(height(FillSlider(symbol: "sun.max.fill", value: 0.5, label: "Brightness") { _ in }) == HomeTile(.volume, .medium).minHeight)
         for style in [HomeSwitchStyle.beside, .above] {
             for t in HomeQuickToggle.allCases {
@@ -427,9 +450,13 @@ struct HomeTilesIslandTests {
                 #expect(height(button) >= HomeGrid.controlHeight, "\(t) \(style) is big enough to click")
             }
         }
-        #expect(height(AppShelfRow(shelf: vm.shelf, width: 400), width: 400) == HomeTile(.apps, .wide).minHeight)
+        #expect(height(AppShelfRow(shelf: vm.shelf, width: 400), width: 400) <= HomeTile(.apps, .wide).minHeight)
+        #expect(height(AppShelfRow(shelf: vm.shelf, width: 120, rows: 2), width: 120) <= HomeTile(.apps, .large).minHeight)
         #expect(height(HomeShortcutButton()) <= HomeTile(.askAI, .medium).minHeight)
-        #expect(height(NowPlayingCard(music: vm.music), width: 268) <= HomeTile(.nowPlaying, .large).minHeight)
+        for size in HomeTileKind.askAI.sizes where size != .small {
+            #expect(height(AskAIFace(model: AskAIModel(shortcut: .askAI, isListening: false), size: size).fixedSize(horizontal: false, vertical: true))
+                    <= HomeTile(.askAI, size).minHeight)
+        }
         for width in [250.0, 432.0, 692.0] as [CGFloat] {
             #expect(height(BriefCard(brief: vm.brief), width: width) <= BriefCard.maxHeight)
         }

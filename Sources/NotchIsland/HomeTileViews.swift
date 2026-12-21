@@ -42,15 +42,20 @@ private struct HomeGridNothingToShow: View {
     }
 }
 
-/// One tile: picks the view for its kind. Each kind is its own small view (big view builders stall release builds).
+/// One tile: builds its face from Notchy's services, at its size. Each kind is its own small view (big view builders
+/// stall release builds). What a tile asks for runs through `NotchViewModel.performHomeTileAction`.
 struct HomeTileView: View {
     @EnvironmentObject var vm: NotchViewModel
     let tile: HomeTile
 
     var body: some View {
+        content.environment(\.homeTileAction) { [vm] action in vm.performHomeTileAction(action) }
+    }
+
+    @ViewBuilder private var content: some View {
         switch tile.kind {
         case .nowPlaying: NowPlayingTile(music: vm.music, size: tile.size)
-        case .nextEvent: NextEventTile(calendar: vm.calendar)
+        case .nextEvent: CalendarTile(calendar: vm.calendar, size: tile.size)
         case .weather: WeatherTile(weather: vm.weather, size: tile.size)
         case .timer: TimerTile(timer: vm.timer, size: tile.size)
         case .todos: TodosTile(todos: vm.todos, size: tile.size)
@@ -58,217 +63,140 @@ struct HomeTileView: View {
         case .toggles: TogglesTile(toggles: vm.toggles, volume: vm.volume, tile: tile)
         case .volume: VolumeTile(volume: vm.volume, size: tile.size)
         case .brightness: BrightnessTile(brightness: vm.brightness, size: tile.size)
-        case .apps: AppsTile(shelf: vm.shelf)
-        case .askAI: HomeShortcutButton().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: tile.size == .small ? .center : .trailing)
-        case .battery: BatteryTile(battery: vm.battery, size: tile.size)
+        case .apps: AppsTile(shelf: vm.shelf, rows: tile.size == .large ? 2 : 1)
+        case .askAI: AskAITile(voice: vm.voice, size: tile.size)
+        case .battery: BatteryTile(battery: vm.battery, bluetooth: vm.bluetooth, size: tile.size)
         case .sports: SportsTile(sports: vm.sports, size: tile.size)
         }
     }
 }
 
-/// A tile's card: a white fill at 6% with continuous 12 pt corners, the content filling it.
+/// A tile's card: a white fill at 6% with continuous 12 pt corners, the content filling it. The card is always its
+/// cell's size; content taller than the cell less the padding (a glance number over a caption in a 48 pt row) takes
+/// some of the top and bottom padding, centred, down to `HomeCardInset.minVertical`, and never grows the card.
 struct HomeTileCard<Content: View>: View {
     var padding: CGFloat = HomeGrid.cardPadding
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        content()
-            .padding(padding)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.06)))
-    }
-}
-
-/// A tile's small caption: the tile's symbol in its tint and a short label.
-private struct TileCaption: View {
-    let symbol: String
-    let text: String
-    var tint: Color = .white.opacity(0.6)
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint)
-            Text(text).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+        HomeCardInset(horizontal: padding, vertical: padding) {
+            content().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.06)))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
-/// Opens a tab from a tile, when that tab is on (a tab with no button would be a dead end).
-private func openTab(_ tab: NotchTab, _ vm: NotchViewModel) {
-    if vm.isTabEnabled(tab) { vm.tab = tab }
+/// Pads its one subview by `horizontal` and up to `vertical`: when the subview needs more height than that leaves, the
+/// top and bottom padding shrink evenly, to `minVertical` at least. Its ideal height is the subview's plus the least
+/// padding, which is what a tile needs from its row (`HomeTileSizesIslandTests.everyTileFitsItsCell`).
+struct HomeCardInset: Layout {
+    static let minVertical: CGFloat = 4
+    var horizontal: CGFloat
+    var vertical: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let inner = proposal.width.map { max(0, $0 - 2 * horizontal) }
+        let ideal = child.sizeThatFits(ProposedViewSize(width: inner, height: nil))
+        return CGSize(width: proposal.width ?? ideal.width + 2 * horizontal,
+                      height: proposal.height.flatMap { $0.isFinite ? $0 : nil } ?? ideal.height + 2 * Self.minVertical)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let width = max(0, bounds.width - 2 * horizontal)
+        let needed = child.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        let pad = max(Self.minVertical, min(vertical, (bounds.height - needed) / 2))
+        child.place(at: CGPoint(x: bounds.minX + horizontal, y: bounds.minY + pad), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: width, height: max(0, bounds.height - 2 * pad)))
+    }
 }
 
-// MARK: - Tiles
+// MARK: - Tiles (services → faces)
 
 private struct NowPlayingTile: View {
     @ObservedObject var music: MusicController
     let size: HomeTileSize
 
     var body: some View {
-        if size == .large {
-            // Today's card, as Home has always shown it.
-            NowPlayingCard(music: music).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        } else {
-            HomeTileCard { row }
-        }
-    }
-
-    /// Medium and Wide: artwork, the song and play/pause (Wide adds previous and next).
-    private var row: some View {
-        HStack(spacing: 8) {
-            ArtworkView(image: music.artwork, size: 32, radius: 7).onTapGesture { music.openPlayer() }
-            titles
-            Spacer(minLength: 0)
-            if music.hasTrack { controls(compact: size != .wide) }
-        }
-    }
-
-    private var titles: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(music.hasTrack ? music.title : "Nothing playing").font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            if music.hasTrack {
-                Text(music.artist).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-            }
-        }
-    }
-
-    private func controls(compact: Bool) -> some View {
-        HStack(spacing: 16) {
-            if !compact { IconButton(symbol: "backward.fill", size: 12) { music.previous() } }
-            IconButton(symbol: music.isPlaying ? "pause.fill" : "play.fill", size: 16) { music.playPause() }
-            if !compact { IconButton(symbol: "forward.fill", size: 12) { music.next() } }
-        }
+        NowPlayingFace(model: NowPlayingModel(
+            hasTrack: music.hasTrack, title: music.title, artist: music.artist, artwork: music.artwork, isPlaying: music.isPlaying,
+            duration: music.duration, position: { [music] in music.position(at: $0) },
+            playerName: (music.player ?? music.installedPlayers.first)?.name ?? "Music"), size: size)
     }
 }
 
-private struct NextEventTile: View {
+private struct CalendarTile: View {
     @ObservedObject var calendar: CalendarService
-    @EnvironmentObject var vm: NotchViewModel
+    let size: HomeTileSize
 
     var body: some View {
-        NextEventContent(calendar: calendar)
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.06)))
-            .contentShape(Rectangle())
-            .onTapGesture { NextEventRow.tap(calendar: calendar, vm: vm) }
-            .accessibilityAddTraits(.isButton)
+        let now = Date()
+        CalendarFace(model: CalendarModel(authorized: calendar.authorized, denied: calendar.denied,
+                                          today: CalendarGlance.today(calendar.agenda, now: now),
+                                          tomorrowFirst: CalendarGlance.tomorrowFirst(calendar.agenda, now: now), now: now), size: size)
     }
 }
 
 private struct WeatherTile: View {
     @ObservedObject var weather: WeatherService
     let size: HomeTileSize
-    @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        HomeTileCard {
-            if let c = weather.current {
-                HStack(spacing: 8) {
-                    Image(systemName: WeatherService.symbol(code: c.code, isDay: c.isDay))
-                        .font(.system(size: 16)).symbolRenderingMode(.multicolor)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(weather.format(c.temperature)).font(.system(size: 13, weight: .semibold).monospacedDigit())
-                        if size != .small {
-                            Text(detail(c)).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                        }
-                    }
-                }
-            } else {
-                TileCaption(symbol: "cloud.sun.fill", text: "No weather yet", tint: NotchTab.weather.tint)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { openTab(.weather, vm) }
-        .accessibilityAddTraits(.isButton)
+        WeatherFace(model: Self.model(weather, now: Date()), size: size)
     }
 
-    private func detail(_ c: WeatherService.Current) -> String {
-        let what = WeatherService.describe(code: c.code)
-        return weather.placeName.map { "\(what) · \($0)" } ?? what
+    static func model(_ weather: WeatherService, now: Date) -> WeatherModel {
+        let format = weather.format
+        let today = weather.days.first
+        let current = weather.current.map { c in
+            WeatherModel.Now(symbol: WeatherService.symbol(code: c.code, isDay: c.isDay), temperature: format(c.temperature),
+                             condition: WeatherService.describe(code: c.code),
+                             highLow: today.map { "H \(format($0.high)) L \(format($0.low))" }, place: weather.placeName,
+                             rainSoon: WeatherGlance.rainSoon(weather.hours, now: now, raining: WeatherGlance.isWet(code: c.code)))
+        }
+        let days = weather.days.dropFirst().prefix(3).map { d in
+            (label: d.date.formatted(.dateTime.weekday(.abbreviated)), highLow: "\(format(d.high)) / \(format(d.low))")
+        }
+        return WeatherModel(now: current, hours: WeatherGlance.hours(weather.hours, now: now, count: 6, format: format), days: Array(days))
     }
 }
 
 private struct TimerTile: View {
     @ObservedObject var timer: TimerService
     let size: HomeTileSize
-    @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        HomeTileCard {
-            if timer.isActive {
-                // Ticks once a second, and only while a timer is set and Home is open.
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    VStack(alignment: .leading, spacing: 1) {
-                        if size != .small { TileCaption(symbol: timer.phase?.symbol ?? "timer", text: timer.phase?.title ?? "Timer", tint: NotchTab.timer.tint) }
-                        Text(TimerService.format(timer.remaining(at: ctx.date)))
-                            .font(.system(size: 14, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(timer.isRunning ? Color.white : Color.white.opacity(0.6))
-                    }
-                }
-            } else {
-                TileCaption(symbol: "timer", text: "No timer", tint: NotchTab.timer.tint)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { openTab(.timer, vm) }
-        .accessibilityAddTraits(.isButton)
+        TimerFace(model: TimerModel(
+            isActive: timer.isActive, isRunning: timer.isRunning, phase: timer.phase?.title ?? "Timer",
+            round: timer.phase.map { _ in "Round \(timer.completedFocus % max(1, timer.cyclesBeforeLongBreak) + 1) of \(timer.cyclesBeforeLongBreak)" },
+            remaining: { [timer] in timer.remaining(at: $0) }, progress: { [timer] in timer.progress(at: $0) },
+            lastDuration: timer.lastDuration), size: size)
     }
 }
 
 private struct TodosTile: View {
     @ObservedObject var todos: TodoStore
     let size: HomeTileSize
-    @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        let open = TodoStore.ordered(todos.items).filter { !$0.done }
-        HomeTileCard {
-            VStack(alignment: .leading, spacing: 4) {
-                TileCaption(symbol: "checklist", text: open.isEmpty ? "No to-dos" : "\(open.count) to do", tint: NotchTab.todo.tint)
-                ForEach(open.prefix(size == .large ? 3 : 1)) { item in
-                    Text(item.title).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
-                }
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { openTab(.todo, vm) }
-        .accessibilityAddTraits(.isButton)
+        TodosFace(model: TodosModel(open: TodoStore.ordered(todos.items).filter { !$0.done }), size: size)
     }
 }
 
 private struct AgentsTile: View {
     @ObservedObject var agents: AgentsService
     let size: HomeTileSize
-    @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
         let waiting = agents.waitingThreads
-        let running = agents.runningThreads
-        HomeTileCard {
-            VStack(alignment: .leading, spacing: 4) {
-                TileCaption(symbol: waiting.isEmpty ? "hammer.fill" : "exclamationmark.bubble.fill",
-                            text: summary(running: running.count, waiting: waiting.count),
-                            tint: !waiting.isEmpty ? .orange : (running.isEmpty ? .white.opacity(0.6) : .green))
-                if size != .medium {
-                    ForEach((waiting + running).prefix(size == .tallWide ? 3 : 1)) { t in
-                        Text(t.title).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
-                    }
-                }
-            }
-            .frame(maxHeight: .infinity, alignment: size == .tallWide ? .top : .center)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { openTab(.agents, vm) }
-        .accessibilityAddTraits(.isButton)
-    }
-
-    private func summary(running: Int, waiting: Int) -> String {
-        var parts: [String] = []
-        if waiting > 0 { parts.append("\(waiting) need\(waiting == 1 ? "s" : "") you") }
-        if running > 0 { parts.append("\(running) working") }
-        return parts.isEmpty ? "No agents at work" : parts.joined(separator: " · ")
+        let ids = Set(waiting.map(\.id))
+        let threads = waiting.map { AgentsModel.Thread(id: $0.id, title: $0.title, project: $0.projectTitle, needsYou: true, updated: $0.updatedAt) }
+            + agents.runningThreads.filter { !ids.contains($0.id) }
+            .map { AgentsModel.Thread(id: $0.id, title: $0.title, project: $0.projectTitle, needsYou: false, updated: $0.updatedAt) }
+        AgentsFace(model: AgentsModel(threads: threads), size: size)
     }
 }
 
@@ -294,9 +222,15 @@ private struct VolumeTile: View {
     let size: HomeTileSize
 
     var body: some View {
-        FillSlider(symbol: volume.muted || volume.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                   value: volume.muted ? 0 : Double(volume.volume), showsPercent: size != .small, label: "Volume") { volume.setVolume(Float($0)) }
-            .frame(maxHeight: .infinity)
+        HStack(spacing: 8) {
+            FillSlider(symbol: volume.muted || volume.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                       value: volume.muted ? 0 : Double(volume.volume), showsPercent: size != .small, label: "Volume") { volume.setVolume(Float($0)) }
+            if size == .wide {
+                TileIconButton(symbol: volume.muted ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                               help: volume.muted ? "Turn the sound back on" : "Mute", action: .toggle(.mute))
+            }
+        }
+        .frame(maxHeight: .infinity)
     }
 }
 
@@ -310,61 +244,58 @@ private struct BrightnessTile: View {
     }
 }
 
-/// The app row, bare. Apps that don't fit go in a "+N" menu (see `AppShelfRow`).
+/// The apps, bare: one row (Medium, Wide) or two (Large). Apps that don't fit go in a "+N" menu (see `AppShelfRow`).
 private struct AppsTile: View {
     @ObservedObject var shelf: AppShelf
+    let rows: Int
 
     var body: some View {
         GeometryReader { geo in
-            AppShelfRow(shelf: shelf, width: geo.size.width)
+            AppShelfRow(shelf: shelf, width: geo.size.width, rows: rows)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
 }
 
+private struct AskAITile: View {
+    @ObservedObject var voice: VoiceService
+    let size: HomeTileSize
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        AskAIFace(model: AskAIModel(shortcut: vm.homeShortcut, isListening: voice.isListening), size: size)
+    }
+}
+
 private struct BatteryTile: View {
     @ObservedObject var battery: BatteryMonitor
+    @ObservedObject var bluetooth: BluetoothService
     let size: HomeTileSize
 
     var body: some View {
-        HomeTileCard {
-            HStack(spacing: 8) {
-                BatteryBadge(battery: battery)
-                if size != .small {
-                    Text(battery.onAC ? (battery.isCharging ? "Charging" : "Plugged in") : "On battery")
-                        .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: size == .small ? .center : .leading)
+        BatteryFace(model: BatteryModel(devices: Self.devices(battery: battery, bluetooth: bluetooth)), size: size)
+    }
+
+    static func devices(battery: BatteryMonitor, bluetooth: BluetoothService) -> [BatteryModel.Device] {
+        var out: [BatteryModel.Device] = []
+        if battery.hasBattery {
+            out.append(.init(name: "This Mac", symbol: "laptopcomputer", level: battery.level, charging: battery.onAC))
         }
+        let devices = bluetooth.devices.filter(\.isConnected).compactMap { d -> BatteryModel.Device? in
+            guard let level = d.battery?.lowest ?? d.battery?.caseLevel else { return nil }
+            return .init(name: d.name, symbol: "headphones", level: level, charging: false)
+        }
+        return out + devices.sorted { $0.level < $1.level }
     }
 }
 
 private struct SportsTile: View {
     @ObservedObject var sports: SportsService
     let size: HomeTileSize
-    @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        let game = sports.liveGame?.game ?? sports.todaysGames().first
-        HomeTileCard {
-            VStack(alignment: .leading, spacing: 2) {
-                TileCaption(symbol: "sportscourt.fill", text: caption(game), tint: game?.state == .live ? .green : NotchTab.sports.tint)
-                Text(game.map { $0.state == .upcoming ? $0.matchup : $0.scoreLine } ?? "No games today")
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit()).lineLimit(1)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { openTab(.sports, vm) }
-        .accessibilityAddTraits(.isButton)
-    }
-
-    private func caption(_ game: SportsGame?) -> String {
-        guard let game else { return "Sports" }
-        switch game.state {
-        case .live: return game.detail.isEmpty ? "Live" : game.detail
-        case .upcoming: return game.start.formatted(date: .omitted, time: .shortened)
-        case .final: return "Final"
-        }
+        let today = sports.todaysGames()
+        let live = today.filter { $0.state == .live }
+        SportsFace(games: live + today.filter { $0.state != .live }, size: size)
     }
 }

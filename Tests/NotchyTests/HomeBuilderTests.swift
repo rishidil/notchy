@@ -101,9 +101,9 @@ struct HomeBuilderDraftTests {
         var d = HomeBuilderDraft(saved: nil, dynamicIsland: true)
         #expect(d.layout == .standard(dynamicIsland: true) && !d.hasChanges && !d.canReset && !d.canSave)
         #expect(d.layoutToSave == nil, "the standard layout is saved as nothing, so a better default still arrives")
-        d.add(.weather)
+        d.add(.todos)
         #expect(d.hasChanges && d.canSave && d.canReset)
-        #expect(d.selectedTile?.kind == .weather, "a new tile is selected")
+        #expect(d.selectedTile?.kind == .todos, "a new tile is selected")
         d.revert()
         #expect(d.layout == .standard(dynamicIsland: true) && !d.hasChanges)
         #expect(d.selection == nil, "the reverted tile isn't selected any more")
@@ -252,7 +252,7 @@ struct HomeBuilderDraftTests {
     @Test func theDemoDraftIsValid() {
         for island in [true, false] {
             let d = HomeBuilderDraft.demoEditing(dynamicIsland: island)
-            #expect(d.hasChanges && d.canSave && d.selectedTile?.kind == .weather)
+            #expect(d.hasChanges && d.canSave && d.selectedTile?.kind == .todos)
             expectDrawable(d, "demo")
         }
     }
@@ -357,7 +357,7 @@ struct HomeBuilderIslandTests {
         defer { window.contentView = nil }
         host.layoutSubtreeIfNeeded()
         #expect(await waitUntil { store.draft != nil }, "the Home page starts a draft")
-        store.draft?.add(.weather)
+        store.draft?.add(.todos)
         let edited = store.draft
         #expect(edited?.hasChanges == true)
         #expect(await waitUntil { store.isShown })
@@ -455,7 +455,7 @@ struct HomeBuilderIslandTests {
         #expect(draft.layout == .standard(dynamicIsland: false))
         #expect(draft.layoutToSave == nil)
         // Unsaved edits stay through a display change.
-        draft.add(.weather)
+        draft.add(.todos)
         let edited = draft.layout
         draft.savedLayoutChanged(nil, dynamicIsland: true)
         #expect(draft.layout == edited && draft.hasChanges)

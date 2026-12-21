@@ -863,6 +863,8 @@ struct PillButton: View {
     var symbol: String? = nil
     var tint: Color = .white.opacity(0.14)
     var foreground: Color = .white
+    /// A fixed height (Home tiles use 28 pt pills, at least 56 pt wide); nil sizes it to its text.
+    var height: CGFloat? = nil
     let action: () -> Void
 
     var body: some View {
@@ -873,8 +875,9 @@ struct PillButton: View {
             }
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(foreground)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .padding(.horizontal, height == nil ? 10 : 12)
+            .padding(.vertical, height == nil ? 5 : 0)
+            .frame(minWidth: height == nil ? nil : 56, minHeight: height)
             .background(Capsule().fill(tint))
         }
         .buttonStyle(PressableStyle())

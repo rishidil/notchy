@@ -208,7 +208,7 @@ struct HomeBuilderDraft: Equatable {
         let old = tiles[i]
         let toggle = old.kind == .toggles && size == .small ? (old.toggle ?? freeToggle(except: identity)) : nil
         if old.kind == .toggles && size == .small && toggle == nil { return nil }
-        tiles[i] = HomeTile(old.kind, size, hidesWhenEmpty: old.hidesWhenEmpty, toggle: toggle)
+        tiles[i] = old.resized(to: size, toggle: toggle)
         let next = HomeLayout(tiles: tiles)
         return next.tiles.count == layout.tiles.count ? next : nil
     }

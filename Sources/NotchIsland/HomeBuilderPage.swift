@@ -107,14 +107,14 @@ private struct HomeBuilderEditor: View, Equatable {
 }
 
 extension HomeBuilderDraft {
-    /// The `settings-home-editing` demo state: a few edits on the standard layout (a tile added, one resized, one
-    /// moved) with the new weather tile selected. Sample data only, never saved.
+    /// The `settings-home-editing` demo state: a few edits on the standard layout (a tile added, one resized) with the
+    /// new to-dos tile selected. Sample data only, never saved.
     static func demoEditing(dynamicIsland: Bool) -> HomeBuilderDraft {
         var d = HomeBuilderDraft(saved: nil, dynamicIsland: dynamicIsland)
-        d.add(.weather, at: 1)
-        d.add(.timer, at: 2)
-        d.resize(HomeTile(.nextEvent, .wide).identity, to: .medium)
-        d.selection = HomeTile(.weather, .small).identity
+        d.add(.todos, at: 3)
+        d.resize(HomeTile(.nextEvent, .medium).identity, to: .small)
+        d.resize(HomeTile(.todos, .small).identity, to: .medium)
+        d.selection = HomeTile(.todos, .medium).identity
         return d
     }
 }
@@ -413,37 +413,61 @@ private struct HomeBuilderTileOptions: View {
     }
 }
 
-/// The sizes a tile supports, and only those. A size that would clash with another tile (a second switches row) is
-/// shown but can't be picked.
+/// The sizes a tile supports, and only those: each with its name and a small drawing of its cells, then one line on what
+/// the picked size adds. A size that would clash with another tile (a second switches row) is shown but can't be picked.
 private struct HomeBuilderSizePicker: View {
     @Binding var draft: HomeBuilderDraft
     let tile: HomeTile
 
     var body: some View {
         let choices = draft.sizeChoices(tile.identity)
-        HStack(spacing: 0) {
-            ForEach(choices, id: \.size) { choice in
-                let on = choice.size == tile.size
-                Button {
-                    withAnimation(NotchViewModel.spring) { draft.resize(tile.identity, to: choice.size) }
-                } label: {
-                    Text(choice.size.title)
-                        .font(.system(size: 12, weight: on ? .semibold : .regular))
-                        .padding(.horizontal, 12).frame(height: 24)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 0) {
+                ForEach(choices, id: \.size) { choice in
+                    let on = choice.size == tile.size
+                    Button {
+                        withAnimation(NotchViewModel.spring) { draft.resize(tile.identity, to: choice.size) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            HomeSizeGlyph(size: choice.size)
+                            Text(choice.size.title).font(.system(size: 12, weight: on ? .semibold : .regular))
+                        }
+                        .padding(.horizontal, 10).frame(height: 24)
                         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? Color.accentColor : .clear))
                         .foregroundStyle(on ? Color.white : (choice.enabled ? Color.primary : Color.secondary.opacity(0.6)))
                         .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!choice.enabled)
+                    .help(tile.kind.sizeHint(choice.size))
+                    .accessibilityLabel(choice.size.title)
+                    .accessibilityHint(tile.kind.sizeHint(choice.size))
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .disabled(!choice.enabled)
-                .accessibilityLabel(choice.size.title)
-                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.07)))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Size")
+            Text(tile.kind.sizeHint(tile.size)).font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// A size's cells, drawn small: Small one square, Medium two, Large four, Wide four in a row, Tall eight.
+struct HomeSizeGlyph: View {
+    let size: HomeTileSize
+
+    var body: some View {
+        VStack(spacing: 1) {
+            ForEach(0..<size.rows, id: \.self) { _ in
+                HStack(spacing: 1) {
+                    ForEach(0..<size.columns, id: \.self) { _ in RoundedRectangle(cornerRadius: 1).frame(width: 4, height: 4) }
+                }
             }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.07)))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Size")
+        .frame(width: 19, height: 9)
+        .accessibilityHidden(true)
     }
 }
 
@@ -518,153 +542,75 @@ private struct HomeBuilderPaletteItem: View {
 
 // MARK: - Sample tiles (fixed sample data: the preview never shows anything personal)
 
-/// A tile drawn with sample data, at the same size and in the same style as on the island.
+/// A tile drawn with sample data by the same face the island uses, at the same size. Taps do nothing here.
 struct HomeSampleTile: View {
     let tile: HomeTile
 
     var body: some View {
+        content.environment(\.homeTileAction) { _ in }
+    }
+
+    @ViewBuilder private var content: some View {
         switch tile.kind {
-        case .nowPlaying: SampleNowPlaying(size: tile.size)
-        case .nextEvent: SampleNextEvent()
-        case .weather: SampleCard(symbol: "cloud.sun.fill", tint: NotchTab.weather.tint, caption: tile.size == .small ? nil : "Partly cloudy · Cupertino",
-                                  value: "68°", multicolor: true)
-        case .timer: SampleCard(symbol: "timer", tint: NotchTab.timer.tint, caption: tile.size == .small ? nil : "Focus", value: "24:13")
-        case .todos: SampleList(symbol: "checklist", tint: NotchTab.todo.tint, caption: "3 to do",
-                                rows: Array(["Send the invoice", "Book a haircut", "Water the plants"].prefix(tile.size == .large ? 3 : 1)))
-        case .agents: SampleList(symbol: "exclamationmark.bubble.fill", tint: .orange, caption: "1 needs you · 2 working",
-                                 rows: Array(["Fix the checkout bug", "Write release notes", "Update the docs"].prefix(tile.size == .tallWide ? 3 : (tile.size == .wide ? 1 : 0))))
+        case .nowPlaying: NowPlayingFace(model: HomeSamples.music, size: tile.size)
+        case .nextEvent: CalendarFace(model: HomeSamples.calendar(), size: tile.size)
+        case .weather: WeatherFace(model: HomeSamples.weather, size: tile.size)
+        case .timer: TimerFace(model: HomeSamples.timer, size: tile.size)
+        case .todos: TodosFace(model: HomeSamples.todos, size: tile.size)
+        case .agents: AgentsFace(model: HomeSamples.agents, size: tile.size)
         case .toggles: SampleToggles(tile: tile)
         case .volume: FillSlider(symbol: "speaker.wave.2.fill", value: 0.6, showsPercent: tile.size != .small, label: "Volume") { _ in }
             .frame(maxHeight: .infinity)
         case .brightness: FillSlider(symbol: "sun.max.fill", value: 0.75, showsPercent: tile.size != .small, label: "Brightness") { _ in }
             .frame(maxHeight: .infinity)
-        case .apps: SampleApps()
-        case .askAI: SampleAskAI(size: tile.size)
-        case .battery: SampleCard(symbol: "battery.75percent", tint: .white.opacity(0.8), caption: tile.size == .small ? nil : "On battery", value: "82%")
-        case .sports: SampleCard(symbol: "sportscourt.fill", tint: .green, caption: "Live · 3rd", value: "BOS 3 – 2 NYR")
+        case .apps: SampleApps(rows: tile.size == .large ? 2 : 1)
+        case .askAI: AskAIFace(model: AskAIModel(shortcut: .askAI, isListening: false), size: tile.size)
+        case .battery: BatteryFace(model: HomeSamples.battery, size: tile.size)
+        case .sports: SportsFace(games: HomeSamples.games, size: tile.size)
         }
     }
 }
 
-private struct SampleCaption: View {
-    let symbol: String
-    let text: String
-    let tint: Color
+/// Fixed sample data for the preview: never anything personal, and nothing that ticks (the sample timer is paused).
+enum HomeSamples {
+    static let music = NowPlayingModel(hasTrack: true, title: "Midnight Drive", artist: "Neon Coast", artwork: DemoData.artwork(),
+                                       isPlaying: false, duration: 221, position: { _ in 84 }, playerName: "Music")
 
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint)
-            Text(text).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-        }
-    }
-}
-
-/// A card with a caption and one big value (weather, timer, battery, sports).
-private struct SampleCard: View {
-    let symbol: String
-    let tint: Color
-    let caption: String?
-    let value: String
-    var multicolor = false
-
-    var body: some View {
-        HomeTileCard {
-            HStack(spacing: 8) {
-                if caption == nil || multicolor {
-                    Image(systemName: symbol).font(.system(size: 15))
-                        .symbolRenderingMode(multicolor ? .multicolor : .monochrome)
-                        .foregroundStyle(tint)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    if let caption, !multicolor { SampleCaption(symbol: symbol, text: caption, tint: tint) }
-                    Text(value).font(.system(size: 13, weight: .semibold).monospacedDigit()).lineLimit(1)
-                    if let caption, multicolor {
-                        Text(caption).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// A card with a caption and a few lines (to-dos, agents).
-private struct SampleList: View {
-    let symbol: String
-    let tint: Color
-    let caption: String
-    let rows: [String]
-
-    var body: some View {
-        HomeTileCard {
-            VStack(alignment: .leading, spacing: 4) {
-                SampleCaption(symbol: symbol, text: caption, tint: tint)
-                ForEach(rows, id: \.self) { Text($0).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9)).lineLimit(1) }
-            }
-            .frame(maxHeight: .infinity, alignment: rows.count > 1 ? .top : .center)
-        }
-    }
-}
-
-private struct SampleNowPlaying: View {
-    let size: HomeTileSize
-    private static let artwork = DemoData.artwork()
-
-    var body: some View {
-        if size == .large {
-            HStack(spacing: 14) {
-                ArtworkView(image: Self.artwork, size: 76, radius: 14)
-                VStack(alignment: .leading, spacing: 2) {
-                    titles(title: 13, artist: 11)
-                    LevelBar(level: 0.3).frame(height: 4).padding(.top, 8)
-                    HStack(spacing: 24) {
-                        Image(systemName: "backward.fill").font(.system(size: 14))
-                        Image(systemName: "pause.fill").font(.system(size: 20))
-                        Image(systemName: "forward.fill").font(.system(size: 14))
-                    }
-                    .frame(maxWidth: .infinity).padding(.top, 8)
-                }
-            }
-            .padding(.top, 4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        } else {
-            HomeTileCard {
-                HStack(spacing: 8) {
-                    ArtworkView(image: Self.artwork, size: 32, radius: 7)
-                    titles(title: 12, artist: 10.5)
-                    Spacer(minLength: 0)
-                    HStack(spacing: 16) {
-                        if size == .wide { Image(systemName: "backward.fill").font(.system(size: 12)) }
-                        Image(systemName: "pause.fill").font(.system(size: 16))
-                        if size == .wide { Image(systemName: "forward.fill").font(.system(size: 12)) }
-                    }
-                }
-            }
-        }
+    static func calendar(now: Date = Date()) -> CalendarModel {
+        let start = now.addingTimeInterval(8 * 60)
+        let review = CalendarService.EventInfo(id: "sample-1", title: "Design Review", start: start, end: start.addingTimeInterval(1800),
+                                               isAllDay: false, color: .systemBlue, location: nil, meetingURL: URL(string: "https://zoom.us/j/1"))
+        let sam = CalendarService.EventInfo(id: "sample-2", title: "1:1 with Sam", start: start.addingTimeInterval(5400),
+                                            end: start.addingTimeInterval(7200), isAllDay: false, color: .systemOrange, location: nil, meetingURL: nil)
+        return CalendarModel(authorized: true, denied: false, today: [review, sam], tomorrowFirst: nil, now: now)
     }
 
-    private func titles(title: CGFloat, artist: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text("Midnight Drive").font(.system(size: title, weight: .semibold)).lineLimit(1)
-            Text("Neon Coast").font(.system(size: artist)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-        }
-    }
-}
+    static let weather = WeatherModel(
+        now: .init(symbol: "cloud.sun.fill", temperature: "68°", condition: "Partly cloudy", highLow: "H 72° L 58°", place: "Cupertino", rainSoon: nil),
+        hours: [("3 PM", "cloud.sun.fill", "69°", nil), ("4 PM", "cloud.fill", "68°", nil), ("5 PM", "cloud.rain.fill", "64°", 60),
+                ("6 PM", "cloud.rain.fill", "62°", 70), ("7 PM", "cloud.fill", "61°", nil), ("8 PM", "moon.fill", "59°", nil)]
+            .map { WeatherGlance.Hour(label: $0.0, symbol: $0.1, temperature: $0.2, rain: $0.3) },
+        days: [("Tue", "70° / 57°"), ("Wed", "66° / 55°"), ("Thu", "71° / 58°")])
 
-private struct SampleNextEvent: View {
-    var body: some View {
-        HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: .systemBlue)).frame(width: 3, height: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Design Review").font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text("In 25 min · 2:30 PM").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            PillButton(title: "Join", symbol: "video.fill", tint: .green.opacity(0.85)) {}
-        }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.06)))
-    }
+    static let timer = TimerModel(isActive: true, isRunning: false, phase: "Focus", round: "Round 2 of 4",
+                                  remaining: { _ in 24 * 60 + 13 }, progress: { _ in 0.3 }, lastDuration: 25 * 60)
+
+    static let todos = TodosModel(open: ["Send the invoice", "Book a haircut", "Water the plants"].map { TodoStore.Item(title: $0) })
+
+    static let agents = AgentsModel(threads: [
+        .init(id: "s1", title: "Fix the checkout bug", project: "web-app", needsYou: true, updated: Date(timeIntervalSinceNow: -60)),
+        .init(id: "s2", title: "Write release notes", project: "docs", needsYou: false, updated: Date(timeIntervalSinceNow: -240)),
+        .init(id: "s3", title: "Update the docs", project: "docs", needsYou: false, updated: Date(timeIntervalSinceNow: -540)),
+    ])
+
+    static let battery = BatteryModel(devices: [
+        .init(name: "This Mac", symbol: "laptopcomputer", level: 82, charging: true),
+        .init(name: "AirPods", symbol: "headphones", level: 64, charging: false),
+        .init(name: "Mouse", symbol: "computermouse", level: 40, charging: false),
+        .init(name: "Keyboard", symbol: "keyboard", level: 15, charging: false),
+    ])
+
+    static let games: [SportsGame] = DemoData.sampleGames
 }
 
 /// The switches with sample states: Keep Awake on, the rest off.
@@ -681,39 +627,33 @@ private struct SampleToggles: View {
 
 /// The app row with generic app shapes (never the person's own apps).
 private struct SampleApps: View {
-    private static let symbols = ["safari.fill", "envelope.fill", "message.fill", "music.note", "note.text", "folder.fill", "calendar"]
+    var rows = 1
+    private static let symbols = ["safari.fill", "envelope.fill", "message.fill", "music.note", "note.text", "folder.fill", "calendar",
+                                  "photo.fill", "map.fill", "book.fill", "gamecontroller.fill", "terminal.fill", "paintbrush.fill"]
 
     var body: some View {
         GeometryReader { geo in
-            let shown = AppShelfRow.shownCount(apps: Self.symbols.count, width: geo.size.width)
-            HStack(spacing: 6) {
-                ForEach(Self.symbols.prefix(shown), id: \.self) { s in
-                    Image(systemName: s).font(.system(size: 13))
-                        .frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.12)))
+            let perRow = max(1, Int((geo.size.width + 6) / AppShelfRow.slot))
+            let shown = AppShelfRow.shownCount(apps: Self.symbols.count, width: geo.size.width, rows: rows)
+            let items = Array(Self.symbols.prefix(shown)) + (shown < Self.symbols.count ? ["+\(Self.symbols.count - shown)"] : []) + ["plus"]
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(stride(from: 0, to: items.count, by: perRow)), id: \.self) { start in
+                    HStack(spacing: 6) {
+                        ForEach(items[start..<min(start + perRow, items.count)], id: \.self) { s in
+                            Group {
+                                if s.hasPrefix("+") && s.count > 1 { Text(s).font(.system(size: 11, weight: .semibold)) } else {
+                                    Image(systemName: s).font(.system(size: s == "plus" ? 12 : 13, weight: s == "plus" ? .bold : .regular))
+                                }
+                            }
+                            .frame(width: 30, height: 30)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(s == "plus" ? 0.1 : 0.12)))
+                            .padding(.bottom, 5)
+                        }
+                    }
                 }
-                Image(systemName: "plus").font(.system(size: 12, weight: .bold))
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-    }
-}
-
-private struct SampleAskAI: View {
-    let size: HomeTileSize
-
-    var body: some View {
-        Group {
-            if size == .small {
-                Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold))
-                    .frame(width: 24, height: 24).background(Circle().fill(NotchTab.claude.tint.opacity(0.85)))
-            } else {
-                PillButton(title: "Ask AI", symbol: "sparkle", tint: NotchTab.claude.tint.opacity(0.85)) {}
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: size == .small ? .center : .trailing)
     }
 }
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.31.0: Home tiles that fit what you need
+
+- **Every tile comes in the sizes that make sense.** Most tiles now have Small, Medium, Large and Wide versions, and
+  each size shows a little more: a Small weather tile is the temperature with today's high and low, Medium adds the
+  next 4 hours, Large adds the next 3 days, Wide shows 6 hours with the chance of rain. In **Settings → Home**, each
+  size is named and says what it adds.
+- **Small tiles are one click.** A Small tile does its obvious thing when you click it: play or pause, start your last
+  timer, flip its switch, or open its tab.
+- **No more empty cards.** Next event is now called Calendar. On a free day it leaves Home (a Small calendar shows
+  today's date instead), or, if you keep it, says you're free and what's first tomorrow. Without calendar access it
+  offers **Allow Calendar**. An idle timer offers one-click starts (5, 15 or 25 minutes, and more when it's Wide), and
+  To-dos says "All done" with a button to add one.
+- **A new standard Home.** With a Dynamic Island: Calendar, weather and the timer, then the switches beside Ask AI,
+  the sliders and your apps. With a notch, now playing joins them on the left. Layouts you saved keep working; a tile
+  saved at a size it no longer has takes the nearest one.
+
 ## 1.30.0: Labelled switches and bigger sliders on Home
 
 - **Home's switches say what they do.** Keep Awake, Mute and Dark Mode are now labelled switches instead of plain

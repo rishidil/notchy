@@ -372,6 +372,18 @@ enum DemoData {
         vm.sports.applyDemo(followed: followed, games: games)
     }
 
+    /// Two sample games for Settings → Home's preview: one live, one later today (made-up scores).
+    static var sampleGames: [SportsGame] {
+        let side = { (id: String, abbr: String, name: String, score: String) in SportsGame.Side(teamID: id, abbreviation: abbr, name: name, score: score) }
+        let now = Date()
+        return [
+            SportsGame(id: "sample:1", leagueID: "hockey/nhl", state: .live, start: now.addingTimeInterval(-75 * 60),
+                       away: side("bos", "BOS", "Bruins", "3"), home: side("nyr", "NYR", "Rangers", "2"), detail: "2nd 12:41"),
+            SportsGame(id: "sample:2", leagueID: "basketball/nba", state: .upcoming, start: now.addingTimeInterval(3 * 3600),
+                       away: side("lal", "LAL", "Lakers", ""), home: side("gsw", "GSW", "Warriors", "")),
+        ]
+    }
+
     private static func demoFiles() -> [URL] {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("NotchIslandDemo", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
