@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 @testable import NotchIsland
 
@@ -18,35 +19,77 @@ import Testing
         vm.handleTouch(sample(.ended, 500, 990, t: 0.1), onIsland: true, pointer: pointer)
     }
 
-    private func wait(_ seconds: TimeInterval) async {
-        try? await Task.sleep(for: .seconds(seconds))
+    /// Stands in for the main queue's timer: holds the close after the last touch until the test moves time on.
+    @MainActor final class ManualClock {
+        private(set) var now: TimeInterval = 0
+        private var pending: [(due: TimeInterval, work: DispatchWorkItem)] = []
+        /// Delays asked for, in order (cancelled ones included).
+        private(set) var requested: [TimeInterval] = []
+
+        func attach(to vm: NotchViewModel) {
+            vm.scheduleTouchWork = { delay, work in
+                self.requested.append(delay)
+                self.pending.append((self.now + delay, work))
+            }
+        }
+
+        var hasLiveWork: Bool { pending.contains { !$0.work.isCancelled } }
+
+        /// Moves time on, running (in order) every work item that falls due, including ones they schedule.
+        func advance(_ seconds: TimeInterval) {
+            let target = now + seconds
+            while let i = pending.indices.filter({ pending[$0].due <= target }).min(by: { pending[$0].due < pending[$1].due }) {
+                let item = pending.remove(at: i)
+                now = item.due
+                if !item.work.isCancelled { item.work.perform() }
+            }
+            now = target
+        }
+    }
+
+    /// A view model whose touch timing runs on a manual clock and that never reads this Mac's real mouse.
+    private func touchVM() -> (NotchViewModel, ManualClock) {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        vm.pointerInput = .init(location: { CGPoint(x: 900, y: 900) }, buttonDown: { false }, onIsland: { false })
+        let clock = ManualClock()
+        clock.attach(to: vm)
+        return (vm, clock)
+    }
+
+    /// Waits for a condition that the main queue settles (hover's own close), with a generous timeout.
+    private func eventually(timeout: TimeInterval = 10, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return condition()
     }
 
     // MARK: Regression tests (fail on 1.25.0)
 
-    @Test func aTouchedIslandClosesByItselfAfterTheDelay() async {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
-        vm.touchCloseDelay = 0.2
+    @Test func aTouchedIslandClosesByItselfAfterTheDelay() {
+        let (vm, clock) = touchVM()
         tapOpen(vm)
         #expect(vm.isExpanded)
-        await wait(0.1)
+        #expect(clock.requested.last == vm.touchCloseDelay) // the usual five seconds
+        clock.advance(vm.touchCloseDelay - 0.01)
         #expect(vm.isExpanded) // not before the delay
-        await wait(1.0) // generous: a slow runner may close it late, never early
+        clock.advance(0.02)
         #expect(!vm.isExpanded)
     }
 
-    @Test func anIslandTappedOpenWithoutAReportedTouchStillClosesByItself() async {
+    @Test func anIslandTappedOpenWithoutAReportedTouchStillClosesByItself() {
         // If macOS doesn't mark the finger as a touch, a tap with the pointer off the island still can't be a mouse.
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
-        vm.touchCloseDelay = 0.2
+        let (vm, clock) = touchVM()
         vm.handleTap()
         #expect(vm.isExpanded)
-        await wait(1.2)
+        clock.advance(vm.touchCloseDelay)
         #expect(!vm.isExpanded)
     }
 
     @Test func swipingUpWithAFingerClosesTheIsland() {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        let (vm, _) = touchVM()
         vm.expand()
         vm.handleTouch(sample(.began, 500, 900, t: 0), onIsland: true)
         vm.handleTouch(sample(.moved, 502, 920, t: 0.05), onIsland: true)
@@ -57,53 +100,50 @@ import Testing
 
     // MARK: What keeps it open
 
-    @Test func touchingAgainRestartsTheDelay() async {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
-        vm.touchCloseDelay = 0.3
+    @Test func touchingAgainRestartsTheDelay() {
+        let (vm, clock) = touchVM()
         tapOpen(vm)
-        await wait(0.2)
+        clock.advance(3)
         vm.handleTouch(sample(.began, 500, 950, t: 1), onIsland: true)
-        await wait(0.4) // finger still down past the first deadline
+        clock.advance(10) // finger still down well past the first deadline
         #expect(vm.isExpanded)
         vm.handleTouch(sample(.ended, 500, 950, t: 2), onIsland: true)
-        await wait(0.1)
-        #expect(vm.isExpanded)
-        await wait(1.0)
+        clock.advance(vm.touchCloseDelay - 0.01)
+        #expect(vm.isExpanded) // the delay starts again from the last touch
+        clock.advance(0.02)
         #expect(!vm.isExpanded)
     }
 
-    @Test func typingKeepsATouchedIslandOpen() async {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
-        vm.touchCloseDelay = 0.1
+    @Test func typingKeepsATouchedIslandOpen() {
+        let (vm, clock) = touchVM()
         tapOpen(vm)
         vm.composerActive = true
         vm.panelIsKey = true
-        await wait(0.4)
+        clock.advance(60)
         #expect(vm.isExpanded)
         vm.composerActive = false
-        await wait(2.5) // re-checked about once a second
+        clock.advance(1) // re-checked about once a second
         #expect(!vm.isExpanded)
     }
 
-    @Test func anIslandOpenedFromTheMenuBarStaysOpenAfterATouch() async {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
-        vm.touchCloseDelay = 0.1
+    @Test func anIslandOpenedFromTheMenuBarStaysOpenAfterATouch() {
+        let (vm, clock) = touchVM()
         vm.toggleFromMenuBar()
         vm.handleTouch(sample(.began, 500, 950, t: 0), onIsland: true)
         vm.handleTouch(sample(.ended, 500, 950, t: 0.1), onIsland: true)
-        await wait(0.3)
+        clock.advance(60)
         #expect(vm.isExpanded) // stays until a second tap on the button or a tap elsewhere
     }
 
     @Test func aTapElsewhereClosesATouchedIsland() {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        let (vm, _) = touchVM()
         tapOpen(vm)
         vm.pressedElsewhere()
         #expect(!vm.isExpanded)
     }
 
     @Test func aMouseClickElsewhereDoesNothingWithoutATouch() {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        let (vm, _) = touchVM()
         vm.expand()
         vm.pressedElsewhere()
         #expect(vm.isExpanded)
@@ -111,43 +151,38 @@ import Testing
 
     // MARK: Pointer left behind by a touch
 
-    @Test func aPointerLeftOnTheIslandByATouchIsNotHovering() async {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
-        vm.touchCloseDelay = 0.1
+    @Test func aPointerLeftOnTheIslandByATouchIsNotHovering() {
+        let (vm, clock) = touchVM()
         let parked = CGPoint(x: 500, y: 990)
         tapOpen(vm, pointer: parked)
         #expect(vm.pointerParkedByTouch(at: parked))
         #expect(vm.pointerParkedByTouch(at: CGPoint(x: 501, y: 989))) // tiny jitter is still parked
-        await wait(1.0)
+        clock.advance(vm.touchCloseDelay)
         #expect(!vm.isExpanded)
         #expect(vm.pointerParkedByTouch(at: parked)) // and it doesn't open it again
     }
 
     @Test func movingTheMouseAfterATouchHandsHoveringBack() async {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
-        vm.touchCloseDelay = 5
+        let (vm, clock) = touchVM()
         tapOpen(vm, pointer: CGPoint(x: 500, y: 990))
         #expect(!vm.pointerParkedByTouch(at: CGPoint(x: 700, y: 700))) // the mouse moved
         #expect(!vm.touch.isActive)
-        vm.setHovering(false) // it's off the island: closes like any pointer leaving
-        await wait(1.2)
-        #expect(!vm.isExpanded)
+        #expect(!clock.hasLiveWork) // the touch close is called off: the pointer decides now
+        vm.setHovering(false) // it's off the island: closes like any pointer leaving (hover's own short delay)
+        #expect(await eventually { !vm.isExpanded })
     }
 
-    @Test func movingTheMouseOntoTheIslandAfterATouchKeepsItOpen() async {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
-        vm.touchCloseDelay = 0.2
+    @Test func movingTheMouseOntoTheIslandAfterATouchKeepsItOpen() {
+        let (vm, clock) = touchVM()
         tapOpen(vm, pointer: CGPoint(x: 500, y: 990))
         #expect(!vm.pointerParkedByTouch(at: CGPoint(x: 520, y: 980)))
         vm.setHovering(true)
-        await wait(0.5)
+        clock.advance(60)
         #expect(vm.isExpanded) // the mouse is on it now: the touch delay no longer applies
     }
 
-    // MARK: Swipes that don't close
-
     @Test func aSidewaysFingerDragDoesNotCloseTheIsland() {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        let (vm, _) = touchVM()
         vm.expand()
         vm.handleTouch(sample(.began, 500, 900, t: 0), onIsland: true)
         vm.handleTouch(sample(.moved, 560, 910, t: 0.1), onIsland: true)
@@ -157,7 +192,7 @@ import Testing
     }
 
     @Test func swipingDownOrInAListDoesNotClose() {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        let (vm, _) = touchVM()
         vm.expand()
         vm.handleTouch(sample(.began, 500, 900, t: 0), onIsland: true)
         vm.handleTouch(sample(.moved, 500, 850, t: 0.1), onIsland: true)
@@ -170,7 +205,7 @@ import Testing
     }
 
     @Test func aSwipeThatStartsOffTheIslandDoesNotClose() {
-        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        let (vm, _) = touchVM()
         vm.expand()
         vm.handleTouch(sample(.began, 500, 900, t: 0), onIsland: false)
         vm.handleTouch(sample(.moved, 500, 980, t: 0.1), onIsland: false)
@@ -270,5 +305,122 @@ import Testing
         #expect(NotchViewModel.touchIdleStep(touchActive: true, fingerDown: true, openedFromMenuBar: false, keptOpen: false) == S.nothing)
         #expect(NotchViewModel.touchIdleStep(touchActive: true, fingerDown: false, openedFromMenuBar: true, keptOpen: false) == S.nothing)
         #expect(NotchViewModel.touchIdleStep(touchActive: false, fingerDown: false, openedFromMenuBar: false, keptOpen: false) == S.nothing)
+    }
+
+    // MARK: Review fixes
+
+    @Test func aLostFingerLiftDoesNotBreakHoveringOrTheTimedClose() {
+        let (vm, clock) = touchVM()
+        vm.expand()
+        vm.handleTouch(sample(.began, 500, 990, t: 10), onIsland: true) // the lift never arrives (a menu took it)
+        let moved = CGPoint(x: 700, y: 700)
+        #expect(vm.pointerParkedByTouch(at: moved)) // a finger is down, by our count
+        #expect(!vm.endStuckTouch(now: 10.5))         // too soon to tell
+        #expect(vm.endStuckTouch(now: 11.5))          // silent for a second with no button down: it lifted
+        #expect(!vm.touch.fingerDown)
+        #expect(!vm.pointerParkedByTouch(at: moved))  // the moved mouse hovers again
+        clock.advance(vm.touchCloseDelay)             // (and the timed close was scheduled for the lost lift)
+        #expect(clock.requested == [vm.touchCloseDelay])
+    }
+
+    @Test func aFingerHeldStillWithTheButtonDownIsNotStuck() {
+        let (vm, _) = touchVM()
+        vm.pointerInput.buttonDown = { true }
+        vm.handleTouch(sample(.began, 500, 990, t: 10), onIsland: true)
+        #expect(!vm.endStuckTouch(now: 30))
+        #expect(vm.touch.fingerDown)
+    }
+
+    @Test func aForgottenFingerLetsTheNextTouchIn() {
+        var s = TouchStream()
+        var r = s.accept(.began, from: .directTouch, finger: 1); #expect(r)
+        s.reset() // its lift was lost
+        r = s.accept(.began, from: .directTouch, finger: 2); #expect(r)
+    }
+
+    @Test func aTrackpadClickMarkedAsTouchIsNotAFinger() throws {
+        // Until a touchscreen Mac shows otherwise, only direct NSTouches count: a trackpad click may carry `.touch`.
+        let panel = NotchPanel(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless],
+                               backing: .buffered, defer: true)
+        let cg = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
+                                      mouseCursorPosition: CGPoint(x: 10, y: 10), mouseButton: .left))
+        cg.setIntegerValueField(.mouseEventSubtype, value: Int64(NSEvent.EventSubtype.touch.rawValue))
+        let event = try #require(NSEvent(cgEvent: cg))
+        #expect(panel.touchSamples(from: event).isEmpty)
+    }
+
+    @Test func aQuickMouseClickOnTheIslandDoesNotStartTheTouchTimer() {
+        // Clicked before the next hover sample: the pointer is on the island, so it's a mouse, not a finger.
+        let (vm, clock) = touchVM()
+        vm.pointerInput.onIsland = { true }
+        vm.handleTap()
+        #expect(vm.isExpanded)
+        #expect(clock.requested.isEmpty)
+        #expect(!vm.touch.isActive)
+    }
+
+    @Test func thePointerMovingToWhereTheFingerLiftedStaysParked() {
+        let (vm, clock) = touchVM()
+        tapOpen(vm, pointer: CGPoint(x: 900, y: 900)) // the pointer was elsewhere when the finger lifted at (500, 990)
+        #expect(vm.pointerParkedByTouch(at: CGPoint(x: 500, y: 990))) // macOS moved it under the finger afterwards
+        clock.advance(vm.touchCloseDelay)
+        #expect(!vm.isExpanded)
+    }
+
+    @Test func aTouchCloseNeverClosesALaterOpening() {
+        let (vm, clock) = touchVM()
+        tapOpen(vm)
+        clock.advance(3)
+        vm.collapse()
+        vm.expand() // opened again another way (a shortcut or a link)
+        clock.advance(2.5) // past the first opening's deadline
+        #expect(vm.isExpanded)
+    }
+
+    @Test func aFingerOnAListThatScrollsIsFound() {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.borderless],
+                              backing: .buffered, defer: true)
+        let host = NSHostingView(rootView: ScrollView {
+            VStack(spacing: 0) { ForEach(0..<40) { Text("Row \($0)").frame(height: 20) } }
+        }.frame(width: 300, height: 200))
+        host.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        #expect(NotchPanel.verticalScroller(in: host, containing: CGPoint(x: 150, y: 100)))
+        let short = NSHostingView(rootView: ScrollView { Text("One row") }.frame(width: 300, height: 200))
+        short.frame = host.frame
+        window.contentView = short
+        short.layoutSubtreeIfNeeded()
+        #expect(!NotchPanel.verticalScroller(in: short, containing: CGPoint(x: 150, y: 100)))
+    }
+
+    // MARK: CodeRabbit fixes
+
+    @Test func typingAToDoKeepsATouchedIslandOpen() {
+        // The To-Do field reports its focus like the AI and Agents composers, so the timed close waits for it.
+        let (vm, clock) = touchVM()
+        tapOpen(vm)
+        vm.composerActive = true // what TodoTab's field now sets while it has focus
+        vm.panelIsKey = true
+        clock.advance(30)
+        #expect(vm.isExpanded)
+        let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/NotchIsland/FeatureTabs.swift")
+        let source = (try? String(contentsOf: path, encoding: .utf8)) ?? ""
+        var todo = ""
+        if let start = source.range(of: "struct TodoTab") { todo = String(source[start.lowerBound...].prefix(2500)) }
+        #expect(todo.contains(".onChange(of: focused) { vm.composerActive = $0 }"))
+        #expect(todo.contains(".onDisappear { vm.composerActive = false }"))
+    }
+
+    @Test func aSecondUnreportedTapClosesByItselfToo() {
+        let (vm, clock) = touchVM()
+        vm.handleTap()
+        clock.advance(vm.touchCloseDelay)
+        #expect(!vm.isExpanded)
+        vm.handleTap() // the pointer hasn't moved: the first session still parks it
+        #expect(vm.isExpanded)
+        clock.advance(vm.touchCloseDelay)
+        #expect(!vm.isExpanded)
     }
 }

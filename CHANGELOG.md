@@ -3,10 +3,11 @@
 ## 1.25.2: Close the island with a finger
 
 - **Swipe up to close.** On a touchscreen Mac, swipe up on the open island to close it, like the Dynamic Island on
-  iPhone.
+  iPhone. Start the swipe outside any list, since dragging a list scrolls it.
 - **It closes by itself again.** After you open the island with a finger, it now closes a few seconds after you stop
   touching it, just like when the pointer moves away. Tapping somewhere else closes it right away. It stays open while
-  you're typing in it.
+  you're typing in it, including a new to-do. Opened with the laptop button in the menu bar, it stays open until you
+  tap the button again or tap somewhere else.
 - Sideways finger drags still move sliders and rows inside a tab; tap a tab to switch.
 
 ## 1.25.0: Live activities that fit the Dynamic Island

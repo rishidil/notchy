@@ -3,11 +3,12 @@ import AppKit
 /// Touchscreen Macs (macOS 27). A finger has no hover: it lands, taps or drags, and lifts. The island must still close
 /// by itself after you stop touching it, and swiping up on the open island closes it, like on iPhone.
 ///
-/// macOS can hand a finger to a window in more than one way, and Notchy accepts each of them (whichever arrives first
-/// for a finger owns it until it lifts, so a finger reported twice counts once):
-/// - `NSEvent.EventType.directTouch` events, or gesture events, carrying `NSTouch`es of type `.direct`;
-/// - mouse events (down, dragged, up) with `subtype == .touch`, the pointer events made from a finger.
-/// Everything is driven by those events; nothing is polled.
+/// macOS can hand a finger to a window in more than one way (whichever arrives first for a finger owns it until it
+/// lifts, so a finger reported twice counts once):
+/// - `NSEvent.EventType.directTouch` events, or gesture events, carrying `NSTouch`es of type `.direct`: always used;
+/// - mouse events (down, dragged, up) with `subtype == .touch`: only with `pointerSubtypeMeansFinger`.
+/// And whatever the event says, a tap that opens the island while the pointer is somewhere else was a finger.
+/// Everything is driven by those events and the existing pointer samples; nothing new is polled.
 enum TouchInput {
     enum Phase: Equatable { case began, moved, ended, cancelled }
 
@@ -22,6 +23,11 @@ enum TouchInput {
         /// The finger landed on content that scrolls up and down (a list), where dragging up scrolls instead of closing.
         var inScrollingContent = false
     }
+
+    /// Pointer events marked `.touch` also count as a finger. Off until it's confirmed on a touchscreen Mac
+    /// (`scripts/touch-probe`) that trackpad and Magic Mouse clicks never carry that subtype: if they did, clicking with
+    /// a trackpad would park the pointer and close the island on a timer. Direct `NSTouch`es are always used.
+    static let pointerSubtypeMeansFinger = false
 
     /// A mouse event made from a finger on the screen. `subtype` is only read for mouse events: AppKit raises for others.
     static func isTouchMouseEvent(type: NSEvent.EventType, subtype: () -> NSEvent.EventSubtype) -> Bool {
@@ -151,27 +157,46 @@ struct TouchSwipe {
 struct TouchPresence {
     private(set) var isActive = false
     private(set) var fingerDown = false
-    private(set) var parkedPointer: CGPoint?
+    /// Where the pointer was when the finger lifted, and where the finger lifted (macOS may move the pointer there).
+    private(set) var parkedSpots: [CGPoint] = []
+    /// The finger's last reported position and time (screen coordinates, event time).
+    private(set) var lastLocation: CGPoint = .zero
+    private(set) var lastEvent: TimeInterval = 0
     /// How far (points) the pointer may drift and still count as parked.
     static let slop: CGFloat = 2
+    /// A finger silent this long (seconds) with no button down has lifted without saying so.
+    static let stuckAfter: TimeInterval = 1
 
-    mutating func began() {
+    mutating func began(at point: CGPoint, time: TimeInterval) {
         isActive = true
         fingerDown = true
-        parkedPointer = nil
+        parkedSpots = []
+        lastLocation = point
+        lastEvent = time
     }
 
-    mutating func ended(pointer: CGPoint) {
+    mutating func moved(to point: CGPoint, time: TimeInterval) {
+        guard fingerDown else { return }
+        lastLocation = point
+        lastEvent = time
+    }
+
+    mutating func ended(pointer: CGPoint, lift: CGPoint) {
         isActive = true
         fingerDown = false
-        parkedPointer = pointer
+        parkedSpots = pointer == lift ? [pointer] : [pointer, lift]
+    }
+
+    /// A finger is down by our count, but nothing has been heard from it for `stuckAfter` and no button is pressed.
+    func looksStuck(now: TimeInterval, buttonDown: Bool) -> Bool {
+        fingerDown && !buttonDown && now - lastEvent >= Self.stuckAfter
     }
 
     /// Is the pointer at `point` left over from a touch (not a hover)? False once it moves away, which ends the session.
     mutating func holds(_ point: CGPoint) -> Bool {
         guard isActive else { return false }
         if fingerDown { return true }
-        if let p = parkedPointer, abs(point.x - p.x) <= Self.slop, abs(point.y - p.y) <= Self.slop { return true }
+        if parkedSpots.contains(where: { abs(point.x - $0.x) <= Self.slop && abs(point.y - $0.y) <= Self.slop }) { return true }
         self = TouchPresence()
         return false
     }

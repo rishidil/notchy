@@ -156,8 +156,10 @@ Works on any Mac with Apple silicon (M1 or newer) running macOS 14 Sonoma or lat
 
 To open Notchy, hover over the notch. On a PROLED MacBook Pro or another display without a notch, push the
 pointer to the very top center of the screen. It closes when the pointer moves away. On a touchscreen Mac, tap the
-island to open it and swipe up on it to close it; it also closes by itself a few seconds after you stop touching it,
-or when you tap somewhere else. You only do step 4 once.
+island to open it and swipe up on it to close it (start the swipe outside any list, since dragging a list scrolls it).
+It also closes by itself a few seconds after you stop touching it, or when you tap somewhere else, but not while
+you're typing in it. If you opened it with the laptop button in the menu bar, it stays open until you tap that button
+again or tap somewhere else. You only do step 4 once.
 
 To quit or change settings, right-click the island or use the ⚙︎ in the expanded view. With Settings open, you can
 also choose **Notchy → Quit Notchy** in the menu bar or press ⌘Q.

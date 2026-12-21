@@ -89,7 +89,7 @@ extension NotchPanel {
             }
             return out
         }
-        guard TouchInput.isTouchMouseEvent(type: type, subtype: { event.subtype }),
+        guard TouchInput.pointerSubtypeMeansFinger, TouchInput.isTouchMouseEvent(type: type, subtype: { event.subtype }),
               let phase = TouchInput.mousePhase(type), touches.accept(phase, from: .touchMouse) else { return [] }
         return [sample(phase, windowPoint: event.locationInWindow, time: event.timestamp)]
     }
@@ -99,14 +99,22 @@ extension NotchPanel {
                           inScrollingContent: phase == .began && scrollsVertically(at: windowPoint))
     }
 
+    /// Forget a finger whose lift never arrived (see `NotchViewModel.endStuckTouch`).
+    func resetTouches() { touches.reset() }
+
     /// Is there a list under this point (window coordinates) that scrolls up and down? Dragging up there scrolls it.
+    /// Searches the view tree rather than hit-testing: SwiftUI's hosting view answers hit tests for its scroll views.
     func scrollsVertically(at windowPoint: CGPoint) -> Bool {
         guard let content = contentView else { return false }
-        var view = content.hitTest(windowPoint)
-        while let v = view, v !== content.superview {
-            if let scroll = v as? NSScrollView, let doc = scroll.documentView,
+        return Self.verticalScroller(in: content, containing: windowPoint)
+    }
+
+    static func verticalScroller(in view: NSView, containing windowPoint: CGPoint) -> Bool {
+        for sub in view.subviews where !sub.isHidden {
+            if let scroll = sub as? NSScrollView, let doc = scroll.documentView,
+               scroll.convert(scroll.bounds, to: nil).contains(windowPoint),
                doc.frame.height > scroll.contentView.bounds.height + 1 { return true }
-            view = v.superview
+            if verticalScroller(in: sub, containing: windowPoint) { return true }
         }
         return false
     }
@@ -280,6 +288,10 @@ final class NotchWindowController {
         panel.onTabSwipe = { [weak vm] in vm?.swipeTabs($0) }
         panel.tabSwipeEnabled = { [weak vm] in vm?.isExpanded ?? false }
         // Touchscreen Macs: a finger closes the island by swiping up, and it closes by itself after the last touch.
+        vm.pointerInput.onIsland = { [weak self] in
+            guard let self else { return false }
+            return self.vm.interactiveRect(screenFrame: self.screenFrame).contains(NSEvent.mouseLocation)
+        }
         panel.onTouch = { [weak self] sample in
             guard let self else { return }
             self.vm.handleTouch(sample, onIsland: self.vm.interactiveRect(screenFrame: self.screenFrame).contains(sample.location))
@@ -615,8 +627,9 @@ final class NotchWindowController {
         let overNotch = inside && NotchViewModel.isInNotchBand(location, screenFrame: screenFrame, notchHeight: vm.bandHeight)
         // After a touch the pointer rests where the finger was: that isn't hovering, so it neither keeps the island
         // open nor opens it again. Moving the mouse or trackpad hands hovering back to the pointer.
+        if vm.endStuckTouch(now: ProcessInfo.processInfo.systemUptime) { panel.resetTouches() }
         if !fileDrag, vm.pointerParkedByTouch(at: location) {
-            schedulePoll(engaged: inside || vm.isExpanded)
+            schedulePoll(engaged: vm.isExpanded) // a closed island under a resting pointer drops to the idle rate
             return
         }
         vm.setHovering(inside || target == .passThrough, overNotch: overNotch)
