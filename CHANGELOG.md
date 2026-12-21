@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.26.1: A slow keychain no longer freezes the notch
+
+- **The notch stays responsive while your Mac's keychain is slow.** Notchy checks your keychain to see whether a Claude
+  API key or a T3 Code access token is saved. It used to do this on the thread that draws the notch, so a locked or
+  busy keychain (for example while iCloud Keychain syncs) could freeze the island. Those checks now run in the
+  background, and Settings fills in a moment later. Nothing else changes: your key and token stay in the keychain.
+
 ## 1.26.0: Home is now made of tiles
 
 - **Home is now built from tiles**, ready for the Home builder coming next, where you'll pick which tiles Home shows

@@ -697,6 +697,7 @@ private struct ConnectionsContent: View {
                             Button("Disconnect") { agents.disconnectRemote() }.controlSize(.small)
                         }
                     }
+                    .onAppear { agents.refreshRemoteConnected() } // a Keychain read, done off the main thread
                 }
             }
 
