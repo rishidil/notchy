@@ -300,7 +300,8 @@ Notchy can show your [T3 Code](https://t3.codes) agents in the notch.
 What you get:
 
 - **Agents tab:** every thread across your projects, sorted by *Waiting for you*, *Working*, *Done*
-  (not yet reviewed), then the rest. Click one to see its latest replies and send a message; a busy agent gets it as its
+  (not yet reviewed), then the rest. Helpers an agent starts (sub-agents) show under the same project, marked
+  *sub-agent*, and count like any other agent. Click one to see its latest replies and send a message; a busy agent gets it as its
   next turn. **+ New** starts an agent in any project. **Open in T3** jumps to the project in the desktop app.
 - **Approve and answer in the notch:** when an agent asks to run a command or change files, its request appears with
   **Approve**, **Approve for Session** and **Decline**. When it asks you a question, pick an option (or type your own

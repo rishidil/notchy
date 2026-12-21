@@ -946,7 +946,7 @@ struct AgentsTab: View {
         HStack(spacing: 6) {
             Menu {
                 ForEach(agents.threads) { t in
-                    Button { pickThread(t.id) } label: { Text("\(t.title) · \(t.projectTitle) · \(statusText(t))") }
+                    Button { pickThread(t.id) } label: { Text("\(t.title) · \(t.placeLabel) · \(statusText(t))") }
                 }
                 Divider()
                 ForEach(agents.projects) { p in
@@ -957,7 +957,7 @@ struct AgentsTab: View {
                     if let t = agents.selected { statusDot(t) }
                     Text(agents.selected?.title ?? "Pick a thread").font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
                     if let t = agents.selected {
-                        Text(t.projectTitle).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                        Text(t.placeLabel).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
                     }
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.5))
                 }
@@ -980,7 +980,7 @@ struct AgentsTab: View {
                 statusDot(t)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(t.title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
-                    Text("\(t.projectTitle) · \(statusText(t))")
+                    Text("\(t.placeLabel) · \(statusText(t))")
                         .font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
