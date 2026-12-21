@@ -7,19 +7,24 @@ extension NotchViewModel {
     /// Quicker than `spring`, so Notchy and Apple's island move together, like one surface handing over.
     static let handoverSpring = Animation.spring(response: 0.24, dampingFraction: 0.9)
 
-    /// A volume or brightness change, or its key. `predict`: make room for Apple's last HUD size right away (not for
-    /// changes Notchy made itself, which Apple's island may not show).
-    func appleHUDChanged(_ kind: HUDKind, predict: Bool) {
+    /// A volume or brightness change (`key: false`: CoreAudio, DisplayServices), or its key (`key: true`, only with
+    /// Accessibility). Only a key press lays out Apple's last HUD size before it's measured: other changes (auto-
+    /// brightness, Control Center, AirPods, other apps) may not show Apple's HUD at all.
+    func appleHUDChanged(_ kind: HUDKind, key: Bool) {
         // Only while Apple's island shows this HUD and some of Notchy is on screen beside it.
         guard hasDynamicIsland, !shows(kind == .volume ? .volumeHUD : .brightnessHUD), Efficiency.shared.isAwake,
               !isHiddenIdle, let measureIsland else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        let current = islandTracker.sample(measureIsland())
-        applyIsland(hudHandover.begin(kind, at: now, current: current, predict: predict), animation: Self.handoverSpring)
-        scheduleHandover(after: AppleHUDHandover.fastInterval)
+        // A running burst is already measuring: don't add a measurement per key repeat.
+        let current = hudHandover.isActive ? nil : islandTracker.sample(measureIsland())
+        guard case .apply(let layout, let next)? = hudHandover.begin(kind, at: now, current: current, key: key) else { return }
+        applyIsland(layout, animation: Self.handoverSpring)
+        // Measure soon, but never later than a timer that's already due sooner.
+        if let due = handoverTimer?.fireDate, due.timeIntervalSinceNow <= next { return }
+        scheduleHandover(after: next)
     }
 
-    private func scheduleHandover(after seconds: TimeInterval) {
+    func scheduleHandover(after seconds: TimeInterval) {
         handoverTimer?.invalidate()
         // A one-shot timer with little tolerance: the burst's pace changes as Apple's island moves or holds still.
         let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in self?.handoverTick() }
@@ -28,7 +33,7 @@ extension NotchViewModel {
         handoverTimer = timer
     }
 
-    private func handoverTick() {
+    func handoverTick() {
         handoverTimer = nil
         guard hasDynamicIsland, Efficiency.shared.isAwake, let measureIsland else {
             hudHandover.cancel()
@@ -45,7 +50,9 @@ extension NotchViewModel {
 
     /// Volume and brightness keys, so Notchy moves the moment one is pressed: before the volume changes, and even at
     /// full volume or brightness, when nothing changes but Apple's island still shows the HUD. Listens only (the key
-    /// still goes to macOS), only on Macs with Apple's island, and costs nothing between key presses.
+    /// still goes to macOS), only on Macs with Apple's island, and costs nothing between key presses. macOS only
+    /// delivers these with Accessibility allowed (for hold-to-talk, say); Notchy never asks for it just for this.
+    /// Without it, the volume and brightness change events above do the job a moment later.
     func updateMediaKeyMonitor() {
         let wanted = hasDynamicIsland && !isDemoMode
         guard wanted == mediaKeyMonitors.isEmpty else { return }
@@ -59,7 +66,7 @@ extension NotchViewModel {
         }
         let handle: (NSEvent) -> Void = { [weak self] event in
             guard let kind = AppleHUDHandover.kind(subtype: event.subtype.rawValue, data1: event.data1) else { return }
-            self?.appleHUDChanged(kind, predict: true)
+            self?.appleHUDChanged(kind, key: true)
         }
         if let global = NSEvent.addGlobalMonitorForEvents(matching: .systemDefined, handler: handle) {
             mediaKeyMonitors.append(global)

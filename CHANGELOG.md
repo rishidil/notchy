@@ -3,9 +3,15 @@
 ## 1.22.3: Volume and brightness hand over instantly
 
 - **No more waiting for the notch to move.** On a MacBook Pro with Apple's Dynamic Island, Notchy now moves aside
-  the moment you press a volume or brightness key, as Apple's island grows to show it, and slides back as soon as
-  it's gone. This works whether Notchy is open or showing a live activity, and feels like one surface handing over.
-- Nothing extra runs between key presses: Notchy only watches closely for a moment after each change.
+  as Apple's island grows to show the volume or brightness, and slides back as soon as it's gone. Volume reacts
+  right away, brightness as soon as macOS reports the change. This works whether Notchy is open or showing a live
+  activity, and feels like one surface handing over.
+- If you've already allowed Accessibility (for hold-to-talk), Notchy reacts to the volume and brightness keys
+  themselves, even at full volume or brightness. It never asks for Accessibility just for this.
+- Nothing extra runs between changes: Notchy only watches closely for a moment after each one, and now checks the
+  screen brightness less often while nothing changes.
+- On every Mac, Notchy's own brightness bar now appears as soon as the brightness changes, instead of up to half a
+  second later.
 
 ## 1.22.2: Your menus and keyboard stay yours
 

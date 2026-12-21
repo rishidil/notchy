@@ -8,14 +8,15 @@ struct AppleHUDHandoverTests {
     private let pill = M(width: 126, bottom: 29)
     private let hud = M(width: 300, bottom: 60)
 
-    private func next(_ step: AppleHUDHandover.Step) -> TimeInterval? {
-        if case .apply(_, let next) = step { return next }
+    private func next(_ step: AppleHUDHandover.Step?) -> TimeInterval? {
+        if case .apply(_, let next)? = step { return next }
         return nil
     }
 
-    private func shown(_ step: AppleHUDHandover.Step) -> M? {
+    private func shown(_ step: AppleHUDHandover.Step?) -> M? {
         switch step {
-        case .apply(let m, _), .finish(let m): return m
+        case .apply(let m, _)?, .finish(let m)?: return m
+        case nil: return nil
         }
     }
 
@@ -35,10 +36,22 @@ struct AppleHUDHandoverTests {
         return (applied, t)
     }
 
+    /// A handover that has seen Apple's island grow to `hud` for this kind once (from a key press at rest).
+    private func learnedHandover(_ kind: HUDKind = .volume) -> AppleHUDHandover {
+        var h = AppleHUDHandover()
+        h.noteSteady(pill, at: 0)
+        _ = h.begin(kind, at: 0, current: pill, key: true)
+        _ = run(&h) { t in (0.05..<1).contains(t) ? hud : pill }
+        return h
+    }
+
+    // MARK: The burst
+
     @Test func followsAppleGrowingWithinOneFastIntervalAndStopsAfterItShrinks() throws {
         var h = AppleHUDHandover()
         // First time: nothing learned yet, so Notchy lays out around what's there now.
-        #expect(h.begin(.volume, at: 0, current: pill, predict: true) == pill)
+        let r1 = h.begin(.volume, at: 0, current: pill, key: true)
+        #expect(r1 == .apply(pill, next: AppleHUDHandover.fastInterval))
         // Apple's island grows 60 ms after the key and shows the HUD for 1.5 s.
         let result = run(&h) { t in (0.06..<1.56).contains(t) ? hud : pill }
         let firstGrown = try #require(result.applied.first { $0.1 == hud }?.0)
@@ -53,7 +66,7 @@ struct AppleHUDHandoverTests {
 
     @Test func measuresSlowlyWhileAppleHoldsStill() {
         var h = AppleHUDHandover()
-        _ = h.begin(.volume, at: 0, current: pill, predict: true)
+        _ = h.begin(.volume, at: 0, current: pill, key: true)
         var t = 0.0
         var paces: [TimeInterval] = []
         while t < 1.4 {
@@ -65,49 +78,114 @@ struct AppleHUDHandoverTests {
         #expect(paces.last == AppleHUDHandover.slowInterval)
     }
 
-    @Test func makesRoomStraightAwayForAHUDAppleHasShownBefore() {
-        var h = AppleHUDHandover()
-        _ = h.begin(.brightness, at: 0, current: pill, predict: true)
-        _ = run(&h) { t in (0.05..<1).contains(t) ? hud : pill }
-        #expect(h.learned[.brightness] == hud)
+    // MARK: Key presses lay out a remembered size
 
+    @Test func aKeyPressMakesRoomStraightAwayForAHUDAppleHasShownBefore() {
+        var h = learnedHandover(.brightness)
+        #expect(h.learned[.brightness] == hud)
         // Next press: the remembered size is laid out in the same turn, before any measurement.
-        #expect(h.begin(.brightness, at: 20, current: pill, predict: true) == hud)
+        let r2 = h.begin(.brightness, at: 20, current: pill, key: true)
+        #expect(shown(r2) == hud)
         // While Apple's island is still animating up, Notchy doesn't shrink back to the half-grown size.
         let half = M(width: 200, bottom: 40)
-        #expect(shown(h.sample(half, at: 20.05)) == hud)
+        let r3 = h.sample(half, at: 20.05)
+        #expect(shown(r3) == hud)
     }
 
-    @Test func changesNotchyMadeItselfDontJumpToARememberedSize() {
-        var h = AppleHUDHandover()
-        _ = h.begin(.volume, at: 0, current: pill, predict: true)
-        _ = run(&h) { t in (0.05..<1).contains(t) ? hud : pill }
-        #expect(h.begin(.volume, at: 30, current: pill, predict: false) == pill)
-        #expect(shown(h.sample(pill, at: 30.03)) == pill)
+    @Test func otherChangesNeverJumpAheadAndNeverForgetTheSize() {
+        // Auto-brightness, Control Center, AirPods, other apps: Apple's island may not show anything for them.
+        var h = learnedHandover()
+        let r4 = h.begin(.volume, at: 30, current: pill, key: false)
+        #expect(shown(r4) == pill)
+        let result = run(&h, from: 30) { _ in pill }
+        #expect(result.applied.allSatisfy { $0.1 == pill })
+        #expect(result.end - 30 < AppleHUDHandover.growthWindow + AppleHUDHandover.fastInterval + 0.01)
+        // The next real key press still moves at once.
+        #expect(h.learned[.volume] == hud)
+        let r5 = h.begin(.volume, at: 40, current: pill, key: true)
+        #expect(shown(r5) == hud)
     }
 
-    @Test func stopsQuicklyWhenAppleDoesntGrowAndForgetsAWrongGuess() {
-        var h = AppleHUDHandover()
-        _ = h.begin(.volume, at: 0, current: pill, predict: true)
-        _ = run(&h) { t in (0.05..<1).contains(t) ? hud : pill }
-
+    @Test func aKeyPressFromRestThatAppleDoesntShowForgetsAWrongGuess() {
+        var h = learnedHandover()
         // Apple's island doesn't show it this time (an external display, say): the guess goes back and is forgotten.
-        _ = h.begin(.volume, at: 50, current: pill, predict: true)
+        _ = h.begin(.volume, at: 50, current: pill, key: true)
         let result = run(&h, from: 50) { _ in pill }
         #expect(result.end - 50 < AppleHUDHandover.growthWindow + AppleHUDHandover.fastInterval + 0.01)
         #expect(result.applied.last?.1 == pill)
         #expect(h.learned[.volume] == nil)
     }
 
+    // MARK: Late reports
+
+    @Test func aLateChangeKeepsTheRestingSizeFromTheRegularMeasurement() throws {
+        // The brightness reading arrives after Apple's HUD is already up.
+        var h = AppleHUDHandover()
+        h.noteSteady(pill, at: 9)
+        let r6 = h.begin(.brightness, at: 10, current: hud, key: false)
+        #expect(shown(r6) == hud)
+        #expect(h.resting == pill)
+        let result = run(&h, from: 10) { t in t < 11.2 ? hud : pill }
+        // Notchy follows Apple's island back right away instead of waiting for the slow poll...
+        let back = try #require(result.applied.first { $0.1 == pill }?.0)
+        #expect(back - 11.2 <= AppleHUDHandover.slowInterval + 0.001)
+        #expect(result.end < 11.2 + AppleHUDHandover.slowInterval + AppleHUDHandover.settle + 0.1)
+        // ...and remembers the size for the next key press.
+        #expect(h.learned[.brightness] == hud)
+    }
+
+    @Test func theRestingSizeIsTheSmallestRecentReading() {
+        var h = AppleHUDHandover()
+        h.noteSteady(pill, at: 0)
+        h.noteSteady(hud, at: 1)   // the regular measurement caught Apple's HUD
+        #expect(h.restingSize(at: 2, current: hud) == pill)
+        // Readings older than the window don't count: Apple's island can really have a larger resting size now.
+        #expect(h.restingSize(at: 0 + AppleHUDHandover.restWindow + 1.5, current: hud) == hud)
+        #expect(h.restingSize(at: 20, current: nil) == nil)
+    }
+
+    @Test func aLateChangeAfterAppleShrankDoesntRestartTheBurstOrForget() {
+        var h = AppleHUDHandover()
+        h.noteSteady(pill, at: 0)
+        _ = h.begin(.volume, at: 0, current: pill, key: true)
+        var t = 0.0
+        while t < 1.2 { t += 0.05; _ = h.sample(t < 1 ? hud : pill, at: t) }
+        // Apple's island is back; now the (late) change report arrives.
+        let r7 = h.begin(.volume, at: t, current: nil, key: false)
+        #expect(r7 == nil)
+        var finished: TimeInterval?
+        while finished == nil, t < 3 {
+            t += 0.05
+            if case .finish = h.sample(pill, at: t) { finished = t }
+        }
+        #expect((finished ?? 99) < 1 + AppleHUDHandover.settle + 0.15)
+        #expect(h.learned[.volume] == hud)
+    }
+
+    @Test func aSecondKeyPressInABurstAddsNoMeasurement() {
+        var fresh = AppleHUDHandover()
+        _ = fresh.begin(.volume, at: 0, current: pill, key: true)
+        // Running, nothing remembered: nothing to lay out, the burst's own timer measures.
+        let r8 = fresh.begin(.volume, at: 0.08, current: nil, key: true)
+        #expect(r8 == nil)
+
+        var h = learnedHandover()
+        _ = h.begin(.volume, at: 20, current: pill, key: true)
+        _ = h.sample(hud, at: 20.03)
+        let r9 = h.begin(.volume, at: 20.08, current: nil, key: true)
+        #expect(r9 == .apply(hud, next: AppleHUDHandover.fastInterval))
+    }
+
     @Test func holdingTheKeyKeepsTheBurstGoingButNeverForever() {
         var h = AppleHUDHandover()
-        _ = h.begin(.volume, at: 0, current: pill, predict: true)
+        h.noteSteady(pill, at: 0)
+        _ = h.begin(.volume, at: 0, current: pill, key: true)
         var t = 0.0
         var stopped = false
         // Key repeats every 80 ms for 2 s while Apple's island shows the HUD.
         while t < 2 {
             t += 0.04
-            if t.truncatingRemainder(dividingBy: 0.08) < 0.04 { _ = h.begin(.volume, at: t, current: hud, predict: true) }
+            if t.truncatingRemainder(dividingBy: 0.08) < 0.04 { _ = h.begin(.volume, at: t, current: nil, key: true) }
             if case .finish = h.sample(hud, at: t) { stopped = true }
         }
         #expect(!stopped && h.isActive)
@@ -117,6 +195,8 @@ struct AppleHUDHandoverTests {
         #expect(!h.isActive)
         #expect(t <= 2 + AppleHUDHandover.maxDuration + 0.2)
     }
+
+    // MARK: Small pieces
 
     @Test func aWobblingPillIsntAHUD() {
         #expect(!AppleHUDHandover.isLarger(M(width: 128, bottom: 31), than: pill))
@@ -136,39 +216,106 @@ struct AppleHUDHandoverTests {
         #expect(AppleHUDHandover.kind(subtype: 7, data1: data1(0, down: true)) == nil)        // not a media key
     }
 
-    @Test @MainActor func modelHandsOverOnAVolumeChangeWithoutWaitingForThePoll() {
+    @Test func brightnessStepsCountButDriftDoesnt() {
+        var s = BrightnessStep()
+        // A key press, reported in small pieces as macOS animates it: one step once it adds up.
+        let r10 = s.notice(old: 0.50, new: 0.51, at: 0)
+        #expect(!r10)
+        let r11 = s.notice(old: 0.51, new: 0.53, at: 0.05)
+        #expect(r11)
+        let r12 = s.notice(old: 0.53, new: 0.54, at: 0.1)
+        #expect(!r12)   // the rest of the animation, under a step
+        // Auto-brightness: a little at a time, over seconds.
+        var d = BrightnessStep()
+        var level: Float = 0.5
+        var steps = 0
+        for i in 0..<20 {
+            let next = level + 0.004
+            if d.notice(old: level, new: next, at: Double(i) * 1.2) { steps += 1 }
+            level = next
+        }
+        #expect(steps == 0)
+    }
+
+    // MARK: The model, timer included
+
+    @MainActor private func islandModel(_ island: @escaping () -> M?, measured: (() -> Void)? = nil) -> NotchViewModel {
         let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
         vm.notchSize = CGSize(width: 126, height: 32)
-        var island = M(width: 126, bottom: 29)
-        vm.measureIsland = { island }
+        vm.measureIsland = { measured?(); return island() }
         vm.expand(allowBrief: false)
+        vm.updateIsland() // the regular measurement: Apple's island at rest
+        return vm
+    }
+
+    @MainActor private func spin(until done: () -> Bool, limit: TimeInterval = 3) {
+        let end = Date().addingTimeInterval(limit)
+        while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    }
+
+    @Test @MainActor func aLateVolumeReportFollowsAppleThereAndBackThenHandsBackToTheRegularMeasurement() {
+        var island = M(width: 126, bottom: 29)
+        let vm = islandModel { island }
         defer { vm.collapse() }
-        vm.updateIsland()
-        let before = vm.islandBottom
-        // Apple's island has grown; a volume change arrives: Notchy re-lays out in the same turn, no poll needed.
+        // CoreAudio reports the change after Apple's HUD is already up.
         island = M(width: 300, bottom: 80)
-        vm.appleHUDChanged(.volume, predict: true)
-        #expect(vm.islandBottom == 80 && vm.islandBottom != before)
-        #expect(vm.isFloating)
-        #expect(vm.hudHandover.isActive)
-        // While the burst measures, the slow poll stays out of the way.
-        island = M(width: 126, bottom: 29)
+        vm.appleHUDChanged(.volume, key: false)
+        #expect(vm.islandBottom == 80 && vm.isFloating)
+        #expect(vm.hudHandover.isActive && vm.handoverTimer != nil)
+        // While the burst measures, the regular measurement stays out of the way.
         vm.updateIsland()
+        // Apple's HUD goes away: the burst's own timer follows it back and stops, without waiting for the slow poll.
+        spin(until: { false }, limit: 0.3)
+        #expect(vm.hudHandover.isActive)
+        island = M(width: 126, bottom: 29)
+        spin(until: { !vm.hudHandover.isActive }, limit: 2)
+        #expect(!vm.hudHandover.isActive && vm.handoverTimer == nil)
+        #expect(vm.islandBottom == 29 && !vm.isFloating)
+        #expect(vm.hudHandover.learned[.volume] == M(width: 300, bottom: 80))
+        // The regular measurement is back in charge.
+        island = M(width: 200, bottom: 29)
+        vm.updateIsland()
+        #expect(vm.islandGap == DynamicIsland.reservedWidth(cutout: 126, measured: 200, musicPlaying: false))
+    }
+
+    @Test @MainActor func onlyAKeyPressJumpsAheadAndRepeatsDontAddMeasurements() {
+        var island = M(width: 126, bottom: 29)
+        var measurements = 0
+        let vm = islandModel({ island }, measured: { measurements += 1 })
+        defer { vm.collapse(); vm.hudHandover.cancel(); vm.handoverTimer?.invalidate() }
+        // Teach it Apple's volume HUD size.
+        island = M(width: 300, bottom: 80)
+        vm.appleHUDChanged(.volume, key: false)
+        island = M(width: 126, bottom: 29)
+        spin(until: { !vm.hudHandover.isActive })
+        #expect(vm.hudHandover.learned[.volume] == M(width: 300, bottom: 80))
+
+        // A change that isn't a key (Control Center, AirPods): no jump, and the size is kept.
+        vm.appleHUDChanged(.volume, key: false)
+        #expect(vm.islandBottom == 29)
+        spin(until: { !vm.hudHandover.isActive })
+        #expect(vm.hudHandover.learned[.volume] != nil)
+
+        // A key press: Notchy moves before Apple's island has grown at all.
+        vm.appleHUDChanged(.volume, key: true)
         #expect(vm.islandBottom == 80)
-        vm.hudHandover.cancel()
-        vm.handoverTimer?.invalidate()
+        // Key repeats while the burst runs don't measure on their own.
+        let before = measurements
+        vm.appleHUDChanged(.volume, key: true)
+        vm.appleHUDChanged(.volume, key: true)
+        #expect(measurements == before)
     }
 
     @Test @MainActor func nothingHappensWithoutAppleIslandOrWhileNotchyIsHidden() {
         let flat = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         flat.measureIsland = { M(width: 300, bottom: 80) }
-        flat.appleHUDChanged(.volume, predict: true)
+        flat.appleHUDChanged(.volume, key: true)
         #expect(!flat.hudHandover.isActive && flat.handoverTimer == nil)
 
         let hidden = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
         hidden.measureIsland = { M(width: 300, bottom: 80) }
         #expect(hidden.isHiddenIdle)
-        hidden.appleHUDChanged(.brightness, predict: true)
+        hidden.appleHUDChanged(.brightness, key: true)
         #expect(!hidden.hudHandover.isActive && hidden.handoverTimer == nil)
     }
 }

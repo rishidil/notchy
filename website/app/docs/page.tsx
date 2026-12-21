@@ -175,12 +175,18 @@ export default function DocsPage() {
                 Measuring is cheap but not free, so the regular measurement is slow (every 0.4 s with the panel
                 open, 0.8 s with a live activity, never when idle). Volume and brightness can’t wait for it: Apple’s
                 island grows for them right away. <Src file="AppleHUDHandover.swift" /> starts a short burst on the
-                change itself, from the CoreAudio volume listener, the brightness reading, or a listen-only
-                monitor for the media keys. It measures every 33 ms while Apple’s island moves and every 100 ms
-                while it holds still, follows it back and stops, at most four seconds after the last key. A size
-                Apple’s island grew to before is laid out on the key press itself, and forgotten if Apple’s island
-                doesn’t grow to it. Changes Notchy makes itself (its sliders) never jump ahead. These moves use a
-                quicker spring (<C>NotchViewModel.handoverSpring</C>) so both islands move together.
+                change itself: the CoreAudio volume listener, or DisplayServices’ private brightness change
+                notification (about 10 ms after a change; the old 0.5 s brightness poll is now a 2 s backstop).
+                Neither needs a permission. If Accessibility is already allowed (for hold-to-talk), a listen-only
+                monitor for the media keys also starts it on the key press itself, even at full volume or
+                brightness; Notchy never asks for Accessibility just for this. The burst measures every 33 ms while
+                Apple’s island moves and every 100 ms while it holds still, follows it back and stops, at most four
+                seconds after the last change. Apple’s island at rest is the smallest regular reading of the last
+                three seconds, so a change reported after Apple’s HUD is already up still slides back on time. Only
+                a key press lays out the size Apple’s island grew to last time before measuring (forgotten if a
+                press from rest doesn’t grow it); other changes (auto-brightness, Control Center, AirPods) only
+                measure. These moves use a quicker spring (<C>NotchViewModel.handoverSpring</C>) so both islands
+                move together.
               </li>
               <li>
                 On a Dynamic Island display, the panel uses the status bar window level so the menu bar doesn’t

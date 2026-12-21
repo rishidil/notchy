@@ -293,14 +293,14 @@ final class NotchViewModel: ObservableObject {
         if !isolatedForTests { checkBatteryReminder() } // opening Notchy below 20% reminds once
         volume.onChange = { [weak self] in
             guard let self else { return }
-            self.appleHUDChanged(.volume, predict: !self.volume.changedByNotchyRecently)
+            self.appleHUDChanged(.volume, key: false)
             self.showHUD(.volume)
         }
         // With our key tap active, key presses show the HUD directly; poll-detected changes are things like
         // auto-brightness drift, which shouldn't keep popping the HUD.
         brightness.onChange = { [weak self] in
             guard let self, !self.keyTapActive else { return }
-            self.appleHUDChanged(.brightness, predict: !self.brightness.changedByNotchyRecently)
+            self.appleHUDChanged(.brightness, key: false)
             self.showHUD(.brightness)
         }
         timer.onFinish = { [weak self] in self?.show(.timerDone, for: 10) }
@@ -1763,7 +1763,9 @@ final class NotchViewModel: ObservableObject {
             return
         }
         guard Efficiency.shared.isAwake, !hudHandover.isActive else { return } // a hand-over burst is measuring
-        applyIsland(islandTracker.sample(measureIsland?()), animation: Self.spring)
+        let measured = islandTracker.sample(measureIsland?())
+        hudHandover.noteSteady(measured, at: ProcessInfo.processInfo.systemUptime)
+        applyIsland(measured, animation: Self.spring)
     }
 
     /// Lays Notchy out around Apple's island as measured (nil: not found, so the usual estimate).
