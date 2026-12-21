@@ -1,6 +1,15 @@
 // Touch probe: shows how macOS delivers a finger, a trackpad click and a mouse click to a window.
 // Run with ./scripts/touch-probe/run.sh, then in the window: tap and swipe with a finger, click with the trackpad,
 // click with a mouse. Every event is printed and saved to ~/Desktop/notchy-touch-probe.txt. Nothing else is recorded.
+//
+// Findings (Mac17,13, macOS 27.2):
+// - A finger swiping on the screen reaches NSWindow.sendEvent as nothing at all: no .directTouch, no .gesture with
+//   direct NSTouches, no mouse events, and the pointer doesn't move. Only an NSPanGestureRecognizer with
+//   allowedTouchTypes = [.direct] sees it (began, changed, ended). Notchy listens with one (NotchPanel.installFingerPan).
+// - Trackpad clicks and drags arrive as leftMouseDown/Dragged/Up with subtype .touch (3), plus .pressure events and
+//   indirect NSTouches. So a mouse event's .touch subtype does NOT mean a finger (TouchInput.pointerSubtypeMeansFinger).
+// - A finger tap still reaches SwiftUI's tap gestures, and the pointer stays where it was.
+// The click recognizer below (direct touches only) logs finger taps, to check how taps arrive on other Macs.
 import AppKit
 
 let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/notchy-touch-probe.txt")
@@ -65,6 +74,11 @@ final class ProbeView: NSView {
         let pan = NSPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         pan.allowedTouchTypes = [.direct]
         addGestureRecognizer(pan)
+        let tap = NSClickGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tap.allowedTouchTypes = [.direct]
+        tap.buttonMask = 0 // fingers only: trackpad and mouse clicks are logged by sendEvent
+        tap.delaysPrimaryMouseButtonEvents = false
+        addGestureRecognizer(tap)
     }
     required init?(coder: NSCoder) { fatalError() }
     override var acceptsFirstResponder: Bool { true }
@@ -77,6 +91,10 @@ final class ProbeView: NSView {
     @objc func panned(_ g: NSPanGestureRecognizer) {
         let t = g.translation(in: self), v = g.velocity(in: self)
         log(String(format: "pan recognizer state=%ld translation=(%.1f, %.1f) velocity=(%.0f, %.0f)", g.state.rawValue, t.x, t.y, v.x, v.y))
+    }
+    @objc func tapped(_ g: NSClickGestureRecognizer) {
+        let p = g.location(in: self)
+        log(String(format: "click recognizer (direct) state=%ld at=(%.1f, %.1f) %@", g.state.rawValue, p.x, p.y, pointerState()))
     }
     override func touchesBegan(with event: NSEvent) { log("touchesBegan [\(describe(event.touches(matching: .began, in: self), in: self))]") }
     override func touchesMoved(with event: NSEvent) { log("touchesMoved [\(describe(event.touches(matching: .moved, in: self), in: self))]") }

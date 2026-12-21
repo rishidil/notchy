@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.25.7: Swipe up to close works on touchscreen Macs
+
+- **Swiping up with a finger closes the island again.** On some touchscreen Macs, swiping up on the open island did
+  nothing, because macOS reports a finger drag there in a different way. Notchy now sees it, so a swipe up closes the
+  island and the island still closes by itself a few seconds after you stop touching it. Dragging a list still
+  scrolls it.
+
 ## 1.25.4: Fewer checks on your agents once you close Notchy
 
 - **Notchy stops checking on your agents as often once you close it.** If you closed the island while the Agents tab

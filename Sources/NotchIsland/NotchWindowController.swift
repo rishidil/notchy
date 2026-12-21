@@ -58,6 +58,7 @@ final class NotchPanel: NSPanel {
     /// A finger on the island (touchscreen Macs, see `TouchInput`), in screen coordinates.
     var onTouch: ((TouchInput.Sample) -> Void)?
     private var touches = TouchStream()
+    private let fingerPanDelegate = FingerPanDelegate()
 
     override func sendEvent(_ event: NSEvent) {
         for sample in touchSamples(from: event) { onTouch?(sample) }
@@ -102,6 +103,38 @@ extension NotchPanel {
     /// Forget a finger whose lift never arrived (see `NotchViewModel.endStuckTouch`).
     func resetTouches() { touches.reset() }
 
+    /// Watches `view` for a finger dragging on the screen (see `TouchInput.panSamples`): on some touchscreen Macs
+    /// that's the only way a finger drag is seen. Direct touches only and no mouse buttons, so trackpad and mouse drags
+    /// never trigger it; it delays no events and runs alongside every other recognizer, so SwiftUI's taps, buttons
+    /// and scrolling work as before. Event-driven: nothing runs while no finger is on the island.
+    func installFingerPan(on view: NSView) {
+        view.allowedTouchTypes.insert(.direct)
+        let pan = NSPanGestureRecognizer(target: self, action: #selector(fingerPanned(_:)))
+        Self.configureFingerPan(pan)
+        pan.delegate = fingerPanDelegate
+        view.addGestureRecognizer(pan)
+    }
+
+    static func configureFingerPan(_ pan: NSPanGestureRecognizer) {
+        pan.allowedTouchTypes = [.direct]
+        pan.buttonMask = 0
+        pan.delaysPrimaryMouseButtonEvents = false
+        pan.delaysSecondaryMouseButtonEvents = false
+        pan.delaysOtherMouseButtonEvents = false
+        pan.delaysKeyEvents = false
+        pan.delaysMagnificationEvents = false
+        pan.delaysRotationEvents = false
+    }
+
+    @objc func fingerPanned(_ pan: NSPanGestureRecognizer) {
+        let samples = TouchInput.panSamples(state: pan.state, location: pan.location(in: nil),
+                                            translation: pan.translation(in: nil),
+                                            time: ProcessInfo.processInfo.systemUptime,
+                                            toScreen: { convertPoint(toScreen: $0) },
+                                            scrollsVertically: { scrollsVertically(at: $0) })
+        for sample in samples where touches.accept(sample.phase, from: .panRecognizer) { onTouch?(sample) }
+    }
+
     /// Is there a list under this point (window coordinates) that scrolls up and down? Dragging up there scrolls it.
     /// Searches the view tree rather than hit-testing: SwiftUI's hosting view answers hit tests for its scroll views.
     func scrollsVertically(at windowPoint: CGPoint) -> Bool {
@@ -118,6 +151,16 @@ extension NotchPanel {
         }
         return false
     }
+}
+
+/// Lets the finger pan recognizer run alongside SwiftUI's own gestures and scroll views, never instead of them.
+final class FingerPanDelegate: NSObject, NSGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: NSGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: NSGestureRecognizer) -> Bool { true }
+    func gestureRecognizer(_ gestureRecognizer: NSGestureRecognizer,
+                           shouldRequireFailureOf other: NSGestureRecognizer) -> Bool { false }
+    func gestureRecognizer(_ gestureRecognizer: NSGestureRecognizer,
+                           shouldBeRequiredToFailBy other: NSGestureRecognizer) -> Bool { false }
 }
 
 /// A transparent 1 × 1 point panel that takes the keyboard from the island for an instant and then leaves the screen,
@@ -268,6 +311,7 @@ final class NotchWindowController {
         host.autoresizingMask = [] // placed by `IslandCanvasView`, never stretched with the window
         canvasView.addSubview(host)
         panel.contentView = canvasView
+        panel.installFingerPan(on: host) // touchscreen Macs: a finger drag (swipe up to close)
 
         vm.onDisplayModeChange = { [weak self] in self?.layout() }
         layout(initial)

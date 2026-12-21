@@ -6,14 +6,18 @@ import AppKit
 /// macOS can hand a finger to a window in more than one way (whichever arrives first for a finger owns it until it
 /// lifts, so a finger reported twice counts once):
 /// - `NSEvent.EventType.directTouch` events, or gesture events, carrying `NSTouch`es of type `.direct`: always used;
-/// - mouse events (down, dragged, up) with `subtype == .touch`: only with `pointerSubtypeMeansFinger`.
+/// - mouse events (down, dragged, up) with `subtype == .touch`: only with `pointerSubtypeMeansFinger`;
+/// - an `NSPanGestureRecognizer` limited to direct touches (`panSamples`). On a touchscreen MacBook (Mac17,13, macOS
+///   27.2) a finger dragging on the screen reaches the window as none of the events above (no `.directTouch`, no
+///   gesture events, no mouse events, the pointer doesn't move), yet this recognizer sees it. It only starts once the
+///   finger has moved a little, so a finger resting still is reported only by the other sources.
 /// And whatever the event says, a tap that opens the island while the pointer is somewhere else was a finger.
 /// Everything is driven by those events and the existing pointer samples; nothing new is polled.
 enum TouchInput {
     enum Phase: Equatable { case began, moved, ended, cancelled }
 
     /// Where a finger reports from (see `TouchStream`).
-    enum Source: Equatable { case directTouch, touchMouse }
+    enum Source: Equatable { case directTouch, touchMouse, panRecognizer }
 
     /// One step of a finger, in screen coordinates (y grows upward), `time` in seconds.
     struct Sample: Equatable {
@@ -24,9 +28,10 @@ enum TouchInput {
         var inScrollingContent = false
     }
 
-    /// Pointer events marked `.touch` also count as a finger. Off until it's confirmed on a touchscreen Mac
-    /// (`scripts/touch-probe`) that trackpad and Magic Mouse clicks never carry that subtype: if they did, clicking with
-    /// a trackpad would park the pointer and close the island on a timer. Direct `NSTouch`es are always used.
+    /// Pointer events marked `.touch` also count as a finger. Stays off: on a touchscreen Mac (Mac17,13, macOS 27.2,
+    /// `scripts/touch-probe`) trackpad clicks and drags DO arrive as left-button mouse events with `subtype == .touch`
+    /// (plus `.pressure` events and indirect `NSTouch`es), while a finger on the screen sends no mouse events at all.
+    /// Turning it on would make every trackpad click park the pointer and close the island on a timer.
     static let pointerSubtypeMeansFinger = false
 
     /// A mouse event made from a finger on the screen. `subtype` is only read for mouse events: AppKit raises for others.
@@ -51,6 +56,26 @@ enum TouchInput {
         if touch.contains(.ended) { return .ended }
         if touch.contains(.moved) { return .moved }
         return nil // stationary: nothing new
+    }
+
+    /// The finger steps a direct-touch pan recognizer's state stands for, in screen coordinates (y up).
+    /// `location` and `translation` are in window coordinates; `time` is now (the recognizer has no event timestamp).
+    /// The recognizer begins only once the finger has moved, so its first step is reported as the finger landing where
+    /// it started (`location - translation`) and then moving to where it is now. `scrollsVertically` is asked, in
+    /// window coordinates, whether that starting point is in a list that scrolls up and down.
+    static func panSamples(state: NSGestureRecognizer.State, location: CGPoint, translation: CGPoint, time: TimeInterval,
+                           toScreen: (CGPoint) -> CGPoint, scrollsVertically: (CGPoint) -> Bool) -> [Sample] {
+        let here = toScreen(location)
+        switch state {
+        case .began:
+            let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
+            return [Sample(phase: .began, location: toScreen(start), time: time, inScrollingContent: scrollsVertically(start)),
+                    Sample(phase: .moved, location: here, time: time)]
+        case .changed: return [Sample(phase: .moved, location: here, time: time)]
+        case .ended: return [Sample(phase: .ended, location: here, time: time)]
+        case .cancelled, .failed: return [Sample(phase: .cancelled, location: here, time: time)]
+        default: return []
+        }
     }
 
     /// Event types that can carry direct (on-screen) `NSTouch`es.
