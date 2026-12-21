@@ -13,16 +13,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
 
     func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs) {
-        AppFocus.shared.settingsWillOpen() // Dock icon and a working menu bar while Settings is open
         if let window {
             NotificationCenter.default.post(name: .showSettingsPage, object: page)
-            window.makeKeyAndOrderFront(nil)
-            AppFocus.shared.activate()
+            AppFocus.shared.showSettings(window) // Dock icon and a working menu bar while Settings is open
             return
         }
         let root = SettingsView(welcome: welcome, initialPage: page) { [weak self] in self?.window?.close() }
             .environmentObject(vm)
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
+        let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.title = "Notchy Settings"
@@ -34,8 +32,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         w.center()
         w.delegate = self
         window = w
-        w.makeKeyAndOrderFront(nil)
-        AppFocus.shared.activate()
+        AppFocus.shared.showSettings(w)
     }
 
     func windowWillClose(_ notification: Notification) {

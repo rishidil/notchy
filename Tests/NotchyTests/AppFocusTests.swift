@@ -56,20 +56,52 @@ struct AppFocusTests {
         #expect(FocusRules.appMenuItemsEnabled(notchyIsActive: true))
     }
 
-    /// The panel used to call `resignKey()`, which is only a notification hook and never gave the keyboard back.
-    @Test func panelNoLongerCallsResignKeyDirectly() throws {
-        let source = try String(contentsOf: Self.sources.appendingPathComponent("NotchWindowController.swift"), encoding: .utf8)
-        #expect(!source.contains("panel.resignKey()"))
-        #expect(source.contains("panel.orderOut(nil)"))
+    @Test func settingsCountsEvenWhenMinimized() {
+        // Command-Tab back to Notchy with Settings in the Dock must not bounce activation away.
+        let minimized = FocusRules.WindowFacts(isVisible: false, isMiniaturized: true, canBecomeKey: true)
+        #expect(FocusRules.isUserWindow(minimized))
+        let open = FocusRules.WindowFacts(isVisible: true, canBecomeKey: true)
+        #expect(FocusRules.isUserWindow(open))
+        let closed = FocusRules.WindowFacts(isVisible: false, isMiniaturized: false, canBecomeKey: true)
+        #expect(!FocusRules.isUserWindow(closed))
+    }
+
+    @Test func theIslandOnlyCountsWhileYoureTypingInIt() {
+        #expect(!FocusRules.isUserWindow(.init(isVisible: true, isNotchPanel: true, isKey: false, canBecomeKey: false)))
+        #expect(FocusRules.isUserWindow(.init(isVisible: true, isNotchPanel: true, isKey: true, canBecomeKey: true)))
+        // Ordered out for a moment while handing the keyboard back.
+        #expect(!FocusRules.isUserWindow(.init(isVisible: false, isMiniaturized: false, isNotchPanel: true, isKey: true)))
+    }
+
+    @Test func menuBarItemsAndTooltipsDontCount() {
+        #expect(!FocusRules.isUserWindow(.init(isVisible: true, canBecomeKey: true, className: "NSStatusBarWindow")))
+        #expect(!FocusRules.isUserWindow(.init(isVisible: true, canBecomeKey: false, className: "NSToolTipPanel")))
+        #expect(FocusRules.isUserWindow(.init(isVisible: true, canBecomeKey: true, className: "NSOpenPanel")))
+    }
+
+    @Test func keyboardStuckInSettingsBehindAnotherAppIsGivenBack() {
+        #expect(FocusRules.keyboardStuckInNotchy(notchyIsActive: false, notchyHasKeyWindow: true))
+        #expect(!FocusRules.keyboardStuckInNotchy(notchyIsActive: true, notchyHasKeyWindow: true)) // Settings in front
+        #expect(!FocusRules.keyboardStuckInNotchy(notchyIsActive: false, notchyHasKeyWindow: false))
+    }
+
+    @Test func closeAndMinimizeNeverActOnTheIsland() {
+        #expect(!FocusRules.windowMenuItemsEnabled(keyWindowIsNotchPanel: true, hasKeyWindow: true))
+        #expect(FocusRules.windowMenuItemsEnabled(keyWindowIsNotchPanel: false, hasKeyWindow: true))
+        #expect(!FocusRules.windowMenuItemsEnabled(keyWindowIsNotchPanel: false, hasKeyWindow: false))
     }
 
     /// Every place that brings Notchy forward goes through `AppFocus`, which hands activation back afterwards.
     @Test func activationGoesThroughAppFocus() throws {
         let files = try FileManager.default.contentsOfDirectory(at: Self.sources, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "swift" && $0.lastPathComponent != "AppFocus.swift" }
+        #expect(!files.isEmpty)
+        let forbidden = ["NSApp.activate(", "NSApplication.shared.activate(", "NSRunningApplication.current.activate("]
         for file in files {
             let source = try String(contentsOf: file, encoding: .utf8)
-            #expect(!source.contains("NSApp.activate(ignoringOtherApps"), "\(file.lastPathComponent)")
+            for call in forbidden {
+                #expect(!source.contains(call), "\(file.lastPathComponent) calls \(call)")
+            }
         }
     }
 

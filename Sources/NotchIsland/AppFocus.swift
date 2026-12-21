@@ -38,6 +38,41 @@ enum FocusRules {
     /// the island's panel has the keyboard, the menu bar still belongs to another app, so Command-Q meant for that app
     /// must not quit Notchy.
     static func appMenuItemsEnabled(notchyIsActive: Bool) -> Bool { notchyIsActive }
+
+    /// Plain facts about one of Notchy's windows, so the classification below can be tested without AppKit.
+    struct WindowFacts: Equatable {
+        var isVisible = false
+        var isMiniaturized = false
+        var isNotchPanel = false
+        var isKey = false
+        var canBecomeKey = false
+        var className = "NSWindow"
+    }
+
+    /// A window people use: Settings (even minimized in the Dock, so Command-Tab back to it isn't bounced away), a file
+    /// picker, a sharing window, or the island while you're typing in it. Not the idle island or menu bar items.
+    static func isUserWindow(_ w: WindowFacts) -> Bool {
+        if w.isNotchPanel { return w.isVisible && w.isKey }
+        guard w.isVisible || w.isMiniaturized else { return false }
+        return w.canBecomeKey && !w.className.contains("StatusBar")
+    }
+
+    /// After the island let go of the keyboard: if one of Notchy's other windows (Settings, open behind another app)
+    /// picked it up although Notchy isn't the active app, typing would go there instead of the app in front.
+    static func keyboardStuckInNotchy(notchyIsActive: Bool, notchyHasKeyWindow: Bool) -> Bool {
+        !notchyIsActive && notchyHasKeyWindow
+    }
+
+    /// Close and Minimize act on Notchy's own windows, never the borderless island.
+    static func windowMenuItemsEnabled(keyWindowIsNotchPanel: Bool, hasKeyWindow: Bool) -> Bool {
+        hasKeyWindow && !keyWindowIsNotchPanel
+    }
+}
+
+/// The Settings window. While the island is handing the keyboard back it refuses to become key, so AppKit can't pass
+/// the keyboard to it when Notchy isn't the app in front.
+final class SettingsWindow: NSWindow {
+    override var canBecomeKey: Bool { !AppFocus.shared.isDroppingKey && super.canBecomeKey }
 }
 
 /// Keeps Notchy from holding on to activation or the keyboard when it has nothing on screen.
@@ -50,6 +85,11 @@ final class AppFocus: NSObject, NSMenuItemValidation {
     private var previousApp: NSRunningApplication?
     private var observers: [NSObjectProtocol] = []
     private var settingsOpen = false
+    /// Bumped whenever another app becomes active, so a pending grace check from an older activation does nothing.
+    private var activationGeneration = 0
+    /// True only while the island's panel is letting go of the keyboard (see `SettingsWindow`).
+    private(set) var isDroppingKey = false
+    private var sharingDelegate: SharingDelegate?
     /// Opens Settings at a page (set by the app delegate, which owns the view model).
     var openSettings: ((SettingsPage) -> Void)?
 
@@ -66,6 +106,7 @@ final class AppFocus: NSObject, NSMenuItemValidation {
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   FocusRules.remembers(activated: app.processIdentifier, ownPID: own) else { return }
             self?.previousApp = app
+            self?.activationGeneration &+= 1 // another app is in front: cancel any pending grace hand-back
         })
         // Any of Notchy's windows closing (Settings, a file picker, the AirDrop window): once it's gone, give activation
         // back if nothing else of Notchy's is on screen.
@@ -74,61 +115,103 @@ final class AppFocus: NSObject, NSMenuItemValidation {
         ) { [weak self] _ in
             DispatchQueue.main.async { self?.returnFocusIfIdle() } // after the window is actually gone
         })
-        // Something brought Notchy forward but showed nothing (an island request that needs a foreground start, a
-        // sharing service that opened another app): once it's had a moment, hand activation back. One check per
-        // activation, no timer left running.
-        observers.append(NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.activationGrace) { self?.returnFocusIfIdle() }
-        })
         NSApp.mainMenu = makeMainMenu()
     }
 
-    /// How long Notchy may stay active with nothing on screen before giving activation back.
+    /// How long Notchy may stay active with nothing on screen, after an activation that shows nothing of its own.
     static let activationGrace: TimeInterval = 1.5
 
     // MARK: Settings
 
-    /// Called before the Settings window is shown: become a regular app so the menu bar and shortcuts work.
-    func settingsWillOpen() {
-        settingsOpen = true
-        applyPolicy()
-    }
-
-    /// Called when the Settings window closes: back to an accessory app, and activation back to the previous app.
+    /// Called when the Settings window closes: activation back to the previous app first, then back to an accessory
+    /// app. (Switching policy first can deactivate Notchy and let macOS pick some other app.)
     func settingsDidClose() {
         settingsOpen = false
-        DispatchQueue.main.async { [weak self] in
-            self?.applyPolicy()
+        DispatchQueue.main.async { [weak self] in // after the window is actually gone
             self?.returnFocusIfIdle()
+            self?.applyPolicy()
         }
     }
 
-    private func applyPolicy() {
+    /// Returns true if the policy changed.
+    @discardableResult
+    private func applyPolicy() -> Bool {
         let policy = FocusRules.activationPolicy(settingsOpen: settingsOpen)
-        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
+        guard NSApp.activationPolicy() != policy else { return false }
+        NSApp.setActivationPolicy(policy)
+        return true
     }
 
-    /// Brings Notchy forward for a window of its own (Settings, a file picker, a sharing window).
-    func activate() {
+    /// Shows Settings in front with a working menu bar. Activating in the same run loop turn as the switch from
+    /// accessory to regular is known to leave the menu bar unresponsive until you switch apps and back, because the
+    /// Dock and menu bar haven't registered the new policy yet. Activating on the next turn avoids that, without the
+    /// heavier workaround of bouncing activation through the Dock.
+    func showSettings(_ window: NSWindow) {
+        settingsOpen = true
+        let changed = applyPolicy()
+        window.makeKeyAndOrderFront(nil)
+        if changed {
+            DispatchQueue.main.async { [weak self] in self?.activate() }
+        } else {
+            activate()
+        }
+    }
+
+    /// Brings Notchy forward for a window of its own (Settings, a file picker). The window's closing hands activation
+    /// back. `handBackAfter`: the activation shows nothing of Notchy's (an island request that needs a foreground
+    /// start), so hand back after that long unless another app has taken over meanwhile.
+    func activate(handBackAfter grace: TimeInterval? = nil) {
         NSApp.activate(ignoringOtherApps: true)
+        guard let grace else { return }
+        let generation = activationGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + grace) { [weak self] in
+            guard let self, self.activationGeneration == generation else { return }
+            self.returnFocusIfIdle()
+        }
+    }
+
+    /// AirDrop and similar services whose window belongs to Notchy: activation is handed back when the service
+    /// finishes or is cancelled, however long that takes. (Mail compose opens Mail, which activates itself, so it
+    /// doesn't go through here.)
+    func share(_ name: NSSharingService.Name, items: [Any]) {
+        guard let service = NSSharingService(named: name) else { return }
+        let delegate = SharingDelegate { [weak self] in
+            self?.sharingDelegate = nil
+            DispatchQueue.main.async { self?.returnFocusIfIdle() }
+        }
+        sharingDelegate = delegate
+        service.delegate = delegate
+        activate()
+        service.perform(withItems: items)
     }
 
     // MARK: Handing back
 
-    /// A window people can see and use: Settings, a file picker, a sharing window, or the island while you're typing in
-    /// it. Not the idle island or menu bar items.
-    private static func isUserWindow(_ w: NSWindow) -> Bool {
-        guard w.isVisible else { return false }
-        if w is NotchPanel { return w.isKeyWindow }
-        return w.canBecomeKey && !String(describing: type(of: w)).contains("StatusBar")
+    private static func facts(_ w: NSWindow) -> FocusRules.WindowFacts {
+        .init(isVisible: w.isVisible, isMiniaturized: w.isMiniaturized, isNotchPanel: w is NotchPanel, isKey: w.isKeyWindow,
+              canBecomeKey: w.canBecomeKey, className: String(describing: type(of: w)))
+    }
+
+    /// The island's panel let go of the keyboard (it ordered out and back in). Settings refuses to become key meanwhile,
+    /// so nothing of Notchy's should hold the keyboard while another app is in front; if something still does, give it
+    /// back to that app.
+    func panelDroppingKey(_ drop: () -> Void) {
+        isDroppingKey = true
+        drop()
+        isDroppingKey = false
+        if FocusRules.keyboardStuckInNotchy(notchyIsActive: NSApp.isActive, notchyHasKeyWindow: NSApp.keyWindow != nil),
+           let front = NSWorkspace.shared.frontmostApplication,
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            NSApp.yieldActivation(to: front)
+            front.activate()
+        }
+        returnFocusIfIdle() // Notchy itself was active with nothing else on screen
     }
 
     func returnFocusIfIdle() {
         let action = FocusRules.handoff(
             notchyIsActive: NSApp.isActive,
-            hasVisibleWindow: NSApp.windows.contains(where: Self.isUserWindow),
+            hasVisibleWindow: NSApp.windows.contains { FocusRules.isUserWindow(Self.facts($0)) },
             hasModal: NSApp.modalWindow != nil,
             previousApp: previousApp?.processIdentifier,
             previousAppIsRunning: previousApp.map { !$0.isTerminated } ?? false)
@@ -154,7 +237,7 @@ final class AppFocus: NSObject, NSMenuItemValidation {
         let appMenu = NSMenu(title: "Notchy")
         appMenu.addItem(item("About Notchy", #selector(showAbout), target: self))
         appMenu.addItem(.separator())
-        appMenu.addItem(item("Settings…", #selector(showSettings), key: ",", target: self))
+        appMenu.addItem(item("Settings…", #selector(openSettingsFromMenu), key: ",", target: self))
         appMenu.addItem(.separator())
         appMenu.addItem(item("Quit Notchy", #selector(quit), key: "q", target: self))
         add(appMenu, to: main)
@@ -172,8 +255,8 @@ final class AppFocus: NSObject, NSMenuItemValidation {
         add(edit, to: main)
 
         let window = NSMenu(title: "Window")
-        window.addItem(item("Minimize", #selector(NSWindow.performMiniaturize(_:)), key: "m"))
-        window.addItem(item("Close", #selector(NSWindow.performClose(_:)), key: "w"))
+        window.addItem(item("Minimize", #selector(minimizeWindow), key: "m", target: self))
+        window.addItem(item("Close", #selector(closeWindow), key: "w", target: self))
         add(window, to: main)
         NSApp.windowsMenu = window
         return main
@@ -192,10 +275,32 @@ final class AppFocus: NSObject, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        FocusRules.appMenuItemsEnabled(notchyIsActive: NSApp.isActive)
+        if menuItem.action == #selector(closeWindow) || menuItem.action == #selector(minimizeWindow) {
+            return FocusRules.windowMenuItemsEnabled(keyWindowIsNotchPanel: NSApp.keyWindow is NotchPanel,
+                                                     hasKeyWindow: NSApp.keyWindow != nil)
+        }
+        return FocusRules.appMenuItemsEnabled(notchyIsActive: NSApp.isActive)
+    }
+
+    @objc private func closeWindow() {
+        guard let w = NSApp.keyWindow, !(w is NotchPanel) else { return }
+        w.performClose(nil)
+    }
+
+    @objc private func minimizeWindow() {
+        guard let w = NSApp.keyWindow, !(w is NotchPanel) else { return }
+        w.performMiniaturize(nil)
     }
 
     @objc private func showAbout() { openSettings?(.about) }
-    @objc private func showSettings() { openSettings?(.tabs) }
+    @objc private func openSettingsFromMenu() { openSettings?(.tabs) }
     @objc private func quit() { NSApp.terminate(nil) }
+}
+
+/// Tells `AppFocus` when a sharing service is done, either way.
+private final class SharingDelegate: NSObject, NSSharingServiceDelegate {
+    private let finished: () -> Void
+    init(finished: @escaping () -> Void) { self.finished = finished }
+    func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) { finished() }
+    func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) { finished() }
 }

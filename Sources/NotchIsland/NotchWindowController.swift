@@ -169,9 +169,10 @@ final class NotchWindowController {
     /// makes it key, and `allowsKey` is already false. The keyboard then returns to the active app: the one you were
     /// using, or Settings when it's open.
     private func dropKeyboard() {
-        panel.orderOut(nil)
-        panel.orderFrontRegardless()
-        AppFocus.shared.returnFocusIfIdle() // if Notchy itself was active with nothing else on screen
+        AppFocus.shared.panelDroppingKey {
+            panel.orderOut(nil)
+            panel.orderFrontRegardless()
+        }
     }
 
     private var islandTimer: Timer?

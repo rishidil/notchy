@@ -1689,8 +1689,7 @@ final class NotchViewModel: ObservableObject {
             files.add(urls)
             tab = .shelf
         case .airDrop:
-            AppFocus.shared.activate()
-            NSSharingService(named: .sendViaAirDrop)?.perform(withItems: urls)
+            AppFocus.shared.share(.sendViaAirDrop, items: urls)
         case .compress:
             FileShelf.compress(urls)
             collapse()
@@ -1701,8 +1700,7 @@ final class NotchViewModel: ObservableObject {
             collapse()
             show(.toast(symbol: "doc.on.doc.fill", text: urls.count == 1 ? "Path copied" : "\(urls.count) paths copied", tint: .mint), for: 2, kind: .feedback)
         case .mail:
-            AppFocus.shared.activate()
-            NSSharingService(named: .composeEmail)?.perform(withItems: urls)
+            NSSharingService(named: .composeEmail)?.perform(withItems: urls) // opens Mail, which comes forward itself
         }
     }
 

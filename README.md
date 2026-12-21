@@ -326,9 +326,10 @@ Good to know:
 - **Secrets stay put.** The Claude API key and the T3 Code token live in the keychain. The token is limited to reading
   and operating threads, expires after 30 days, is only ever sent to T3 Code on this Mac, and can be revoked in Settings.
 - **Updates are verified.** An update is installed only if it's signed with the same certificate as the running app.
-- **It never holds on to your keyboard.** The island takes typing only while it's open on a tab with a text field
-  (AI, To-Do, Agents), and gives it back to the app you were using as soon as it closes. Notchy only becomes the
-  active app while one of its own windows is open (Settings, a file picker), then hands the menu bar back.
+- **It gives your keyboard back.** The island takes typing only while it's open on a tab with a text field (AI,
+  To-Do, Agents), and returns it to the app you were using as soon as it closes. Notchy comes to the front only for
+  something of its own: Settings, a file picker, AirDrop, or briefly for **Show in Island**. When that's done, it hands
+  the menu bar and keyboard back.
 
 Found a security problem? Please open an issue on GitHub.
 
