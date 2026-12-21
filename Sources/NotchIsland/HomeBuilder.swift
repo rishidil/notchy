@@ -29,7 +29,7 @@ extension HomeTileKind {
         case .timer: "The timer, while one is set"
         case .todos: "Your to-dos that aren't done yet"
         case .agents: "T3 Code agents at work or waiting for you"
-        case .toggles: "Dark Mode, Keep Awake, Mute, Screenshot and Sleep Display"
+        case .toggles: "Keep Awake, Mute, Dark Mode, Screenshot and Sleep Display, with labels"
         case .volume: "A volume slider"
         case .brightness: "A brightness slider"
         case .apps: "Your favorite apps"
@@ -137,10 +137,12 @@ struct HomeBuilderDraft: Equatable {
 
     func canAdd(_ kind: HomeTileKind) -> Bool { newTile(kind) != nil && layout.tiles.count < HomeLayout.maxTiles }
 
-    /// The first switch that has no Small tile of its own yet (other than `except`).
+    /// The switch a new Small switches tile shows (ignoring the tile `except`): the first one Home doesn't show yet
+    /// (a switches row holds only as many as its size fits), or else the first without a Small tile of its own.
     private func freeToggle(except identity: String? = nil) -> HomeQuickToggle? {
-        let used = Set(layout.tiles.filter { $0.identity != identity }.compactMap(\.toggle))
-        return HomeQuickToggle.allCases.first { !used.contains($0) }
+        let others = layout.tiles.filter { $0.identity != identity }
+        let shown = Set(others.flatMap(\.shownToggles)), own = Set(others.compactMap(\.toggle))
+        return HomeQuickToggle.homeOrder.first { !shown.contains($0) } ?? HomeQuickToggle.homeOrder.first { !own.contains($0) }
     }
 
     // MARK: Edits

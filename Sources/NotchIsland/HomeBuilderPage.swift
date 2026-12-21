@@ -533,9 +533,11 @@ struct HomeSampleTile: View {
                                 rows: Array(["Send the invoice", "Book a haircut", "Water the plants"].prefix(tile.size == .large ? 3 : 1)))
         case .agents: SampleList(symbol: "exclamationmark.bubble.fill", tint: .orange, caption: "1 needs you · 2 working",
                                  rows: Array(["Fix the checkout bug", "Write release notes", "Update the docs"].prefix(tile.size == .tallWide ? 3 : (tile.size == .wide ? 1 : 0))))
-        case .toggles: SampleToggles(toggle: tile.toggle)
-        case .volume: MiniSlider(symbol: "speaker.wave.2.fill", value: 0.6) { _ in }.frame(maxHeight: .infinity)
-        case .brightness: MiniSlider(symbol: "sun.max.fill", value: 0.75) { _ in }.frame(maxHeight: .infinity)
+        case .toggles: SampleToggles(tile: tile)
+        case .volume: FillSlider(symbol: "speaker.wave.2.fill", value: 0.6, showsPercent: tile.size != .small, label: "Volume") { _ in }
+            .frame(maxHeight: .infinity)
+        case .brightness: FillSlider(symbol: "sun.max.fill", value: 0.75, showsPercent: tile.size != .small, label: "Brightness") { _ in }
+            .frame(maxHeight: .infinity)
         case .apps: SampleApps()
         case .askAI: SampleAskAI(size: tile.size)
         case .battery: SampleCard(symbol: "battery.75percent", tint: .white.opacity(0.8), caption: tile.size == .small ? nil : "On battery", value: "82%")
@@ -665,30 +667,15 @@ private struct SampleNextEvent: View {
     }
 }
 
+/// The switches with sample states: Keep Awake on, the rest off.
 private struct SampleToggles: View {
-    let toggle: HomeQuickToggle?
+    let tile: HomeTile
 
     var body: some View {
-        if let toggle {
-            chip(toggle).frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            HStack(spacing: 8) { ForEach(HomeQuickToggle.allCases) { chip($0) } }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        HomeSwitchGrid(faces: tile.shownToggles.map { $0.face(isOn: $0 == .keepAwake) }, size: tile.size) { face, style in
+            HomeSwitchButton(face: face, style: style) {}
         }
-    }
-
-    private func chip(_ t: HomeQuickToggle) -> some View {
-        ToggleChip(symbol: Self.symbol(t), label: t.title, isOn: t == .keepAwake) {}
-    }
-
-    static func symbol(_ t: HomeQuickToggle) -> String {
-        switch t {
-        case .darkMode: "moon.fill"
-        case .keepAwake: "cup.and.saucer.fill"
-        case .mute: "speaker.wave.2.fill"
-        case .screenshot: "camera.viewfinder"
-        case .sleepDisplay: "lock.fill"
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

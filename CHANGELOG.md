@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.30.0: Labelled switches and bigger sliders on Home
+
+- **Home's switches say what they do.** Keep Awake, Mute and Dark Mode are now labelled switches instead of plain
+  circles, and a filled disc means the switch is on. Screenshot and Sleep Display are actions, so they never look
+  "on". The standard Home holds Keep Awake, Mute and Dark Mode; make the switches tile Wide in **Settings → Home** to
+  get all five, or add a Small switch tile for any one of them. Right-click Keep Awake for its durations, as before.
+- **Volume and brightness are easier to grab.** The sliders are now 28 pt tall bars that fill as you drag, with the
+  level shown in Medium and Wide tiles. Click anywhere on one to jump there.
+- **Even spacing.** Home's tiles now sit 8 pt apart in both directions, and every button on a tile is at least 28 pt
+  to click. Home is a little taller than before. On a Mac with a notch, while the morning brief shows, Home scrolls
+  under it; dismiss the brief to see every tile.
+
 ## 1.27.0: Build your own Home
 
 - **Choose what Home shows in Settings → Home.** Drag tiles onto a true-size preview of your notch: now playing, next

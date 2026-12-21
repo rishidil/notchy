@@ -36,9 +36,20 @@ enum HomeTileSize: String, CaseIterable, Codable, Sendable {
         case .large, .tallWide: 2
         }
     }
+
+    /// How many switches a switches tile of this size holds: Small is one switch, Medium three, Large four (2 × 2),
+    /// Wide all five.
+    var switchCapacity: Int {
+        switch self {
+        case .small: 1
+        case .medium: 3
+        case .large: 4
+        case .wide, .tallWide: HomeQuickToggle.allCases.count
+        }
+    }
 }
 
-/// One of Home's quick switches, for a Small switches tile (which holds just one).
+/// One of Home's quick switches: a switches tile holds some of them, a Small switches tile just one.
 enum HomeQuickToggle: String, CaseIterable, Identifiable, Codable, Sendable {
     var id: Self { self }
     case darkMode, keepAwake, mute, screenshot, sleepDisplay
@@ -52,6 +63,42 @@ enum HomeQuickToggle: String, CaseIterable, Identifiable, Codable, Sendable {
         case .sleepDisplay: "Sleep Display"
         }
     }
+
+    /// Screenshot and Sleep Display do something once; they're never "on".
+    var isAction: Bool { self == .screenshot || self == .sleepDisplay }
+
+    /// The order a switches tile fills its places in: the three people switch most, then the two actions (which have
+    /// keyboard shortcuts already).
+    static let homeOrder: [HomeQuickToggle] = [.keepAwake, .mute, .darkMode, .screenshot, .sleepDisplay]
+
+    /// The switch's face on Home: its symbol, and the state line under its label. `isOn` is ignored for actions.
+    func face(isOn: Bool) -> HomeSwitchFace {
+        let on = isOn && !isAction
+        let symbol: String = switch self {
+        case .darkMode: "moon.fill"
+        case .keepAwake: "cup.and.saucer.fill"
+        case .mute: on ? "speaker.slash.fill" : "speaker.wave.2.fill"
+        case .screenshot: "camera.viewfinder"
+        case .sleepDisplay: "lock.fill"
+        }
+        let state: String = switch self {
+        case .screenshot: "Takes one"
+        case .sleepDisplay: "Screen off"
+        default: on ? "On" : "Off"
+        }
+        return HomeSwitchFace(toggle: self, symbol: symbol, state: state, isOn: on)
+    }
+}
+
+/// How one switch looks on Home: a symbol in a disc (filled while on), its label and a state line ("On", "Off", or
+/// what an action does).
+struct HomeSwitchFace: Equatable, Sendable, Identifiable {
+    var id: HomeQuickToggle { toggle }
+    let toggle: HomeQuickToggle
+    let symbol: String
+    let state: String
+    let isOn: Bool
+    var label: String { toggle.title }
 }
 
 /// What a tile shows. Raw values are what's saved, so never rename one.
@@ -154,15 +201,22 @@ struct HomeTile: Equatable, Hashable, Sendable {
     /// Volume and brightness: they share rows only with each other (see `HomeGrid.pack`).
     var isSlider: Bool { kind == .volume || kind == .brightness }
 
+    /// The switches a switches tile shows, in order: a Small tile its one switch, a bigger one as many as its size
+    /// holds (`HomeTileSize.switchCapacity`). Empty for every other tile.
+    var shownToggles: [HomeQuickToggle] {
+        guard kind == .toggles else { return [] }
+        if let toggle { return [toggle] }
+        return Array(HomeQuickToggle.homeOrder.prefix(size.switchCapacity))
+    }
+
     /// The least height the tile needs. Bare controls are as tall as they've always been on Home (measured; see
     /// `HomeTilesIslandTests`), so rows of them stay compact. Cards fill standard cells.
     var minHeight: CGFloat {
         switch kind {
         case .nextEvent: return 44
-        case .toggles: return 34
         case .apps: return 35
         case .askAI: return 24
-        case .volume, .brightness: return 18
+        case .volume, .brightness: return HomeGrid.controlHeight
         case .nowPlaying where size == .large: return 101
         default: return HomeGrid.spanHeight(rows: size.rows, rowHeight: HomeGrid.cellHeight)
         }
@@ -241,6 +295,32 @@ struct HomeLayout: Equatable, Sendable {
         HomeTile(.volume, .medium),
         HomeTile(.todos, .medium), HomeTile(.askAI, .small),
     ])
+
+    /// Every tile at every size it supports, in pages that each fit Home without scrolling (`--demo` states
+    /// `home-gallery-0`, `home-gallery-1`, …; `--demo --snapshots <folder> --home-tiles` renders them). Sample data only.
+    static func demoGallery(width: CGFloat = 640, maxHeight: CGFloat = 270) -> [HomeLayout] {
+        var pages: [[HomeTile]] = []
+        var page: [HomeTile] = []
+        // Round by round: every kind at its smallest size, then at its next size, and so on (each kind once per page).
+        let rounds = HomeTileKind.allCases.map(\.sizes.count).max() ?? 0
+        let all = (0..<rounds).flatMap { round in
+            HomeTileKind.allCases.filter { round < $0.sizes.count }.map { kind in
+                HomeTile(kind, kind.sizes[round], hidesWhenEmpty: false, toggle: kind == .toggles && kind.sizes[round] == .small ? .darkMode : nil)
+            }
+        }
+        for tile in all {
+            let next = page + [tile]
+            let clashes = HomeLayout(tiles: next).tiles.count != next.count // a second switches row
+            if !page.isEmpty && (clashes || HomeGrid.arrange(next, width: width).height > maxHeight) {
+                pages.append(page)
+                page = [tile]
+            } else {
+                page = next
+            }
+        }
+        if !page.isEmpty { pages.append(page) }
+        return pages.map { HomeLayout(tiles: $0) }
+    }
 
     // MARK: Editing (pure, for the Home builder; invalid requests leave the layout as it is)
 
@@ -382,21 +462,25 @@ struct HomeGridItem: Identifiable, Equatable {
 /// the first free spot that fits its whole block of cells, scanning rows top to bottom and, within a row, columns left
 /// to right. "Dense" means a later Small or Medium tile fills a hole an earlier, bigger tile left (like iOS widgets),
 /// so the grid has no gaps it could fill. One exception keeps rows tidy: the volume and brightness sliders only share
-/// a row with each other (an 18 pt slider beside a taller tile would float in its row, and with the Ask AI tile hidden
+/// a row with each other (a 28 pt slider beside a taller tile would float in its row, and with the Ask AI tile hidden
 /// volume would otherwise jump up beside the switches, leaving brightness alone below). The result depends only on
 /// the sizes, which tiles are sliders, and their order, so the same layout always packs the same way; nothing is ever
 /// placed outside the 4 columns, and no two tiles share a cell.
 ///
-/// **Row heights.** A row is as tall as its tallest one-row tile (`HomeTile.minHeight`): 48 pt for cards, less for
-/// a row of bare controls (34 for the switches, 18 for sliders), so the standard layout keeps Home's old row heights. Then each
+/// **Row heights.** A row is as tall as its tallest one-row tile (`HomeTile.minHeight`): 48 pt for cards and the
+/// switches, less for a row of bare controls (28 for sliders, 35 for the apps), so rows of bare controls stay compact. Then each
 /// two-row tile, top to bottom, grows its lower row if the two rows are shorter than it needs.
 enum HomeGrid {
     static let columns = 4
     /// A card row's height: two lines of text and a button fit with room to spare.
     static let cellHeight: CGFloat = 48
-    /// Between columns (as between Home's switches) and between rows (as between Home's rows).
+    /// Between columns and between rows: the same, so the gutters are even (as on iOS widget grids).
     static let columnSpacing: CGFloat = 8
-    static let rowSpacing: CGFloat = 10
+    static let rowSpacing: CGFloat = 8
+    /// A card's padding: 10 + a 28 pt control + 10 is exactly one card row.
+    static let cardPadding: CGFloat = 10
+    /// Every control on a tile (pills, icon buttons, switch discs, sliders) is at least this tall and wide to click.
+    static let controlHeight: CGFloat = 28
 
     static func spanHeight(rows: Int, rowHeight: CGFloat) -> CGFloat {
         CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * rowSpacing

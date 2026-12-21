@@ -156,7 +156,9 @@ struct HomeBuilderDraftTests {
         }
         d.add(.toggles)
         #expect(d.layout.tiles.last == HomeTile(.toggles, .medium), "the switches row first")
-        for t in HomeQuickToggle.allCases {
+        // Then a Small tile per switch: first the ones the row doesn't hold (it holds three at Medium), then the rest.
+        #expect(HomeTile(.toggles, .medium).shownToggles == [.keepAwake, .mute, .darkMode])
+        for t in [HomeQuickToggle.screenshot, .sleepDisplay, .keepAwake, .mute, .darkMode] {
             #expect(d.canAdd(.toggles))
             d.add(.toggles)
             #expect(d.layout.tiles.last?.toggle == t)
