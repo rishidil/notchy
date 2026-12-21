@@ -10,6 +10,23 @@
   buttons, or by dragging them in the list). They're the same apps as **Settings → Connections → App shelf**.
 - **Nothing changes until you click Save**, as with the rest of Home. Layouts saved by 1.27 load as they were.
 
+## 1.27.2: Home looks the way Settings → Home shows it
+
+- **The preview in Settings → Home now matches your notch.** It lays tiles out the way Home shows them right now:
+  tiles with nothing to show (like now playing with no music) step aside and the rest move up, just as on your notch.
+  Before, the preview showed every tile, so after Save your notch could look different from what you'd built.
+- **See which tiles are hidden, and why.** Hidden tiles are listed under the preview with the reason, like "Nothing is
+  playing" or "No timer is set". Click one to change it, for example to keep it on Home even when it's empty.
+- **Weather, agents and scores tiles fill in even with their tab off.** Adding one to Home now starts what it needs.
+  Before, it stayed hidden for good, so Save seemed to do nothing. With the tab off, the tile updates while Home is
+  open, so nothing runs in the background. A Weather tile also asks for Location (**Settings → Permissions → Allow
+  All** includes it), and if Location is off it tells you how to fix it. **Settings → Permissions → Location** now
+  says plainly that your rough location goes to Open-Meteo for the forecast, or pick a city instead.
+- **A tile alone stays quiet.** An agents tile with the Agents tab off shows the count but plays no sound and shows no
+  pop-ups, and nothing checks while your display sleeps. If you install T3 Code after adding the tile, it finds it.
+- **Using a Medium or Small notch?** Settings → Home says Home shows tiles only on the Large notch and offers
+  **Switch to Large**.
+
 ## 1.27.0: Build your own Home
 
 - **Choose what Home shows in Settings → Home.** Drag tiles onto a true-size preview of your notch: now playing, next

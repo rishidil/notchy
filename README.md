@@ -42,7 +42,7 @@ volume/brightness, upcoming meetings and notification previews.
 | 🪄 **Drop actions** | Drag files onto the notch from any tab: ask AI, keep on shelf, AirDrop, compress, copy path or email |
 | 📥 **File shelf** | Hold dropped files, drag them out anywhere later, or AirDrop them |
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
-| 🧩 **Home builder** | Pick what Home shows in **Settings → Home** (or click **Edit** on Home): drag tiles like now playing, next event, weather, timer, to-dos, agents, switches, volume, brightness, apps, Ask AI, battery and scores onto a true-size preview, choose each tile's size (Small, Medium, Large, Wide or Tall), reorder them (drag, or **Move Earlier** / **Move Later**) and click **Save**. Click the switches row or the apps tile to choose what's in it and in what order; drop a switch tile on the switches row to put that switch in the row, or drag a switch out to give it a tile of its own. **Revert** throws away unsaved changes and **Reset to Default** brings back the tiles Home came with. The preview uses sample data. Tiles with nothing to show hide on their own (turn that off per tile). Home tiles show at the Large notch size |
+| 🧩 **Home builder** | Pick what Home shows in **Settings → Home** (or click **Edit** on Home): drag tiles like now playing, next event, weather, timer, to-dos, agents, switches, volume, brightness, apps, Ask AI, battery and scores onto a true-size preview, choose each tile's size (Small, Medium, Large, Wide or Tall), reorder them (drag, or **Move Earlier** / **Move Later**) and click **Save**. Click the switches row or the apps tile to choose what's in it and in what order; drop a switch tile on the switches row to put that switch in the row, or drag a switch out to give it a tile of its own. **Revert** throws away unsaved changes and **Reset to Default** brings back the tiles Home came with. The preview uses sample data and is laid out the way your notch shows Home right now: tiles with nothing to show hide on their own (turn that off per tile), and the preview lists them with the reason. Weather, agents and scores tiles work even with their tab off. Home tiles show at the Large notch size (Settings → Home offers **Switch to Large**) |
 | 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
 | 📏 **Notch size** | Choose **Large** (the notch you know), **Medium** or **Small** in **Settings → Notch size**. Medium and Small are rebuilt to show only the essentials: icons, short numbers and a smaller open panel. For each, you tick which live activities appear in the closed notch and which tabs appear in the open panel |
@@ -413,7 +413,7 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | Voice | Microphone, Speech Recognition, and Accessibility for the hold-to-talk key | Settings → Permissions → Allow All |
 | AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
 | Calendar | Calendars | Prompted on first launch |
-| Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on |
+| Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on, or a Weather tile is on Home (also in **Settings → Permissions → Allow All**). Your approximate location goes to Open-Meteo for the forecast |
 | Bluetooth tab, or Devices connecting | Bluetooth | Asked when you press **Allow Bluetooth** in the Bluetooth tab, **Settings → Permissions**, or **Allow All** (needed when the Bluetooth tab is on, or Devices connecting is on at Medium or Small) |
 | Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |
@@ -511,7 +511,7 @@ asked for permissions one more time.
 | `ExpandedViews.swift` | Expanded tabs: Home, Timer, Shelf |
 | `CalendarViews.swift`, `CalendarRange.swift`, `CalendarNavigation.swift` | Calendar tab: Day / Week / Month views, date math, loading and caching the visible range |
 | `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |
-| `HomeBuilder.swift`, `HomeBuilderPage.swift` | Settings → Home: the Home builder (a draft of the tile layout, saved on Save) and its true-size preview with sample data |
+| `HomeBuilder.swift`, `HomeBuilderPage.swift` | Settings → Home: the Home builder (a draft of the tile layout, saved on Save) and its true-size preview with sample data, laid out like the notch right now (hidden tiles listed with why) |
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
 | `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices: change notification, slow poll as backstop), media-key event tap |
 | `AppleHUDHandover.swift`, `NotchViewModel+HUDHandover.swift` | With Apple's island: moving aside for its volume and brightness HUD as soon as the change happens (short measurement burst, nothing between changes) |
@@ -577,8 +577,8 @@ blinking. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
   web search). Claude Code answers questions only (no files or web). Claude via T3 Code needs T3 Code running; its chats are saved as T3 Code threads. On-device and API
   chats are kept for the current chat only (nothing is saved after you quit).
 - **Privacy:** notification content, screen time and your files never leave your Mac, except what you choose to send
-  to Claude. Weather requests send only
-  approximate coordinates to Open-Meteo; lyrics lookups send the song title and artist to LRCLIB.
+  to Claude. The weather (the Weather tab, or a Weather tile on Home) sends your approximate location to Open-Meteo
+  to get the forecast, or the city you pick instead; lyrics lookups send the song title and artist to LRCLIB.
 - **Sports** asks ESPN's public scoreboard (`site.api.espn.com`) for the leagues of the teams you follow, and nothing else
   (no account, and nothing about you is sent). Notchy asks only for the schedule every few hours, once at each start
   time, and every 45 seconds or so while a team you follow is playing; it stops when the game ends and while your Mac

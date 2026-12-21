@@ -485,9 +485,9 @@ struct HomeTilesIslandTests {
     @Test @MainActor func theDemoNeverSavesALayout() {
         let d = UserDefaults(suiteName: "HomeTilesIslandTests-\(UUID())")!
         HomeLayoutStore.save(.demoSample, to: d)
-        #expect(NotchViewModel.initialHomeLayout(isolatedForTests: false, demo: true, defaults: d) == nil)
-        #expect(NotchViewModel.initialHomeLayout(isolatedForTests: true, demo: false, defaults: d) == nil)
-        #expect(NotchViewModel.initialHomeLayout(isolatedForTests: false, demo: false, defaults: d) == .demoSample)
+        // Tests read no saved layout and save nowhere; with a place to save given, the saved layout comes back.
+        #expect(NotchViewModel(hasDynamicIsland: false, isolatedForTests: true).homeLayoutDefaults == nil)
+        #expect(NotchViewModel(hasDynamicIsland: false, isolatedForTests: true, homeDefaults: d).homeLayout == .demoSample)
         #expect(!NotchViewModel.savesHomeLayout(isolatedForTests: false, demo: true))
         #expect(!NotchViewModel.savesHomeLayout(isolatedForTests: true, demo: false))
         #expect(NotchViewModel.savesHomeLayout(isolatedForTests: false, demo: false))
