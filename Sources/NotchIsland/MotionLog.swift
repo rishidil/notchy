@@ -1,0 +1,112 @@
+import AppKit
+import Foundation
+
+/// Every repeating timer Notchy starts through `Timer.every` (and the System tab's sampler, the pointer sampler and
+/// `MotionProbe`'s stall watch), so a test can check that
+/// nothing keeps waking Notchy once it's idle (CLAUDE.md, "Idle means idle"). Weak references only: it never keeps a
+/// timer alive, and it costs one array append per timer started (they start rarely).
+enum RepeatingTimers {
+    private final class Weak { weak var timer: Timer?; init(_ t: Timer) { timer = t } }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var all: [Weak] = []
+    /// Timers started on the main thread inside `recording`, which runs there in one go.
+    nonisolated(unsafe) private static var recorded: [Weak]?
+
+    static func track(_ timer: Timer) {
+        lock.lock(); defer { lock.unlock() }
+        all.removeAll { $0.timer?.isValid != true }
+        all.append(Weak(timer))
+        if Thread.isMainThread { recorded?.append(Weak(timer)) }
+    }
+
+    /// The repeating timers `body` starts (on the main thread, so no other code can start one in between) that are
+    /// still scheduled when it returns or later: check `isValid` on the result.
+    @MainActor static func recording(_ body: () -> Void) -> [Timer] {
+        lock.lock(); recorded = []; lock.unlock()
+        body()
+        lock.lock(); defer { recorded = nil; lock.unlock() }
+        return (recorded ?? []).compactMap(\.timer)
+    }
+
+    /// The repeating timers still scheduled.
+    static var active: [Timer] {
+        lock.lock(); defer { lock.unlock() }
+        all.removeAll { $0.timer?.isValid != true }
+        return all.compactMap(\.timer)
+    }
+}
+
+/// `scripts/motion-check.sh` only: with `NOTCHY_MOTION_LOG=<file>` set (and `--demo`), Notchy writes one line per window
+/// resize, island change and demo state, with wall-clock times, so the recording of the screen can be checked against
+/// where the island should be. Off otherwise: nothing is computed or written.
+enum MotionLog {
+    static let url: URL? = {
+        guard isDemoMode, let path = ProcessInfo.processInfo.environment["NOTCHY_MOTION_LOG"], !path.isEmpty else { return nil }
+        FileManager.default.createFile(atPath: path, contents: nil)
+        return URL(fileURLWithPath: path)
+    }()
+    static var isOn: Bool { url != nil }
+    private static let queue = DispatchQueue(label: "notchy.motion-log", qos: .utility)
+    private static let handle: FileHandle? = url.flatMap { try? FileHandle(forWritingTo: $0) }
+    nonisolated(unsafe) private static var lastIsland = ""
+
+    private static func write(_ line: String) {
+        guard let handle else { return }
+        let stamped = String(format: "%.4f ", Date().timeIntervalSince1970) + line + "\n"
+        queue.async { handle.write(Data(stamped.utf8)) }
+    }
+
+    /// Screen rects in AppKit points, origin bottom-left: x y w h.
+    private static func rect(_ r: CGRect) -> String {
+        String(format: "%.1f %.1f %.1f %.1f", r.minX, r.minY, r.width, r.height)
+    }
+
+    /// The island's screen, and the main screen (global screen coordinates are measured from its top-left corner).
+    static func screen(_ frame: CGRect, scale: CGFloat) {
+        guard isOn else { return }
+        write("screen \(rect(frame)) scale \(scale) main \(rect(NSScreen.screens.first?.frame ?? frame))")
+    }
+
+    static func window(_ frame: CGRect) {
+        guard isOn else { return }
+        write("window \(rect(frame))")
+    }
+
+    /// The island's target rect on screen (what the spring is heading for), and whether it's drawn at all.
+    static func island(_ vm: NotchViewModel, screen: CGRect) {
+        guard isOn else { return }
+        let r = vm.islandScreenRect(screen: screen)
+        // Where the black starts, down from the screen's top (the shape sits a few points inside its frame beside
+        // Apple's island; see `NotchViewModel.shapeInsets`).
+        let raised = vm.isExpanded || vm.collapsedSize.height > vm.bandHeight
+        let insets = NotchViewModel.shapeInsets(dynamicIsland: vm.hasDynamicIsland, floating: vm.isFloating,
+                                                compact: vm.hasDynamicIsland && !raised, capsule: vm.capsuleInsets)
+        let line = "island \(rect(r)) visible \(vm.isHiddenIdle ? 0 : 1) expanded \(vm.isExpanded ? 1 : 0) top \(vm.panelOffsetY + insets.top)"
+            + " tab \(vm.tab.rawValue) look \(vm.islandLook.rawValue)"
+        guard line != lastIsland else { return }
+        lastIsland = line
+        write(line)
+    }
+
+    static func state(_ name: String) {
+        guard isOn else { return }
+        write("state \(name)")
+    }
+}
+
+extension NotchViewModel {
+    /// Where the island is drawn on screen once it has settled (AppKit points): SwiftUI draws it at the top center of
+    /// the window, moved by `bodyOffsetX` and down by `panelOffsetY` (`NotchRootView`).
+    func islandScreenRect(screen: CGRect) -> CGRect {
+        Self.islandRect(in: CGRect(x: screen.midX - 1, y: screen.minY, width: 2, height: screen.height),
+                        shape: shapeSize, offsetX: bodyOffsetX, offsetY: panelOffsetY)
+    }
+
+    /// The island's rect inside a window (or screen) frame: centered on its midX plus `offsetX`, its top `offsetY` below
+    /// the frame's top edge.
+    static func islandRect(in frame: CGRect, shape: CGSize, offsetX: CGFloat, offsetY: CGFloat) -> CGRect {
+        CGRect(x: frame.midX + offsetX - shape.width / 2, y: frame.maxY - offsetY - shape.height,
+               width: shape.width, height: shape.height)
+    }
+}
+

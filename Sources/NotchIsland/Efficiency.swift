@@ -140,6 +140,7 @@ extension Timer {
         }
         t.tolerance = interval * 0.2
         RunLoop.main.add(t, forMode: .common)
+        RepeatingTimers.track(t)
         return t
     }
 }

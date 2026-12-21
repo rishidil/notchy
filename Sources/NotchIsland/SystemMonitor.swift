@@ -29,6 +29,7 @@ final class SystemMonitor: ObservableObject {
         sample()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.sample() }
         RunLoop.main.add(t, forMode: .common)
+        RepeatingTimers.track(t)
         timer = t
     }
 

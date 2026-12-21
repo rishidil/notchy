@@ -36,6 +36,7 @@ enum MotionProbe {
             lastTick = now
         }
         RunLoop.main.add(timer, forMode: .common)
+        RepeatingTimers.track(timer)
         watch = timer
     }
 }

@@ -81,8 +81,7 @@ extension NotchViewModel {
     /// read from a script instead of the screen: it grows for 0.25 s, holds for 1.2 s and shrinks back, as Apple's does.
     func demoAppleHUD() {
         guard isDemoMode, hasDynamicIsland else { return }
-        // A demo still running (its script still in place) isn't the real reading: keep the one it saved.
-        let real = measureIslandChanges == demoHUDInstalled ? demoHUDOriginal : measureIsland
+        let real = demoRealReader
         let rest = islandTracker.sample(real?()) ?? DynamicIsland.Measurement(width: 200, bottom: notchSize.height)
         let peak = DynamicIsland.Measurement(width: rest.width + 150, bottom: rest.bottom + 46)
         let start = ProcessInfo.processInfo.systemUptime
@@ -93,14 +92,26 @@ extension NotchViewModel {
             return DynamicIsland.Measurement(width: (rest.width + (peak.width - rest.width) * e).rounded(),
                                              bottom: (rest.bottom + (peak.bottom - rest.bottom) * e).rounded())
         }
+        demoReadIsland(from: script, real: real, for: 3)
+        appleHUDChanged(.volume, key: false)
+    }
+
+    /// Demo only: the reader of Apple's island from the screen. A demo still running (its script still in place) isn't
+    /// the real reading: this is the one it saved.
+    var demoRealReader: (() -> DynamicIsland.Measurement?)? {
+        measureIslandChanges == demoHUDInstalled ? demoHUDOriginal : measureIsland
+    }
+
+    /// Demo only (`apple-hud`, `space-switch`): reads Apple's island from `script` for `seconds`, then from `real` again,
+    /// unless a layout change or a later demo has already put another reading in place (a later demo restores it in
+    /// turn, keeping the same real reader).
+    func demoReadIsland(from script: @escaping () -> DynamicIsland.Measurement?,
+                        real: (() -> DynamicIsland.Measurement?)?, for seconds: Double) {
         measureIsland = script
         let installed = measureIslandChanges
         demoHUDOriginal = real
         demoHUDInstalled = installed
-        appleHUDChanged(.volume, key: false)
-        // Back to reading the screen, unless a layout change or a later demo has already put another reading in place
-        // (a later demo restores it in turn).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self, self.measureIslandChanges == installed else { return }
             self.demoHUDOriginal = nil
             self.measureIsland = real

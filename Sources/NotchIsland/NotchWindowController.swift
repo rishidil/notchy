@@ -318,7 +318,7 @@ final class NotchWindowController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] expanded, tab in
                 guard let self else { return }
-                let wantsKey = expanded && (tab == .todo || tab == .agents || tab == .claude) && !rendersHidden
+                let wantsKey = FocusRules.panelWantsKey(expanded: expanded, tab: tab, hiddenRender: rendersHidden)
                 self.panel.allowsKey = wantsKey
                 if FocusRules.panelDropsKey(wantsKey: wantsKey, panelIsKey: self.panel.isKeyWindow) {
                     self.dropKeyboard()
@@ -340,7 +340,11 @@ final class NotchWindowController {
         // With a Dynamic Island the window follows the island: it grows before the island draws and shrinks once
         // it has settled. Runs only when the view model changes; nothing is polled.
         vm.objectWillChange
-            .sink { [weak self] _ in self?.fitIslandWindowSoon() }
+            .sink { [weak self] _ in
+                self?.fitIslandWindowSoon()
+                // scripts/motion-check.sh only: where the island is heading, once the change has landed.
+                if MotionLog.isOn { DispatchQueue.main.async { [weak self] in self?.logIsland() } }
+            }
             .store(in: &bag)
 
         // Two-finger sideways swipes over the open island switch tabs.
@@ -467,6 +471,7 @@ final class NotchWindowController {
             return
         }
         screenFrame = screen.frame
+        MotionLog.screen(screen.frame, scale: screen.backingScaleFactor)
         nearIslandEdge = false
         if vm.hasNotch != placement.hasNotch { vm.hasNotch = placement.hasNotch }
         if vm.notchSize != placement.size { vm.notchSize = placement.size }
@@ -502,15 +507,15 @@ final class NotchWindowController {
             if vm.spaceHold.isActive, panel.frame.maxY == target.maxY, panel.frame.midX == target.midX {
                 // Mid-switch on the same screen: never shrink the window now; the settle shrink does that afterwards.
                 let covering = panel.frame.union(target)
-                if covering != panel.frame { panel.setFrame(covering, display: true) }
+                if covering != panel.frame { setPanelFrame(covering) }
                 if covering != target { scheduleIslandShrink() }
             } else {
-                panel.setFrame(target, display: true)
+                setPanelFrame(target)
             }
         } else {
             islandTarget = .null
-            panel.setFrame(CGRect(x: screenFrame.midX - canvas.width / 2, y: screenFrame.maxY - canvas.height,
-                                  width: canvas.width, height: canvas.height), display: true)
+            setPanelFrame(CGRect(x: screenFrame.midX - canvas.width / 2, y: screenFrame.maxY - canvas.height,
+                                 width: canvas.width, height: canvas.height))
         }
     }
 
@@ -526,13 +531,13 @@ final class NotchWindowController {
     private func fitIslandWindow() {
         guard fitsIsland, !screenFrame.isEmpty else { return }
         let target = vm.islandWindowFrame(screenFrame: screenFrame)
-        guard target != islandTarget else { return }
+        guard let step = NotchViewModel.islandWindowStep(current: panel.frame, lastTarget: islandTarget, target: target,
+                                                         screen: screenFrame) else { return }
         islandTarget = target
-        let covering = NotchViewModel.islandWindowFrame(during: panel.frame, to: target, screen: screenFrame)
-        if covering != panel.frame { MotionProbe.timed("grow") { panel.setFrame(covering, display: true) } }
+        if let frame = step.setNow { setPanelFrame(frame, label: "grow") }
         islandShrink?.cancel()
         islandShrink = nil
-        guard covering != target else { return }
+        guard step.shrinkLater else { return }
         scheduleIslandShrink()
     }
 
@@ -548,11 +553,22 @@ final class NotchWindowController {
                 return
             }
             if self.fitsIsland, !self.islandTarget.isNull, self.panel.frame != self.islandTarget {
-                MotionProbe.timed("shrink") { self.panel.setFrame(self.islandTarget, display: true) }
+                self.setPanelFrame(self.islandTarget, label: "shrink")
             }
         }
         islandShrink = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.islandSettleDelay, execute: work)
+    }
+
+    /// Every resize of the island's window goes through here, so `scripts/motion-check.sh` can line its recording up
+    /// with what Notchy asked for (`MotionLog`, off unless its environment variable is set).
+    private func setPanelFrame(_ frame: CGRect, label: String = "layout") {
+        MotionProbe.timed(label) { panel.setFrame(frame, display: true) }
+        MotionLog.window(frame)
+    }
+
+    private func logIsland() {
+        if !screenFrame.isEmpty { MotionLog.island(vm, screen: screenFrame) }
     }
 
     static func panelLevel(dynamicIsland: Bool) -> NSWindow.Level {
@@ -628,6 +644,7 @@ final class NotchWindowController {
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.updateMouse() }
         t.tolerance = interval * 0.25
         RunLoop.main.add(t, forMode: .common)
+        RepeatingTimers.track(t)
         pollTimer = t
     }
 

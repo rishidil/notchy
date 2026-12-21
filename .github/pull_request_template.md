@@ -5,6 +5,8 @@
 ## How it was tested
 
 - [ ] `./scripts/test.sh` passes
+- [ ] Bug fix: a regression test named for the symptom fails before the fix and passes after it
+- [ ] Window, motion or focus change: `./scripts/motion-check.sh` result attached below (PASS/FAIL lines + contact sheet)
 - [ ] Tried it in the app (`./build.sh run`), including the affected tabs/live activities
 - [ ] Website changes: `cd website && npm run lint && npm run test:perf`
 
