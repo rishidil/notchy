@@ -1,9 +1,17 @@
 # Changelog
 
-## 1.25.1: Less battery use while T3 Code works
+## 1.24.2: Less battery use while T3 Code works
 
 - **Notchy uses less battery while T3 Code works.** A thread T3 Code doesn't list (such as a forked chat) made
   Notchy re-read all your agents every few seconds while T3 Code was busy. Notchy now checks once and moves on.
+
+## 1.24.1: Liquid Glass that looks like glass
+
+- **Real Liquid Glass.** With **Settings → Features → Notch → Look → Liquid Glass**, the open notch and pop-ups now
+  look like Apple's glass: dark and clear, with a bright edge and your wallpaper bending at the rim. Before, they
+  showed as flat, milky gray frost.
+- **A softer top.** The black strip around the camera now melts into the glass instead of ending in a hard line.
+- Text stays easy to read over light and dark wallpapers. Black is still the default and hasn't changed.
 
 ## 1.24.0: See every agent at work
 

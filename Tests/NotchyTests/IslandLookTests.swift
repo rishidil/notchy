@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import NotchIsland
@@ -60,6 +61,31 @@ struct IslandLookTests {
         let stops = IslandLook.bandStops(band: 32, fade: 12)!
         #expect(abs(stops.solid - 32.0 / 44.0) < 0.0001)
         #expect(stops.clear == 1)
+    }
+
+    @Test func onlyGlassKeepsTheWindowActive() {
+        #expect(IslandLook.keepsWindowActive(look: .glass, glassAvailable: true, reduceTransparency: false))
+        #expect(!IslandLook.keepsWindowActive(look: .glass, glassAvailable: false, reduceTransparency: false))
+        #expect(!IslandLook.keepsWindowActive(look: .glass, glassAvailable: true, reduceTransparency: true))
+        #expect(!IslandLook.keepsWindowActive(look: .black, glassAvailable: true, reduceTransparency: false))
+    }
+
+    /// The panel answers AppKit's active-appearance question: always yes with glass, AppKit's own answer otherwise, so
+    /// the Black look draws exactly as before. Fails when a new macOS renames the hooks the glass look relies on.
+    @Test @MainActor func panelDrawsActiveOnlyWithGlass() {
+        let selector = NotchPanel.activeAppearanceSelector
+        #expect(class_getInstanceMethod(NSWindow.self, selector) != nil)
+        #expect(class_getInstanceMethod(NSWindow.self, NotchPanel.keyStateRefreshSelector) != nil)
+        let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        func active() -> Bool {
+            typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+            return unsafeBitCast(panel.method(for: selector), to: Getter.self)(panel, selector)
+        }
+        #expect(active() == panel.inheritedActiveAppearance())
+        panel.keepsActiveAppearance = true
+        #expect(active())
+        panel.keepsActiveAppearance = false
+        #expect(active() == panel.inheritedActiveAppearance())
     }
 
     @Test func choicesAreNamedInPlainWordsWithBlackFirst() {

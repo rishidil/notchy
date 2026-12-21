@@ -45,10 +45,12 @@ enum IslandLook: String, CaseIterable, Identifiable {
         return nil
     }
 
-    /// The glass tint: dark enough that the notch's white text stays readable over a white wallpaper.
-    static let glassTint = 0.42
-    /// How far below the camera strip the black fades into glass, in points.
-    static let bandFade: CGFloat = 12
+    /// The glass tint: dark, clear glass whose white text stays readable over a white wallpaper. (Apple's `.clear`
+    /// glass lets text behind the island show through sharply, so the island uses `.regular` glass, tinted.)
+    static let glassTint = 0.5
+    /// How far below the camera strip the black fades into glass, in points: long enough that the strip melts into the
+    /// glass instead of ending in a hard line.
+    static let bandFade: CGFloat = 22
 
     /// Where the black strip starts fading and where it is gone, as fractions of the black overlay's height
     /// (the camera strip plus the fade). With no camera strip there's no black at all.
@@ -56,6 +58,14 @@ enum IslandLook: String, CaseIterable, Identifiable {
     /// a closed island (the notch, an idle logo, a Dynamic Island pill) stays plain black on every Mac, so idle costs
     /// exactly what the Black look costs.
     static func drawsGlass(look: IslandLook, raised: Bool) -> Bool { look == .glass && raised }
+
+    /// Whether the island's panel should draw as an active window. The panel is usually not key (it takes the keyboard
+    /// only for tabs with a text field), and AppKit draws glass in a window that isn't key subdued: flat gray frost with
+    /// no rim or lensing. So while glass is actually drawn the panel keeps an active appearance. That's separate from
+    /// keyboard focus, which it doesn't change. Black, and glass that falls back to black, keep AppKit's own answer.
+    static func keepsWindowActive(look: IslandLook, glassAvailable: Bool, reduceTransparency: Bool) -> Bool {
+        look.effective(glassAvailable: glassAvailable, reduceTransparency: reduceTransparency) == .glass
+    }
 
     /// Height of the black strip Liquid Glass keeps at the top: the island's top band (with Apple's Dynamic Island,
     /// tall enough to cover Apple's pill and the header beside it). None on screens without a notch or Dynamic Island,
@@ -102,7 +112,10 @@ struct IslandSurface<S: Shape>: View {
             if let stops = IslandLook.bandStops(band: band) {
                 // The physical notch is black: the strip beside it stays black and fades into the glass below,
                 // so the camera cutout never shows as a black hole in a glass bar.
+                // Eased (a soft shoulder, then a long tail) so there's no visible line where the black ends.
+                let fade = stops.clear - stops.solid
                 LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: stops.solid),
+                                       .init(color: .black.opacity(0.55), location: stops.solid + fade * 0.35),
                                        .init(color: .black.opacity(0), location: stops.clear)],
                                startPoint: .top, endPoint: .bottom)
                     .frame(height: band + IslandLook.bandFade)
