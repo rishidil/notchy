@@ -435,7 +435,7 @@ export default function DocsPage() {
               head={["Need", "How"]}
               rows={[
                 ["Projects & threads", <><C>t3 thread list --json --project</C>, plus project folders from <C>projection_projects</C></>],
-                ["Sub-agents", <>The CLI doesn&apos;t list them, so the status query also reads each thread&apos;s <C>$.lineage</C> (<C>relationshipToParent = &apos;subagent&apos;</C>, parent and root ids). Ones that ran and aren&apos;t archived are shown under their parent&apos;s project; if those columns change, Notchy reads status alone and skips them</>],
+                ["Sub-agents", <>The CLI doesn&apos;t list them, so the status query also reads each thread&apos;s <C>$.lineage</C> (<C>relationshipToParent = &apos;subagent&apos;</C>, parent and root ids). Ones that ran (or are waiting on you), aren&apos;t archived and whose parent is shown appear under the parent&apos;s project. They announce needing you but not finishing. Helpers that never ran don&apos;t trigger a CLI read. If those columns change, Notchy reads status alone and skips them</>],
                 ["Status (cheap, every few seconds)", <>The latest run&apos;s status and pending requests from <C>orchestration_v2_projection_runs</C> and <C>…_runtime_requests</C>, only when the database&apos;s files have changed</>],
                 ["Messages", <><C>t3 thread show &lt;id&gt; --json --messages 6</C>, only when that thread&apos;s messages changed</>],
                 ["Send / start", <><C>t3 thread send</C> and <C>t3 thread start</C>; a busy agent gets the message as its next turn</>],

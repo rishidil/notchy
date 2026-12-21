@@ -137,6 +137,73 @@ struct SubagentTests {
         #expect(!AgentsService.hasNewThreads(g, known: ["parent", "child", "other"]))
     }
 
+    @Test func aNeverRunHelperOfAShownThreadDoesNotTriggerReads() throws {
+        // T3 Code keeps helpers that never ran. They aren't shown, so they must not set off a full CLI read
+        // (~0.4 s of CPU) on every database change.
+        let f = try fast([Row(id: "never-ran", payload: Self.lineage(parent: "parent"))])
+        #expect(shown(f).map(\.id) == ["parent"])
+        #expect(!AgentsService.hasNewThreads(f, known: ["parent"]))
+        // Once it asks for something, it shows and is new.
+        let g = try fast([Row(id: "asking", payload: Self.lineage(parent: "parent"))], pending: [("req-1", "asking")])
+        #expect(AgentsService.hasNewThreads(g, known: ["parent"]))
+        let asking = try #require(shown(g).first { $0.id == "asking" })
+        #expect(asking.needsAttention && asking.status == "idle")
+    }
+
+    @Test func everyThreadAttachSubagentsAddsIsNoLongerNew() throws {
+        // After a full read the list has every helper it can show, so the next tick doesn't read again.
+        let f = try fast([Row(id: "parent", payload: "{}", runStatus: "completed"),
+                          Row(id: "child", payload: Self.lineage(parent: "parent"), runStatus: "running"),
+                          Row(id: "grandchild", payload: Self.lineage(parent: "child", root: "parent"), runStatus: "completed"),
+                          Row(id: "idle", payload: Self.lineage(parent: "parent")),
+                          Row(id: "orphan", payload: Self.lineage(parent: "gone"), runStatus: "running")])
+        let known = Set(shown(f).map(\.id))
+        #expect(known == ["parent", "child", "grandchild"])
+        #expect(!AgentsService.hasNewThreads(f, known: known))
+    }
+
+    @Test func loopingLineageNeverAttaches() throws {
+        // T3 Code data is untrusted: a helper that is its own parent, or two that point at each other, are skipped.
+        let f = try fast([Row(id: "self", payload: Self.lineage(parent: "self"), runStatus: "running"),
+                          Row(id: "a", payload: Self.lineage(parent: "b"), runStatus: "running"),
+                          Row(id: "b", payload: Self.lineage(parent: "a"), runStatus: "running")])
+        #expect(shown(f).map(\.id) == ["parent"])
+        #expect(!AgentsService.hasNewThreads(f, known: ["parent"]))
+    }
+
+    @Test func reopenedAfterReviewIsUnreadAgain() throws {
+        func payload(settledAt: String?, unsettledAt: String?) -> String {
+            """
+            {"lineage":{"parentThreadId":"parent","relationshipToParent":"subagent","rootThreadId":"parent"},\
+            "settledAt":\(settledAt.map { "\"\($0)\"" } ?? "null"),"unsettledAt":\(unsettledAt.map { "\"\($0)\"" } ?? "null")}
+            """
+        }
+        let reviewed = try fast([Row(id: "c", payload: payload(settledAt: "2026-12-20T10:00:00Z", unsettledAt: nil), runStatus: "completed")])
+        #expect(reviewed["c"]?.subagent?.settled == true)
+        let reviewedAfterReopen = try fast([Row(id: "c", payload: payload(settledAt: "2026-12-20T11:00:00Z",
+                                                                          unsettledAt: "2026-12-20T10:00:00Z"), runStatus: "completed")])
+        #expect(reviewedAfterReopen["c"]?.subagent?.settled == true)
+        let reopened = try fast([Row(id: "c", payload: payload(settledAt: "2026-12-20T10:00:00Z",
+                                                               unsettledAt: "2026-12-20T11:00:00Z"), runStatus: "completed")])
+        #expect(reopened["c"]?.subagent?.settled == false)
+        #expect(try #require(shown(reopened).first { $0.id == "c" }).isUnreadDone)
+    }
+
+    @Test func aFailedSubagentIsQuietButMarked() throws {
+        let running = try #require(shown(try fast([Row(id: "c", payload: Self.lineage(parent: "parent"), runStatus: "running")]))
+            .first { $0.id == "c" })
+        let failed = try #require(shown(try fast([Row(id: "c", payload: Self.lineage(parent: "parent"), runStatus: "interrupted")]))
+            .first { $0.id == "c" })
+        #expect(failed.isFailed && !failed.isRunning)
+        #expect(AgentsService.transition(from: running, to: failed) == nil)
+    }
+
+    @Test func untitledSubagentGetsAPlaceholder() throws {
+        let f = try fast([Row(id: "c", payload: Self.lineage(parent: "parent"), title: "", runStatus: "running")])
+        #expect(shown(f).first { $0.id == "c" }?.title == "Untitled")
+        #expect(parent.placeLabel == "notchy")
+    }
+
     @Test func aSubagentsOwnSubagentAttachesThroughIt() throws {
         let f = try fast([Row(id: "grandchild", payload: Self.lineage(parent: "child", root: "parent"), title: "Fetch", runStatus: "running"),
                           Row(id: "child", payload: Self.lineage(parent: "parent"), title: "Helper", runStatus: "running")])

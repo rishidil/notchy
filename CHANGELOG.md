@@ -6,7 +6,8 @@
   appears in the **Agents** tab under the same project, marked "sub-agent". Before, only the agent that started it
   showed, so work could be going on that Notchy didn't count.
 - **Counted like any agent.** Helpers count toward "working", show the green dot while they run, and you can approve
-  their requests or answer their questions right in the notch. You get a pop-up when one needs you.
+  their requests or answer their questions right in the notch. You get a pop-up when one needs you, but not when
+  one finishes: the agent that started it tells you when the whole job is done.
 - Helpers you archived in T3 Code stay hidden.
 
 ## 1.23.1: Clicks always reach your apps

@@ -360,7 +360,9 @@ final class AgentsService: ObservableObject {
                t.title, t.updated_at,
                (CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.modelSelection.model') END),
                (CASE WHEN json_valid(t.payload_json) THEN
-                    json_extract(t.payload_json, '$.settledOverride') = 'settled' OR json_extract(t.payload_json, '$.settledAt') IS NOT NULL END)
+                    json_extract(t.payload_json, '$.settledOverride') = 'settled'
+                    OR (json_extract(t.payload_json, '$.settledAt') IS NOT NULL
+                        AND COALESCE(json_extract(t.payload_json, '$.unsettledAt') < json_extract(t.payload_json, '$.settledAt'), 1)) END)
         """
 
     private static func text(_ stmt: OpaquePointer?, _ col: Int32) -> String? {
@@ -409,9 +411,7 @@ final class AgentsService: ObservableObject {
         var byID = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var out = list
         // Sub-agents can start sub-agents: a few passes attach those to their (just added) parent.
-        var waiting = fast.filter { id, f in
-            byID[id] == nil && f.subagent != nil && (!f.runStatus.isEmpty || f.pending > 0)
-        }.sorted { $0.key < $1.key }
+        var waiting = fast.filter { id, f in byID[id] == nil && isShowableSubagent(f) }.sorted { $0.key < $1.key }
         for _ in 0..<4 where !waiting.isEmpty {
             var left: [(key: String, value: FastStatus)] = []
             for (id, f) in waiting {
@@ -431,13 +431,19 @@ final class AgentsService: ObservableObject {
         return out
     }
 
-    /// True when the database lists a thread the list doesn't have yet. A sub-agent counts only when its parent is shown
-    /// (others never will be), so it doesn't set off a full read on every change.
+    /// A sub-agent worth showing: T3 Code ran it, or it's waiting on the person.
+    static func isShowableSubagent(_ f: FastStatus) -> Bool {
+        f.subagent != nil && (!f.runStatus.isEmpty || f.pending > 0)
+    }
+
+    /// True when the database lists a thread the list doesn't have yet. A sub-agent counts only when `attachSubagents`
+    /// would show it (it ran or needs you, and its parent is shown); others never appear, so they mustn't set off a full
+    /// CLI read on every database change.
     static func hasNewThreads(_ fast: [String: FastStatus], known: Set<String>) -> Bool {
         fast.contains { id, f in
             guard !known.contains(id) else { return false }
             guard let sub = f.subagent else { return true }
-            return known.contains(sub.parentID) || known.contains(sub.rootID)
+            return isShowableSubagent(f) && (known.contains(sub.parentID) || known.contains(sub.rootID))
         }
     }
 
@@ -979,7 +985,8 @@ final class AgentsService: ObservableObject {
             AgentThread(id: "t2", projectID: "p2", projectTitle: "api", projectPath: "/demo/api", title: "Add rate limiting to /login",
                         status: "completed", model: "claude-sonnet-5-5", updatedAt: now.addingTimeInterval(-600), settled: false),
             AgentThread(id: "t3", projectID: "p1", projectTitle: "webapp", projectPath: "/demo/webapp", title: "Write tests for the cart",
-                        status: "idle", model: "claude-opus-5-5", updatedAt: now.addingTimeInterval(-86400), settled: true),
+                        status: "idle", model: "claude-opus-5-5", updatedAt: now.addingTimeInterval(-86400), settled: true,
+                        parentTitle: "Fix the checkout flow bug"), // a sub-agent, so demo shots show the label
         ]
         runningSince = ["t1": now.addingTimeInterval(-4 * 60)]
         selectedID = "t1"
