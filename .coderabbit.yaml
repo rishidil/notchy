@@ -124,6 +124,9 @@ reviews:
         Tests use Swift Testing. Live tests stay opt-in (NOTCHY_LIVE_* environment variables) and clean up after
         themselves (tokens, keychain items, T3 threads). Suites sharing static state are `.serialized`.
         Every security fix needs a regression test. Point out missing edge cases rather than asking for more of the same.
+        Every bug fix needs a regression test named for the symptom that fails before the fix; flag a fix without
+        one. Prefer extending the sweeps in RegressionInvariantTests (every state, tab, size, look and spring step)
+        over a single example. An invariant disabled with `.disabled("tracked: …")` must name the bug it tracks.
     - path: "Resources/**"
       instructions: |
         Info.plist and Notchy.entitlements define permissions and the release version. Flag any new entitlement,
@@ -183,6 +186,13 @@ reviews:
         instructions: |
           Warn if the change adds a timer, polling loop, observer or recurring work that keeps running while Notchy is
           idle or the display sleeps, or adds blocking I/O, SQLite, Process or network work on the main thread.
+      - name: "Regression test and motion check"
+        mode: warning
+        instructions: |
+          If the PR fixes a bug, warn unless it adds or changes a test named for the symptom that would fail without the
+          fix. If it changes the island's window, sizing, animation or keyboard focus (NotchWindowController,
+          NotchViewModel sizing/islandWindowFrame, NotchViews, AppFocus, DynamicIsland, SpaceSwitchHold,
+          AppleHUDHandover), warn unless the PR description includes the result of ./scripts/motion-check.sh.
       - name: "Docs follow behavior"
         mode: warning
         instructions: |

@@ -93,6 +93,12 @@ enum DemoData {
     /// notchy://demo?state=… : puts the island into a specific state for a screenshot.
     static func showState(_ state: String, on vm: NotchViewModel, path: String? = nil) {
         guard isDemoMode else { return }
+        MotionLog.state(state)
+        apply(state: state, on: vm, path: path)
+    }
+
+    /// The demo states themselves. Only `showState` (demo mode) and the tests' sweep over every state call this.
+    static func apply(state: String, on vm: NotchViewModel, path: String? = nil) {
         vm.dropPreview = false
         // size-<large|medium|small>-<any other state>: the same demo state at that size (not saved). With `all-` in front,
         // every kind of live activity is on at that size, so pop-ups that are off by default can be shown too.
@@ -128,13 +134,32 @@ enum DemoData {
             }
             configure()
             // The state may change which tabs the sample data has on, so choose again with those.
-            if !rest.isEmpty { showState(rest, on: vm, path: path); configure() }
+            if !rest.isEmpty { apply(state: rest, on: vm, path: path); configure() }
             return
         }
         switch state {
         // Switch the look in place (nothing saved), to check that an open island follows it.
         case "look-black": vm.setIslandLook(.black)
         case "look-glass": vm.setIslandLook(.glass)
+        case "handover":
+            // scripts/motion-check.sh: Apple's island grows for a volume change for a second, then shrinks back. Stand-in
+            // readings go through the same hand-over burst as the real thing (`AppleHUDHandover`).
+            guard vm.hasDynamicIsland, let real = vm.measureIsland else { break }
+            let rest = real() ?? DynamicIsland.Measurement(width: vm.notchSize.width, bottom: vm.notchSize.height)
+            vm.measureIsland = { DynamicIsland.Measurement(width: 300, bottom: rest.bottom + 34, top: rest.top) }
+            vm.appleHUDChanged(.volume, key: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { vm.measureIsland = real }
+        case "space-switch":
+            // scripts/motion-check.sh: a desktop switch. Apple's island reads as sliding (a different size every time) for
+            // a second, then steady again; Notchy must hold still throughout (`SpaceSwitchHold`).
+            guard vm.hasDynamicIsland, let real = vm.measureIsland else { break }
+            var reading: CGFloat = 0
+            vm.measureIsland = {
+                reading += 1
+                return DynamicIsland.Measurement(width: 40 + 60 * reading.truncatingRemainder(dividingBy: 4), bottom: vm.notchSize.height - 3)
+            }
+            vm.spaceDidChange()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { vm.measureIsland = real }
         case "hud": vm.collapse(); vm.show(.hud(.volume), for: 60)
         case "brightness": vm.collapse(); vm.show(.hud(.brightness), for: 60)
         case "battery-low", "battery-critical":

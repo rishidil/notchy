@@ -539,7 +539,8 @@ open "notchy://settings?page=connections"`}</Pre>
             <Pre>{`git clone ${repo}.git && cd notchy
 ./build.sh            # build build/Notchy.app
 ./build.sh install    # build, copy to /Applications, launch
-./scripts/test.sh     # unit tests (offline, a few seconds)`}</Pre>
+./scripts/test.sh     # unit tests (offline, a few seconds)
+./scripts/motion-check.sh   # on-screen motion check (before releases; needs ffmpeg + Screen Recording)`}</Pre>
             <P>
               Both scripts check that the SDK can compile SwiftUI&apos;s <C>@State</C>. The macOS 27.3 SDK needs a macro
               plugin that only Xcode includes, so with just the Command Line Tools they use the newest installed SDK that
@@ -549,7 +550,12 @@ open "notchy://settings?page=connections"`}</Pre>
               The test suite (Swift Testing) covers the Claude request builder and stream parser (text, thinking, web search,
               citations, paused turns, refusals, fallbacks), attachments, engine routing, the on-device prompt, the whole
               API conversation against a mocked server, the Claude Code engine against a fake <C>claude</C> script (arguments, stdin, stream parsing, cancel and timeout, actions as proposals), and the T3 Code chat engine end to end against a fake <C>t3</C>{" "}
-              command and a scratch copy of T3 Code&apos;s database. Live tests against real services are opt-in:
+              command and a scratch copy of T3 Code&apos;s database. A regression net sweeps every demo state, tab, notch size, look
+              and screen through every step of the island&apos;s spring (the window always holds the island and never much
+              more, the top edge stays pinned), plus keyboard focus on every tab, idle timers and one-line live activities;
+              every bug fix adds a test named for its symptom. <C>./scripts/motion-check.sh</C> plays the demo on screen,
+              records the top of the screen and flags frames where the island drops, jumps or blinks. Live tests against
+              real services are opt-in:
             </P>
             <Pre>{`NOTCHY_LIVE_ONDEVICE=1 ./scripts/test.sh --filter Live     # Apple's model on this Mac
 NOTCHY_LIVE_T3_CHAT=1 ./scripts/test.sh --filter Live      # a real chat through T3 Code (your Claude plan)

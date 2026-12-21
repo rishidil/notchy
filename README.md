@@ -550,12 +550,15 @@ NOTCHY_LIVE_T3_CHAT=1 ./scripts/test.sh                        # + a real chat t
 NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh   # + real Claude API calls (a few cents)
 NOTCHY_LIVE_T3=1 ./scripts/test.sh                             # + a round trip to the running T3 Code server
 NOTCHY_LIVE_CLAUDE_CLI=1 ./scripts/test.sh                     # + your real `claude` app (a few tokens of your plan)
+./scripts/motion-check.sh                                      # on-screen motion check (needs ffmpeg + Screen Recording)
 ```
 
 The suite covers request building, the streaming parser (text, thinking, web search, citations, paused turns,
 refusals and fallbacks), attachments, credentials, engine routing, the on-device prompt, the API conversation against
 a mocked server, the Claude Code engine against a fake `claude` command, the T3 Code chat engine end to end against a fake `t3` command and database, and T3 Code's
-request/response format. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
+request/response format. A regression net sweeps every screen, tab, notch size and look through every step of the
+island's animation; `scripts/motion-check.sh` records the demo on screen and flags the island dropping, jumping or
+blinking. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
 
 ### Limitations
 

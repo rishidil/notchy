@@ -50,7 +50,11 @@ keeps permissions between builds. `--demo` launches with sample data and never s
 - **Design:** keep the existing look and copy style (short, plain, friendly). The website's dark theme and colors
   stay as they are.
 - **Tests:** add or update tests in `Tests/NotchyTests` (Swift Testing). Live tests against real services must be
-  opt-in via environment variables and clean up after themselves.
+  opt-in via environment variables and clean up after themselves. Every bug fix comes with a regression test named
+  for the symptom that fails before the fix (often a new case in `RegressionInvariantTests`).
+- **Motion check:** changes to the island's window, animation or keyboard focus also run `./scripts/motion-check.sh`
+  on a Mac with a notch or Dynamic Island (needs ffmpeg and Screen Recording permission) and attach its result to
+  the PR.
 - **Docs:** update the README, CHANGELOG and website docs when behavior changes.
 
 ## Live tests (optional)

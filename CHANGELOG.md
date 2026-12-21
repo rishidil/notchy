@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.3: More checks so fixed bugs stay fixed
+
+- **Behind the scenes: more automatic checks so fixed bugs stay fixed.** Nothing changes in how Notchy looks or works.
+
 ## 1.25.2: Close the island with a finger
 
 - **Swipe up to close.** On a touchscreen Mac, swipe up on the open island to close it, like the Dynamic Island on

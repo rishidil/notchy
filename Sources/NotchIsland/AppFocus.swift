@@ -31,6 +31,16 @@ enum FocusRules {
         settingsOpen ? .regular : .accessory
     }
 
+    /// The tabs with a text field (To-Do's new item, the Agents composer, the AI tab's question box): the only ones the
+    /// island's panel takes the keyboard for.
+    static let textFieldTabs: Set<NotchTab> = [.todo, .agents, .claude]
+
+    /// Whether the island's panel may take the keyboard: only while it's open on a tab with a text field, and never in
+    /// a hidden render (website clips).
+    static func panelWantsKey(expanded: Bool, tab: NotchTab, hiddenRender: Bool) -> Bool {
+        expanded && textFieldTabs.contains(tab) && !hiddenRender
+    }
+
     /// The island's panel must let go of the keyboard as soon as it closes or leaves a tab with a text field.
     static func panelDropsKey(wantsKey: Bool, panelIsKey: Bool) -> Bool { !wantsKey && panelIsKey }
 

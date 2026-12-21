@@ -81,13 +81,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // `--demo --show <state>[,<state>…]`: show demo states on the real screen, five seconds each, staying on the
         // last (for checking what offscreen snapshots can't capture, like Liquid Glass with `--glass`).
+        // `--show-interval <seconds>` changes the five seconds (scripts/motion-check.sh steps faster).
         if isDemoMode, !rendersHidden, let i = CommandLine.arguments.firstIndex(of: "--show"), i + 1 < CommandLine.arguments.count,
            let vm = controller?.viewModel {
             let states = CommandLine.arguments[i + 1].split(separator: ",").map(String.init)
+            let step = CommandLine.arguments.firstIndex(of: "--show-interval")
+                .flatMap { $0 + 1 < CommandLine.arguments.count ? Double(CommandLine.arguments[$0 + 1]) : nil }
+                .map { min(max($0, 0.5), 30) } ?? 5
             // From a timer, not the main queue, so each change runs in the same order as a click or touch: AppKit then
             // serves any main-queue work it queues before SwiftUI draws, exactly as it does for real input.
             for (n, state) in states.enumerated() {
-                let timer = Timer(timeInterval: 3 + 5 * Double(n), repeats: false) { _ in DemoData.showState(state, on: vm) }
+                let timer = Timer(timeInterval: 3 + step * Double(n), repeats: false) { _ in DemoData.showState(state, on: vm) }
                 RunLoop.main.add(timer, forMode: .common)
             }
         }

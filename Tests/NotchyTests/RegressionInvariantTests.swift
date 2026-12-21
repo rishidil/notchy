@@ -1,0 +1,634 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import Testing
+@testable import NotchIsland
+
+// Regression safety net: property-style checks that sweep every demo state, tab, size, look and screen, and every
+// step of the island's spring, instead of single examples. Each suite names the class of bug it keeps from coming back.
+// See CLAUDE.md, "Tests". The on-screen half of this is `scripts/motion-check.sh`.
+
+// MARK: - The island's spring, as SwiftUI runs it
+
+/// SwiftUI's `.spring(response:dampingFraction:)`: mass 1, stiffness (2π / response)², damping 4πζ / response. A new
+/// target mid-flight keeps the current position and velocity (SwiftUI retargets springs the same way).
+struct SpringModel {
+    var response: Double
+    var damping: Double
+
+    /// `NotchViewModel.spring` and `NotchViewModel.handoverSpring` (CLAUDE.md, "Motion").
+    static let island = SpringModel(response: 0.42, damping: 0.8)
+    static let handover = SpringModel(response: 0.18, damping: 0.92)
+
+    /// Displacement from the target and velocity, `t` seconds after starting at displacement `x0` with velocity `v0`.
+    func step(x0: Double, v0: Double, t: Double) -> (x: Double, v: Double) {
+        let w0 = 2 * Double.pi / response, a = damping * w0
+        let wd = w0 * (1 - damping * damping).squareRoot()
+        let b = (v0 + a * x0) / wd
+        let e = exp(-a * t), c = cos(wd * t), s = sin(wd * t)
+        return (e * (x0 * c + b * s), e * ((-a * x0 + b * wd) * c + (-a * b - x0 * wd) * s))
+    }
+}
+
+/// One animated value of the island (width, height, offset), retargeted like SwiftUI does.
+struct AnimatedValue {
+    private(set) var target: Double
+    private var x0 = 0.0, v0 = 0.0, start = 0.0
+    private var spring = SpringModel.island
+
+    init(_ value: Double) { target = value }
+
+    func value(at t: Double) -> Double { target + spring.step(x0: x0, v0: v0, t: max(0, t - start)).x }
+
+    mutating func retarget(_ new: Double, at t: Double, spring: SpringModel) {
+        let now = self.spring.step(x0: x0, v0: v0, t: max(0, t - start))
+        let position = target + now.x
+        target = new
+        x0 = position - new
+        v0 = now.v
+        start = t
+        self.spring = spring
+    }
+}
+
+// MARK: - The window around the island, as NotchWindowController sizes it
+
+/// Replays `NotchWindowController.fitIslandWindow` and its delayed shrink with the same pure function
+/// (`NotchViewModel.islandWindowStep`), or the fixed canvas when the window doesn't follow the island.
+struct WindowModel {
+    let screen: CGRect
+    let fitsIsland: Bool
+    private(set) var frame: CGRect = .zero
+    private var lastTarget: CGRect = .null
+    private var shrinkAt: Double?
+
+    init(screen: CGRect, fitsIsland: Bool) {
+        self.screen = screen
+        self.fitsIsland = fitsIsland
+    }
+
+    /// The view model changed (`objectWillChange`, received on the main queue).
+    mutating func changed(to target: CGRect, at t: Double) {
+        guard fitsIsland else {
+            frame = target // the canvas: `layout()` sets it straight away
+            return
+        }
+        guard let step = NotchViewModel.islandWindowStep(current: frame, lastTarget: lastTarget, target: target, screen: screen)
+        else { return }
+        lastTarget = target
+        if let now = step.setNow { frame = now }
+        shrinkAt = step.shrinkLater ? t + NotchWindowController.islandSettleDelay : nil
+    }
+
+    /// Runs the delayed shrink when it's due.
+    mutating func advance(to t: Double) {
+        guard let due = shrinkAt, t >= due else { return }
+        shrinkAt = nil
+        if !lastTarget.isNull, frame != lastTarget { frame = lastTarget }
+    }
+}
+
+// MARK: - Sweep fixtures
+
+/// Where the island is shown: a hidden render (website clips: the fixed canvas, nothing measured), a Mac with Apple's
+/// Dynamic Island (simulated, resting pill or Now Playing open below the band), or a regular notch.
+enum ScreenKind: String, CaseIterable {
+    case offscreen, dynamicIsland, dynamicIslandNowPlaying, notch
+}
+
+struct IslandConfig: CustomStringConvertible {
+    var size: NotchSize
+    var dynamicIsland: Bool
+    var look: IslandLook
+    var screen: ScreenKind
+
+    var description: String { "\(size.rawValue) \(dynamicIsland ? "DI" : "notch") \(look.rawValue) \(screen.rawValue)" }
+
+    /// The window follows the island only with a Dynamic Island on screen; hidden renders keep the canvas.
+    var fitsIsland: Bool { dynamicIsland && screen != .offscreen }
+
+    static var all: [IslandConfig] {
+        var out: [IslandConfig] = []
+        for size in NotchSize.allCases {
+            for look in IslandLook.allCases {
+                for screen in [ScreenKind.offscreen, .dynamicIsland, .dynamicIslandNowPlaying] {
+                    out.append(IslandConfig(size: size, dynamicIsland: true, look: look, screen: screen))
+                }
+                for screen in [ScreenKind.offscreen, .notch] {
+                    out.append(IslandConfig(size: size, dynamicIsland: false, look: look, screen: screen))
+                }
+            }
+        }
+        return out
+    }
+}
+
+/// What the island is heading for after a change: the drawn shape, where it sits, and the window Notchy picks for it.
+struct IslandTarget: Equatable {
+    var shape: CGSize
+    var offsetX: CGFloat
+    var offsetY: CGFloat
+    var window: CGRect
+    var visible: Bool
+    var expanded: Bool
+    var tab: NotchTab
+}
+
+enum IslandSweep {
+    /// A 14-inch MacBook Pro's screen, as AppKit reports it.
+    static let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+
+    /// Closed states (live activities and pop-ups) and open states the demo can show. States that save settings, post
+    /// notifications or need a real screen (`snap`, `look-*`, `tabs-*`, file drags) are left out.
+    static let closedStates = ["idle", "hud", "brightness", "notification", "ai-off", "music", "agents-live", "agents-compact",
+                               "agent-done", "sports-live", "voice", "claude-live", "claude-done", "approval-live",
+                               "approval-compact", "agents-needs-you", "timer-live", "battery-low", "battery-critical"]
+    static let openStates = ["home", "claude", "action", "brief", "ai-quick", "pomodoro", "lyrics", "approval", "question",
+                             "hud-open", "drop", "drop-claude", "calendar-week", "calendar-month"]
+    static var tabStates: [String] { NotchTab.allCases.map { "tab-\($0.rawValue)" } }
+
+    /// A view model laid out like `config`, with `measureIsland` set the way `NotchWindowController.layout` sets it.
+    @MainActor static func model(_ config: IslandConfig) -> NotchViewModel {
+        let vm = NotchViewModel(hasDynamicIsland: config.dynamicIsland, isolatedForTests: true)
+        DemoData.apply(to: vm) // the demo's sample data (in memory only), as `--demo` loads it
+        vm.hasNotch = true
+        vm.notchSize = config.dynamicIsland ? CGSize(width: 185, height: 38) : CGSize(width: 185, height: 32)
+        vm.demoSetIslandLook(config.look)
+        switch config.screen {
+        case .offscreen, .notch:
+            vm.measureIsland = { nil }
+        case .dynamicIsland, .dynamicIslandNowPlaying:
+            let expanded = config.screen == .dynamicIslandNowPlaying
+            vm.measureIsland = { [weak vm] in
+                guard let vm else { return nil }
+                return DynamicIsland.simulatedMeasurement(cutout: vm.notchSize.width, bandHeight: vm.notchSize.height,
+                                                          musicPlaying: vm.music.isPlaying && vm.music.hasTrack, expanded: expanded)
+            }
+        }
+        if config.size != .large {
+            var minimal = MinimalConfig()
+            minimal.size = config.size
+            for kind in NotchActivityKind.choices { minimal.set(kind, on: true, for: config.size, largeTabs: Set(vm.largeNotchTabs)) }
+            vm.minimal = minimal
+            vm.demoSetSize(config.size)
+        }
+        measure(vm)
+        return vm
+    }
+
+    /// The regular measurement, applied directly (`updateIsland` measures only while the display is awake).
+    @MainActor static func measure(_ vm: NotchViewModel) {
+        guard vm.hasDynamicIsland else { return }
+        vm.applyIsland(vm.measureIsland?(), animation: .linear(duration: 0))
+    }
+
+    /// Shows a demo state the way `--demo --show` does, then re-measures (as the controller's island timer would).
+    @MainActor static func show(_ state: String, on vm: NotchViewModel) {
+        if state == "idle" {
+            // Back to nothing going on, like the demo's `size-` states do, so each closed state shows on its own.
+            vm.timer.cancel(); vm.voice.cancel(); vm.assistant.demoStopStreaming(); vm.agents.demoClearWaiting()
+            vm.dismissTransient()
+        }
+        DemoData.apply(state: state, on: vm)
+        measure(vm)
+    }
+
+    @MainActor static func target(_ vm: NotchViewModel, _ config: IslandConfig) -> IslandTarget {
+        let window: CGRect
+        if config.fitsIsland {
+            window = vm.islandWindowFrame(screenFrame: screen)
+        } else {
+            let canvas = CGSize(width: NotchViewModel.canvasWidth, height: vm.canvasHeight)
+            window = CGRect(x: screen.midX - canvas.width / 2, y: screen.maxY - canvas.height, width: canvas.width, height: canvas.height)
+        }
+        return IslandTarget(shape: vm.shapeSize, offsetX: vm.bodyOffsetX, offsetY: vm.panelOffsetY, window: window,
+                            visible: !vm.isHiddenIdle, expanded: vm.isExpanded, tab: vm.tab)
+    }
+
+    /// The scripted journey every config goes through: each closed state and back to idle, open and close, Home → AI →
+    /// Home, every tab from Home and back, and the open states. Mirrors `scripts/motion-check.sh`.
+    static var journey: [String] {
+        var steps: [String] = []
+        for state in closedStates { steps += [state, "idle"] }
+        steps += ["home", "idle", "home", "tab-claude", "home", "claude", "home"]
+        for tab in tabStates { steps += [tab, "home"] }
+        for state in openStates { steps += [state, "home"] }
+        steps += ["idle", "timer-live", "home", "idle"]
+        return steps
+    }
+}
+
+/// One failure found by a sweep, with enough to reproduce it.
+struct SweepFailure: CustomStringConvertible {
+    var config: String
+    var step: String
+    var time: Double
+    var detail: String
+    var description: String { "[\(config)] \(step) at t=\(String(format: "%.3f", time)) s: \(detail)" }
+}
+
+/// What the island heads for at each step of the journey, per config: the view model is driven once per config and
+/// the result reused by every sweep (the springs and the window are replayed without it). Yields between configs so
+/// the main actor stays free for other suites' timing-sensitive tests.
+@MainActor enum JourneyCache {
+    private static var store: [String: [(step: String, target: IslandTarget)]] = [:]
+
+    static func snapshots(_ config: IslandConfig) async -> [(step: String, target: IslandTarget)] {
+        if let cached = store[config.description] { return cached }
+        await Task.yield()
+        let vm = IslandSweep.model(config)
+        defer { vm.timer.cancel(); vm.voice.cancel(); vm.dismissTransient(); vm.collapse() }
+        var out = [("start", IslandSweep.target(vm, config))]
+        for step in IslandSweep.journey {
+            IslandSweep.show(step, on: vm)
+            out.append((step, IslandSweep.target(vm, config)))
+        }
+        store[config.description] = out
+        return out
+    }
+}
+
+/// Replays one config's journey with the given gap between changes, sampling the spring at 120 Hz.
+func runJourney(_ snapshots: [(step: String, target: IslandTarget)], fitsIsland: Bool, gap: Double,
+                check: (_ step: String, _ t: Double, _ island: CGRect, _ window: CGRect, _ target: IslandTarget, _ settled: Bool) -> Void,
+                onChange: ((_ step: String, _ from: IslandTarget, _ to: IslandTarget) -> Void)? = nil) {
+    guard var target = snapshots.first?.target else { return }
+    var width = AnimatedValue(Double(target.shape.width)), height = AnimatedValue(Double(target.shape.height))
+    var offY = AnimatedValue(Double(target.offsetY)), offX = AnimatedValue(Double(target.offsetX))
+    var window = WindowModel(screen: IslandSweep.screen, fitsIsland: fitsIsland)
+    window.changed(to: target.window, at: 0)
+    window.advance(to: 10)
+    let dt = 1.0 / 120
+    var t = 0.0
+    for (step, next) in snapshots.dropFirst() {
+        onChange?(step, target, next)
+        target = next
+        width.retarget(Double(next.shape.width), at: t, spring: .island)
+        height.retarget(Double(next.shape.height), at: t, spring: .island)
+        offY.retarget(Double(next.offsetY), at: t, spring: .island)
+        offX.retarget(Double(next.offsetX), at: t, spring: .island)
+        window.changed(to: next.window, at: t)
+        let end = t + gap
+        while t < end - 1e-9 {
+            window.advance(to: t)
+            let w = width.value(at: t), h = height.value(at: t)
+            let island = NotchViewModel.islandRect(in: window.frame, shape: CGSize(width: w, height: h),
+                                                   offsetX: CGFloat(offX.value(at: t)), offsetY: CGFloat(offY.value(at: t)))
+            check(step, t, island, window.frame, next, end - t <= dt + 1e-9)
+            t += dt
+        }
+    }
+}
+
+// MARK: - Window and motion invariants (bugs 1, 4, 9: clicks swallowed, drift, the island dropping)
+
+@Suite("Regression net: the window always holds the island", .serialized)
+struct WindowInvariantTests {
+    /// Gaps between changes: settled (every spring finishes), and quick enough to interrupt springs mid-flight.
+    static let gaps: [Double] = [1.0, 0.13]
+
+    /// At every 120 Hz step of every open, close and tab-switch spring, in every state, size, look and screen, the
+    /// window Notchy picks contains the island it draws (nothing is clipped while it animates).
+    @Test @MainActor func theWindowContainsTheIslandAtEverySpringStep() async {
+        var failures: [SweepFailure] = []
+        for config in IslandConfig.all {
+            let snapshots = await JourneyCache.snapshots(config)
+            for gap in Self.gaps {
+                runJourney(snapshots, fitsIsland: config.fitsIsland, gap: gap) { step, t, island, window, target, _ in
+                    guard target.visible, failures.count < 20 else { return }
+                    // Half a point for rounding: the window is sized on whole points.
+                    if !window.insetBy(dx: -0.5, dy: -0.5).contains(island) {
+                        failures.append(SweepFailure(config: "\(config) gap \(gap)", step: step, time: t,
+                                                     detail: "island \(island) outside window \(window)"))
+                    }
+                }
+            }
+        }
+        #expect(failures.isEmpty, "\(failures.count) clipped steps, first: \(failures.prefix(5).map(\.description))")
+    }
+
+    /// Once the island has settled, a Dynamic Island window is no bigger than the island plus the documented headroom
+    /// (2 pt of rounding each way, an even width): transparent canvas around it would swallow clicks and touches meant
+    /// for other apps (the 780 × 900 pt window of 1.23.0).
+    @Test @MainActor func aSettledWindowIsNoBiggerThanTheIsland() async {
+        var failures: [SweepFailure] = []
+        for config in IslandConfig.all where config.fitsIsland {
+            let snapshots = await JourneyCache.snapshots(config)
+            runJourney(snapshots, fitsIsland: config.fitsIsland, gap: 1.0) { step, t, _, window, target, settled in
+                guard settled, failures.count < 20 else { return }
+                let maxWidth = target.shape.width + 4, maxHeight = target.offsetY + target.shape.height + 4
+                if window != target.window || window.width > maxWidth || window.height > maxHeight {
+                    failures.append(SweepFailure(config: "\(config)", step: step, time: t,
+                                                 detail: "window \(window.size) for island \(target.shape) offset \(target.offsetY)"))
+                }
+                // Nowhere near the middle of the screen, where the old window swallowed clicks, unless the island is there.
+                let middle = CGPoint(x: IslandSweep.screen.midX, y: IslandSweep.screen.midY)
+                let island = NotchViewModel.islandRect(in: window, shape: target.shape, offsetX: target.offsetX, offsetY: target.offsetY)
+                if window.contains(middle) && !island.insetBy(dx: -4, dy: -4).contains(middle) {
+                    failures.append(SweepFailure(config: "\(config)", step: step, time: t, detail: "window covers the screen's middle"))
+                }
+            }
+        }
+        #expect(failures.isEmpty, "\(failures.prefix(5).map(\.description))")
+    }
+
+    /// The window's top edge never leaves the screen's top and its center never moves, through every resize, so the
+    /// island SwiftUI draws at its top center stays pinned. A tab switch never moves the island's top edge either
+    /// (only Apple's island growing below the band may).
+    @Test @MainActor func theIslandStaysPinnedToTheScreenTop() async {
+        var failures: [SweepFailure] = []
+        for config in IslandConfig.all {
+            let snapshots = await JourneyCache.snapshots(config)
+            for gap in Self.gaps {
+                runJourney(snapshots, fitsIsland: config.fitsIsland, gap: gap, check: { step, t, island, window, target, _ in
+                    guard failures.count < 20 else { return }
+                    let screen = IslandSweep.screen
+                    if window.maxY != screen.maxY || window.midX != screen.midX {
+                        failures.append(SweepFailure(config: "\(config)", step: step, time: t, detail: "window \(window) moved off the top center"))
+                    }
+                    if target.visible, island.maxY > screen.maxY + 0.5 {
+                        failures.append(SweepFailure(config: "\(config)", step: step, time: t, detail: "island above the screen: \(island)"))
+                    }
+                }, onChange: { step, from, to in
+                    if from.expanded && to.expanded && from.offsetY != to.offsetY {
+                        failures.append(SweepFailure(config: "\(config)", step: step, time: 0,
+                                                     detail: "tab switch \(from.tab) → \(to.tab) moved the top edge \(from.offsetY) → \(to.offsetY)"))
+                    }
+                })
+            }
+        }
+        #expect(failures.isEmpty, "\(failures.prefix(5).map(\.description))")
+    }
+
+    // What's on screen in the frames right after a resize (the AI tab "dropping" about 30 pt while SwiftUI catches up
+    // with a grown window) can't be seen offscreen: a hosted window offscreen lays out before it draws. That class is
+    // checked on a real screen by `scripts/motion-check.sh` (top edge, jumps, blank frames).
+}
+
+// MARK: - Live activities (bug 7: big two-line activities beside Apple's island)
+
+@Suite("Regression net: live activities beside Apple's island are one line", .serialized)
+struct LiveActivityInvariantTests {
+    /// Steady activities (timer, agents, the AI working, a live score, a meeting soon) sit beside Apple's pill in one
+    /// capsule exactly as tall as the band, at every size, look and Apple's-island state. Pop-ups keep their own slim
+    /// line, never more than one line plus their buttons.
+    @Test @MainActor func everyClosedActivityIsOneLineOnADynamicIslandMac() async {
+        var failures: [String] = []
+        for config in IslandConfig.all where config.dynamicIsland && config.screen != .offscreen {
+            await Task.yield()
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient() }
+            for state in IslandSweep.closedStates {
+                IslandSweep.show(state, on: vm)
+                #expect(!vm.isExpanded, "\(state) should be closed")
+                let size = vm.collapsedSize, band = vm.bandHeight
+                switch vm.activity {
+                case .none:
+                    if size.height != band { failures.append("[\(config)] \(state): idle island \(size) taller than the band \(band)") }
+                case .timer, .agents, .claude, .sports, .event, .battery:
+                    if vm.transient == nil, vm.isFloating ? size.height > band : size.height != band {
+                        failures.append("[\(config)] \(state): \(vm.activity) is \(size.height) pt tall, band \(band)")
+                    }
+                    if vm.showsLineBelow { failures.append("[\(config)] \(state): \(vm.activity) adds a line under the band") }
+                default:
+                    // Pop-ups, notifications, the HUD, the lyric and voice: one slim line (a notification's buttons
+                    // make it the tallest, 62 pt over the band at Large).
+                    if size.height > band + 62 { failures.append("[\(config)] \(state): \(vm.activity) is \(size.height) pt tall") }
+                }
+            }
+        }
+        #expect(failures.isEmpty, "\(failures.prefix(8))")
+    }
+}
+
+// MARK: - Keyboard focus (bugs 2 and 3: frozen menus, typing in the wrong app, the island blinking)
+
+/// Records what `KeyboardHandback` does to the panel and the sink.
+@MainActor final class RecordingWindow: HandbackWindow {
+    var calls: [String] = []
+    func makeKeyAndOrderFront(_ sender: Any?) { calls.append("key") }
+    func orderOut(_ sender: Any?) { calls.append("out") }
+}
+
+@Suite("Regression net: keyboard focus across every tab", .serialized)
+struct FocusInvariantTests {
+    /// Entering and leaving every tab, from every tab, and closing: the panel is key only on a tab with a text field,
+    /// lets go the moment it leaves one, and is never ordered off screen to do it (that blinked the island).
+    @Test @MainActor func everyTabTransitionHandsTheKeyboardBack() {
+        let panel = RecordingWindow(), sink = RecordingWindow()
+        var panelIsKey = false
+        var failures: [String] = []
+        func settle(expanded: Bool, tab: NotchTab, label: String) {
+            let wants = FocusRules.panelWantsKey(expanded: expanded, tab: tab, hiddenRender: false)
+            if FocusRules.panelDropsKey(wantsKey: wants, panelIsKey: panelIsKey) {
+                KeyboardHandback.drop(from: panel, via: sink)
+                panelIsKey = false
+            }
+            // Worst case: the person clicks the text field the moment it may take the keyboard.
+            if wants { panelIsKey = true }
+            if panelIsKey && !(expanded && FocusRules.textFieldTabs.contains(tab)) { failures.append("\(label): key without a text field") }
+        }
+        for from in NotchTab.allCases {
+            for to in NotchTab.allCases {
+                settle(expanded: true, tab: from, label: "open \(from)")
+                settle(expanded: true, tab: to, label: "\(from) → \(to)")
+                settle(expanded: false, tab: to, label: "close on \(to)")
+                if panelIsKey { failures.append("closed on \(to) but the panel kept the keyboard") }
+            }
+        }
+        // Hidden renders (website clips) never take the keyboard.
+        for tab in NotchTab.allCases { #expect(!FocusRules.panelWantsKey(expanded: true, tab: tab, hiddenRender: true)) }
+        #expect(failures.isEmpty, "\(failures.prefix(5))")
+        #expect(!panel.calls.contains("out"), "the island was ordered off screen to drop the keyboard")
+        #expect(!panel.calls.isEmpty || sink.calls.count > 0)
+        #expect(sink.calls.count % 2 == 0 && !sink.calls.isEmpty)
+    }
+
+    /// Every text field in the island belongs to a tab the panel takes the keyboard for. A new one anywhere else would
+    /// never get typing (or typing would go to the app behind). Settings' own window is free to have fields.
+    @Test func everyTextFieldInTheIslandIsOnATabThatTakesTheKeyboard() throws {
+        let islandViews: [String: NotchTab] = ["TodoTab": .todo, "AgentsTab": .agents, "AssistantTab": .claude]
+        let settingsViews: Set<String> = ["SportsPicker"]
+        let settingsFiles: Set<String> = ["SettingsView.swift", "DeveloperView.swift", "MinimalSettings.swift"]
+        for (_, tab) in islandViews { #expect(FocusRules.textFieldTabs.contains(tab)) }
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/NotchIsland")
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { $0.pathExtension == "swift" }
+        var found = 0
+        for file in files where !settingsFiles.contains(file.lastPathComponent) {
+            var owner = ""
+            for line in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n") {
+                if let type = Self.topLevelType(line) { owner = type }
+                guard line.contains("TextField(") || line.contains("TextEditor(") || line.contains("SecureField(") else { continue }
+                found += 1
+                #expect(islandViews[owner] != nil || settingsViews.contains(owner),
+                        "\(file.lastPathComponent): a text field in \(owner), which isn't a tab the panel takes the keyboard for")
+            }
+        }
+        #expect(found >= 3)
+    }
+
+    private static func topLevelType(_ line: String) -> String? {
+        for prefix in ["struct ", "private struct ", "fileprivate struct ", "final class ", "class ", "extension "] where line.hasPrefix(prefix) {
+            return line.dropFirst(prefix.count).prefix { $0.isLetter || $0.isNumber || $0 == "_" }.description
+        }
+        return nil
+    }
+}
+
+// MARK: - Idle (bug 8: a poll storm; CLAUDE.md "Idle means idle")
+
+@Suite("Regression net: nothing repeats once the island is idle", .serialized)
+struct IdleInvariantTests {
+    /// After every demo state and tab has been shown and the island has gone back to idle, none of the repeating timers
+    /// those states started is still scheduled.
+    @Test @MainActor func noRepeatingTimerOutlivesTheDemo() async {
+        for config in IslandConfig.all where config.look == .black && config.screen != .offscreen {
+            await Task.yield()
+            let vm = IslandSweep.model(config)
+            IslandSweep.show("idle", on: vm)
+            // What runs before anything is shown: the services' own slow resyncs (music, updates, …). None of them may
+            // poll faster than every 2 s while idle.
+            let standing = RepeatingTimers.active
+            let before = Set(standing.map(ObjectIdentifier.init))
+            #expect(standing.allSatisfy { $0.timeInterval >= 2 }, "[\(config)] idle polling: \(standing.map(\.timeInterval))")
+            for state in IslandSweep.journey { IslandSweep.show(state, on: vm) }
+            // Back to idle: no timer running, no pop-up, closed.
+            vm.timer.cancel()
+            vm.dismissTransient()
+            IslandSweep.show("idle", on: vm)
+            let left = RepeatingTimers.active.filter { !before.contains(ObjectIdentifier($0)) }
+            #expect(left.isEmpty, "[\(config)] \(left.count) repeating timers still scheduled: \(left.map(\.timeInterval))")
+            for t in left { t.invalidate() }
+        }
+    }
+
+    @Test @MainActor func theHookSeesTimersAndForgetsStoppedOnes() {
+        let t = Timer.every(3600) { _ in }
+        #expect(RepeatingTimers.active.contains { $0 === t })
+        t.invalidate()
+        #expect(!RepeatingTimers.active.contains { $0 === t })
+    }
+}
+
+// MARK: - Apple's volume and brightness HUD (bug 5: lag when it appears)
+
+@Suite("Regression net: handing the center to Apple's HUD")
+struct HUDHandoverInvariantTests {
+    typealias M = DynamicIsland.Measurement
+
+    /// Apple's island over time: resting, growing to the HUD after `delay`, holding for `hold`, then back.
+    static func apple(at t: Double, delay: Double, hold: Double, grown: M, rest: M) -> M? {
+        t >= delay && t < delay + hold ? grown : rest
+    }
+
+    /// For many HUD timings, sizes and key/event starts: every layout covers what was just measured (Notchy never sits
+    /// under Apple's grown island), it never measures faster than 30 times a second, and every burst ends on its own.
+    @Test func everyBurstCoversAppleAndEnds() {
+        let rest = M(width: 200, bottom: 35, top: 9)
+        for grown in [M(width: 300, bottom: 70), M(width: 360, bottom: 35), M(width: 220, bottom: 110)] {
+            for delay in [0.0, 0.05, 0.2, 0.5] {
+                for hold in [0.0, 0.3, 1.5, 3.0, 6.0] {
+                    for key in [true, false] {
+                        var h = AppleHUDHandover()
+                        for s in stride(from: -3.0, to: 0, by: 0.8) { h.noteSteady(rest, at: s) }
+                        // Twice: the second burst starts from a learned size, and Apple's HUD may be bigger this time.
+                        let sizes = [grown, M(width: grown.width + 60, bottom: grown.bottom + 20)]
+                        for burst in 0..<2 {
+                            let grown = sizes[burst]
+                            let start = Double(burst) * 20
+                            let label = "grown \(grown) delay \(delay) hold \(hold) key \(key) burst \(burst)"
+                            let first = Self.apple(at: 0, delay: delay, hold: hold, grown: grown, rest: rest)
+                            guard case .apply(let layout, var next)? = h.begin(.volume, at: start, current: first, key: key) else {
+                                Issue.record("no layout at the change: \(label)"); continue
+                            }
+                            if let first { #expect(Self.covers(layout, first), "\(label)") }
+                            if burst == 1, key, hold > 0 {
+                                // Learned: the key press makes room for Apple's last HUD in the same moment (no lag).
+                                #expect(Self.covers(layout, sizes[0]), "no room made at the key press: \(label)")
+                            }
+                            var t = 0.0
+                            var finished = false
+                            while t < AppleHUDHandover.maxDuration + 1 {
+                                #expect(next >= AppleHUDHandover.fastInterval - 1e-9, "\(label)")
+                                t += next
+                                let reading = Self.apple(at: t, delay: delay, hold: hold, grown: grown, rest: rest)
+                                switch h.sample(reading, at: start + t) {
+                                case .apply(let shown, let n):
+                                    if let reading { #expect(Self.covers(shown, reading), "\(label) t=\(t)") }
+                                    next = n
+                                case .finish(let shown):
+                                    if let reading { #expect(Self.covers(shown, reading), "\(label) t=\(t)") }
+                                    finished = true
+                                }
+                                if finished { break }
+                            }
+                            #expect(finished, "the burst never ended: \(label)")
+                            #expect(!h.isActive)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    static func covers(_ layout: M?, _ reading: M) -> Bool {
+        guard let layout else { return false }
+        return layout.width >= reading.width && layout.bottom >= reading.bottom
+    }
+}
+
+// MARK: - Desktop switches (bug 4: the island drifted, shrank and stretched)
+
+@Suite("Regression net: switching desktops holds the island still", .serialized)
+struct SpaceSwitchInvariantTests {
+    /// Whatever Apple's island reads as mid-slide (missing, tiny, too wide, mid-animation), the regular measurement
+    /// changes nothing while a switch is holding, open or closed, at every size.
+    @Test @MainActor func passingReadingsNeverMoveTheIsland() async {
+        let wild: [DynamicIsland.Measurement?] = [nil, .init(width: 20, bottom: 10), .init(width: 470, bottom: 36),
+                                                 .init(width: 200, bottom: 300), .init(width: 120, bottom: 70)]
+        for config in IslandConfig.all where config.dynamicIsland && config.screen == .dynamicIsland && config.look == .black {
+            await Task.yield()
+            let vm = IslandSweep.model(config)
+            for state in ["idle", "timer-live", "home", "tab-claude"] {
+                IslandSweep.show(state, on: vm)
+                let steady = IslandSweep.target(vm, config)
+                _ = vm.spaceHold.begin()
+                let real = vm.measureIsland
+                for reading in wild {
+                    vm.measureIsland = { reading }
+                    vm.updateIsland()
+                    #expect(IslandSweep.target(vm, config) == steady, "[\(config)] \(state): moved for \(String(describing: reading))")
+                }
+                vm.spaceHold.cancel()
+                vm.measureIsland = real
+            }
+            vm.timer.cancel()
+            vm.collapse()
+        }
+    }
+}
+
+// MARK: - Liquid Glass (bug 6: flat gray)
+
+@Suite("Regression net: Liquid Glass is never drawn subdued")
+struct GlassInvariantTests {
+    /// Whenever the island draws glass, its panel reports an active appearance (AppKit draws glass in an inactive window
+    /// as flat gray frost), and Black never changes AppKit's own answer.
+    @Test func glassAlwaysDrawsActive() {
+        for look in IslandLook.allCases {
+            for available in [true, false] {
+                for reduce in [true, false] {
+                    for raised in [true, false] {
+                        let effective = look.effective(glassAvailable: available, reduceTransparency: reduce)
+                        let active = IslandLook.keepsWindowActive(look: look, glassAvailable: available, reduceTransparency: reduce)
+                        if IslandLook.drawsGlass(look: effective, raised: raised) {
+                            #expect(active, "\(look) available \(available) reduce \(reduce)")
+                        }
+                        if effective == .black { #expect(!active) }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -261,11 +261,16 @@ final class NotchViewModel: ObservableObject {
     /// Frames of the drop-action tiles, in the island's coordinate space.
     var dropTileFrames: [DropAction: CGRect] = [:]
 
+    /// A test fixture (see `init`): opening the island or switching tabs refreshes no services (calendar, music,
+    /// weather, T3 Code, Bluetooth), so tests can sweep every tab without touching the Mac they run on.
+    let isolatedForTests: Bool
+
     /// `isolatedForTests` builds a model that reads none of the person's saved settings and starts nothing (no weather,
     /// location, Bluetooth, key tap or timers): a fixture for tests that only need the model's own logic.
     init(hasDynamicIsland: Bool, isolatedForTests: Bool = false) {
         // Set the display mode before any service decides whether to request Accessibility for media keys.
         self.hasDynamicIsland = hasDynamicIsland
+        self.isolatedForTests = isolatedForTests
         let defaults = UserDefaults.standard
         let savedOrder = isolatedForTests ? [] : (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
         tabOrder = savedOrder + NotchTab.allCases.filter { !savedOrder.contains($0) }
@@ -569,6 +574,7 @@ final class NotchViewModel: ObservableObject {
     private func tabDidChange() {
         MotionProbe.log("tab \(tab.rawValue)")
         updateSystemMonitor()
+        guard !isolatedForTests else { return }
         agents.setVisible(isExpanded && tab == .agents)
         guard isExpanded else { return }
         agentThreadShown(agents.selectedID)
@@ -957,6 +963,20 @@ final class NotchViewModel: ObservableObject {
 
     /// How much of a size change the window adds while growing, for the spring's overshoot.
     static let overshootAllowance: CGFloat = 0.03
+
+    /// One step of keeping the Dynamic Island window as small as the island (`NotchWindowController.fitIslandWindow`):
+    /// the frame to set right away (nil: leave the window as it is) and whether to shrink to `target` once the island
+    /// has settled. Nil when the target hasn't changed. Pure, so every animation step can be tested.
+    struct IslandWindowStep: Equatable {
+        var setNow: CGRect?
+        var shrinkLater: Bool
+    }
+
+    static func islandWindowStep(current: CGRect, lastTarget: CGRect, target: CGRect, screen: CGRect) -> IslandWindowStep? {
+        guard target != lastTarget else { return nil }
+        let covering = islandWindowFrame(during: current, to: target, screen: screen)
+        return IslandWindowStep(setNow: covering != current ? covering : nil, shrinkLater: covering != target)
+    }
 
     /// Switching desktops or full-screen apps: macOS slides the menu bar (and Apple's island with it) and may hide or
     /// show the menu bar, so for a moment Apple's island measures off-center, missing or mid-animation. Notchy keeps its
@@ -1370,7 +1390,7 @@ final class NotchViewModel: ObservableObject {
         withAnimation(Self.spring) { isExpanded = true }
         agentThreadShown(agents.selectedID)
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        guard !isDemoMode else { return }
+        guard !isDemoMode, !isolatedForTests else { return }
         // Refresh once the open animation has finished, so the work (and the redraws it causes) can't make it stutter.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self, self.isExpanded, self.openCount == thisOpen else { return }
@@ -2099,6 +2119,9 @@ final class NotchViewModel: ObservableObject {
         if !isDemoMode { UserDefaults.standard.set(look.rawValue, forKey: IslandLook.defaultsKey) }
         withAnimation(Self.spring) { islandLook = look }
     }
+
+    /// Tests: switch the look without saving it.
+    func demoSetIslandLook(_ look: IslandLook) { islandLook = look }
 
     /// Height of the black strip at the top that Liquid Glass keeps (see `IslandLook.cameraBand`).
     var cameraBandHeight: CGFloat {
