@@ -31,7 +31,7 @@ volume/brightness, upcoming meetings and notification previews.
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
 | 🏟 **Sports** | Live scores for the teams you follow: NFL, NBA, MLB, NHL, WNBA, college football and basketball, soccer (Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League), Formula 1 and cricket. A one-line live activity while your team plays ("BOS 3 – 2 NYR · 2nd 12:41"), an optional pop-up when they score, and today's games in their own tab. Scores come from ESPN's public scoreboard, no account |
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
-| ✅ **To-Do** | A quick task list in the notch. Flag a to-do as High, Medium or Low and the important ones rise to the top |
+| ✅ **To-Do** | A quick task list in the notch. Tap the flag on a to-do (or in the add field, before you press Return) to mark it Low, Medium or High, and the important ones rise to the top |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
 | 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect (once per device every ten minutes, so an iPhone that drops and rejoins doesn't pop up again and again). The first time, press **Allow Bluetooth** in the tab |
 | 📊 **System monitor** | CPU, memory, network and disk with live graphs |
