@@ -120,12 +120,16 @@ struct T3ChatMessageTests {
 // MARK: - End to end against a fake `t3` and a scratch database
 
 /// A scratch copy of the parts of T3 Code's database the chat engine reads, plus a fake `t3` command that writes to it
-/// the way T3 Code does: a run, a web search, then an answer that streams in and completes.
+/// the way T3 Code does: a run, a web search, then an answer that streams in and completes. Each step of the first
+/// answer waits for the test to `release` it, so the test sees every step however slow the machine is.
 final class FakeT3 {
     let dir = TempDir()
     var db: String { dir.url.appendingPathComponent("statev2.sqlite").path }
     var cli: String { dir.url.appendingPathComponent("t3").path }
     var log: String { dir.url.appendingPathComponent("calls.log").path }
+
+    /// Lets the fake write its next step: "search-seen" (the partial answer), then "partial-seen" (the full answer).
+    func release(_ step: String) { FileManager.default.createFile(atPath: dir.url.appendingPathComponent(step).path, contents: nil) }
 
     init() {
         let schema = """
@@ -147,23 +151,31 @@ final class FakeT3 {
         #!/bin/bash
         DB='\(db)'
         echo "$*" >> '\(log)'
-        msg() { sqlite3 "$DB" "INSERT OR REPLACE INTO orchestration_v2_projection_messages VALUES ('$1','th1','$2','assistant',$3,'$4','{\\"text\\":\\"$5\\"}');"; }
+        # Waits (up to a minute) for the test to say it saw the previous step, so no step can be skipped on a slow machine.
+        release() { for _ in $(seq 1 1200); do [ -f '\(dir.url.path)/'"$1" ] && return; sleep 0.05; done; }
+        # Waits for the database instead of failing when Notchy happens to be reading it (with no wait, a write that
+        # collides with a read fails with "database is locked", silently, and that step of the answer is lost).
+        db() { sqlite3 -cmd ".timeout 60000" "$DB" "$@"; }
+        msg() { db "INSERT OR REPLACE INTO orchestration_v2_projection_messages VALUES ('$1','th1','$2','assistant',$3,'$4','{\\"text\\":\\"$5\\"}');"; }
         case "$1 $2" in
           "project add")
-            sqlite3 "$DB" "INSERT INTO projection_projects VALUES ('p1','Notchy','${@: -1}',NULL,NULL);" ;;
+            db "INSERT INTO projection_projects VALUES ('p1','Notchy','${@: -1}',NULL,NULL);" ;;
           "thread send")
-            if [ -z "$(sqlite3 "$DB" "SELECT run_id FROM orchestration_v2_projection_runs WHERE run_id='r1'")" ]; then
+            if [ -z "$(db "SELECT run_id FROM orchestration_v2_projection_runs WHERE run_id='r1'")" ]; then
             cat > '\(dir.url.path)/first-message.txt'
-            sqlite3 "$DB" "INSERT INTO orchestration_v2_projection_runs VALUES ('r1','th1',1,'running');
+            db "INSERT INTO orchestration_v2_projection_runs VALUES ('r1','th1',1,'running');
               INSERT INTO orchestration_v2_projection_turn_items VALUES ('i1','th1','r1',1,'web_search','running','{\\"patterns\\":[\\"capital of japan\\"]}');"
-            ( sleep 0.6; msg m1 r1 1 a "Tokyo is"; sleep 0.6; msg m1 r1 0 a "Tokyo is the capital.";
-              sqlite3 "$DB" "INSERT INTO orchestration_v2_projection_turn_items VALUES ('i2','th1','r1',2,'assistant_message','completed','{}');
+            ( release search-seen; msg m1 r1 1 a "Tokyo is"; release partial-seen; msg m1 r1 0 a "Tokyo is the capital.";
+              db "INSERT INTO orchestration_v2_projection_turn_items VALUES ('i2','th1','r1',2,'assistant_message','completed','{}');
                 UPDATE orchestration_v2_projection_runs SET status='completed' WHERE run_id='r1';" ) >/dev/null 2>&1 &
             echo '{"runId":"r1"}'
             else
             cat > '\(dir.url.path)/second-message.txt'
-            ( sleep 0.4; sqlite3 "$DB" "INSERT INTO orchestration_v2_projection_runs VALUES ('r2','th1',2,'completed');"
-              msg m2 r2 0 b "About 14 million people." ) >/dev/null 2>&1 &
+            # The finished run and its reply land together: written apart, a busy machine could put more than the
+            # engine's grace between them, and the reply would be read as missing.
+            ( db "BEGIN; INSERT INTO orchestration_v2_projection_runs VALUES ('r2','th1',2,'completed');
+                INSERT OR REPLACE INTO orchestration_v2_projection_messages VALUES ('m2','th1','r2','assistant',0,'b','{\\"text\\":\\"About 14 million people.\\"}');
+                COMMIT;" ) >/dev/null 2>&1 &
             echo '{"runId":"r2"}'
             fi ;;
         esac
@@ -175,7 +187,7 @@ final class FakeT3 {
 @Suite("Claude via T3 Code: end to end (fake T3)", .serialized)
 @MainActor
 struct T3ChatEngineTests {
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(10))) // a safety net only: on a busy runner the waits inside can add up past a minute
     func startsAChatStreamsTheAnswerAndFollowsUp() async throws {
         let fake = FakeT3()
         let chats = TempDir()
@@ -205,13 +217,17 @@ struct T3ChatEngineTests {
         let notes = attachments.file("notes.txt", "hi")
         s.attach([notes])
         s.send("What's the capital of Japan?")
-        await waitUntilIdle(s, timeout: 20)
+        // The fake holds each step until we've seen the one before, so the search and the partial answer can't be
+        // skipped by a slow poll: they must each show up before the answer completes.
+        #expect(await waitUntil { activities.contains(.searching("capital of japan")) })
+        fake.release("search-seen")
+        #expect(await waitUntil { texts.contains("Tokyo is") }) // streamed before it completed
+        fake.release("partial-seen")
+        await waitUntilIdle(s)
 
         #expect(s.messages.last?.text == "Tokyo is the capital.")
         #expect(s.messages.last?.engine == .claudeT3)
         #expect(!(s.messages.last?.isError ?? true))
-        #expect(activities.contains(.searching("capital of japan")))
-        #expect(texts.contains("Tokyo is")) // streamed before it completed
 
         let calls = try String(contentsOfFile: fake.log, encoding: .utf8)
         #expect(calls.contains("project add --title Notchy \(chats.url.path)"))
@@ -227,7 +243,7 @@ struct T3ChatEngineTests {
         #expect(copied.contains { $0.hasSuffix("notes.txt") })
 
         s.send("How many people live there?")
-        await waitUntilIdle(s, timeout: 20)
+        await waitUntilIdle(s)
         #expect(s.messages.last?.text == "About 14 million people.")
         #expect(try String(contentsOfFile: fake.dir.url.path + "/second-message.txt", encoding: .utf8) == "How many people live there?")
         #expect(try String(contentsOfFile: fake.log, encoding: .utf8).contains("thread send th1 -"))

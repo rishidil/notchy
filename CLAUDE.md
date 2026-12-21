@@ -164,6 +164,9 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
   a settled island in the wrong place. It needs Screen Recording permission for the app you run it from and an
   unlocked screen. `--self-test` checks the detector itself without recording, but still shows a demo Notchy on
   screen for about a minute. CI can't run it (no notch).
+- Tests never sleep for a fixed time or depend on how fast the machine is: CI runners are slow and can freeze for
+  seconds. Wait on the condition (`waitUntil`, `waitUntilIdle`, `drainMainQueue` in `Waiting.swift`), inject the
+  clock, or make fakes hold each step until the test releases it (`FakeT3.release`), so no intermediate state can be skipped.
 - Live tests are opt-in and must clean up (tokens, keychain items, threads):
   `NOTCHY_LIVE_ONDEVICE=1`, `NOTCHY_LIVE_T3_CHAT=1`, `NOTCHY_LIVE_T3=1`, `NOTCHY_LIVE_CLAUDE=1` (+ API key),
   `NOTCHY_LIVE_CLAUDE_CLI=1` (your real `claude`), `NOTCHY_LIVE_SPORTS=1` (reads ESPN's real scoreboards; no account).

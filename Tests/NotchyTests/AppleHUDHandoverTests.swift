@@ -278,7 +278,7 @@ struct AppleHUDHandoverTests {
         return vm
     }
 
-    @MainActor private func spin(until done: () -> Bool, limit: TimeInterval = 3) {
+    @MainActor private func spin(until done: () -> Bool, limit: TimeInterval = testPatience) {
         let end = Date().addingTimeInterval(limit)
         while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
     }
@@ -298,7 +298,7 @@ struct AppleHUDHandoverTests {
         spin(until: { false }, limit: 0.3)
         #expect(vm.hudHandover.isActive)
         island = M(width: 126, bottom: 29)
-        spin(until: { !vm.hudHandover.isActive }, limit: 2)
+        spin(until: { !vm.hudHandover.isActive })
         #expect(!vm.hudHandover.isActive && vm.handoverTimer == nil)
         #expect(vm.islandBottom == 29 && !vm.isFloating)
         #expect(vm.hudHandover.learned[.volume] == M(width: 300, bottom: 80))

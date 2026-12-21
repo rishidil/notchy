@@ -209,11 +209,11 @@ import Testing
 
     @Test func aCommandThatNeverReadsItsInputStillTimesOut() async {
         let dir = TempDir()
-        let path = script(dir, "exec sleep 5") // never reads stdin
+        let path = script(dir, "exec sleep 600") // never reads stdin
         let big = String(repeating: "x", count: 1_000_000) // far more than a pipe holds
         let started = Date()
         let r = await offPool { AgentsService.runDetailed(path, ["thread", "send", "T", "-"], stdin: big, timeout: 0.4, grace: 0.4) }
-        #expect(Date().timeIntervalSince(started) < 4)
+        #expect(Date().timeIntervalSince(started) < 300) // not the 10 minutes it would sleep
         #expect(r.output == nil && r.exit == .timedOut)
         #expect(!r.inputWritten) // it never took the text, so it is not "maybe sent"
         #expect(r.delivery == .notSent)
@@ -221,10 +221,10 @@ import Testing
 
     @Test func aCommandThatIgnoresTheStopIsKilled() async {
         let dir = TempDir()
-        let path = script(dir, "trap '' TERM\nexec sleep 5") // ignores the polite stop
+        let path = script(dir, "trap '' TERM\nexec sleep 600") // ignores the polite stop
         let started = Date()
         let r = await offPool { AgentsService.runDetailed(path, [], timeout: 0.3, grace: 0.3) }
-        #expect(Date().timeIntervalSince(started) < 4)
+        #expect(Date().timeIntervalSince(started) < 300) // not the 10 minutes it would sleep
         #expect(r.exit == .timedOut && r.output == nil)
     }
 
@@ -249,7 +249,7 @@ import Testing
 
     @Test func aCommandThatTookAllTheTextThenTimedOutIsUnconfirmed() async {
         let dir = TempDir()
-        let path = script(dir, "cat > /dev/null\nexec sleep 5")
+        let path = script(dir, "cat > /dev/null\nexec sleep 600")
         let r = await offPool { AgentsService.runDetailed(path, [], stdin: "hello", timeout: 0.5, grace: 0.3) }
         #expect(r.exit == .timedOut && r.inputWritten && r.delivery == .unconfirmed)
     }

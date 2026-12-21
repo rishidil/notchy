@@ -125,11 +125,11 @@ struct ApprovalGuardTests {
 
     /// A `t3` that answers only once the test lets it (`release(dir)`), as T3 Code takes a moment to start a thread.
     /// Waiting for a signal instead of a fixed delay keeps these tests reliable on a busy CI machine. It gives up after
-    /// 10 s so a failed test can't leave it running.
+    /// a minute so a failed test can't leave it running.
     private func slowCLI(_ dir: TempDir) -> String {
         let path = dir.url.appendingPathComponent("t3").path
         let gate = dir.url.appendingPathComponent("release").path
-        let script = "#!/bin/bash\ncat > /dev/null\nfor _ in $(seq 500); do [ -f '\(gate)' ] && break; sleep 0.02; done\n"
+        let script = "#!/bin/bash\ncat > /dev/null\nfor _ in $(seq 3000); do [ -f '\(gate)' ] && break; sleep 0.02; done\n"
             + "echo '{\"threadId\":\"NEW\"}'\n"
         FileManager.default.createFile(atPath: path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
         return path
@@ -140,9 +140,10 @@ struct ApprovalGuardTests {
         FileManager.default.createFile(atPath: dir.url.appendingPathComponent("release").path, contents: Data())
     }
 
-    /// Waits (up to 5 s) until "Starting…" shows, instead of guessing how long that takes.
+    /// Waits until "Starting…" shows, instead of guessing how long that takes. Off the main actor: the slow `t3` must be
+    /// released before the app's 30-second limit on starting a thread, however busy the main actor is.
     private func waitUntilStarting(_ agents: AgentsService) async {
-        for _ in 0..<250 where agents.starting == nil { try? await Task.sleep(nanoseconds: 20_000_000) }
+        await waitOffMain { agents.starting != nil }
     }
 
     private let project = AgentsService.Project(id: "P", title: "Project", path: "/tmp/p")
@@ -173,8 +174,8 @@ struct ApprovalGuardTests {
         #expect(agents.startingProjectID == "P")
         release(dir)
         #expect(await ok)
-        // The selection follows in the same step as the completion (on the main queue); give it a moment.
-        for _ in 0..<50 where agents.selectedID != "NEW" { try? await Task.sleep(nanoseconds: 20_000_000) }
+        // The selection follows in the same step as the completion (on the main queue); wait for it.
+        await waitUntil { agents.selectedID == "NEW" }
         #expect(agents.starting == nil)
         #expect(agents.selectedID == "NEW")
     }
@@ -191,7 +192,7 @@ struct ApprovalGuardTests {
         #expect(agents.startingProjectID == nil) // the pinned screen ends with the pick
         release(dir)
         #expect(await ok)
-        try? await Task.sleep(nanoseconds: 200_000_000)
+        await drainMainQueue(after: 0.2) // anything the completion queued has run
         #expect(agents.selectedID == "X")
     }
 
@@ -206,7 +207,7 @@ struct ApprovalGuardTests {
         #expect(agents.starting == nil && agents.startingProjectID == nil)
         release(dir)
         #expect(await ok) // T3 Code still started it
-        try? await Task.sleep(nanoseconds: 200_000_000)
+        await drainMainQueue(after: 0.2) // anything the completion queued has run
         #expect(agents.selectedID == "X")
     }
 
@@ -418,33 +419,23 @@ struct ApprovalGuardTests {
 
     @Test func theWaitIsAOneShotNotATimer() async throws {
         let timer = OneShotTimer()
-        final class Count: @unchecked Sendable { var n = 0; var drained = 0 } // only touched on the main queue
+        final class Count: @unchecked Sendable { var n = 0 } // only touched on the main queue
         let count = Count()
         // Both the timer and these checks run on the main queue, which runs asyncAfter blocks in deadline order. So once
         // a block scheduled for later has run, anything due earlier that was going to fire has fired: no guessing how
-        // long a busy runner takes. The 20 s limits only matter if something is broken.
-        func drainMainQueue(after seconds: TimeInterval) async throws {
-            let target = await MainActor.run { count.drained + 1 }
-            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { count.drained += 1 }
-            try await waitFor { count.drained >= target }
-        }
-        func waitFor(_ condition: @escaping @MainActor () -> Bool) async throws {
-            let deadline = Date().addingTimeInterval(20)
-            while await !MainActor.run(body: condition) && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-        }
-
+        // long a busy runner takes.
         await MainActor.run {
             timer.schedule(after: 0.05) { count.n += 1 }
             timer.schedule(after: 0.05) { count.n += 10 } // replaces the first
         }
-        try await waitFor { count.n != 0 }
-        try await drainMainQueue(after: 0.1) // a replaced timer must not fire late
+        #expect(await waitUntil { count.n != 0 })
+        await drainMainQueue(after: 0.1) // a replaced timer must not fire late
         #expect(await MainActor.run { count.n } == 10)
         await MainActor.run {
             timer.schedule(after: 0.05) { count.n += 100 }
             timer.cancel()
         }
-        try await drainMainQueue(after: 0.1) // nor a cancelled one
+        await drainMainQueue(after: 0.1) // nor a cancelled one
         #expect(await MainActor.run { count.n } == 10)
     }
 }
