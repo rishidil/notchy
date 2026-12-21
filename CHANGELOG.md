@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.25.5: Set a to-do's priority without hovering
+
+- **Every open to-do shows its flag.** Before, the priority flag only appeared when the pointer was over a to-do, so
+  on a touchscreen you couldn't find it. Now a faint flag sits on every open to-do: tap or click it to go from no
+  priority to Low, Medium and High. Right-click still works too.
+- **Pick a priority as you add.** The "Add a to-do" field has its own flag. Tap it before pressing Return to add the
+  to-do with that priority; it goes back to no priority for the next one.
+
 ## 1.25.4: Fewer checks on your agents once you close Notchy
 
 - **Notchy stops checking on your agents as often once you close it.** If you closed the island while the Agents tab

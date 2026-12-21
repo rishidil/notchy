@@ -173,6 +173,7 @@ struct TodoTab: View {
     @ObservedObject var todos: TodoStore
     @EnvironmentObject var vm: NotchViewModel
     @State private var draft = ""
+    @State private var draftPriority = TodoStore.Priority.none
     @FocusState private var focused: Bool
     private func focusSoon() {
         todos.handledFocusRequest = todos.focusRequest
@@ -188,15 +189,13 @@ struct TodoTab: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5))
                     .focused($focused)
-                    .onSubmit {
-                        todos.add(draft)
-                        draft = ""
-                    }
+                    .onSubmit { Self.submit(&draft, priority: &draftPriority, to: todos) }
                     .onChange(of: todos.focusRequest) { _ in focusSoon() }
                     .onAppear { if todos.focusRequest != todos.handledFocusRequest { focusSoon() } } // asked just before it appeared
                     // Typing a to-do keeps the island open, like the AI and Agents composers (the draft lives here).
                     .onChange(of: focused) { vm.composerActive = $0 }
                     .onDisappear { vm.composerActive = false }
+                draftFlag
                 if todos.items.contains(where: \.done) {
                     PillButton(title: "Clear Done", symbol: "checkmark") { todos.clearDone() }
                 }
@@ -220,13 +219,37 @@ struct TodoTab: View {
     private func row(_ item: TodoStore.Item) -> some View {
         TodoRow(item: item, todos: todos)
     }
+
+    /// The priority of the to-do being typed: each click moves to the next level, like a row's flag.
+    private var draftFlag: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { draftPriority = draftPriority.next }
+        } label: {
+            Image(systemName: draftPriority == .none ? "flag" : "flag.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.white.opacity(TodoRow.flagOpacity(draftPriority)))
+                .frame(width: 18, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .help("Priority for the new to-do: \(draftPriority.title). Click to change.")
+        .accessibilityLabel("Priority for the new to-do: \(draftPriority.title)")
+    }
+
+    /// Adds the typed to-do with the chosen priority, then clears the field and the priority for the next one.
+    /// An empty field adds nothing and keeps the chosen priority.
+    static func submit(_ draft: inout String, priority: inout TodoStore.Priority, to todos: TodoStore) {
+        guard todos.add(draft, priority: priority) != nil else { return }
+        draft = ""
+        priority = .none
+    }
 }
 
-/// One to-do. The flag shows its priority; hover (or right-click) to change it.
-private struct TodoRow: View {
+/// One to-do. The flag shows its priority; tap it (or right-click) to change it. It's always there on open to-dos,
+/// so a finger on a touchscreen, which can't hover, can set a priority too.
+struct TodoRow: View {
     let item: TodoStore.Item
     @ObservedObject var todos: TodoStore
-    @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -242,11 +265,10 @@ private struct TodoRow: View {
                 .foregroundStyle(.white.opacity(item.done ? 0.4 : 0.92))
                 .lineLimit(1)
             Spacer(minLength: 0)
-            if item.priority != .none || (hovering && !item.done) { flag }
+            if Self.showsFlag(priority: item.priority, done: item.done) { flag }
         }
         .padding(.horizontal, 8).frame(height: 26)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.04)))
-        .onHover { hovering = $0 }
         .contextMenu {
             Menu("Priority") { priorityButtons }
             Button("Delete") { todos.delete(item) }
@@ -279,9 +301,15 @@ private struct TodoRow: View {
         }
     }
 
+    /// Open to-dos always show their flag (faint when there's no priority), so no hover is needed to find it.
+    /// Done to-dos keep a flag only if they had a priority.
+    static func showsFlag(priority: TodoStore.Priority, done: Bool) -> Bool {
+        !done || priority != .none
+    }
+
     /// Brighter flag = more important. White only (green already means done), so just the opacity changes.
     static func flagOpacity(_ p: TodoStore.Priority) -> Double {
-        switch p { case .high: 1; case .medium: 0.65; case .low: 0.4; case .none: 0.3 }
+        switch p { case .high: 1; case .medium: 0.65; case .low: 0.45; case .none: 0.25 }
     }
 }
 
