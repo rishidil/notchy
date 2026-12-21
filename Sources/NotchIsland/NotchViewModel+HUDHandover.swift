@@ -1,0 +1,78 @@
+import AppKit
+import SwiftUI
+
+/// Volume and brightness on a Mac with Apple's island: the change itself (not the slow island poll) moves Notchy out of
+/// the way, and a short burst of measurements follows Apple's island until it's back (see `AppleHUDHandover`).
+extension NotchViewModel {
+    /// Quicker than `spring`, so Notchy and Apple's island move together, like one surface handing over.
+    static let handoverSpring = Animation.spring(response: 0.24, dampingFraction: 0.9)
+
+    /// A volume or brightness change (`key: false`: CoreAudio, DisplayServices), or its key (`key: true`, only with
+    /// Accessibility). Only a key press lays out Apple's last HUD size before it's measured: other changes (auto-
+    /// brightness, Control Center, AirPods, other apps) may not show Apple's HUD at all.
+    func appleHUDChanged(_ kind: HUDKind, key: Bool) {
+        // Only while Apple's island shows this HUD and some of Notchy is on screen beside it.
+        guard hasDynamicIsland, !shows(kind == .volume ? .volumeHUD : .brightnessHUD), Efficiency.shared.isAwake,
+              !isHiddenIdle, let measureIsland else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        // A running burst is already measuring: don't add a measurement per key repeat.
+        let current = hudHandover.isActive ? nil : islandTracker.sample(measureIsland())
+        guard case .apply(let layout, let next)? = hudHandover.begin(kind, at: now, current: current, key: key) else { return }
+        applyIsland(layout, animation: Self.handoverSpring)
+        // Measure soon, but never later than a timer that's already due sooner.
+        if let due = handoverTimer?.fireDate, due.timeIntervalSinceNow <= next { return }
+        scheduleHandover(after: next)
+    }
+
+    func scheduleHandover(after seconds: TimeInterval) {
+        handoverTimer?.invalidate()
+        // A one-shot timer with little tolerance: the burst's pace changes as Apple's island moves or holds still.
+        let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in self?.handoverTick() }
+        timer.tolerance = seconds * 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        handoverTimer = timer
+    }
+
+    func handoverTick() {
+        handoverTimer = nil
+        guard hasDynamicIsland, Efficiency.shared.isAwake, let measureIsland else {
+            hudHandover.cancel()
+            return
+        }
+        switch hudHandover.sample(islandTracker.sample(measureIsland()), at: ProcessInfo.processInfo.systemUptime) {
+        case .apply(let measured, let next):
+            applyIsland(measured, animation: Self.handoverSpring)
+            scheduleHandover(after: next)
+        case .finish(let measured):
+            applyIsland(measured, animation: Self.handoverSpring)
+        }
+    }
+
+    /// Volume and brightness keys, so Notchy moves the moment one is pressed: before the volume changes, and even at
+    /// full volume or brightness, when nothing changes but Apple's island still shows the HUD. Listens only (the key
+    /// still goes to macOS), only on Macs with Apple's island, and costs nothing between key presses. macOS only
+    /// delivers these with Accessibility allowed (for hold-to-talk, say); Notchy never asks for it just for this.
+    /// Without it, the volume and brightness change events above do the job a moment later.
+    func updateMediaKeyMonitor() {
+        let wanted = hasDynamicIsland && !isDemoMode
+        guard wanted == mediaKeyMonitors.isEmpty else { return }
+        guard wanted else {
+            mediaKeyMonitors.forEach(NSEvent.removeMonitor)
+            mediaKeyMonitors = []
+            hudHandover.cancel()
+            handoverTimer?.invalidate()
+            handoverTimer = nil
+            return
+        }
+        let handle: (NSEvent) -> Void = { [weak self] event in
+            guard let kind = AppleHUDHandover.kind(subtype: event.subtype.rawValue, data1: event.data1) else { return }
+            self?.appleHUDChanged(kind, key: true)
+        }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .systemDefined, handler: handle) {
+            mediaKeyMonitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .systemDefined, handler: { handle($0); return $0 }) {
+            mediaKeyMonitors.append(local)
+        }
+    }
+}

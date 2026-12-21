@@ -6,7 +6,7 @@ enum NotchIslandMain {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.setActivationPolicy(.accessory) // no Dock icon, no menu bar
+        app.setActivationPolicy(.accessory) // no Dock icon; a regular app only while Settings is open (AppFocus)
         withExtendedLifetime(delegate) { app.run() }
     }
 }
@@ -19,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = Efficiency.shared // start CPU self-monitoring and sleep/wake tracking
         controller = NotchWindowController()
+        AppFocus.shared.openSettings = { [weak self] page in self?.controller?.viewModel.openSettings(page: page) }
+        AppFocus.shared.start() // main menu, and handing activation back when Notchy has nothing on screen
         controller?.show()
         if let pendingActivity {
             controller?.viewModel.handle(pendingActivity)
@@ -76,6 +78,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { shoot(0) }
+        }
+        // `--demo --show <state>[,<state>…]`: show demo states on the real screen, five seconds each, staying on the
+        // last (for checking what offscreen snapshots can't capture, like Liquid Glass with `--glass`).
+        if isDemoMode, !rendersHidden, let i = CommandLine.arguments.firstIndex(of: "--show"), i + 1 < CommandLine.arguments.count,
+           let vm = controller?.viewModel {
+            let states = CommandLine.arguments[i + 1].split(separator: ",").map(String.init)
+            for (n, state) in states.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3 + 5 * Double(n)) { DemoData.showState(state, on: vm) }
+            }
         }
         // First launch: let people choose what their notch shows.
         if !isDemoMode && !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") {

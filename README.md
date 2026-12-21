@@ -45,10 +45,19 @@ volume/brightness, upcoming meetings and notification previews.
 | 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
 | 📏 **Notch size** | Choose **Large** (the notch you know), **Medium** or **Small** in **Settings → Notch size**. Medium and Small are rebuilt to show only the essentials: icons, short numbers and a smaller open panel. For each, you tick which live activities appear in the closed notch and which tabs appear in the open panel |
+| 🫧 **Look** | **Black** (the default) or **Liquid Glass** in **Settings → Features → Notch → Look** (macOS 26 or later). Glass lets your wallpaper show through the open notch and pop-ups; the strip around the camera stays black |
 | 🔋 **Battery** | Charging animation when you plug in, battery level in the header. When you're not plugged in, a reminder pops up at 20% and again at 10%; click it to turn on Low Power Mode (on Macs with a battery, turn the reminders off in **Settings → Features → Battery reminders**) |
 
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
-order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**.
+order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**. While Settings is
+open, Notchy shows in the Dock and the menu bar with its own menus, so copy, paste and ⌘W work as usual. Close it and
+Notchy leaves the Dock and hands the menu bar and keyboard back to the app you were using.
+
+**Liquid Glass look:** prefer glass to black? Choose **Settings → Features → Notch → Look → Liquid Glass** (macOS 26
+Tahoe or later). The open notch and pop-ups (and, on Macs without Apple's Dynamic Island, the volume and
+brightness display) let your wallpaper show through, while the strip around the camera stays black so the notch still
+looks like one piece. The closed notch stays plain black. Black is the default. If **Reduce
+transparency** is on in **System Settings → Accessibility → Display**, the notch stays black.
 
 **Bigger tab buttons:** find the tabs hard to see or click? Choose **Settings → Features → Notch → Tab buttons → Large**.
 The buttons get bigger, and you can slide across them and lift on the one you want. **Automatic** (the default) uses
@@ -113,6 +122,10 @@ display scaling.
 - Apple handles what macOS shows itself: music, volume and brightness, and AirPods or Beats headphones connecting.
   Notchy hides its own pop-ups for those. Other devices (keyboards, mice, speakers and so on) and call banners
   still get Notchy’s pop-up. Home keeps your other controls in one column.
+- When you change the volume or brightness, Notchy moves aside as Apple’s island grows to show it, and slides back
+  as soon as it shrinks, even with Notchy open. Volume reacts right away; brightness as soon as macOS reports the
+  change. If you’ve already allowed Accessibility (for hold-to-talk, say), Notchy reacts to the key itself, even at
+  full volume or brightness. Notchy never asks for Accessibility just for this.
 
 If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running
 macOS 27 or later. Choose **Automatic** to reset it. Changes take effect immediately on the built-in screen.
@@ -140,7 +153,8 @@ Works on any Mac with Apple silicon (M1 or newer) running macOS 14 Sonoma or lat
 To open Notchy, hover over the notch. On a PROLED MacBook Pro or another display without a notch, push the
 pointer to the very top center of the screen. You only do step 4 once.
 
-To quit or change settings, right-click the island or use the ⚙︎ in the expanded view.
+To quit or change settings, right-click the island or use the ⚙︎ in the expanded view. With Settings open, you can
+also choose **Notchy → Quit Notchy** in the menu bar or press ⌘Q.
 Turn on **Launch at Login** there so it starts with your Mac.
 
 ## Build from source
@@ -326,6 +340,10 @@ Good to know:
 - **Secrets stay put.** The Claude API key and the T3 Code token live in the keychain. The token is limited to reading
   and operating threads, expires after 30 days, is only ever sent to T3 Code on this Mac, and can be revoked in Settings.
 - **Updates are verified.** An update is installed only if it's signed with the same certificate as the running app.
+- **It gives your keyboard back.** The island takes typing only while it's open on a tab with a text field (AI,
+  To-Do, Agents), and returns it to the app you were using as soon as it closes. Notchy comes to the front only for
+  something of its own: Settings, a file picker, AirDrop, or briefly for **Show in Island**. When that's done, it hands
+  the menu bar and keyboard back.
 
 Found a security problem? Please open an issue on GitHub.
 
@@ -482,7 +500,8 @@ asked for permissions one more time.
 | `CalendarViews.swift`, `CalendarRange.swift`, `CalendarNavigation.swift` | Calendar tab: Day / Week / Month views, date math, loading and caching the visible range |
 | `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
-| `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices), media-key event tap |
+| `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices: change notification, slow poll as backstop), media-key event tap |
+| `AppleHUDHandover.swift`, `NotchViewModel+HUDHandover.swift` | With Apple's island: moving aside for its volume and brightness HUD as soon as the change happens (short measurement burst, nothing between changes) |
 | `NotificationWatcher.swift` | Reads new entries from Notification Center's local database (read-only) |
 | `SystemServices.swift` | Battery (IOKit), Calendar (EventKit), quick toggles, app shelf |
 | `BatteryReminders.swift` | Low-battery reminder rules (pure, tested) and turning on Low Power Mode |
@@ -491,6 +510,7 @@ asked for permissions one more time.
 | `SportsModels.swift`, `SportsService.swift`, `SportsTab.swift` | Live scores: ESPN parsing and scheduling (pure, tested), the service that fetches only when a followed game matters, the tab and the team picker |
 | `WeatherService.swift`, `LyricsService.swift`, `BluetoothService.swift`, `SystemMonitor.swift`, `ScreenTimeTracker.swift`, `TodoStore.swift` | The services behind those tabs |
 | `SettingsView.swift` | Settings / first-launch window |
+| `AppFocus.swift` | Menu bar and keyboard focus: a regular app with a Dock icon and menu bar only while Settings is open; hands activation and typing back to the app you were using |
 | `AssistantService.swift`, `AssistantTab.swift` | The AI tab: conversation, engine choice, attachments, live activity |
 | `ChatEngines.swift` | The AI engines (on-device, Claude via T3 Code, Claude API) and the router that picks one |
 | `ClaudeCodeEngine.swift` | The Claude Code engine: finds the user's `claude`, runs it with no tools, reads its stream |

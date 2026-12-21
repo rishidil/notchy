@@ -38,7 +38,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         to the very top center to open Notchy. Tap a tab or slide across adjacent icons and lift to choose one.
         Want the same big tab buttons on another Mac? Choose <strong>Settings → Features → Notch → Tab
         buttons → Large</strong>.
-        Notchy moves below an expanded card. On macOS 27.3 or later, builds with Live Activities can show
+        Notchy moves below an expanded card, and moves aside as Apple’s island grows to show the volume or
+        brightness. On macOS 27.3 or later, builds with Live Activities can show
         your timer, AI progress or agent counts inside Apple’s island. Open the activity to return to its tab.
         If macOS needs Notchy in front, right-click Notchy and choose <strong>Show in Dynamic Island</strong>.
         To hide the laptop icon, turn
@@ -124,11 +125,24 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    q: "Can the notch use Liquid Glass instead of black?",
+    a: (
+      <p>
+        Yes, on macOS 26 Tahoe or later. Choose <b>Settings → Features → Notch → Look → Liquid Glass</b>. The open
+        notch and pop-ups let your wallpaper show through, and the strip around the camera stays black so the notch
+        still looks like one piece. Black is the default. If <b>Reduce transparency</b> is on in System Settings →
+        Accessibility → Display, the notch stays black.
+      </p>
+    ),
+  },
+  {
     q: "How do I quit or change settings?",
     a: (
       <p>
         Right-click the island, or click the ⚙︎ in the expanded view and choose{" "}
-        <b>Settings</b>. Turn on <b>Launch at Login</b> there so it starts with your Mac.
+        <b>Settings</b>. Turn on <b>Launch at Login</b> there so it starts with your Mac. While Settings is open,
+        Notchy appears in the Dock with its own menus (<b>Notchy → Quit Notchy</b> quits it); when you close Settings,
+        your menu bar and keyboard go straight back to the app you were using.
       </p>
     ),
   },

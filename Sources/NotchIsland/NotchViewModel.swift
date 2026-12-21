@@ -4,7 +4,7 @@ import os
 import ServiceManagement
 import SwiftUI
 
-enum HUDKind: Equatable { case volume, brightness }
+enum HUDKind: Hashable { case volume, brightness }
 
 /// Short-lived things that pop out of the notch.
 enum Transient: Equatable {
@@ -65,6 +65,8 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var homeShortcut = HomeShortcut.load()
     /// How big the tab buttons are (Settings → Features → Notch → Tab buttons).
     @Published private(set) var tabStyle = isDemoMode ? TabStyle.automatic : TabStyle.load()
+    /// What the island is made of: Black (default) or Liquid Glass (Settings → Features → Notch → Look).
+    @Published private(set) var islandLook = IslandLook.load()
     @Published private(set) var showIdleBadge = UserDefaults.standard.object(forKey: "showIdleBadge") as? Bool ?? true
     /// False on Macs/displays without a camera notch: the island then hides until it has something to show.
     @Published var hasNotch = true
@@ -75,6 +77,7 @@ final class NotchViewModel: ObservableObject {
             guard hasDynamicIsland != oldValue else { return }
             // Apple's island shows volume and brightness itself; intercepting the keys would only show them twice.
             if hasDynamicIsland { stopKeyTap() } else if replaceSystemHUD { enableKeyTap() }
+            updateMediaKeyMonitor()
             // Whatever Apple's island owns (volume, a connected device, a call) isn't shown here as well.
             if let transient, !Self.admits(transient, hasDynamicIsland: hasDynamicIsland, native: native) { dismissTransient() }
         }
@@ -120,7 +123,11 @@ final class NotchViewModel: ObservableObject {
     var measureIsland: (() -> DynamicIsland.Measurement?)? {
         didSet { islandTracker = DynamicIsland.Tracker() }
     }
-    private var islandTracker = DynamicIsland.Tracker()
+    var islandTracker = DynamicIsland.Tracker()
+    /// Handing the center over to Apple's island for volume and brightness (see `AppleHUDHandover`).
+    var hudHandover = AppleHUDHandover()
+    var handoverTimer: Timer?
+    var mediaKeyMonitors: [Any] = []
     /// Home's natural content height with a Dynamic Island (measured by the view), so the open island fits it exactly.
     @Published private(set) var homeContentHeight: CGFloat = 0
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
@@ -286,11 +293,16 @@ final class NotchViewModel: ObservableObject {
         // Event-driven (IOKit power notifications): nothing runs between battery changes.
         battery.onReading = { [weak self] in self?.checkBatteryReminder() }
         if !isolatedForTests { checkBatteryReminder() } // opening Notchy below 20% reminds once
-        volume.onChange = { [weak self] in self?.showHUD(.volume) }
+        volume.onChange = { [weak self] in
+            guard let self else { return }
+            self.appleHUDChanged(.volume, key: false)
+            self.showHUD(.volume)
+        }
         // With our key tap active, key presses show the HUD directly; poll-detected changes are things like
         // auto-brightness drift, which shouldn't keep popping the HUD.
         brightness.onChange = { [weak self] in
             guard let self, !self.keyTapActive else { return }
+            self.appleHUDChanged(.brightness, key: false)
             self.showHUD(.brightness)
         }
         timer.onFinish = { [weak self] in self?.show(.timerDone, for: 10) }
@@ -354,6 +366,7 @@ final class NotchViewModel: ObservableObject {
             self?.handleMediaKey(key, fine: fine, isDown: isDown, isRepeat: isRepeat) ?? false
         }
         if usesHUDReplacement, !isolatedForTests { enableKeyTap() }
+        if !isolatedForTests { updateMediaKeyMonitor() }
 
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
@@ -1689,8 +1702,7 @@ final class NotchViewModel: ObservableObject {
             files.add(urls)
             tab = .shelf
         case .airDrop:
-            NSApp.activate(ignoringOtherApps: true)
-            NSSharingService(named: .sendViaAirDrop)?.perform(withItems: urls)
+            AppFocus.shared.share(.sendViaAirDrop, items: urls)
         case .compress:
             FileShelf.compress(urls)
             collapse()
@@ -1701,8 +1713,7 @@ final class NotchViewModel: ObservableObject {
             collapse()
             show(.toast(symbol: "doc.on.doc.fill", text: urls.count == 1 ? "Path copied" : "\(urls.count) paths copied", tint: .mint), for: 2, kind: .feedback)
         case .mail:
-            NSApp.activate(ignoringOtherApps: true)
-            NSSharingService(named: .composeEmail)?.perform(withItems: urls)
+            NSSharingService(named: .composeEmail)?.perform(withItems: urls) // opens Mail, which comes forward itself
         }
     }
 
@@ -1753,14 +1764,20 @@ final class NotchViewModel: ObservableObject {
             if islandBottom != 0 { islandBottom = 0 }
             return
         }
-        guard Efficiency.shared.isAwake else { return }
+        guard Efficiency.shared.isAwake, !hudHandover.isActive else { return } // a hand-over burst is measuring
         let measured = islandTracker.sample(measureIsland?())
+        hudHandover.noteSteady(measured, at: ProcessInfo.processInfo.systemUptime)
+        applyIsland(measured, animation: Self.spring)
+    }
+
+    /// Lays Notchy out around Apple's island as measured (nil: not found, so the usual estimate).
+    func applyIsland(_ measured: DynamicIsland.Measurement?, animation: Animation) {
         let gap = DynamicIsland.reservedWidth(cutout: notchSize.width, measured: measured?.width,
                                               musicPlaying: music.isPlaying && music.hasTrack)
         // Whole points: Apple's island animates, and sub-point wobble isn't worth a redraw.
         let bottom = (measured?.bottom ?? notchSize.height).rounded()
         guard gap != islandGap || bottom != islandBottom else { return }
-        withAnimation(Self.spring) {
+        withAnimation(animation) {
             islandGap = gap
             islandBottom = bottom
         }
@@ -1813,6 +1830,17 @@ final class NotchViewModel: ObservableObject {
     func setTabStyle(_ style: TabStyle) {
         if !isDemoMode { UserDefaults.standard.set(style.rawValue, forKey: TabStyle.defaultsKey) }
         withAnimation(Self.spring) { tabStyle = style }
+    }
+
+    func setIslandLook(_ look: IslandLook) {
+        guard look != islandLook else { return }
+        if !isDemoMode { UserDefaults.standard.set(look.rawValue, forKey: IslandLook.defaultsKey) }
+        withAnimation(Self.spring) { islandLook = look }
+    }
+
+    /// Height of the black strip at the top that Liquid Glass keeps (see `IslandLook.cameraBand`).
+    var cameraBandHeight: CGFloat {
+        IslandLook.cameraBand(hasNotch: hasNotch, hasDynamicIsland: hasDynamicIsland, floating: isFloating, bandHeight: bandHeight)
     }
 
     func setShowIdleBadge(_ on: Bool) {

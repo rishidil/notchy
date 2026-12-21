@@ -95,10 +95,17 @@ final class BrightnessController: ObservableObject {
 
     private typealias GetFn = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
     private typealias SetFn = @convention(c) (UInt32, Float) -> Int32
+    private typealias RegisterFn = @convention(c) (UInt32, UnsafeRawPointer?, CFNotificationCallback) -> Int32
     private let getFn: GetFn?
     private let setFn: SetFn?
     private var displayID: CGDirectDisplayID = CGMainDisplayID()
     private var timer: Timer?
+    /// DisplayServices tells us about changes on the built-in display (an event, no permission needed); the poll is then
+    /// only a slow backstop.
+    private var notified = false
+    private var notifiedDisplay: CGDirectDisplayID = 0
+    private var unregister: (@convention(c) (UInt32, UnsafeRawPointer?) -> Int32)?
+    private var step = BrightnessStep()
 
     var canSet: Bool { setFn != nil && read() != nil }
 
@@ -108,8 +115,38 @@ final class BrightnessController: ObservableObject {
         setFn = handle.flatMap { dlsym($0, "DisplayServicesSetBrightness") }.map { unsafeBitCast($0, to: SetFn.self) }
         resolveDisplay()
         level = read() ?? 0
-        // There's no public change notification, so poll cheaply (~100µs per read).
+        // There's no public change notification. DisplayServices has a private one (about 10 ms after a change); if it
+        // isn't there, poll cheaply (~100µs per read).
+        if let register = handle.flatMap({ dlsym($0, "DisplayServicesRegisterForBrightnessChangeNotifications") })
+            .map({ unsafeBitCast($0, to: RegisterFn.self) }) {
+            notified = register(displayID, Unmanaged.passUnretained(self).toOpaque()) { _, observer, _, _, _ in
+                guard let observer else { return }
+                let controller = Unmanaged<BrightnessController>.fromOpaque(observer).takeUnretainedValue()
+                if Thread.isMainThread { controller.changeNotified() } else { DispatchQueue.main.async { controller.changeNotified() } }
+            } == 0
+            notifiedDisplay = displayID
+            unregister = handle.flatMap { dlsym($0, "DisplayServicesUnregisterForBrightnessChangeNotifications") }
+                .map { unsafeBitCast($0, to: (@convention(c) (UInt32, UnsafeRawPointer?) -> Int32).self) }
+        }
         setPollInterval(0.5)
+    }
+
+    deinit {
+        timer?.invalidate()
+        if notified { _ = unregister?(notifiedDisplay, Unmanaged.passUnretained(self).toOpaque()) }
+    }
+
+    /// DisplayServices reported a change. A key press or a slider moves brightness by a step; auto-brightness drifts
+    /// slowly, and doesn't count (`BrightnessStep`).
+    private func changeNotified() {
+        guard let b = read() else { return }
+        let old = level
+        guard abs(b - old) > 0.0005 else { return }
+        level = b
+        if step.notice(old: old, new: b, at: ProcessInfo.processInfo.systemUptime) {
+            history = [b]
+            onChange?()
+        }
     }
 
     private func resolveDisplay() {
@@ -131,7 +168,7 @@ final class BrightnessController: ObservableObject {
     /// slow (2s) when our key tap already handles the keys and this only keeps the slider in sync.
     func setPollInterval(_ seconds: TimeInterval) {
         timer?.invalidate()
-        timer = Timer.every(seconds) { [weak self] _ in self?.poll() }
+        timer = Timer.every(notified ? max(seconds, 2) : seconds) { [weak self] _ in self?.poll() }
     }
 
     private func poll() {
@@ -164,6 +201,23 @@ final class BrightnessController: ObservableObject {
         _ = setFn(displayID, target)
         level = target
         history = [target]
+    }
+}
+
+/// Tells a brightness step (a key, a slider: about 6% at once) from auto-brightness drift (a slow fade), for change
+/// notifications that can arrive many times per step.
+struct BrightnessStep {
+    /// A step moves brightness at least this much within `window`.
+    static let threshold: Float = 0.025
+    static let window: TimeInterval = 1
+    private var anchor: (level: Float, at: TimeInterval)?
+
+    /// Brightness went from `old` to `new`. True if that's a step.
+    mutating func notice(old: Float, new: Float, at now: TimeInterval) -> Bool {
+        if anchor == nil || now - anchor!.at > Self.window { anchor = (old, now) }
+        guard let anchor, abs(new - anchor.level) >= Self.threshold else { return false }
+        self.anchor = (new, now)
+        return true
     }
 }
 

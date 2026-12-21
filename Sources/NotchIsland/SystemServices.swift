@@ -445,13 +445,14 @@ final class AppShelf: ObservableObject {
     }
 
     func addApps() {
-        NSApp.activate(ignoringOtherApps: true)
+        AppFocus.shared.activate()
         let panel = NSOpenPanel()
         panel.title = "Add apps to the Notch shelf"
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = true
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.begin { [weak self] response in
+            DispatchQueue.main.async { AppFocus.shared.returnFocusIfIdle() } // the picker is gone: keyboard back
             guard let self, response == .OK else { return }
             for url in panel.urls {
                 guard let id = Bundle(url: url)?.bundleIdentifier,

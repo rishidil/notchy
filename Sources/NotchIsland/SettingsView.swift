@@ -15,13 +15,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs) {
         if let window {
             NotificationCenter.default.post(name: .showSettingsPage, object: page)
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            AppFocus.shared.showSettings(window) // Dock icon and a working menu bar while Settings is open
             return
         }
         let root = SettingsView(welcome: welcome, initialPage: page) { [weak self] in self?.window?.close() }
             .environmentObject(vm)
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
+        let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.title = "Notchy Settings"
@@ -33,13 +32,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         w.center()
         w.delegate = self
         window = w
-        w.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        AppFocus.shared.showSettings(w)
     }
 
     func windowWillClose(_ notification: Notification) {
         UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
         window = nil
+        AppFocus.shared.settingsDidClose() // back out of the Dock; the app you were using gets its menus and keyboard back
     }
 }
 
@@ -317,6 +316,7 @@ private struct FeaturesPage: View {
                         Toggle("Always show a small Notchy logo to click", isOn: Binding(get: { vm.showIdleLogoNoNotch }, set: { vm.setShowIdleLogoNoNotch($0) }))
                         Toggle("Show music & timer in the menu bar", isOn: Binding(get: { vm.showMenuBarActivities }, set: { vm.setShowMenuBarActivities($0) }))
                     }
+                    IslandLookPicker()
                     TabStylePicker()
                     Toggle("Show the current lyric under the notch", isOn: Binding(get: { vm.lyricsInNotch }, set: { vm.setLyricsInNotch($0) }))
                     if vm.isTabEnabled(.agents) {
@@ -522,6 +522,29 @@ struct CitySearch {
         results = []
         noResults = false
         searching = false
+    }
+}
+
+/// Settings → Features → Notch → Look.
+private struct IslandLookPicker: View {
+    @EnvironmentObject var vm: NotchViewModel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let available = IslandLook.glassAvailable
+        Picker(selection: Binding(get: { vm.islandLook }, set: { vm.setIslandLook($0) })) {
+            ForEach(IslandLook.allCases) { look in
+                Text(look.title).tag(look)
+            }
+        } label: {
+            Text("Look")
+            Text("Black matches the camera notch. Liquid Glass lets your wallpaper show through the open notch and pop-ups; the strip around the camera stays black.")
+        }
+        .disabled(!available)
+        if vm.islandLook == .glass || !available,
+           let note = IslandLook.unavailableNote(glassAvailable: available, reduceTransparency: reduceTransparency) {
+            Text(note).font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -1020,7 +1043,7 @@ private struct PermissionsPage: View {
 
     private func requestAll() {
         requesting = true
-        NSApp.activate(ignoringOtherApps: true)
+        AppFocus.shared.activate()
         Permissions.requestAll(vm: vm) { requesting = false }
     }
 

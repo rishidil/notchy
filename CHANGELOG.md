@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.23.0: Liquid Glass
+
+- **A Liquid Glass look.** Choose **Settings → Features → Notch → Look → Liquid Glass** (macOS 26 or later). The open
+  notch and pop-ups (and, on Macs without Apple's Dynamic Island, the volume and brightness display) then let your
+  wallpaper show through.
+- **Still one piece.** The strip around the camera stays black, so the notch keeps looking like part of your Mac.
+  The closed notch is plain black too, so it costs nothing extra while it sits idle.
+- **Black stays the default.** Nothing changes until you pick glass, and the notch stays black when **Reduce
+  transparency** is on in System Settings → Accessibility → Display.
+
+## 1.22.3: Volume and brightness hand over instantly
+
+- **No more waiting for the notch to move.** On a MacBook Pro with Apple's Dynamic Island, Notchy now moves aside
+  as Apple's island grows to show the volume or brightness, and slides back as soon as it's gone. Volume reacts
+  right away, brightness as soon as macOS reports the change. This works whether Notchy is open or showing a live
+  activity, and feels like one surface handing over.
+- If you've already allowed Accessibility (for hold-to-talk), Notchy reacts to the volume and brightness keys
+  themselves, even at full volume or brightness. It never asks for Accessibility just for this.
+- Nothing extra runs between changes: Notchy only watches closely for a moment after each one, and now checks the
+  screen brightness less often while nothing changes.
+- On every Mac, Notchy's own brightness bar now appears as soon as the brightness changes, instead of up to half a
+  second later.
+
+## 1.22.2: Your menus and keyboard stay yours
+
+- **Menus keep working.** The menu bar no longer stops responding while Notchy's Settings is open, or after you
+  close it: the app you were using gets its menus back right away.
+- **Typing goes where you expect.** When the island closes, or you leave a tab you were typing in, the keyboard goes
+  straight back to the app you were using. Before, keystrokes could vanish into the hidden island.
+- **Settings behaves like a normal window.** While it's open, Notchy shows in the Dock with its own menus, so copy,
+  paste, select all and Command-W work. The Dock icon goes away when you close Settings.
+
 ## 1.22.1: Ready for the new MacBook Pro
 
 - **No more freeze at launch.** Notchy no longer stops responding when it starts before you've answered macOS's

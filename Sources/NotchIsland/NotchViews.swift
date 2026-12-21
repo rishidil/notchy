@@ -95,14 +95,20 @@ struct SystemIslandClearance: Shape {
 
 struct NotchRootView: View {
     @ObservedObject var vm: NotchViewModel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         let raised = vm.isExpanded || vm.collapsedSize.height > vm.bandHeight
         let shape = NotchShape(topRadius: vm.topRadius, bottomRadius: vm.bottomRadius,
                                islandInset: vm.hasDynamicIsland && !vm.isFloating ? 3 : 0,
                                compact: vm.hasDynamicIsland && !raised)
+        let look = vm.islandLook.effective(glassAvailable: IslandLook.glassAvailable, reduceTransparency: reduceTransparency)
         ZStack(alignment: .top) {
-            shape.fill(Color.black)
+            if look == .glass {
+                IslandSurface(shape: shape, look: look, band: vm.cameraBandHeight, raised: raised)
+            } else {
+                shape.fill(Color.black)
+            }
             if vm.isExpanded {
                 ExpandedView()
                     .frame(width: vm.expandedSize.width, height: vm.expandedSize.height)
@@ -121,7 +127,8 @@ struct NotchRootView: View {
         .clipShape(shape)
         // A drawn shadow adds nontransparent pixels that intercept taps outside a touch-enabled panel.
         .background {
-            if !vm.hasDynamicIsland {
+            // (Glass casts its own soft edge; a black fill behind it would show through.)
+            if !vm.hasDynamicIsland && look == .black {
                 shape.fill(Color.black).shadow(color: .black.opacity(raised ? 0.5 : 0), radius: 16, y: 6)
             }
         }

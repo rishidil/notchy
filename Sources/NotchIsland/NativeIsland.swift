@@ -65,7 +65,8 @@ final class NativeIsland: IslandPublishing {
         session.set(enabled ? vm.islandStatus : nil, timerID: vm.timer.sessionID)
         if enabled && vm.showInIsland == nil {
             vm.showInIsland = { [weak session] in
-                if !NSApp.isActive { NSApp.activate() }
+                // A foreground start: Notchy shows nothing, so activation goes back shortly unless another app took it.
+                if !NSApp.isActive { AppFocus.shared.activate(handBackAfter: AppFocus.activationGrace) }
                 session?.retry(explicit: true)
             }
         } else if !enabled && vm.showInIsland != nil {
