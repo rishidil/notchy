@@ -78,6 +78,10 @@ extension NotchViewModel {
     /// The most of the grid that shows before it scrolls: Home's tallest less the brief (or the Edit row) while it shows.
     var homeGridMaxHeight: CGFloat { homeContentMax - briefSpace - homeEditSpace }
 
+    /// The most of the grid that shows before Home scrolls at the Large size, with the Edit row under it (the morning
+    /// brief dismissed): where Settings → Home's preview draws "Home scrolls below here". The same at every notch size.
+    var largeHomeGridMaxHeight: CGFloat { homeContentMax - Self.homeEditRowHeight - Self.homeEditRowGap }
+
     /// Home's Edit button: Settings → Home, where the layout is built.
     func openHomeBuilder() { openSettings(page: .home) }
 

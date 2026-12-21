@@ -188,10 +188,10 @@ struct HomeBuilderDraftTests {
         let added = d.drop(.palette(.todos), at: 1)
         #expect(added)
         #expect(d.layout.tiles.map(\.kind) == [.weather, .todos, .timer, .battery])
-        // A tile dropped on a later tile takes its place; on an earlier one, goes before it.
+        // A tile dropped on another tile takes that tile's place (later or earlier).
         let movedLater = d.drop(.tile("weather"), at: 3)
         #expect(movedLater)
-        #expect(d.layout.tiles.map(\.kind) == [.todos, .timer, .weather, .battery])
+        #expect(d.layout.tiles.map(\.kind) == [.todos, .timer, .battery, .weather])
         let movedEarlier = d.drop(.tile("battery"), at: 0)
         #expect(movedEarlier)
         #expect(d.layout.tiles.map(\.kind) == [.battery, .todos, .timer, .weather])
@@ -201,6 +201,24 @@ struct HomeBuilderDraftTests {
         let unknown = d.drop(.tile("nope"), at: 0), second = d.drop(.palette(.todos), at: 0)
         #expect(!unknown && !second, "unknown tiles and second copies change nothing")
         #expect(d.canMove("battery", by: -1) && !d.canMove("battery", by: 1))
+    }
+
+    /// Dragging a tile onto the very next tile used to do nothing (and onto any later tile landed one short). Every
+    /// drop of one tile on another puts the dragged tile exactly where the target was.
+    @Test func droppingOnTheNextTileSwapsThem() {
+        let tiles = [HomeTile(.weather, .small), HomeTile(.timer, .small), HomeTile(.battery, .small), HomeTile(.askAI, .small)]
+        var swap = HomeBuilderDraft(saved: HomeLayout(tiles: tiles), dynamicIsland: false)
+        let swapped = swap.drop(.tile("weather"), at: 1)
+        #expect(swapped, "dropping on the next tile changes something")
+        #expect(swap.layout.tiles.map(\.kind) == [.timer, .weather, .battery, .askAI])
+        for from in tiles.indices {
+            for target in tiles.indices where target != from {
+                var d = HomeBuilderDraft(saved: HomeLayout(tiles: tiles), dynamicIsland: false)
+                let moved = d.drop(.tile(tiles[from].identity), at: target)
+                #expect(moved, "\(from) → \(target)")
+                #expect(d.index(of: tiles[from].identity) == target, "\(from) → \(target) lands on the target's place")
+            }
+        }
     }
 
     /// Only the builder's own drags are read; anything else dropped on it (text from another app) is ignored.
@@ -320,6 +338,87 @@ struct HomeBuilderIslandTests {
                 #expect(host.fittingSize.width <= width + 0.5, "island \(island), editing \(editing)")
             }
         }
+    }
+
+    /// Switching Settings pages (or closing and opening Settings) used to throw away unsaved Home edits: the draft
+    /// lived in the page. It lives in a store above the page now, so Home → Tabs → Home finds the edits still there.
+    @Test @MainActor func switchingSettingsPagesKeepsTheHomeDraft() async {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        DemoData.apply(to: vm)
+        let store = HomeBuilderStore()
+        let view = SettingsView(welcome: false, initialPage: .home, homeBuilder: store) {}.environmentObject(vm)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsView.width(for: .home, vm: vm), height: SettingsView.height),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        #expect(await waitUntil { store.draft != nil }, "the Home page starts a draft")
+        store.draft?.add(.weather)
+        let edited = store.draft
+        #expect(edited?.hasChanges == true)
+        for page in [SettingsPage.tabs, .about, .home] {
+            NotificationCenter.default.post(name: .showSettingsPage, object: page)
+            host.layoutSubtreeIfNeeded()
+            await pause(0.05)
+        }
+        #expect(store.draft == edited, "unsaved edits survive switching pages")
+        #expect(store.draft?.hasChanges == true)
+        // Settings closed and opened again: a new window on the same store keeps them too.
+        let again = NSHostingView(rootView: SettingsView(welcome: false, initialPage: .home, homeBuilder: store) {}.environmentObject(vm))
+        window.contentView = again
+        again.layoutSubtreeIfNeeded()
+        await pause(0.05)
+        #expect(store.draft == edited)
+    }
+
+    /// The preview drew the whole layout at full height, though Home scrolls past `homeGridMaxHeight` (on a notch Mac,
+    /// lower since the Edit row came). It marks that height with "Home scrolls below here", only when the layout is taller.
+    @Test @MainActor func thePreviewMarksWhereHomeScrolls() {
+        let tallest = HomeLayout(tiles: HomeTileKind.allCases.map { HomeTile($0, $0.sizes.last!, hidesWhenEmpty: false) })
+        for config in IslandConfig.all where config.look == .black && config.screen == .offscreen {
+            let vm = IslandSweep.model(config)
+            defer { vm.collapse() }
+            let large = IslandSweep.model(IslandConfig(size: .large, dynamicIsland: config.dynamicIsland, look: .black, screen: .offscreen))
+            defer { large.collapse() }
+            IslandSweep.show("home-custom", on: large)
+            large.brief.dismiss()
+            #expect(large.showsHomeEditButton)
+            #expect(vm.largeHomeGridMaxHeight == large.homeGridMaxHeight, "the line sits where Large Home scrolls: \(config)")
+            let tall = HomeGrid.arrange(tallest.tiles, width: vm.largeHomeGridWidth).height
+            #expect(tall > vm.largeHomeGridMaxHeight, "\(config)")
+            #expect(HomeBuilderPage.scrollLineY(arrangedHeight: tall, maxHeight: vm.largeHomeGridMaxHeight) == large.homeGridMaxHeight)
+            for layout in [HomeLayout.standard(dynamicIsland: config.dynamicIsland), .demoSample] {
+                let h = HomeGrid.arrange(layout.tiles, width: vm.largeHomeGridWidth).height
+                #expect(HomeBuilderPage.scrollLineY(arrangedHeight: h, maxHeight: vm.largeHomeGridMaxHeight) == nil,
+                        "no line when the whole layout shows: \(config)")
+            }
+        }
+    }
+
+    /// Leaving Settings → Home shrank the window but left it where it had been shifted to fit the wider page. It goes
+    /// back to where it was, and a window that never had to move doesn't move.
+    @Test func theSettingsWindowGoesBackAfterHome() {
+        let screen = CGRect(x: 0, y: 25, width: 1512, height: 920)
+        let base = SettingsView.baseWidth, wide: CGFloat = 1000
+        for x in stride(from: 0.0, through: screen.maxX - base, by: 37.0) {
+            let start = CGRect(x: x, y: 100, width: base, height: 612)
+            // Grows to the right (AppKit keeps the origin), then settles.
+            var grown = start; grown.size.width = wide
+            let shifted = SettingsView.settledFrame(grown, visible: screen, remembered: nil)
+            #expect(shifted.frame.maxX <= screen.maxX && shifted.frame.width == wide)
+            #expect(shifted.remembered == (grown.maxX > screen.maxX ? start.origin : nil), "x \(x)")
+            // Shrinks back (origin kept), then settles: where it started.
+            var shrunk = shifted.frame; shrunk.size.width = base
+            let back = SettingsView.settledFrame(shrunk, visible: screen, remembered: shifted.remembered)
+            #expect(back.frame == start, "x \(x)")
+            #expect(back.remembered == nil)
+        }
+        // A smaller step back (Home's width changing) moves only as far as fits, and keeps the rest to come.
+        let partial = SettingsView.settledFrame(CGRect(x: 512, y: 100, width: 900, height: 612), visible: screen,
+                                                remembered: CGPoint(x: 700, y: 100))
+        #expect(partial.frame.origin.x == screen.maxX - 900 && partial.remembered == CGPoint(x: 700, y: 100))
     }
 
     /// The demo never saves: its builder states open nothing in tests and leave the saved layout alone, and saving

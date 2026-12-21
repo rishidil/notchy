@@ -181,8 +181,10 @@ struct HomeBuilderDraft: Equatable {
         case .palette(let kind): add(kind, at: index)
         case .tile(let identity):
             guard let from = self.index(of: identity) else { return false }
-            // Dropped on a later tile: it takes that tile's place (the list closes up behind it first).
-            let to = index.map { $0 > from ? $0 - 1 : $0 } ?? layout.tiles.count - 1
+            // Dropped on another tile: it takes that tile's place, which pushes the target one step toward where the
+            // dragged tile came from (dropped on the next tile, the two swap). `moving` removes before inserting, so
+            // inserting at the target's own index puts it right after the target when the target was later.
+            let to = index ?? layout.tiles.count - 1
             move(identity, to: to)
             selection = identity
         }

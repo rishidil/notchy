@@ -11,14 +11,27 @@ import SwiftUI
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
     private var window: NSWindow?
+    /// Settings → Home's draft: kept while the window is closed, so unsaved edits are still there when it opens again
+    /// (until Notchy quits).
+    let homeBuilder = HomeBuilderStore()
+    /// Where the window was before it moved left to fit Settings → Home on screen; it goes back there when it shrinks.
+    private var originBeforeShift: CGPoint?
+    /// The x the window was last moved to here (so a move by the person can be told apart from ours).
+    private var shiftedToX: CGFloat?
 
     func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs, homeDemoEditing: Bool = false) {
+        if isDemoMode && page == .home {
+            // Each demo state shows its own draft, never one left over from the state before.
+            homeBuilder.draft = homeDemoEditing ? .demoEditing(dynamicIsland: vm.hasDynamicIsland)
+                                                : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+        }
         if let window {
             NotificationCenter.default.post(name: .showSettingsPage, object: page)
             AppFocus.shared.showSettings(window) // Dock icon and a working menu bar while Settings is open
             return
         }
-        let root = SettingsView(welcome: welcome, initialPage: page, homeDemoEditing: homeDemoEditing) { [weak self] in self?.window?.close() }
+        let root = SettingsView(welcome: welcome, initialPage: page, homeDemoEditing: homeDemoEditing,
+                                homeBuilder: homeBuilder) { [weak self] in self?.window?.close() }
             .environmentObject(vm)
         // The window follows the page's width (Settings → Home is wider, to show the island at its real size).
         let width = SettingsView.width(for: page, vm: vm)
@@ -37,14 +50,27 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         AppFocus.shared.showSettings(w)
     }
 
-    /// Settings → Home is wider than the other pages and the window grows to the right: keep it on its screen.
+    /// Settings → Home is wider than the other pages and the window grows to the right: keep it on its screen, and
+    /// put it back where it was when it shrinks again.
     func windowDidResize(_ notification: Notification) {
         guard let window, let visible = window.screen?.visibleFrame else { return }
-        let x = SettingsView.keptOnScreen(window.frame, visible: visible).origin.x
-        if x != window.frame.origin.x { window.setFrameOrigin(NSPoint(x: x, y: window.frame.origin.y)) }
+        let settled = SettingsView.settledFrame(window.frame, visible: visible, remembered: originBeforeShift)
+        originBeforeShift = settled.remembered
+        guard settled.frame.origin.x != window.frame.origin.x else { return }
+        shiftedToX = settled.frame.origin.x
+        window.setFrameOrigin(NSPoint(x: settled.frame.origin.x, y: window.frame.origin.y))
+    }
+
+    /// The person moved the window: that's where it stays, so forget where it was before a shift.
+    func windowDidMove(_ notification: Notification) {
+        guard let window, window.frame.origin.x != shiftedToX else { return }
+        originBeforeShift = nil
+        shiftedToX = nil
     }
 
     func windowWillClose(_ notification: Notification) {
+        originBeforeShift = nil
+        shiftedToX = nil
         UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
         window = nil
         AppFocus.shared.settingsDidClose() // back out of the Dock; the app you were using gets its menus and keyboard back
@@ -93,12 +119,16 @@ struct SettingsView: View {
     let close: () -> Void
     @EnvironmentObject var vm: NotchViewModel
     @State private var page: SettingsPage
+    /// Settings → Home's draft, owned above the pages so switching pages keeps unsaved edits.
+    @StateObject private var homeBuilder: HomeBuilderStore
 
-    init(welcome: Bool, initialPage: SettingsPage = .tabs, homeDemoEditing: Bool = false, close: @escaping () -> Void) {
+    init(welcome: Bool, initialPage: SettingsPage = .tabs, homeDemoEditing: Bool = false,
+         homeBuilder: HomeBuilderStore? = nil, close: @escaping () -> Void) {
         self.welcome = welcome
         self.homeDemoEditing = homeDemoEditing
         self.close = close
         _page = State(initialValue: initialPage)
+        _homeBuilder = StateObject(wrappedValue: homeBuilder ?? HomeBuilderStore())
     }
 
     static let baseWidth: CGFloat = 780
@@ -111,6 +141,17 @@ struct SettingsView: View {
         var f = frame
         if f.maxX > visible.maxX { f.origin.x = max(visible.minX, visible.maxX - f.width) }
         return f
+    }
+
+    /// Where the window goes after its width changed, and the origin to remember. Growing past the screen's right edge
+    /// moves it left and remembers where it was (the first time); shrinking moves it back toward that spot, as far as
+    /// fits, and forgets it once it's there.
+    static func settledFrame(_ frame: CGRect, visible: CGRect, remembered: CGPoint?) -> (frame: CGRect, remembered: CGPoint?) {
+        if frame.maxX > visible.maxX { return (keptOnScreen(frame, visible: visible), remembered ?? frame.origin) }
+        guard let r = remembered else { return (frame, nil) }
+        var back = frame
+        back.origin.x = max(frame.origin.x, min(r.x, visible.maxX - frame.width))
+        return (back, back.origin.x >= r.x ? nil : r)
     }
 
     /// The window's width for a page: every page is 780 pt wide, except Home, which makes room for the island at its
@@ -129,7 +170,7 @@ struct SettingsView: View {
                         if welcome && page == .tabs { welcomeBanner }
                         switch page {
                         case .tabs: TabsPage()
-                        case .home: HomeBuilderPage(demoEditing: homeDemoEditing)
+                        case .home: HomeBuilderPage(store: homeBuilder, demoEditing: homeDemoEditing)
                         case .size: NotchSizePage()
                         case .features: FeaturesPage()
                         case .connections: ConnectionsPage()

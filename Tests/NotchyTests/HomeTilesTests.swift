@@ -305,6 +305,10 @@ struct HomeTilesIslandTests {
                 #expect(vm.homeLayout == layout)
                 let arranged = vm.homeGridArrangement(vm.activeHomeLayout!)
                 #expect(!arranged.items.isEmpty)
+                if layout != Self.largest {
+                    // The standard and demo layouts show in full above the Edit row, never scrolled.
+                    #expect(arranged.height <= vm.homeGridMaxHeight, "\(state) scrolls: \(arranged.height) > \(vm.homeGridMaxHeight), \(config)")
+                }
                 let pad = MinimalLayout.contentPadding(.large)
                 let grid = min(arranged.height, vm.homeGridMaxHeight)
                 // The Edit row (Settings → Home) sits under the grid while the brief is away.

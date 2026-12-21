@@ -7,57 +7,96 @@ import SwiftUI
 // inspector for the selected tile. Edits stay in a draft (`HomeBuilderDraft`) until Save. Each piece is its own small
 // view: big view builders stall release builds (see CLAUDE.md, Gotchas).
 //
-// Costs nothing while Settings is closed: the page and its draft exist only while it's on screen, there are no timers,
-// and the preview draws fixed sample data (no services, so nothing personal and nothing that ticks).
+// Costs nothing while Settings is closed: the draft is a plain value kept in `HomeBuilderStore` (nothing in it runs on
+// its own), there are no timers, and the preview draws fixed sample data (no services, so nothing personal and nothing
+// that ticks).
+
+/// Holds Settings → Home's draft above the page, so unsaved edits survive switching Settings pages and closing the
+/// Settings window (the window controller keeps one for as long as Notchy runs). Nothing in it runs on its own.
+final class HomeBuilderStore: ObservableObject {
+    @Published var draft: HomeBuilderDraft?
+}
 
 struct HomeBuilderPage: View {
     @EnvironmentObject var vm: NotchViewModel
+    @ObservedObject var store: HomeBuilderStore
     /// `--demo` state `settings-home-editing`: start with a few sample edits and a tile selected (never saved).
     var demoEditing = false
-    @State private var draft: HomeBuilderDraft?
-    @State private var confirmingReset = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Home",
                        subtitle: "Pick the tiles Home shows, their size and their order. Nothing changes on your notch until you click Save.")
             if vm.minimal.size.isMinimal { HomeBuilderSizeNote(size: vm.minimal.size) }
-            if let binding = Binding($draft) {
-                HomeBuilderToolbar(draft: binding, confirmingReset: $confirmingReset, save: save)
-                HomeBuilderPreview(draft: binding, gridWidth: vm.largeHomeGridWidth, dynamicIsland: vm.hasDynamicIsland)
-                HomeBuilderInspector(draft: binding)
-                HomeBuilderPalette(draft: binding)
-            }
+            // Only plain values go in, so the view model's unrelated updates (music, timers…) don't re-pack the preview.
+            HomeBuilderEditor(store: store, gridWidth: vm.largeHomeGridWidth, scrollsAt: vm.largeHomeGridMaxHeight,
+                              dynamicIsland: vm.hasDynamicIsland) { [vm] layout in vm.setHomeLayout(layout) }
+                .equatable()
         }
         .onAppear(perform: start)
-        .onChange(of: vm.homeLayout) { _, new in draft?.savedLayoutChanged(new) }
-        .confirmationDialog("Reset Home to the default tiles?", isPresented: $confirmingReset) {
-            Button("Reset to Default", role: .destructive) { withAnimation(NotchViewModel.spring) { draft?.resetToDefault() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Home goes back to the tiles it came with. Click Save to use them, or Revert to keep your own.")
-        }
+        .onChange(of: vm.homeLayout) { _, new in store.draft?.savedLayoutChanged(new) }
     }
 
+    /// Opens the kept draft (catching up with a layout saved since), or starts one from what Home shows now.
     private func start() {
-        guard draft == nil else { return }
-        draft = demoEditing && isDemoMode
+        if store.draft != nil {
+            store.draft?.savedLayoutChanged(vm.homeLayout)
+            return
+        }
+        store.draft = demoEditing && isDemoMode
             ? .demoEditing(dynamicIsland: vm.hasDynamicIsland)
             : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
-    }
-
-    /// Hands the draft to Home (validated again there, and never saved in the demo); the island springs to it.
-    private func save() {
-        guard var d = draft, d.canSave else { return }
-        withAnimation(NotchViewModel.spring) { vm.setHomeLayout(d.layoutToSave) }
-        d.markSaved()
-        draft = d
     }
 
     /// The Settings window's width on this page: wide enough for the island at its real size beside the sidebar.
     static func windowWidth(gridWidth: CGFloat) -> CGFloat {
         let content = gridWidth + 2 * MinimalLayout.contentPadding(.large).horizontal
         return max(SettingsView.baseWidth, ceil(SettingsView.sidebarWidth + 1 + 2 * SettingsView.pagePadding + content))
+    }
+
+    /// Where the preview draws "Home scrolls below here" (from the grid's top), or nil when the whole layout shows.
+    static func scrollLineY(arrangedHeight: CGFloat, maxHeight: CGFloat) -> CGFloat? {
+        arrangedHeight > maxHeight + 0.5 ? maxHeight : nil
+    }
+}
+
+/// The toolbar, preview, inspector and palette. Redrawn when the draft or one of its plain inputs changes, never for
+/// the view model's other updates.
+private struct HomeBuilderEditor: View, Equatable {
+    @ObservedObject var store: HomeBuilderStore
+    let gridWidth: CGFloat
+    let scrollsAt: CGFloat
+    let dynamicIsland: Bool
+    let saveLayout: (HomeLayout?) -> Void
+    @State private var confirmingReset = false
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.store === b.store && a.gridWidth == b.gridWidth && a.scrollsAt == b.scrollsAt && a.dynamicIsland == b.dynamicIsland
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let binding = Binding($store.draft) {
+                HomeBuilderToolbar(draft: binding, confirmingReset: $confirmingReset, save: save)
+                HomeBuilderPreview(draft: binding, gridWidth: gridWidth, scrollsAt: scrollsAt, dynamicIsland: dynamicIsland)
+                HomeBuilderInspector(draft: binding)
+                HomeBuilderPalette(draft: binding)
+            }
+        }
+        .confirmationDialog("Reset Home to the default tiles?", isPresented: $confirmingReset) {
+            Button("Reset to Default", role: .destructive) { withAnimation(NotchViewModel.spring) { store.draft?.resetToDefault() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Home goes back to the tiles it came with. Click Save to use them, or Revert to keep your own.")
+        }
+    }
+
+    /// Hands the draft to Home (validated again there, and never saved in the demo); the island springs to it.
+    private func save() {
+        guard var d = store.draft, d.canSave else { return }
+        withAnimation(NotchViewModel.spring) { saveLayout(d.layoutToSave) }
+        d.markSaved()
+        store.draft = d
     }
 }
 
@@ -140,11 +179,14 @@ private struct HomeBuilderToolbar: View {
 private struct HomeBuilderPreview: View {
     @Binding var draft: HomeBuilderDraft
     let gridWidth: CGFloat
+    /// The most of the grid Home shows before it scrolls (`largeHomeGridMaxHeight`).
+    let scrollsAt: CGFloat
     let dynamicIsland: Bool
     @State private var targeted = false
 
     var body: some View {
         let arranged = HomeGrid.arrange(draft.layout.tiles, width: gridWidth)
+        let scrollLine = HomeBuilderPage.scrollLineY(arrangedHeight: arranged.height, maxHeight: scrollsAt)
         let pad = MinimalLayout.contentPadding(.large)
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topLeading) {
@@ -156,6 +198,9 @@ private struct HomeBuilderPreview: View {
                             .frame(width: item.frame.width, height: item.frame.height)
                             .offset(x: item.frame.minX, y: item.frame.minY)
                     }
+                }
+                if let scrollLine {
+                    HomeBuilderScrollLine().frame(width: gridWidth).offset(y: scrollLine - HomeBuilderScrollLine.lineY)
                 }
             }
             .frame(width: gridWidth, height: arranged.items.isEmpty ? HomeGrid.cellHeight * 2 : arranged.height, alignment: .topLeading)
@@ -184,6 +229,38 @@ private struct HomeBuilderPreview: View {
     private var islandShape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 22, bottomTrailingRadius: 22, topTrailingRadius: 10,
                                style: .continuous)
+    }
+}
+
+/// "Home scrolls below here": a faint dashed line where Home's grid stops and starts to scroll, with its label.
+private struct HomeBuilderScrollLine: View {
+    /// The line's middle, from the view's top (the label sits on the line).
+    static let lineY: CGFloat = 8
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Line().stroke(Color.white.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                .frame(height: 1)
+            Text("Home scrolls below here")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.5))
+                .padding(.horizontal, 6)
+                .background(Capsule().fill(Color.black))
+                .padding(.trailing, 8)
+        }
+        .frame(height: 2 * Self.lineY)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Home scrolls below here")
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { p in
+                p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+                p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            }
+        }
     }
 }
 
@@ -388,7 +465,8 @@ private struct HomeBuilderPalette: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(Color.accentColor.opacity(targeted ? 0.8 : 0), lineWidth: 2))
         .dropDestination(for: String.self) { items, _ in
-            guard case .tile(let identity)? = items.first.flatMap(HomeBuilderDrag.init(text:)) else { return false }
+            guard case .tile(let identity)? = items.first.flatMap(HomeBuilderDrag.init(text:)),
+                  draft.index(of: identity) != nil else { return false }
             withAnimation(NotchViewModel.spring) { draft.remove(identity) }
             return true
         } isTargeted: { targeted = $0 }
