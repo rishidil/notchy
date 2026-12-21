@@ -55,9 +55,16 @@ final class NotchPanel: NSPanel {
     var tabSwipeEnabled: () -> Bool = { false }
     private var tabSwipe = TabSwipe()
 
+    /// A finger on the island (touchscreen Macs, see `TouchInput`), in screen coordinates.
+    var onTouch: ((TouchInput.Sample) -> Void)?
+    private var touches = TouchStream()
+
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .scrollWheel, !tabSwipeEnabled() {
-            tabSwipe.reset() // collapsed: forget any half-finished swipe so it can't carry over
+        for sample in touchSamples(from: event) { onTouch?(sample) }
+        if event.type == .scrollWheel, !tabSwipeEnabled() || touches.isTouching {
+            // Collapsed: forget any half-finished swipe so it can't carry over. A finger dragging (macOS may turn it
+            // into scrolling) never switches tabs: it belongs to the sliders and rows in the tab.
+            tabSwipe.reset()
         } else if event.type == .scrollWheel,
            let direction = tabSwipe.update(phase: event.phase, momentumPhase: event.momentumPhase,
                                            precise: event.hasPreciseScrollingDeltas,
@@ -66,6 +73,50 @@ final class NotchPanel: NSPanel {
             onTabSwipe?(direction)
         }
         super.sendEvent(event) // always passed on, so the tab's own scrolling keeps working
+    }
+}
+
+extension NotchPanel {
+    /// The finger steps in `event`: direct touches, or pointer events made from a finger. Every other event gives none.
+    func touchSamples(from event: NSEvent) -> [TouchInput.Sample] {
+        let type = event.type
+        if TouchInput.carriesTouches(type) {
+            var out: [TouchInput.Sample] = []
+            for touch in event.touches(matching: .any, in: nil) where touch.type == .direct {
+                guard let phase = TouchInput.phase(touch.phase),
+                      touches.accept(phase, from: .directTouch, finger: touch.identity as? AnyHashable) else { continue }
+                out.append(sample(phase, windowPoint: touch.location(in: nil), time: event.timestamp))
+            }
+            return out
+        }
+        guard TouchInput.pointerSubtypeMeansFinger, TouchInput.isTouchMouseEvent(type: type, subtype: { event.subtype }),
+              let phase = TouchInput.mousePhase(type), touches.accept(phase, from: .touchMouse) else { return [] }
+        return [sample(phase, windowPoint: event.locationInWindow, time: event.timestamp)]
+    }
+
+    private func sample(_ phase: TouchInput.Phase, windowPoint: CGPoint, time: TimeInterval) -> TouchInput.Sample {
+        TouchInput.Sample(phase: phase, location: convertPoint(toScreen: windowPoint), time: time,
+                          inScrollingContent: phase == .began && scrollsVertically(at: windowPoint))
+    }
+
+    /// Forget a finger whose lift never arrived (see `NotchViewModel.endStuckTouch`).
+    func resetTouches() { touches.reset() }
+
+    /// Is there a list under this point (window coordinates) that scrolls up and down? Dragging up there scrolls it.
+    /// Searches the view tree rather than hit-testing: SwiftUI's hosting view answers hit tests for its scroll views.
+    func scrollsVertically(at windowPoint: CGPoint) -> Bool {
+        guard let content = contentView else { return false }
+        return Self.verticalScroller(in: content, containing: windowPoint)
+    }
+
+    static func verticalScroller(in view: NSView, containing windowPoint: CGPoint) -> Bool {
+        for sub in view.subviews where !sub.isHidden {
+            if let scroll = sub as? NSScrollView, let doc = scroll.documentView,
+               scroll.convert(scroll.bounds, to: nil).contains(windowPoint),
+               doc.frame.height > scroll.contentView.bounds.height + 1 { return true }
+            if verticalScroller(in: sub, containing: windowPoint) { return true }
+        }
+        return false
     }
 }
 
@@ -295,6 +346,15 @@ final class NotchWindowController {
         // Two-finger sideways swipes over the open island switch tabs.
         panel.onTabSwipe = { [weak vm] in vm?.swipeTabs($0) }
         panel.tabSwipeEnabled = { [weak vm] in vm?.isExpanded ?? false }
+        // Touchscreen Macs: a finger closes the island by swiping up, and it closes by itself after the last touch.
+        vm.pointerInput.onIsland = { [weak self] in
+            guard let self else { return false }
+            return self.vm.interactiveRect(screenFrame: self.screenFrame).contains(NSEvent.mouseLocation)
+        }
+        panel.onTouch = { [weak self] sample in
+            guard let self else { return }
+            self.vm.handleTouch(sample, onIsland: self.vm.interactiveRect(screenFrame: self.screenFrame).contains(sample.location))
+        }
 
         // Activity is computed from several services. Read it after the published change lands and only
         // restart measurements when the panel switches between hidden, compact and open.
@@ -525,6 +585,7 @@ final class NotchWindowController {
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
             self?.drag.reset(to: NSPasteboard(name: .drag).changeCount)
             if self?.vm.openedFromMenuBar == true { self?.vm.collapse() }
+            self?.vm.pressedElsewhere() // using the island by touch: a tap anywhere else closes it
         }) {
             monitors.append(m)
         }
@@ -632,6 +693,13 @@ final class NotchWindowController {
         // The notch itself is the top strip; a pop-up hangs below it. Pointing at the notch opens the island even
         // while a notification is showing.
         let overNotch = inside && NotchViewModel.isInNotchBand(location, screenFrame: screenFrame, notchHeight: vm.bandHeight)
+        // After a touch the pointer rests where the finger was: that isn't hovering, so it neither keeps the island
+        // open nor opens it again. Moving the mouse or trackpad hands hovering back to the pointer.
+        if vm.endStuckTouch(now: ProcessInfo.processInfo.systemUptime) { panel.resetTouches() }
+        if !fileDrag, vm.pointerParkedByTouch(at: location) {
+            schedulePoll(engaged: vm.isExpanded) // a closed island under a resting pointer drops to the idle rate
+            return
+        }
         vm.setHovering(inside || target == .passThrough, overNotch: overNotch)
         schedulePoll(engaged: inside || vm.isExpanded || fileDrag)
     }

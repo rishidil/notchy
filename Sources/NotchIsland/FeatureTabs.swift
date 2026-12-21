@@ -194,6 +194,9 @@ struct TodoTab: View {
                     }
                     .onChange(of: todos.focusRequest) { _ in focusSoon() }
                     .onAppear { if todos.focusRequest != todos.handledFocusRequest { focusSoon() } } // asked just before it appeared
+                    // Typing a to-do keeps the island open, like the AI and Agents composers (the draft lives here).
+                    .onChange(of: focused) { vm.composerActive = $0 }
+                    .onDisappear { vm.composerActive = false }
                 if todos.items.contains(where: \.done) {
                     PillButton(title: "Clear Done", symbol: "checkmark") { todos.clearDone() }
                 }
