@@ -8,11 +8,23 @@ enum RepeatingTimers {
     private final class Weak { weak var timer: Timer?; init(_ t: Timer) { timer = t } }
     private static let lock = NSLock()
     nonisolated(unsafe) private static var all: [Weak] = []
+    /// Timers started on the main thread inside `recording`, which runs there in one go.
+    nonisolated(unsafe) private static var recorded: [Weak]?
 
     static func track(_ timer: Timer) {
         lock.lock(); defer { lock.unlock() }
         all.removeAll { $0.timer?.isValid != true }
         all.append(Weak(timer))
+        if Thread.isMainThread { recorded?.append(Weak(timer)) }
+    }
+
+    /// The repeating timers `body` starts (on the main thread, so no other code can start one in between) that are
+    /// still scheduled when it returns or later: check `isValid` on the result.
+    @MainActor static func recording(_ body: () -> Void) -> [Timer] {
+        lock.lock(); recorded = []; lock.unlock()
+        body()
+        lock.lock(); defer { recorded = nil; lock.unlock() }
+        return (recorded ?? []).compactMap(\.timer)
     }
 
     /// The repeating timers still scheduled.

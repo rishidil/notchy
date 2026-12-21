@@ -499,20 +499,27 @@ struct IdleInvariantTests {
     @Test @MainActor func noRepeatingTimerOutlivesTheDemo() async {
         for config in IslandConfig.all where config.look == .black && config.screen != .offscreen {
             try? await Task.sleep(nanoseconds: 1_000_000)
-            let vm = IslandSweep.model(config)
-            IslandSweep.show("idle", on: vm)
             // What runs before anything is shown: the services' own slow resyncs (music, updates, …). None of them may
-            // poll faster than every 2 s while idle.
-            let standing = RepeatingTimers.active
-            let before = Set(standing.map(ObjectIdentifier.init))
+            // poll faster than every 2 s while idle. Only timers this model starts count (other suites run meanwhile).
+            var vm: NotchViewModel!
+            let standing = RepeatingTimers.recording {
+                vm = IslandSweep.model(config)
+                IslandSweep.show("idle", on: vm)
+            }.filter(\.isValid)
             #expect(standing.allSatisfy { $0.timeInterval >= 2 }, "[\(config)] idle polling: \(standing.map(\.timeInterval))")
-            // In one go: the timer registry is shared, so a pause here would count other suites' timers too.
-            for state in IslandSweep.journey { IslandSweep.show(state, on: vm) }
+            var started: [Timer] = []
+            for (n, state) in IslandSweep.journey.enumerated() {
+                started += RepeatingTimers.recording { IslandSweep.show(state, on: vm) }
+                if n % 2 == 1 { try? await Task.sleep(nanoseconds: 1_000_000) } // keep the main actor free for other suites
+            }
             // Back to idle: no timer running, no pop-up, closed.
-            vm.timer.cancel()
-            vm.dismissTransient()
-            IslandSweep.show("idle", on: vm)
-            let left = RepeatingTimers.active.filter { !before.contains(ObjectIdentifier($0)) }
+            let back = RepeatingTimers.recording {
+                vm.timer.cancel()
+                vm.dismissTransient()
+                IslandSweep.show("idle", on: vm)
+            }
+            let standingIDs = Set(standing.map(ObjectIdentifier.init))
+            let left = (started + back).filter { $0.isValid && !standingIDs.contains(ObjectIdentifier($0)) }
             #expect(left.isEmpty, "[\(config)] \(left.count) repeating timers still scheduled: \(left.map(\.timeInterval))")
             for t in left { t.invalidate() }
         }
@@ -606,6 +613,7 @@ struct SpaceSwitchInvariantTests {
             try? await Task.sleep(nanoseconds: 1_000_000)
             let vm = IslandSweep.model(config)
             for state in ["idle", "timer-live", "home", "tab-claude"] {
+                try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
                 IslandSweep.show(state, on: vm)
                 let steady = IslandSweep.target(vm, config)
                 _ = vm.spaceHold.begin()
