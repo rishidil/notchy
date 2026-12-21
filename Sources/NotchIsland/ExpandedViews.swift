@@ -246,6 +246,7 @@ struct HomeTab: View {
         VStack(alignment: .leading, spacing: 10) {
             if vm.brief.isVisible { BriefCard(brief: vm.brief) }
             if vm.minimal.size.isMinimal { MinimalHome(size: vm.minimal.size, island: vm.hasDynamicIsland) }
+            else if let layout = vm.activeHomeLayout { HomeGridView(layout: layout) } // a saved layout (the Home builder)
             else if vm.hasDynamicIsland { oneColumn } else { homeContent }
         }
         .fixedSize(horizontal: false, vertical: vm.hasDynamicIsland) // report the natural height, not the room it's given
@@ -429,6 +430,38 @@ struct NextEventRow: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
+        NextEventContent(calendar: calendar)
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
+            .contentShape(Rectangle())
+            .onTapGesture { Self.tap(calendar: calendar, vm: vm) }
+    }
+
+    /// Opens the Calendar tab, or asks for access (see `tapAction`). Shared with the Next event tile.
+    static func tap(calendar: CalendarService, vm: NotchViewModel) {
+        switch tapAction(authorized: calendar.authorized, calendarTabEnabled: vm.isTabEnabled(.calendar)) {
+        case .openCalendar: vm.tab = .calendar
+        case .requestAccess: calendar.requestAccess()
+        case .nothing: break
+        }
+    }
+
+    enum TapAction: Equatable { case openCalendar, requestAccess, nothing }
+
+    /// What a tap on the preview does. The permission prompt always works; the Calendar tab opens only where it is a tab
+    /// (at Small or Medium it may be turned off, and an open tab with no button for it would be a dead end).
+    static func tapAction(authorized: Bool, calendarTabEnabled: Bool) -> TapAction {
+        if !authorized { return .requestAccess }
+        return calendarTabEnabled ? .openCalendar : .nothing
+    }
+}
+
+/// The next event's color bar, title, time and Join button (Home's row and the Next event tile).
+struct NextEventContent: View {
+    @ObservedObject var calendar: CalendarService
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 2)
                 .fill(Color(nsColor: calendar.nextEvent?.color ?? .systemOrange))
@@ -445,25 +478,6 @@ struct NextEventRow: View {
                 }
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
-        .contentShape(Rectangle())
-        .onTapGesture {
-            switch Self.tapAction(authorized: calendar.authorized, calendarTabEnabled: vm.isTabEnabled(.calendar)) {
-            case .openCalendar: vm.tab = .calendar
-            case .requestAccess: calendar.requestAccess()
-            case .nothing: break
-            }
-        }
-    }
-
-    enum TapAction: Equatable { case openCalendar, requestAccess, nothing }
-
-    /// What a tap on the preview does. The permission prompt always works; the Calendar tab opens only where it is a tab
-    /// (at Small or Medium it may be turned off, and an open tab with no button for it would be a dead end).
-    static func tapAction(authorized: Bool, calendarTabEnabled: Bool) -> TapAction {
-        if !authorized { return .requestAccess }
-        return calendarTabEnabled ? .openCalendar : .nothing
     }
 
     private var title: String {
@@ -501,11 +515,29 @@ enum EventFormat {
 struct TogglesRow: View {
     @ObservedObject var toggles: SystemToggles
     @ObservedObject var volume: VolumeController
+    var spacing: CGFloat = 8
+
+    var body: some View {
+        HStack(spacing: spacing) {
+            ForEach(HomeQuickToggle.allCases) { t in
+                QuickToggleChip(toggle: t, toggles: toggles, volume: volume)
+            }
+        }
+    }
+}
+
+/// One of Home's quick switches (the row, and a Small switches tile).
+struct QuickToggleChip: View {
+    let toggle: HomeQuickToggle
+    @ObservedObject var toggles: SystemToggles
+    @ObservedObject var volume: VolumeController
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        HStack(spacing: 8) {
+        switch toggle {
+        case .darkMode:
             ToggleChip(symbol: "moon.fill", label: "Dark Mode", isOn: toggles.darkMode) { toggles.toggleDarkMode() }
+        case .keepAwake:
             ToggleChip(symbol: "cup.and.saucer.fill",
                        label: toggles.usesAmphetamine ? "Keep Awake (Amphetamine) — right-click for durations" : "Keep Awake",
                        isOn: toggles.keepAwake) { toggles.toggleKeepAwake() }
@@ -519,12 +551,15 @@ struct TogglesRow: View {
                         Button("Stop Keeping Awake") { toggles.stopKeepAwake() }
                     }
                 }
+        case .mute:
             ToggleChip(symbol: volume.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", label: "Mute",
                        isOn: volume.muted) { volume.toggleMute() }
+        case .screenshot:
             ToggleChip(symbol: "camera.viewfinder", label: "Screenshot", isOn: false) {
                 vm.collapse()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { toggles.screenshot() }
             }
+        case .sleepDisplay:
             ToggleChip(symbol: "lock.fill", label: "Sleep Display", isOn: false) { toggles.sleepDisplay() }
         }
     }

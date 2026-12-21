@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.26.0: Home is now made of tiles
+
+- **Behind the scenes: Home is now built from tiles**, ready for the Home builder coming next, where you'll pick
+  which tiles Home shows and how big each one is. Nothing changes on your Home until then.
+
 ## 1.25.7: Claude via T3 Code answers no longer go missing
 
 - **Slow replies from Claude via T3 Code now show up.** When T3 Code was busy, it could finish a chat a moment before
