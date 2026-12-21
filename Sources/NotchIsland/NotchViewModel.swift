@@ -1405,10 +1405,11 @@ final class NotchViewModel: ObservableObject {
         let thisOpen = openCount // callbacks below belong to this open only
         updateIsland()
         withAnimation(Self.spring) { isExpanded = true }
+        // Tell the agents service right away (not only in the delayed refresh below, which a later open can cancel),
+        // so the Agents tab never shows with its checks slowed down.
+        updateAgentsShown()
         agentThreadShown(agents.selectedID)
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        // Tests: the agents' part of the refresh below, at once (isolated models refresh no services).
-        if isolatedForTests { updateAgentsShown() }
         guard !isDemoMode, !isolatedForTests else { return }
         // Refresh once the open animation has finished, so the work (and the redraws it causes) can't make it stutter.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
