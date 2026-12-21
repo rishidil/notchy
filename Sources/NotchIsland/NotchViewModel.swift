@@ -140,8 +140,10 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var islandTop: CGFloat?
     /// Reads the current width and bottom edge of Apple's island (set by the window controller; nil if not found).
     var measureIsland: (() -> DynamicIsland.Measurement?)? {
-        didSet { islandTracker = DynamicIsland.Tracker() }
+        didSet { islandTracker = DynamicIsland.Tracker(); measureIslandChanges &+= 1 }
     }
+    /// Counts replacements of `measureIsland`, so a temporary reading (`demoAppleHUD`) can tell whether it's still in place.
+    private(set) var measureIslandChanges = 0
     var islandTracker = DynamicIsland.Tracker()
     /// Handing the center over to Apple's island for volume and brightness (see `AppleHUDHandover`).
     var hudHandover = AppleHUDHandover()

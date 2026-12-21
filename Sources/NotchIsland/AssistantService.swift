@@ -178,6 +178,8 @@ final class AssistantService: ObservableObject {
     /// This chat has contained dropped files (still in the engine's context): every action needs confirming.
     private(set) var chatHasFiles = false
     private var availabilityOverridden = false
+    /// Bumped by every availability check; only the newest check's results are published.
+    private var availabilityGeneration = 0
     /// Whether `claude` has been looked for yet (the result is cached in `claudeCodeStatus`).
     private var claudeCodeChecked = false
     /// Finds `claude`. Replaceable in tests.
@@ -214,15 +216,19 @@ final class AssistantService: ObservableObject {
         // while nothing is), and only values that changed are published: each change redraws the open island, and this
         // lands while it's still springing to the new tab.
         if !isConfigured, !checking { checking = true }
+        // Checks run side by side and can finish in any order: only the newest one may publish, so an older check
+        // can't bring back a key that was just removed.
+        availabilityGeneration &+= 1
+        let generation = availabilityGeneration
         let resolver = self.resolver, cli = agents.cliPath
         Task.detached(priority: .utility) {
             // All the slow parts (Keychain, Apple Intelligence's status, T3 Code) off the main thread.
             let source = resolver.resolve()?.source
             let t3 = T3ChatEngine.status(cliPath: cli)
             let device = OnDeviceEngine.status
-            let savedKey = Keychain.read(ClaudeCredentialResolver.keychainAccount) != nil
+            let savedKey = resolver.keychainKey() != nil
             await MainActor.run {
-                guard !self.availabilityOverridden else { return }
+                guard !self.availabilityOverridden, generation == self.availabilityGeneration else { return }
                 let code = self.claudeCodeStatus
                 var set = Set<ChatEngineKind>()
                 if device.available { set.insert(.onDevice) }
