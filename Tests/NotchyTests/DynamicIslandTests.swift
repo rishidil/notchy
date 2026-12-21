@@ -333,7 +333,7 @@ struct IslandFitTests {
     @Test func compactAndOpenIslandsHaveOneRoundedBackground() {
         for compact in [false, true] {
             let rect = CGRect(x: 0, y: 0, width: 360, height: compact ? 45 : 240)
-            let shape = NotchShape(topRadius: 0, bottomRadius: 22, islandInset: 3, compact: compact).path(in: rect)
+            let shape = NotchShape(topRadius: 0, bottomRadius: 22, topInset: 3, bottomInset: compact ? 3 : 0, compact: compact).path(in: rect)
             for x: CGFloat in [26, 105, 180, 255, 334] {
                 #expect(shape.contains(CGPoint(x: x, y: 22)))
             }

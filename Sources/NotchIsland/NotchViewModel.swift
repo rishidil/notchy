@@ -46,6 +46,16 @@ struct SportsLine: Equatable {
     static func compactFont(medium: Bool) -> CGFloat { medium ? 10.5 : 11.5 }
     /// A three-figure score ("102–98") shrinks to fit the side slot, but never below 9.5 pt.
     static func compactMinimumScale(medium: Bool) -> CGFloat { 9.5 / compactFont(medium: medium) }
+    /// Clear room on each side of the score, where the capsule's round end curves in.
+    static let compactMargin: CGFloat = 2
+
+    /// Whether the score fits a side slot `slot` points wide once shrunk to 9.5 pt. If not (a three-figure score
+    /// beside a short band), it's left out cleanly, never cut off with "…"; the teams and score are one hover away.
+    static func scoreFits(_ score: String, slot: CGFloat, medium: Bool) -> Bool {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: compactFont(medium: medium), weight: .semibold)
+        let width = (score as NSString).size(withAttributes: [.font: font]).width
+        return width * compactMinimumScale(medium: medium) <= slot - 2 * compactMargin
+    }
 }
 
 final class NotchViewModel: ObservableObject {
@@ -1056,7 +1066,7 @@ final class NotchViewModel: ObservableObject {
         case .toast(_, let text, _): return CGSize(width: max(wide, text.count > 44 ? 480 : 360), height: n.height + 34)
         case .device: return CGSize(width: max(wide, 300), height: n.height + 30)
         case .music where showsLyricLine: return CGSize(width: max(wide, 380), height: n.height + 26)
-        case .agents: return Self.agentsCollapsedSize(compact: agentsKeptSmall, notch: n, wide: wide)
+        case .agents: return Self.agentsCollapsedSize(compact: !showsLineBelow, notch: n, wide: wide)
         case .claude where showsLineBelow: return CGSize(width: max(wide, 400), height: n.height + 26)
         case .sports where showsLineBelow: return CGSize(width: max(wide, 360), height: n.height + 26)
         case .listening: return CGSize(width: max(wide, 420), height: n.height + 26)
@@ -1064,26 +1074,22 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    /// Whether the closed notch at Large adds a line of words under the notch for this activity.
-    ///
-    /// With Apple's Dynamic Island, steady activities (agents at work, the AI answering, a live score) stay one line:
-    /// an icon and a number or short word right beside Apple's pill, in one black capsule as tall as it, like Apple's own
-    /// Live Activities. Their details are one hover away. Only moments where the words are the point keep a slim line: a
-    /// pop-up's text, a notification, "Timer finished", a device's name, what you're saying, and the lyric you asked for.
-    /// Other Macs keep the line under the notch (agents only with "Keep agents small" off).
-    static func largeLineBelow(_ activity: LiveActivity, dynamicIsland: Bool, agentsCompact: Bool, showsLyric: Bool) -> Bool {
+    /// Whether a steady activity (agents at work, the AI answering, a live score) adds a line of words under the notch
+    /// at Large. With Apple's Dynamic Island they never do: an icon and a dot, count or score sit right beside Apple's
+    /// pill in one black capsule as tall as it, like Apple's own Live Activities, with the details one hover away. Other
+    /// Macs keep the line (agents only with "Keep agents small" off). Pop-ups, notifications, "Timer finished", a
+    /// device, voice and the lyric aren't decided here: they always size their own slim line in `activitySize`.
+    static func largeLineBelow(_ activity: LiveActivity, dynamicIsland: Bool, agentsCompact: Bool) -> Bool {
         switch activity {
-        case .hud, .notification, .timerDone, .toast, .device, .listening: return true
-        case .music: return showsLyric
         case .agents: return !agentsCompact && !dynamicIsland
         case .claude, .sports: return !dynamicIsland
-        case .none, .battery, .event, .timer: return false
+        default: return false
         }
     }
 
-    /// The closed notch at Large shows a line of words under the notch right now (see `largeLineBelow`).
+    /// A steady activity at Large shows its line under the notch right now (see `largeLineBelow`).
     var showsLineBelow: Bool {
-        Self.largeLineBelow(activity, dynamicIsland: hasDynamicIsland, agentsCompact: agentsCompact, showsLyric: showsLyricLine)
+        Self.largeLineBelow(activity, dynamicIsland: hasDynamicIsland, agentsCompact: agentsCompact)
     }
 
     /// Agents show as an icon and a dot beside the notch, not a line under it: with "Keep agents small" (the default),
@@ -1861,8 +1867,10 @@ final class NotchViewModel: ObservableObject {
                                               musicPlaying: music.isPlaying && music.hasTrack)
         // Whole points: Apple's island animates, and sub-point wobble isn't worth a redraw.
         let bottom = (measured?.bottom ?? notchSize.height).rounded()
-        // Apple's pill doesn't move its top edge, so keep the last one read while a reading has none (a hand-over burst).
-        let top = measured?.top.map { $0.rounded() } ?? islandTop
+        // Apple's pill doesn't move its top edge, so a reading without one (a hand-over burst) keeps the last one read.
+        // No reading at all clears it: the bottom edge falls back too, and a capsule from the old top to the bottom of
+        // the band would hang below Apple's pill.
+        let top: CGFloat? = measured.map { $0.top.map { $0.rounded() } ?? islandTop } ?? nil
         guard gap != islandGap || bottom != islandBottom || top != islandTop else { return }
         withAnimation(animation) {
             islandGap = gap
@@ -1879,7 +1887,7 @@ final class NotchViewModel: ObservableObject {
     /// inset at both edges.
     static func capsuleInsets(band: CGFloat, islandTop: CGFloat?, islandBottom: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
         let fallback: (top: CGFloat, bottom: CGFloat) = (3, 3)
-        guard let islandTop, islandTop >= 0, islandBottom <= band else { return fallback }
+        guard let islandTop, islandTop >= 0, islandBottom < band else { return fallback }
         let top = max(0, islandTop - 0.5), bottom = band - islandBottom
         // Anything but a pill-sized reading (a card growing, a half-read frame) keeps the fallback.
         guard band - top - bottom >= minCapsuleHeight else { return fallback }
@@ -1888,6 +1896,14 @@ final class NotchViewModel: ObservableObject {
 
     /// Apple's resting pill is about 31 pt tall; a reading much shorter than this isn't the pill.
     static let minCapsuleHeight: CGFloat = 24
+
+    /// How far the island's shape sits inside its frame, above and below. Beside Apple's island: the capsule's insets
+    /// while it's one line, 3 pt at the top while it's taller (open, or a line underneath). Nothing elsewhere.
+    static func shapeInsets(dynamicIsland: Bool, floating: Bool, compact: Bool,
+                            capsule: (top: CGFloat, bottom: CGFloat)) -> (top: CGFloat, bottom: CGFloat) {
+        guard dynamicIsland, !floating else { return (0, 0) }
+        return compact ? capsule : (3, 0)
+    }
 
     /// The one-line capsule's insets in the top band right now (see `capsuleInsets(band:islandTop:islandBottom:)`).
     var capsuleInsets: (top: CGFloat, bottom: CGFloat) {

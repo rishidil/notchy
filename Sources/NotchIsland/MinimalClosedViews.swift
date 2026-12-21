@@ -185,13 +185,13 @@ struct MinimalTrailing: View {
         }
     }
 
-    /// Medium beside Apple's Dynamic Island: the score ("3–2"), since there's no line under the island. Otherwise "+1"
-    /// for other followed games that are live (the score is on Medium's line).
+    /// Medium beside Apple's Dynamic Island: the score ("3–2"), since there's no line under the island, when it fits the
+    /// side slot. Otherwise "+1" for other followed games that are live (the score is on Medium's line).
     @ViewBuilder private func sportsScore(_ line: SportsLine) -> some View {
-        if !small, vm.hasDynamicIsland, let score = line.score {
+        if !small, vm.hasDynamicIsland, let score = line.score, SportsLine.scoreFits(score, slot: vm.sideWidth, medium: true) {
             Text(score).font(.system(size: SportsLine.compactFont(medium: true), weight: .semibold).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(SportsLine.compactMinimumScale(medium: true))
-                .padding(.horizontal, 2) // clear of the capsule's round end
+                .padding(.horizontal, SportsLine.compactMargin) // clear of the capsule's round end
         } else if line.others > 0 {
             number("+\(line.others)", style.text, .white.opacity(0.6))
         }

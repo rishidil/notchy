@@ -43,25 +43,27 @@ struct IslandDropDelegate: DropDelegate {
 struct NotchShape: Shape {
     var topRadius: CGFloat
     var bottomRadius: CGFloat
-    var islandInset: CGFloat = 0
+    /// With a Dynamic Island: how far the shape sits inside its frame above and below (`NotchViewModel.shapeInsets`).
+    /// Animated with the radii, so dropping from a raised island to the one-line capsule glides instead of jumping.
+    var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
     var compact = false
-    /// The one-line capsule's insets above and below (Apple's pill edges; see `NotchViewModel.capsuleInsets`).
-    var compactInsets: (top: CGFloat, bottom: CGFloat)?
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { .init(topRadius, bottomRadius) }
-        set { topRadius = newValue.first; bottomRadius = newValue.second }
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
+        get { .init(.init(topRadius, bottomRadius), .init(topInset, bottomInset)) }
+        set {
+            topRadius = newValue.first.first; bottomRadius = newValue.first.second
+            topInset = newValue.second.first; bottomInset = newValue.second.second
+        }
     }
 
     func path(in rect: CGRect) -> Path {
         let t = topRadius, b = min(bottomRadius, rect.height / 2)
         if t == 0 {
             // Keep one continuous black surface under the system pill. Only its controls are reserved.
-            let top = compact ? (compactInsets?.top ?? islandInset) : islandInset
-            let inset = compact ? (compactInsets?.bottom ?? islandInset) : 0
-            let body = CGRect(x: rect.minX, y: rect.minY + top, width: rect.width,
-                              height: max(0, rect.height - top - inset))
-            return Path(roundedRect: body, cornerRadius: compact ? body.height / 2 : b, style: .continuous)
+            let body = CGRect(x: rect.minX, y: rect.minY + topInset, width: rect.width,
+                              height: max(0, rect.height - topInset - bottomInset))
+            return Path(roundedRect: body, cornerRadius: compact ? body.height / 2 : min(b, body.height / 2), style: .continuous)
         }
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.minY))
@@ -102,10 +104,11 @@ struct NotchRootView: View {
 
     var body: some View {
         let raised = vm.isExpanded || vm.collapsedSize.height > vm.bandHeight
+        let compact = vm.hasDynamicIsland && !raised
+        let insets = NotchViewModel.shapeInsets(dynamicIsland: vm.hasDynamicIsland, floating: vm.isFloating, compact: compact,
+                                                capsule: vm.capsuleInsets)
         let shape = NotchShape(topRadius: vm.topRadius, bottomRadius: vm.bottomRadius,
-                               islandInset: vm.hasDynamicIsland && !vm.isFloating ? 3 : 0,
-                               compact: vm.hasDynamicIsland && !raised,
-                               compactInsets: vm.hasDynamicIsland && !vm.isFloating ? vm.capsuleInsets : nil)
+                               topInset: insets.top, bottomInset: insets.bottom, compact: compact)
         let look = vm.islandLook.effective(glassAvailable: IslandLook.glassAvailable, reduceTransparency: reduceTransparency)
         ZStack(alignment: .top) {
             if look == .glass {
@@ -415,10 +418,10 @@ struct CollapsedView: View {
                 .symbolEffect(.variableColor.iterative, options: .repeating)
         case .sports(let line):
             // Beside Apple's island, the line under it is gone: the score takes its place ("3–2").
-            if let score = line.score, vm.hasDynamicIsland {
+            if let score = line.score, vm.hasDynamicIsland, SportsLine.scoreFits(score, slot: vm.sideWidth, medium: false) {
                 Text(score).font(.system(size: SportsLine.compactFont(medium: false), weight: .semibold).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(SportsLine.compactMinimumScale(medium: false))
-                    .padding(.horizontal, 2) // clear of the capsule's round end
+                    .padding(.horizontal, SportsLine.compactMargin) // clear of the capsule's round end
             } else if line.others > 0 { // several followed games at once: "+1" for the others
                 Text("+\(line.others)").font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
             }

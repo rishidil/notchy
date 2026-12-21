@@ -1,44 +1,126 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 @testable import NotchIsland
 
 /// Live activities beside Apple's Dynamic Island: one line, an icon and a number right next to Apple's pill.
-@Suite("Live activities that fit the Dynamic Island")
+@Suite("Live activities that fit the Dynamic Island", .serialized)
 struct IslandCompactTests {
     private let score = SportsLine(symbol: "hockey.puck.fill", text: "BOS 3 – 2 NYR · 2nd 12:41", score: "3–2")
 
-    private func line(_ activity: LiveActivity, island: Bool, agentsCompact: Bool = false, lyric: Bool = false) -> Bool {
-        NotchViewModel.largeLineBelow(activity, dynamicIsland: island, agentsCompact: agentsCompact, showsLyric: lyric)
+    // MARK: A real island: what's going on → what shows → how big
+
+    /// A model laid out like the MacBook Pro this was reported on: a 45 pt band, Apple's pill read as 9 to 40 pt.
+    @MainActor private func island(dynamicIsland: Bool = true, keepAgentsSmall: Bool = false, size: NotchSize = .large,
+                                   _ setup: (NotchViewModel) -> Void) -> NotchViewModel {
+        let vm = NotchViewModel(hasDynamicIsland: dynamicIsland, isolatedForTests: true)
+        vm.notchSize = CGSize(width: 59, height: dynamicIsland ? 45 : 32)
+        if dynamicIsland { vm.applyIsland(.init(width: 60, bottom: 40, top: 9), animation: .linear(duration: 0)) }
+        vm.demoSetAgentsCompact(keepAgentsSmall) // off: the setup it was reported with
+        vm.setDemoTabs([.home, .claude, .agents, .sports])
+        if size != .large {
+            var config = MinimalConfig()
+            config.size = size
+            for kind in NotchActivityKind.choices { config.set(kind, on: true, for: size, largeTabs: Set(vm.largeNotchTabs)) }
+            vm.minimal = config
+            vm.demoSetSize(size)
+        }
+        setup(vm)
+        return vm
     }
 
-    @Test func steadyActivitiesStayOneLineBesideTheIsland() {
-        // Even with "Keep agents small" off (the reported setup), agents at work don't drop a line under Apple's island.
-        for activity: LiveActivity in [.agents(running: 1, waiting: 0), .agents(running: 3, waiting: 1), .claude,
-                                       .sports(score), .timer, .battery(level: 80, onAC: true), .event(minutes: 5)] {
-            #expect(!line(activity, island: true), "\(activity)")
-            #expect(!line(activity, island: true, agentsCompact: true), "\(activity)")
+    @MainActor private static func agents(_ vm: NotchViewModel) { vm.agents.applyDemo() }
+    @MainActor private static func waiting(_ vm: NotchViewModel) { vm.agents.applyDemo(); vm.agents.applyDemoWaiting(question: false) }
+    @MainActor private static func ai(_ vm: NotchViewModel) { vm.assistant.demoStreaming() }
+    @MainActor private static func game(_ vm: NotchViewModel) { DemoData.applySports(to: vm, now: Date()) }
+
+    @Test @MainActor func agentsAIAndScoresAreOneCapsuleAsTallAsTheBand() {
+        for size in [NotchSize.large, .medium] {
+            for keepSmall in [false, true] {
+                for (name, setup) in [("agents", Self.agents), ("waiting", Self.waiting), ("AI", Self.ai), ("score", Self.game)] {
+                    let vm = island(keepAgentsSmall: keepSmall, size: size, setup)
+                    #expect(vm.activity != .none, "\(name) \(size)")
+                    #expect(!vm.showsLineBelow, "\(name) \(size)")
+                    // Exactly the band's height (no second line), as wide as Apple's island plus the two side slots.
+                    #expect(vm.collapsedSize == CGSize(width: vm.centerGap + 2 * vm.sideWidth, height: vm.bandHeight),
+                            "\(name) \(size) keepSmall: \(keepSmall)")
+                }
+            }
         }
     }
 
-    @Test func wordsThatMatterKeepTheirSlimLine() {
-        let wordy: [LiveActivity] = [.notification(DemoData.messageItem), .timerDone, .listening,
-                                     .toast(symbol: "checkmark.circle.fill", text: "Path copied", tint: .green),
-                                     .device(BluetoothService.Device(id: "bb", name: "Magic Keyboard", isConnected: true, kind: .keyboard))]
-        for activity in wordy { #expect(line(activity, island: true), "\(activity)") }
-        // The lyric is the only thing Notchy adds to Apple's Now Playing, and only when asked for.
-        #expect(line(.music, island: true, lyric: true))
-        #expect(!line(.music, island: true, lyric: false))
+    @Test @MainActor func theScoreIsBesideTheIslandNotUnderIt() {
+        let vm = island(Self.game)
+        guard case .sports(let line) = vm.activity else { Issue.record("no live game: \(vm.activity)"); return }
+        #expect(line.score == "3–2")
+        #expect(SportsLine.scoreFits("3–2", slot: vm.sideWidth, medium: false))
     }
 
-    @Test func otherMacsKeepTheirLineUnderTheNotch() {
-        #expect(line(.agents(running: 1, waiting: 0), island: false))
-        #expect(!line(.agents(running: 1, waiting: 0), island: false, agentsCompact: true))
-        #expect(line(.claude, island: false))
-        #expect(line(.sports(score), island: false))
-        #expect(!line(.timer, island: false))
+    @Test @MainActor func longThreadAndProjectNamesNeverWidenTheCapsule() {
+        // The demo's threads have long titles ("Fix the checkout flow bug", "Add rate limiting to /login"). Beside
+        // Apple's island they stay in the Agents tab: the capsule is the same size working or waiting.
+        let working = island(Self.agents), needsYou = island(Self.waiting)
+        #expect(working.collapsedSize == needsYou.collapsedSize)
+        #expect(working.agents.threads.contains { $0.title.count > 20 })
+        // The closed activity carries counts only, however many there are.
+        var i = NotchViewModel.ActivityInputs(hasDynamicIsland: true)
+        i.agentsRunning = 37
+        #expect(NotchViewModel.activity(i) == .agents(running: 37, waiting: 0))
+        i.agentsWaiting = 2
+        #expect(NotchViewModel.activity(i) == .agents(running: 37, waiting: 2))
     }
+
+    @Test @MainActor func wordsThatMatterStillGetTheirSlimLine() {
+        let toast = island { vm in _ = vm.show(.toast(symbol: "checkmark.circle.fill", text: "Path copied", tint: .green), for: 60) }
+        defer { toast.dismissTransient() }
+        #expect(toast.collapsedSize.height > toast.bandHeight)
+        let notification = island { vm in _ = vm.show(.notification(DemoData.messageItem), for: 60) }
+        defer { notification.dismissTransient() }
+        #expect(notification.collapsedSize.height > notification.bandHeight)
+    }
+
+    @Test @MainActor func otherMacsKeepTheirLineUnderTheNotch() {
+        // "Keep agents small" off: agents, the AI and a score each add a line under a regular notch, as before.
+        for (name, setup) in [("agents", Self.agents), ("AI", Self.ai), ("score", Self.game)] {
+            let vm = island(dynamicIsland: false, setup)
+            #expect(vm.showsLineBelow, "\(name)")
+            #expect(vm.collapsedSize.height > vm.bandHeight, "\(name)")
+        }
+        // With it on (the default), agents stay a dot beside the notch.
+        let small = island(dynamicIsland: false, keepAgentsSmall: true, Self.agents)
+        #expect(!small.showsLineBelow && small.collapsedSize.height == small.bandHeight)
+        // Medium keeps the score line under a regular notch.
+        #expect(MinimalLayout.rowHeight(.medium, activity: .sports(score)) == 22)
+        #expect(MinimalLayout.rowHeight(.medium, activity: .sports(score), dynamicIsland: true) == 0)
+    }
+
+    @Test func theRuleItself() {
+        for island in [true, false] {
+            #expect(NotchViewModel.largeLineBelow(.claude, dynamicIsland: island, agentsCompact: true) == !island)
+            #expect(NotchViewModel.largeLineBelow(.sports(score), dynamicIsland: island, agentsCompact: true) == !island)
+            #expect(NotchViewModel.largeLineBelow(.agents(running: 1, waiting: 0), dynamicIsland: island, agentsCompact: false) == !island)
+            #expect(!NotchViewModel.largeLineBelow(.agents(running: 1, waiting: 0), dynamicIsland: island, agentsCompact: true))
+        }
+    }
+
+    // MARK: Black and Liquid Glass
+
+    @Test @MainActor func theOneLineCapsuleIsPlainBlackInBothLooks() {
+        // Glass shows only on a raised island (open, or taller than the band). The one-line capsule is exactly the
+        // band's height, so it's drawn plain black like the closed notch in both looks, flush with Apple's black pill.
+        for setup in [Self.agents, Self.ai, Self.game] {
+            let vm = island(setup)
+            let raised = vm.isExpanded || vm.collapsedSize.height > vm.bandHeight
+            #expect(!raised)
+            for look in IslandLook.allCases { #expect(!IslandLook.drawsGlass(look: look, raised: raised)) }
+        }
+        #expect(IslandLook.drawsGlass(look: .glass, raised: true))
+        #expect(!IslandLook.drawsGlass(look: .black, raised: true))
+    }
+
+    // MARK: The parts
 
     @Test func sidesHugApplesPill() {
         // Beside Apple's island, Large uses Medium's snug side slots; other Macs keep today's width.
@@ -72,135 +154,48 @@ struct IslandCompactTests {
         #expect(game("", "", kind: .session).compactScore == nil)
     }
 
-    // MARK: The whole path: what's going on → what shows → how big
-
-    /// Apple's island on the MacBook Pro this was reported on: a 38 pt band, the pill about 200 pt wide.
-    private let band = CGSize(width: 200, height: 38)
-
-    private func inputs(agents running: Int = 0, waiting: Int = 0, claude: Bool = false, sports: SportsLine? = nil,
-                        size: NotchSize = .large) -> NotchViewModel.ActivityInputs {
-        var i = NotchViewModel.ActivityInputs(hasDynamicIsland: true)
-        i.agentsRunning = running
-        i.agentsWaiting = waiting
-        i.claudeWorking = claude
-        i.sports = sports
-        i.minimal.size = size
-        return i
-    }
-
-    /// The closed island's size at Large beside Apple's island, as `activitySize` works it out.
-    private func largeSize(_ activity: LiveActivity, agentsCompact: Bool) -> CGSize {
-        let wide = band.width + 2 * MinimalLayout.sideWidth(.large, notchHeight: band.height, dynamicIsland: true)
-        if case .agents = activity {
-            return NotchViewModel.agentsCollapsedSize(compact: agentsCompact || true, notch: band, wide: wide)
-        }
-        let below = NotchViewModel.largeLineBelow(activity, dynamicIsland: true, agentsCompact: agentsCompact, showsLyric: false)
-        return CGSize(width: wide, height: below ? band.height + 26 : band.height)
-    }
-
-    @Test func agentsAIAndScoresAreOneCapsuleAsTallAsApplesPill() {
-        let wide = band.width + 2 * (band.height + 6)
-        for i in [inputs(agents: 1), inputs(agents: 12), inputs(agents: 3, waiting: 2), inputs(claude: true), inputs(sports: score)] {
-            let activity = NotchViewModel.activity(i)
-            #expect(activity != .none)
-            for compact in [false, true] {
-                let size = largeSize(activity, agentsCompact: compact)
-                // Exactly the band's height: no second line, and the same width whatever is going on.
-                #expect(size == CGSize(width: wide, height: band.height), "\(activity) compact: \(compact)")
-            }
-        }
-    }
-
-    @Test func manyAgentsAndLongNamesNeverWidenTheCapsule() {
-        // The closed activity carries counts only; thread and project names stay in the open Agents tab, so a long
-        // name can't stretch or wrap the capsule. One agent shows just the dot, several the dot and a count.
-        let one = NotchViewModel.activity(inputs(agents: 1))
-        let many = NotchViewModel.activity(inputs(agents: 37))
-        #expect(one == .agents(running: 1, waiting: 0))
-        #expect(many == .agents(running: 37, waiting: 0))
-        #expect(largeSize(one, agentsCompact: false) == largeSize(many, agentsCompact: false))
-        // Someone waiting wins over the running count (the orange dot shows how many need you).
-        #expect(NotchViewModel.activity(inputs(agents: 4, waiting: 1)) == .agents(running: 4, waiting: 1))
-    }
-
-    @Test func theCountAndTheScoreFitInTheSideSlot() {
-        // The right side of the capsule: a 7 pt dot, 3 pt apart, then the count (12 pt), or the score. 2 pt stay clear
-        // on each side, where the capsule's round end curves in.
-        let slot = MinimalLayout.sideWidth(.large, notchHeight: band.height, dynamicIsland: true) - 4
+    @Test func theCountAndTheScoreFitTheSideSlot() {
         func width(_ text: String, _ size: CGFloat) -> CGFloat {
             (text as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)]).width
         }
-        for count in [2, 9, 12, 99] { #expect(7 + 3 + width("\(count)", 12) <= slot, "\(count)") }
-        // Everyday scores fit at full size; the longest `compactScore` lets through fits once shrunk, never under 9.5 pt.
-        for text in ["3–2", "10–9", "21–17"] { #expect(width(text, SportsLine.compactFont(medium: false)) <= slot, "\(text)") }
+        // Beside Apple's island the band is at least 32 pt (`DynamicIsland.placement`); this Mac's is 45.
+        for band: CGFloat in [32, 38, 45] {
+            let large = MinimalLayout.sideWidth(.large, notchHeight: band, dynamicIsland: true)
+            let medium = MinimalLayout.sideWidth(.medium, notchHeight: band)
+            // The dot and a count up to 99 (12 pt), with 2 pt clear at each end.
+            for count in [2, 9, 12, 99] { #expect(7 + 3 + width("\(count)", 12) <= large - 4, "\(count) band \(band)") }
+            // Everyday scores always fit, at Large and Medium.
+            for text in ["3–2", "10–9", "21–17"] {
+                #expect(SportsLine.scoreFits(text, slot: large, medium: false), "\(text) band \(band)")
+                #expect(SportsLine.scoreFits(text, slot: medium, medium: true), "\(text) band \(band)")
+            }
+        }
+        // A three-figure score fits this Mac's 45 pt band, even at full size.
+        let wide = MinimalLayout.sideWidth(.large, notchHeight: 45, dynamicIsland: true)
+        #expect(width("102–98", SportsLine.compactFont(medium: false)) <= wide - 4)
+        #expect(SportsLine.scoreFits("102–98", slot: wide, medium: false))
+        // Beside a 32 pt band it can't fit even at 9.5 pt, so it's left out cleanly (just the sport's icon), not cut off.
+        #expect(!SportsLine.scoreFits("102–98", slot: MinimalLayout.sideWidth(.large, notchHeight: 32, dynamicIsland: true), medium: false))
+        // The shrink never goes below 9.5 pt.
         for medium in [false, true] {
-            let font = SportsLine.compactFont(medium: medium)
-            #expect(font * SportsLine.compactMinimumScale(medium: medium) >= 9.5)
-            #expect(width("102–98", font) * SportsLine.compactMinimumScale(medium: medium) <= slot, "medium: \(medium)")
+            #expect(SportsLine.compactFont(medium: medium) * SportsLine.compactMinimumScale(medium: medium) >= 9.5)
         }
     }
 
-    @Test func severalGamesStillShowTheScore() {
-        // With other followed games live, the score of the one shown wins over "+1" beside Apple's island.
-        let game = SportsLine(symbol: "soccerball", text: "ARS 1 – 0 CHE · 63'", others: 2, score: "1–0")
-        #expect(NotchViewModel.activity(inputs(sports: game)) == .sports(game))
-        #expect(!line(.sports(game), island: true))
-    }
-
-    // MARK: Medium
-
-    @Test func mediumIsOneLineBesideTheIslandToo() {
-        for activity: LiveActivity in [.sports(score), .agents(running: 3, waiting: 0), .agents(running: 1, waiting: 1), .claude] {
-            #expect(MinimalLayout.rowHeight(.medium, activity: activity, dynamicIsland: true) == 0, "\(activity)")
-            let size = MinimalLayout.collapsedSize(.medium, activity: activity, notch: band, centerGap: band.width, dynamicIsland: true)
-            #expect(size.height == band.height, "\(activity)")
-            #expect(size.width == band.width + 2 * (band.height + 6), "\(activity)")
-        }
-        // Words that are the point keep Medium's slim line beside Apple's island too.
-        for activity: LiveActivity in [.notification(DemoData.messageItem), .timerDone, .listening,
-                                       .toast(symbol: "checkmark.circle.fill", text: "Path copied", tint: .green)] {
-            #expect(MinimalLayout.rowHeight(.medium, activity: activity, dynamicIsland: true) > 0, "\(activity)")
-        }
-        // Other Macs keep the score line under the notch at Medium.
-        #expect(MinimalLayout.rowHeight(.medium, activity: .sports(score)) == 22)
-        #expect(MinimalLayout.collapsedSize(.medium, activity: .sports(score), notch: band, centerGap: band.width).height == band.height + 22)
-        // Small never had a score line; it's unchanged.
-        #expect(MinimalLayout.rowHeight(.small, activity: .sports(score), dynamicIsland: true) == 0)
-    }
-
-    @Test func mediumBesideTheIslandStillShowsWhatItAllows() {
-        // The path through Medium's own choices: agents and scores still reach the capsule.
-        let tabs: Set<NotchTab> = [.agents, .sports]
-        var config = MinimalConfig()
-        config.size = .medium
-        config.setTab(.agents, on: true, for: .medium, largeTabs: tabs)
-        config.setTab(.sports, on: true, for: .medium, largeTabs: tabs)
-        config.set(.sports, on: true, for: .medium, largeTabs: tabs)
-        var i = inputs(agents: 2, size: .medium)
-        i.minimal = config
-        i.largeTabs = tabs
-        #expect(NotchViewModel.activity(i) == .agents(running: 2, waiting: 0))
-        i.agentsRunning = 0
-        i.sports = score
-        #expect(NotchViewModel.activity(i) == .sports(score))
-    }
-
-    // MARK: Black and Liquid Glass
-
-    @Test func theOneLineCapsuleIsPlainBlackInBothLooks() {
-        // Glass shows only on a raised island (open, or taller than the band). The one-line capsule is exactly the
-        // band's height, so it's drawn plain black like the closed notch in both looks: idle-cheap, and flush with
-        // Apple's black pill.
-        for activity: LiveActivity in [.agents(running: 3, waiting: 0), .claude, .sports(score)] {
-            let raised = largeSize(activity, agentsCompact: false).height > band.height
-            #expect(!raised)
-            for look in IslandLook.allCases { #expect(!IslandLook.drawsGlass(look: look, raised: raised), "\(look) \(activity)") }
-        }
-        // A pop-up still grows a line, so Liquid Glass shows behind its words.
-        let toast = LiveActivity.toast(symbol: "checkmark.circle.fill", text: "Path copied", tint: .green)
-        #expect(largeSize(toast, agentsCompact: false).height > band.height)
-        #expect(IslandLook.drawsGlass(look: .glass, raised: true))
-        #expect(!IslandLook.drawsGlass(look: .black, raised: true))
+    @Test func theShapeInsets() {
+        let capsule: (top: CGFloat, bottom: CGFloat) = (8.5, 5)
+        #expect(NotchViewModel.shapeInsets(dynamicIsland: true, floating: false, compact: true, capsule: capsule) == (8.5, 5))
+        // Taller than the band (open, or a line underneath): 3 pt at the top, as before.
+        #expect(NotchViewModel.shapeInsets(dynamicIsland: true, floating: false, compact: false, capsule: capsule) == (3, 0))
+        // Below a grown Apple island, or on other Macs: none.
+        #expect(NotchViewModel.shapeInsets(dynamicIsland: true, floating: true, compact: true, capsule: capsule) == (0, 0))
+        #expect(NotchViewModel.shapeInsets(dynamicIsland: false, floating: false, compact: false, capsule: capsule) == (0, 0))
+        // The insets animate with the radii, so the capsule glides between sizes.
+        var shape = NotchShape(topRadius: 0, bottomRadius: 20, topInset: 3, bottomInset: 0, compact: true)
+        shape.animatableData = .init(.init(0, 20), .init(8.5, 5))
+        #expect(shape.topInset == 8.5 && shape.bottomInset == 5)
+        let path = shape.path(in: CGRect(x: 0, y: 0, width: 300, height: 45))
+        #expect(path.boundingRect.minY == 8.5 && path.boundingRect.maxY == 40)
     }
 
     // MARK: As tall as Apple's pill
@@ -231,6 +226,18 @@ struct IslandCompactTests {
         // A reading without a top (a volume hand-over burst) keeps the last top edge: the capsule doesn't jump.
         vm.applyIsland(.init(width: 60, bottom: 40), animation: .linear(duration: 0))
         #expect(vm.islandTop == 9)
+        // No reading at all (Apple's island not found): the bottom edge falls back to the band, so the old top edge is
+        // dropped too, and the capsule goes back to its 3 pt insets instead of hanging below Apple's pill, off-center.
+        vm.applyIsland(nil, animation: .linear(duration: 0))
+        #expect(vm.islandTop == nil)
+        #expect(vm.islandBottom == vm.bandHeight)
+        #expect(vm.capsuleInsets == (3, 3))
+        #expect(vm.capsuleContentOffset == 0)
+        // Even if a top edge were known, a bottom at the band's edge is a fallback, not Apple's pill.
+        #expect(NotchViewModel.capsuleInsets(band: 45, islandTop: 9, islandBottom: 45) == (3, 3))
+        // The next good reading fits it again.
+        vm.applyIsland(.init(width: 60, bottom: 40, top: 9), animation: .linear(duration: 0))
+        #expect(vm.capsuleInsets == (8.5, 5))
         // Other Macs: nothing changes.
         let notch = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         #expect(notch.capsuleInsets == (0, 0) && notch.capsuleContentOffset == 0)

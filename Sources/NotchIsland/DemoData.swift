@@ -158,8 +158,8 @@ enum DemoData {
             vm.collapse()
             vm.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · Add rate limiting to /login", tint: .green), for: 60, tab: .agents)
         case "sports-live":
-            // A followed game is live (agents hidden: they'd take priority).
-            vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
+            // A followed game is live (agents and the AI hidden: they'd take priority).
+            vm.timer.cancel(); vm.dismissTransient(); vm.collapse(); vm.assistant.demoStopStreaming()
             vm.setDemoTabs(sportsTabs.filter { $0 != .agents })
         case "tab-sports":
             vm.setDemoTabs(sportsTabs)
