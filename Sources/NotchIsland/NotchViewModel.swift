@@ -995,8 +995,9 @@ final class NotchViewModel: ObservableObject {
         let growWidth = max(0, target.width - fromWidth), growHeight = max(0, target.height - fromHeight)
         let maxWidth = max(covering.width, min(2 * ceil(canvasWidth / 2), 2 * floor(screen.width / 2)))
         let maxHeight = max(covering.height, min(islandCanvasHeight, covering.maxY - screen.minY))
-        let width = min(covering.width + 2 * ceil(growWidth * overshootAllowance / 2), maxWidth)
-        let height = min(covering.height + ceil(growHeight * overshootAllowance), maxHeight)
+        // The room is added to the target, not to the window: the window may already hold room from the last change.
+        let width = min(max(covering.width, target.width + 2 * ceil(growWidth * overshootAllowance / 2)), maxWidth)
+        let height = min(max(covering.height, target.height + ceil(growHeight * overshootAllowance)), maxHeight)
         // Same top edge and center as the island, so nothing moves.
         return CGRect(x: covering.midX - width / 2, y: covering.maxY - height, width: width, height: height)
     }
