@@ -246,12 +246,31 @@ struct HomeTab: View {
     /// compact Home.
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if vm.brief.isVisible { BriefCard(brief: vm.brief) }
+            if vm.brief.isVisible {
+                BriefCard(brief: vm.brief).background { if vm.activeHomeLayout != nil { BriefHeightReader() } }
+            }
             if let layout = vm.activeHomeLayout { HomeGridView(layout: layout) }
             else { MinimalHome(size: vm.minimal.size, island: vm.hasDynamicIsland) }
         }
         .fixedSize(horizontal: false, vertical: vm.hasDynamicIsland) // report the natural height, not the room it's given
         .background { if vm.hasDynamicIsland { HomeHeightReader() } }
+    }
+}
+
+/// The brief card's height above Home's grid, so the grid takes exactly what's left (see `NotchViewModel.briefSpace`).
+private struct BriefHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct BriefHeightReader: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        GeometryReader { geo in
+            Color.clear.preference(key: BriefHeightKey.self, value: geo.size.height)
+        }
+        .onPreferenceChange(BriefHeightKey.self) { vm.setBriefCardHeight($0) }
     }
 }
 
@@ -613,6 +632,12 @@ struct AppShelfRow: View {
                     vm.collapse()
                 }
             }
+            Divider()
+            Menu("Remove from Shelf") {
+                ForEach(rest) { app in
+                    Button("Remove \(app.name) from Shelf") { shelf.remove(app) }
+                }
+            }
         } label: {
             Text("+\(rest.count)")
                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -623,6 +648,7 @@ struct AppShelfRow: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("\(rest.count) more apps")
+        .accessibilityLabel("\(rest.count) more apps")
     }
 }
 

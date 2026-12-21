@@ -13,7 +13,6 @@ struct HomeGridView: View {
     var body: some View {
         let arranged = vm.homeGridArrangement(layout)
         let shown = vm.homeGridVisibleHeight(arranged)
-        let flexible = !vm.hasDynamicIsland && vm.brief.isVisible
         if arranged.items.isEmpty {
             HomeGridNothingToShow().frame(height: shown)
         } else {
@@ -28,8 +27,7 @@ struct HomeGridView: View {
                 .frame(width: vm.homeGridWidth, height: arranged.height, alignment: .topLeading)
             }
             .scrollDisabled(arranged.height <= shown)
-            // On a notch Mac with the brief the body has a fixed height: take what the brief leaves (it scrolls).
-            .frame(minHeight: flexible ? 0 : shown, maxHeight: shown)
+            .frame(height: shown)
         }
     }
 }
@@ -154,6 +152,7 @@ private struct NextEventTile: View {
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.06)))
             .contentShape(Rectangle())
             .onTapGesture { NextEventRow.tap(calendar: calendar, vm: vm) }
+            .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -181,6 +180,7 @@ private struct WeatherTile: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { openTab(.weather, vm) }
+        .accessibilityAddTraits(.isButton)
     }
 
     private func detail(_ c: WeatherService.Current) -> String {
@@ -212,6 +212,7 @@ private struct TimerTile: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { openTab(.timer, vm) }
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -233,6 +234,7 @@ private struct TodosTile: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { openTab(.todo, vm) }
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -259,6 +261,7 @@ private struct AgentsTile: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { openTab(.agents, vm) }
+        .accessibilityAddTraits(.isButton)
     }
 
     private func summary(running: Int, waiting: Int) -> String {
@@ -350,6 +353,7 @@ private struct SportsTile: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { openTab(.sports, vm) }
+        .accessibilityAddTraits(.isButton)
     }
 
     private func caption(_ game: SportsGame?) -> String {

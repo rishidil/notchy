@@ -162,6 +162,8 @@ final class NotchViewModel: ObservableObject {
     var homeGridCache: (key: HomeGridKey, value: HomeGridArrangement)?
     /// The open Home grid's height when a service last changed, to spring the island when tiles hide or show.
     var lastHomeGridHeight: CGFloat?
+    /// The brief card's measured height on Home (0 until measured; see `briefSpace`).
+    @Published var briefCardHeight: CGFloat = 0 // set through `setBriefCardHeight`
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
     /// Macs without a notch: keep a tiny Notchy logo at the top of the screen to click (off by default, to save space).
     @Published private(set) var showIdleLogoNoNotch = UserDefaults.standard.bool(forKey: "showIdleLogoNoNotch")
@@ -294,7 +296,7 @@ final class NotchViewModel: ObservableObject {
             enabledTabs = Set(NotchTab.defaultTabs)
         }
         if isolatedForTests { minimal = MinimalConfig() }
-        // The demo always starts from the classic Home (sample data only), whatever layout this Mac has saved.
+        // The demo always starts from the standard layout (sample data only), whatever layout this Mac has saved.
         homeLayout = Self.initialHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode)
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
@@ -600,6 +602,7 @@ final class NotchViewModel: ObservableObject {
 
     private func tabDidChange() {
         MotionProbe.log("tab \(tab.rawValue)")
+        homeGridShown()
         updateSystemMonitor()
         updateAgentsShown()
         guard !isolatedForTests else { return }
@@ -1418,6 +1421,7 @@ final class NotchViewModel: ObservableObject {
         let thisOpen = openCount // callbacks below belong to this open only
         updateIsland()
         withAnimation(Self.spring) { isExpanded = true }
+        homeGridShown()
         // Tell the agents service right away (not only in the delayed refresh below, which a later open can cancel),
         // so the Agents tab never shows with its checks slowed down.
         updateAgentsShown()

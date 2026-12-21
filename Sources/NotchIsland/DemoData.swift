@@ -218,7 +218,7 @@ enum DemoData {
             vm.selectTab(.claude)
             vm.expand()
         case "home":
-            vm.demoSetHomeLayout(nil) // the classic Home (`home-custom` shows a saved layout)
+            vm.demoSetHomeLayout(nil) // the standard layout (`home-custom` shows a custom one)
             vm.dropPreview = false
             vm.selectTab(.home)
             vm.expand()

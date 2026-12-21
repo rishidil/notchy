@@ -100,7 +100,7 @@ struct TabBarLayoutTests {
                         for body in [162, 190, 252, 290] as [CGFloat] {
                             #expect(NotchSizing.height(headerHeight: band, tabsInOwnRow: ownRow, body: body) == Original.height(notchHeight: band, body: body))
                         }
-                        #expect(NotchSizing.canvasHeight(headerHeight: band, tabsInOwnRow: ownRow) == 370)
+                        #expect(NotchSizing.canvasHeight(headerHeight: band, tabsInOwnRow: ownRow) == NotchSizing.baseCanvasHeight)
                         #expect(NotchSizing.buttonWidth(largeTabs: large, tabCount: count) == (count > 9 ? 25 : (count > 7 ? 27 : 30)))
                     }
                 }
@@ -189,17 +189,18 @@ struct TabBarLayoutTests {
         #expect(NotchSizing.headerHeight(hasDynamicIsland: true, largeTabs: false, bandHeight: 44) == 44)
     }
 
-    @Test func theWindowIsOnly370UnlessLargeTabsGetARowAndNeverCutsTheIslandOff() {
+    @Test func theWindowIsOnlyTheBaseHeightUnlessLargeTabsGetARowAndNeverCutsTheIslandOff() {
+        let base = NotchSizing.baseCanvasHeight, tallest = NotchSizing.tallestBody
         for band in bands {
             let header = NotchSizing.headerHeight(hasDynamicIsland: false, largeTabs: true, bandHeight: band)
-            // Beside the notch: the same 370.
-            #expect(NotchSizing.canvasHeight(headerHeight: header, tabsInOwnRow: false) == 370)
+            // Beside the notch: the same base height.
+            #expect(NotchSizing.canvasHeight(headerHeight: header, tabsInOwnRow: false) == base)
             // (The island's shadow reaches 22 pt below it: a 16 pt blur and a 6 pt offset.)
-            #expect(NotchSizing.height(headerHeight: header, tabsInOwnRow: false, body: 290) + 22 <= 370)
+            #expect(NotchSizing.height(headerHeight: header, tabsInOwnRow: false, body: tallest) + 22 <= base)
             // In a row of their own: the tallest island plus its shadow room.
             let tall = NotchSizing.canvasHeight(headerHeight: header, tabsInOwnRow: true)
-            #expect(tall > 370)
-            #expect(tall >= NotchSizing.height(headerHeight: header, tabsInOwnRow: true, body: 290) + NotchSizing.shadowRoom)
+            #expect(tall > base)
+            #expect(tall >= NotchSizing.height(headerHeight: header, tabsInOwnRow: true, body: tallest) + NotchSizing.shadowRoom)
         }
     }
 

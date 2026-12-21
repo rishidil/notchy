@@ -162,6 +162,9 @@ struct HomeTile: Equatable, Hashable, Sendable {
         }
     }
 
+    /// Volume and brightness: they share rows only with each other (see `HomeGrid.pack`).
+    var isSlider: Bool { kind == .volume || kind == .brightness }
+
     /// The least height the tile needs. Bare controls are as tall as they've always been on Home (measured; see
     /// `HomeTilesIslandTests`), so rows of them stay compact. Cards fill standard cells.
     var minHeight: CGFloat {
@@ -338,10 +341,14 @@ struct HomeLayout: Equatable, Sendable {
     static func decode(_ data: Data) -> HomeLayout? {
         guard data.count <= 64 * 1024, let stored = try? JSONDecoder().decode(Stored.self, from: data),
               let version = stored.version, version >= 1, let raw = stored.tiles else { return nil }
-        let tiles = raw.prefix(maxTiles * 4).compactMap { t -> HomeTile? in
+        // Every entry is read (the data is at most 64 KB); `maxTiles` applies after validation, to tiles that count.
+        let tiles = raw.compactMap { t -> HomeTile? in
             guard let kind = t.kind.flatMap(HomeTileKind.init(rawValue:)),
                   let size = t.size.flatMap(HomeTileSize.init(rawValue:)) else { return nil }
-            return HomeTile(kind, size, hidesWhenEmpty: t.hidesWhenEmpty, toggle: t.toggle.flatMap(HomeQuickToggle.init(rawValue:)))
+            let toggle = t.toggle.flatMap(HomeQuickToggle.init(rawValue:))
+            // A Small switches tile whose switch is missing or unknown (from a later Notchy) is dropped, not guessed.
+            if kind == .toggles && size == .small && toggle == nil { return nil }
+            return HomeTile(kind, size, hidesWhenEmpty: t.hidesWhenEmpty, toggle: toggle)
         }
         let layout = HomeLayout(tiles: tiles)
         return layout.isEmpty ? nil : layout
@@ -356,7 +363,7 @@ enum HomeLayoutStore {
         defaults.data(forKey: key).flatMap(HomeLayout.decode)
     }
 
-    /// Saves `layout`, or forgets it (back to the classic Home) when nil or empty.
+    /// Saves `layout`, or forgets it (back to the standard layout) when nil or empty.
     static func save(_ layout: HomeLayout?, to defaults: UserDefaults = .standard) {
         if let layout, !layout.isEmpty, let data = layout.encoded() { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
     }
@@ -385,11 +392,14 @@ struct HomeGridItem: Identifiable, Equatable {
 /// **Packing (dense first fit, row-major).** Tiles are placed one at a time, in the layout's order. Each goes into
 /// the first free spot that fits its whole block of cells, scanning rows top to bottom and, within a row, columns left
 /// to right. "Dense" means a later Small or Medium tile fills a hole an earlier, bigger tile left (like iOS widgets),
-/// so the grid has no gaps it could fill. The result depends only on the sizes and their order, so the same layout
-/// always packs the same way; nothing is ever placed outside the 4 columns, and no two tiles share a cell.
+/// so the grid has no gaps it could fill. One exception keeps rows tidy: the volume and brightness sliders only share
+/// a row with each other (an 18 pt slider beside a taller tile would float in its row, and with the Ask AI tile hidden
+/// volume would otherwise jump up beside the switches, leaving brightness alone below). The result depends only on
+/// the sizes, which tiles are sliders, and their order, so the same layout always packs the same way; nothing is ever
+/// placed outside the 4 columns, and no two tiles share a cell.
 ///
 /// **Row heights.** A row is as tall as its tallest one-row tile (`HomeTile.minHeight`): 48 pt for cards, less for
-/// a row of bare controls (34 for the switches, 18 for sliders), so Home's classic rows keep their heights. Then each
+/// a row of bare controls (34 for the switches, 18 for sliders), so the standard layout keeps Home's old row heights. Then each
 /// two-row tile, top to bottom, grows its lower row if the two rows are shorter than it needs.
 enum HomeGrid {
     static let columns = 4
@@ -403,16 +413,21 @@ enum HomeGrid {
         CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * rowSpacing
     }
 
-    static func pack(_ sizes: [HomeTileSize], columns: Int = columns) -> [HomeGridCell] {
+    /// Packs tiles of `sizes`; `sliders` marks the ones that only share rows with each other (missing: none).
+    static func pack(_ sizes: [HomeTileSize], sliders: [Bool] = [], columns: Int = columns) -> [HomeGridCell] {
         var taken: [[Bool]] = [] // [row][column]
+        var sliderRow: [Bool?] = [] // per row: nil while empty, else whether it holds sliders
+        var slider = false
         func free(_ c: Int, _ r: Int, _ w: Int, _ h: Int) -> Bool {
             for row in r..<(r + h) where row < taken.count {
+                if let kind = sliderRow[row], kind != slider { return false }
                 for col in c..<(c + w) where taken[row][col] { return false }
             }
             return true
         }
         var cells: [HomeGridCell] = []
-        for size in sizes {
+        for (n, size) in sizes.enumerated() {
+            slider = n < sliders.count && sliders[n]
             let w = min(size.columns, columns), h = size.rows
             var placed: HomeGridCell?
             var row = 0
@@ -424,8 +439,11 @@ enum HomeGrid {
                 row += 1
             }
             let cell = placed!
-            while taken.count < cell.row + h { taken.append(Array(repeating: false, count: columns)) }
-            for r in cell.row..<(cell.row + h) { for c in cell.column..<(cell.column + w) { taken[r][c] = true } }
+            while taken.count < cell.row + h { taken.append(Array(repeating: false, count: columns)); sliderRow.append(nil) }
+            for r in cell.row..<(cell.row + h) {
+                sliderRow[r] = slider
+                for c in cell.column..<(cell.column + w) { taken[r][c] = true }
+            }
             cells.append(cell)
         }
         return cells
@@ -478,7 +496,7 @@ enum HomeGrid {
 
     /// Packs the tiles that show: each with its frame, and the grid's height.
     static func arrange(_ tiles: [HomeTile], width: CGFloat) -> (items: [HomeGridItem], height: CGFloat) {
-        let cells = pack(tiles.map(\.size))
+        let cells = pack(tiles.map(\.size), sliders: tiles.map(\.isSlider))
         let heights = rowHeights(cells, minHeights: tiles.map(\.minHeight))
         return (zip(tiles, cells).map { HomeGridItem(tile: $0, frame: frame($1, width: width, rowHeights: heights)) }, height(rows: heights))
     }
