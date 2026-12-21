@@ -412,7 +412,7 @@ struct ProgressBar: View {
                     Spacer()
                     Text("-" + Self.format(music.duration - pos))
                 }
-                .font(.system(size: 9, weight: .medium).monospacedDigit())
+                .font(.system(size: 9.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.45))
             }
         }
@@ -771,7 +771,7 @@ struct TimerTab: View {
                     Button { timer.start(seconds: Double(m) * 60) } label: {
                         VStack(spacing: 0) {
                             Text("\(m)").font(.system(size: 16, weight: .semibold, design: .rounded))
-                            Text("min").font(.system(size: 9)).foregroundStyle(.white.opacity(0.5))
+                            Text("min").font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.5))
                         }
                         .frame(width: 54, height: 44)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.08)))

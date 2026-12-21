@@ -966,7 +966,7 @@ private struct PermissionsPage: View {
                     }
                     row("Bluetooth", symbol: "headphones", tint: .blue, needed: vm.needsBluetooth,
                         purpose: "Lists your devices and their battery levels, and tells you when one connects", state: bluetoothState) {
-                        if CBManager.authorization == .notDetermined { vm.bluetooth.start() } else { open("Privacy_Bluetooth") }
+                        if CBManager.authorization == .notDetermined { vm.bluetooth.requestAccess() } else { open("Privacy_Bluetooth") }
                     }
                     row("Accessibility", symbol: "accessibility", tint: .purple, needed: vm.usesHUDReplacement || voiceOn,
                         purpose: "The hold-to-talk key, and replacing Apple's volume & brightness pop-up", state: AXIsProcessTrusted() ? .granted : .missing) {

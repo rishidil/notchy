@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.22.1: Ready for the new MacBook Pro
+
+- **No more freeze at launch.** Notchy no longer stops responding when it starts before you've answered macOS's
+  Bluetooth question. The Bluetooth tab now has an **Allow Bluetooth** button, and you can also allow it in
+  **Settings → Permissions**.
+- **Easier to read.** Screen Time's weekdays, the timer's "min", song times and agents' questions are now never
+  smaller than 9.5 points.
+- **Checked on the 14-inch MacBook Pro with M5 Pro.** The notch's top row lines up with macOS 27's taller menu bar at
+  every notch size and display scaling.
+
 ## 1.22.0: a smaller notch
 
 - **Pick a notch size.** Open **Settings → Notch size** and choose **Large** (the notch you know), **Medium** or

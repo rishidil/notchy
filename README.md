@@ -33,7 +33,7 @@ volume/brightness, upcoming meetings and notification previews.
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
 | ✅ **To-Do** | A quick task list in the notch. Flag a to-do as High, Medium or Low and the important ones rise to the top |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
-| 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect (once per device every ten minutes, so an iPhone that drops and rejoins doesn't pop up again and again) |
+| 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect (once per device every ten minutes, so an iPhone that drops and rejoins doesn't pop up again and again). The first time, press **Allow Bluetooth** in the tab |
 | 📊 **System monitor** | CPU, memory, network and disk with live graphs |
 | ⏳ **Screen Time** | Today's usage and top apps, tracked privately on your Mac |
 | 🔔 **Notification history** | Recent notifications in their own tab |
@@ -87,7 +87,9 @@ controls them. Switching size animates, and your choices are saved.
 
 Notchy automatically recognizes the [14-inch and 16-inch MacBook Pro with PROLED XDR](https://support.apple.com/en-us/108052).
 It stays on the built-in screen even if another monitor has focus. Close the lid and Notchy uses the regular
-external display layout.
+external display layout. The top row of the open island is as tall as the menu bar (45 points on the 14-inch MacBook Pro with
+M5 Pro and macOS 27), so the tab title, battery and gear line up with it at every **Settings → Notch size** and
+display scaling.
 
 - **With a finger**, tap the laptop icon in the menu bar to open or close Notchy. To hide that button, turn off
   **Settings → Features → Show Notchy in the menu bar**.
@@ -382,7 +384,7 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
 | Calendar | Calendars | Prompted on first launch |
 | Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on |
-| Bluetooth tab, or Devices connecting | Bluetooth | Prompted when the Bluetooth tab is on, or Devices connecting is on at Medium or Small |
+| Bluetooth tab, or Devices connecting | Bluetooth | Asked when you press **Allow Bluetooth** in the Bluetooth tab, **Settings → Permissions**, or **Allow All** (needed when the Bluetooth tab is on, or Devices connecting is on at Medium or Small) |
 | Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |
 | Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it |

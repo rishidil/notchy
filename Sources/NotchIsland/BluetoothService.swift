@@ -115,9 +115,34 @@ final class BluetoothService: NSObject, ObservableObject {
     private let queue = DispatchQueue(label: "notchisland.bluetooth")
 
     static var authorization: CBManagerAuthorization { CBManager.authorization }
+    /// Published so the Bluetooth tab swaps its "Allow Bluetooth" message for the devices once the prompt is answered.
+    @Published private(set) var needsPermission = false
 
+    /// IOBluetooth asks for permission itself, and waits on the calling (main) thread until the prompt is answered: the
+    /// whole notch froze on launch while it was up, or forever on a locked screen. So it only starts once the question
+    /// has been decided; until then CoreBluetooth asks, without blocking (`requestAccess`).
+    static func startsWithoutPrompt(_ authorization: CBManagerAuthorization) -> Bool { authorization != .notDetermined }
+
+    /// Only the CoreBluetooth manager whose creation shows the permission prompt; released once it's answered.
+    private var permissionRequest: CBCentralManager?
+    /// Waiting for the answer to the Bluetooth prompt (Allow All's next step).
+    private var accessAnswered: [() -> Void] = []
+
+    private func finishAccessRequest() {
+        permissionRequest = nil
+        let waiting = accessAnswered
+        accessAnswered = []
+        waiting.forEach { $0() }
+    }
+
+    /// Starts if Bluetooth access has been decided; otherwise waits for `requestAccess` (the tab, Settings or Allow All).
     func start() {
         guard !isRunning, !isDemoMode else { return }
+        guard Self.startsWithoutPrompt(Self.authorization) else {
+            if !needsPermission { needsPermission = true }
+            return
+        }
+        if needsPermission { needsPermission = false }
         isRunning = true
         startedAt = Date()
         connectNote = IOBluetoothDevice.register(forConnectNotifications: self, selector: #selector(deviceConnected(_:device:)))
@@ -145,8 +170,22 @@ final class BluetoothService: NSObject, ObservableObject {
         }
     }
 
+    /// Shows macOS's Bluetooth prompt without blocking, then starts once it's answered. Only for something the user
+    /// did (the tab's Allow button, Settings → Permissions, Allow All).
+    /// `then` runs once the question is answered (or right away if it already was), so Allow All asks one thing after
+    /// another without blocking the main thread.
+    func requestAccess(then done: (() -> Void)? = nil) {
+        guard !isDemoMode else { done?(); return }
+        guard !Self.startsWithoutPrompt(Self.authorization) else { start(); done?(); return }
+        if let done { accessAnswered.append(done) }
+        guard permissionRequest == nil else { return }
+        permissionRequest = CBCentralManager(delegate: self, queue: .main,
+                                             options: [CBCentralManagerOptionShowPowerAlertKey: false])
+    }
+
     func stop() {
         isRunning = false
+        finishAccessRequest() // nothing waits on a prompt for a feature that was just turned off
         connectNote?.unregister()
         connectNote = nil
         disconnectNotes.values.forEach { $0.unregister() }
@@ -372,5 +411,13 @@ final class BluetoothService: NSObject, ObservableObject {
             Device(id: "demo-4", name: "Studio Speaker", isConnected: false, kind: .speaker),
             Device(id: "demo-5", name: "Game Controller", isConnected: false, kind: .controller),
         ]
+    }
+}
+
+extension BluetoothService: CBCentralManagerDelegate {
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard central === permissionRequest, Self.startsWithoutPrompt(Self.authorization) else { return }
+        start()
+        finishAccessRequest()
     }
 }
