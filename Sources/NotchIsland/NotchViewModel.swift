@@ -208,7 +208,13 @@ final class NotchViewModel: ObservableObject {
     let screenTime = ScreenTimeTracker()
     let agents = AgentsService()
     let sports = SportsService()
-    private(set) lazy var assistant = AssistantService(agents: agents)
+    private(set) lazy var assistant: AssistantService = {
+        guard isolatedForTests else { return AssistantService(agents: agents) }
+        // Tests start nothing: no looking for `claude`, no T3 Code or Keychain checks behind other suites' backs.
+        let service = AssistantService(agents: agents, detectClaudeCode: { _ in .notInstalled }, checksAvailability: false)
+        service.overrideAvailability([])
+        return service
+    }()
     let updater = UpdateService()
     let brief = BriefService()
     let voice = VoiceService()

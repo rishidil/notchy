@@ -243,7 +243,7 @@ struct SweepFailure: CustomStringConvertible {
             IslandSweep.show(step, on: vm)
             out.append((step, IslandSweep.target(vm, config)))
             // Let go of the main actor now and then, so timing-sensitive tests in other suites keep their pace.
-            if n % 8 == 7 { try? await Task.sleep(nanoseconds: 1_000_000) }
+            if n % 2 == 1 { try? await Task.sleep(nanoseconds: 1_000_000) }
         }
         store[config.description] = out
         return out
@@ -334,9 +334,11 @@ struct WindowInvariantTests {
         #expect(failures.isEmpty, "\(failures.prefix(5).map(\.description))")
     }
 
-    /// The window's top edge never leaves the screen's top and its center never moves, through every resize, so the
-    /// island SwiftUI draws at its top center stays pinned. A tab switch never moves the island's top edge either
-    /// (only Apple's island growing below the band may).
+    /// The window's top edge never leaves the screen's top and its center never moves, through every resize, and the
+    /// island's SwiftUI view inside it (`IslandCanvasView.contentFrame`) keeps its canvas size, top center on the
+    /// screen's top center. A resized SwiftUI view shows its old picture at the bottom of the new size until it has
+    /// drawn again: the AI tab dropping about 30 pt and springing back in 1.25.0. A tab switch never moves the island's
+    /// top edge either (only Apple's island growing below the band may).
     @Test func theIslandStaysPinnedToTheScreenTop() async {
         var failures: [SweepFailure] = []
         for config in IslandConfig.all {
@@ -347,6 +349,16 @@ struct WindowInvariantTests {
                     let screen = IslandSweep.screen
                     if window.maxY != screen.maxY || window.midX != screen.midX {
                         failures.append(SweepFailure(config: "\(config)", step: step, time: t, detail: "window \(window) moved off the top center"))
+                    }
+                    // Where AppKit puts the island's SwiftUI view in this window (flipped: y counts down from the top).
+                    let canvas = config.fitsIsland
+                        ? CGSize(width: NotchViewModel.canvasWidth, height: NotchViewModel.islandCanvasHeight) : window.size
+                    let content = IslandCanvasView.contentFrame(window: window.size, canvas: canvas)
+                    let view = CGRect(x: window.minX + content.minX, y: window.maxY - content.maxY,
+                                      width: content.width, height: content.height)
+                    if view.size != canvas || view.maxY != screen.maxY || view.midX != screen.midX {
+                        failures.append(SweepFailure(config: "\(config)", step: step, time: t,
+                                                     detail: "island view \(view) resized or moved (canvas \(canvas), window \(window))"))
                     }
                     if target.visible, island.maxY > screen.maxY + 0.5 {
                         failures.append(SweepFailure(config: "\(config)", step: step, time: t, detail: "island above the screen: \(island)"))
@@ -362,9 +374,8 @@ struct WindowInvariantTests {
         #expect(failures.isEmpty, "\(failures.prefix(5).map(\.description))")
     }
 
-    // What's on screen in the frames right after a resize (the AI tab "dropping" about 30 pt while SwiftUI catches up
-    // with a grown window) can't be seen offscreen: a hosted window offscreen lays out before it draws. That class is
-    // checked on a real screen by `scripts/motion-check.sh` (top edge, jumps, blank frames).
+    // How long SwiftUI takes to draw again after a resize can't be seen offscreen; the check above makes sure no resize
+    // reaches it. `scripts/motion-check.sh` watches the real screen for the rest (top edge, jumps, blank frames).
 }
 
 // MARK: - Live activities (bug 7: big two-line activities beside Apple's island)
@@ -381,6 +392,7 @@ struct LiveActivityInvariantTests {
             let vm = IslandSweep.model(config)
             defer { vm.timer.cancel(); vm.dismissTransient() }
             for state in IslandSweep.closedStates {
+                try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
                 IslandSweep.show(state, on: vm)
                 #expect(!vm.isExpanded, "\(state) should be closed")
                 let size = vm.collapsedSize, band = vm.bandHeight
@@ -494,6 +506,7 @@ struct IdleInvariantTests {
             let standing = RepeatingTimers.active
             let before = Set(standing.map(ObjectIdentifier.init))
             #expect(standing.allSatisfy { $0.timeInterval >= 2 }, "[\(config)] idle polling: \(standing.map(\.timeInterval))")
+            // In one go: the timer registry is shared, so a pause here would count other suites' timers too.
             for state in IslandSweep.journey { IslandSweep.show(state, on: vm) }
             // Back to idle: no timer running, no pop-up, closed.
             vm.timer.cancel()

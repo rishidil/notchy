@@ -141,14 +141,6 @@ enum DemoData {
         // Switch the look in place (nothing saved), to check that an open island follows it.
         case "look-black": vm.setIslandLook(.black)
         case "look-glass": vm.setIslandLook(.glass)
-        case "handover":
-            // scripts/motion-check.sh: Apple's island grows for a volume change for a second, then shrinks back. Stand-in
-            // readings go through the same hand-over burst as the real thing (`AppleHUDHandover`).
-            guard vm.hasDynamicIsland, let real = vm.measureIsland else { break }
-            let rest = real() ?? DynamicIsland.Measurement(width: vm.notchSize.width, bottom: vm.notchSize.height)
-            vm.measureIsland = { DynamicIsland.Measurement(width: 300, bottom: rest.bottom + 34, top: rest.top) }
-            vm.appleHUDChanged(.volume, key: true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { vm.measureIsland = real }
         case "space-switch":
             // scripts/motion-check.sh: a desktop switch. Apple's island reads as sliding (a different size every time) for
             // a second, then steady again; Notchy must hold still throughout (`SpaceSwitchHold`).

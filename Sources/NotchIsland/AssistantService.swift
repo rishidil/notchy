@@ -196,13 +196,13 @@ final class AssistantService: ObservableObject {
     private let defaults: UserDefaults
 
     init(agents: AgentsService, detectClaudeCode: @escaping @Sendable (@Sendable () -> Bool) -> ClaudeCodeStatus = { ClaudeCodeCLI.detect(shouldContinue: $0) },
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard, checksAvailability: Bool = true) {
         self.agents = agents
         self.defaults = defaults
         claudeCodeEnabled = defaults.object(forKey: "claudeCodeEnabled") as? Bool ?? true
         self.detectClaudeCode = detectClaudeCode
         claudeCodeOptedOut.set(to: !claudeCodeEnabled)
-        guard !isDemoMode else { return }
+        guard !isDemoMode, checksAvailability else { return }
         refreshAvailability()
     }
 

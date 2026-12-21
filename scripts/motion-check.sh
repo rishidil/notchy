@@ -46,7 +46,7 @@ APP=build/Notchy.app/Contents/MacOS/Notchy
 TABS="home claude calendar timer weather sports todo lyrics agents shelf bluetooth system screenTime notifications"
 SEQ="idle,home,tab-claude,home,tab-claude,home"
 for t in $TABS; do SEQ="$SEQ,tab-$t,home"; done
-SEQ="$SEQ,idle,home,idle,timer-live,handover,idle,agents-compact,idle,home,space-switch,home,idle"
+SEQ="$SEQ,idle,home,idle,timer-live,apple-hud,idle,idle,agents-compact,idle,home,space-switch,home,idle"
 STEPS=$(echo "$SEQ" | tr ',' '\n' | wc -l | tr -d ' ')
 
 if [ "$BUILD" = 1 ]; then
