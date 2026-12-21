@@ -1052,8 +1052,22 @@ struct AgentsTab: View {
             if let notice {
                 Text(notice).font(.system(size: 10.5)).foregroundStyle(.orange)
             }
-            composer
+            if Self.showsComposer(newThread: activeNew != nil, subagent: agents.selected?.isSubagent == true,
+                                  typedAnswer: currentQuestion?.allowCustom == true) {
+                composer
+            } else {
+                Text("Reply in the parent agent")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).padding(.leading, 10)
+                    .onAppear { focused = false } // the hidden box mustn't keep the panel open as if typing
+            }
         }
+    }
+
+    /// A sub-agent takes its work from the agent that started it, so it gets no message box: only a typed answer to its
+    /// own question. (T3 Code doesn't promise that messaging a helper directly is safe.)
+    static func showsComposer(newThread: Bool, subagent: Bool, typedAnswer: Bool) -> Bool {
+        newThread || !subagent || typedAnswer
     }
 
     /// The newest messages, pinned to the bottom so the latest reply is always visible.

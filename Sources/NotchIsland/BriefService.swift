@@ -123,7 +123,10 @@ final class BriefService: ObservableObject {
         }
 
         let since = overnightStart(i.now)
-        let agents = i.threads.filter { $0.updatedAt >= since && ($0.isDone || $0.isFailed || $0.needsAttention) }
+        // Helpers (sub-agents) count only while they wait for you: the agent that started them says how the job went.
+        let agents = i.threads.filter {
+            $0.updatedAt >= since && ($0.needsAttention || !$0.isSubagent && ($0.isDone || $0.isFailed))
+        }
         if !agents.isEmpty {
             let waiting = agents.filter(\.needsAttention).count
             let done = agents.filter { $0.isDone && !$0.needsAttention }.count

@@ -295,7 +295,7 @@ final class AgentsService: ObservableObject {
                     self.refresh(force: false)
                 } else {
                     // Always publish fresh approval/question counts; a stopped run keeps "running" until the CLI says more.
-                    self.publish(Self.overlay(fast, on: self.threads, guessFinished: false))
+                    self.publish(Self.overlay(fast, on: Self.droppingGoneSubagents(self.threads, fast: fast), guessFinished: false))
                     if stopped { self.refresh(force: false) }
                 }
                 if self.visible { self.loadMessagesIfChanged() }
@@ -429,6 +429,12 @@ final class AgentsService: ObservableObject {
             waiting = left
         }
         return out
+    }
+
+    /// Between CLI reads: a sub-agent the database no longer lists (deleted or archived) goes at once, so it can't keep
+    /// the notch orange until the next CLI read. Other threads wait for the CLI, as before.
+    static func droppingGoneSubagents(_ list: [AgentThread], fast: [String: FastStatus]) -> [AgentThread] {
+        list.filter { !$0.isSubagent || fast[$0.id] != nil }
     }
 
     /// A sub-agent worth showing: T3 Code ran it, or it's waiting on the person.

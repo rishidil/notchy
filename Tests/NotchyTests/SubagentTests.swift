@@ -204,6 +204,63 @@ struct SubagentTests {
         #expect(parent.placeLabel == "notchy")
     }
 
+    @Test func aSubagentThatFirstAppearsWaitingIsAnnouncedOnce() throws {
+        // Never-run helpers aren't shown, so one can appear already asking: that still pops up, once per request.
+        let g = try fast([Row(id: "asking", payload: Self.lineage(parent: "parent"))], pending: [("req-1", "asking")])
+        let after = shown(g)
+        var announcer = AgentAnnouncer()
+        let first = announcer.announcements(from: [parent], to: after)
+        #expect(first.map(\.0) == [.needsInput] && first.map(\.1.id) == ["asking"])
+        #expect(announcer.announcements(from: [parent], to: after).isEmpty) // same request again: quiet
+        // A new top-level thread, or a new helper that isn't waiting, still isn't announced on first sight.
+        var fresh = AgentAnnouncer()
+        var top = AgentsService.AgentThread(id: "new-top", projectID: "p", projectTitle: "notchy", projectPath: "/notchy",
+                                            title: "Top", status: "running", model: "", updatedAt: .distantPast, settled: true)
+        top.pendingRequests = 1; top.requestKey = "req-2"
+        let running = try fast([Row(id: "busy", payload: Self.lineage(parent: "parent"), runStatus: "running")])
+        #expect(fresh.announcements(from: [parent], to: [parent, top] + shown(running).filter { $0.id == "busy" }).isEmpty)
+    }
+
+    @Test func aDeletedOrArchivedSubagentGoesBetweenCLIReads() throws {
+        let before = shown(try fast([Row(id: "child", payload: Self.lineage(parent: "parent"), runStatus: "running")],
+                                    pending: [("req-1", "child")]))
+        #expect(before.contains { $0.id == "child" && $0.needsAttention })
+        // Archived meanwhile: the database no longer lists it, so the tick drops it; the CLI-listed parent stays.
+        let now = try fast([Row(id: "child", payload: Self.lineage(parent: "parent"), archived: true, runStatus: "running")])
+        let after = AgentsService.overlay(now, on: AgentsService.droppingGoneSubagents(before, fast: now), guessFinished: false)
+        #expect(after.map(\.id) == ["parent"])
+        // Still listed: kept.
+        let still = try fast([Row(id: "child", payload: Self.lineage(parent: "parent"), runStatus: "running")])
+        #expect(AgentsService.droppingGoneSubagents(before, fast: still).map(\.id) == ["parent", "child"])
+    }
+
+    @Test func helpersLeaveTheBriefsFinishedAndFailedCounts() throws {
+        let now = Date()
+        func thread(_ id: String, _ status: String, sub: Bool, pending: Int = 0) -> AgentsService.AgentThread {
+            var t = AgentsService.AgentThread(id: id, projectID: "p", projectTitle: "notchy", projectPath: "/n", title: id,
+                                              status: status, model: "", updatedAt: now, settled: false,
+                                              parentTitle: sub ? "Main" : nil)
+            t.pendingRequests = pending; t.requestKey = pending > 0 ? "r-\(id)" : ""
+            return t
+        }
+        func agentsLine(_ threads: [AgentsService.AgentThread]) -> String? {
+            BriefService.build(BriefService.Inputs(now: now, calendarAuthorized: false, threads: threads))
+                .items.first { $0.kind == .agents }?.text
+        }
+        #expect(agentsLine([thread("a", "completed", sub: false), thread("h1", "completed", sub: true),
+                            thread("h2", "failed", sub: true), thread("h3", "running", sub: true, pending: 1)])
+                == "Agents: 1 waiting for you, 1 finished")
+        // Only helpers finished: no agents line at all (never a bare "Agents:").
+        #expect(agentsLine([thread("h1", "completed", sub: true), thread("h2", "failed", sub: true)]) == nil)
+    }
+
+    @Test func subagentsGetNoMessageBoxButCanTypeAnAnswer() {
+        #expect(AgentsTab.showsComposer(newThread: false, subagent: false, typedAnswer: false))
+        #expect(!AgentsTab.showsComposer(newThread: false, subagent: true, typedAnswer: false))
+        #expect(AgentsTab.showsComposer(newThread: false, subagent: true, typedAnswer: true))
+        #expect(AgentsTab.showsComposer(newThread: true, subagent: true, typedAnswer: false))
+    }
+
     @Test func aSubagentsOwnSubagentAttachesThroughIt() throws {
         let f = try fast([Row(id: "grandchild", payload: Self.lineage(parent: "child", root: "parent"), title: "Fetch", runStatus: "running"),
                           Row(id: "child", payload: Self.lineage(parent: "parent"), title: "Helper", runStatus: "running")])

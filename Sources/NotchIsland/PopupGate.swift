@@ -182,7 +182,12 @@ struct AgentAnnouncer {
         let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var out: [(AgentsService.Transition, AgentsService.AgentThread)] = []
         for t in new {
-            guard let prev = before[t.id] else { continue }
+            guard let prev = before[t.id] else {
+                // A sub-agent only appears once it ran or needs you, so it can show up already waiting: announce that.
+                // (Launch is covered by `loaded`; request ids keep it to once.)
+                if t.isSubagent, t.needsAttention, allow(.needsInput, thread: t, now: now) { out.append((.needsInput, t)) }
+                continue
+            }
             var transition = AgentsService.transition(from: prev, to: t)
             // Still needs you, but with a request that wasn't open on the last read (A answered and B asked in between).
             if transition == nil, t.needsAttention, prev.needsAttention, !prev.requestIDs.isEmpty,
