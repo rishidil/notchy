@@ -210,13 +210,18 @@ final class AssistantService: ObservableObject {
     /// (Settings opening, a failure), never on a timer.
     func refreshAvailability(recheckClaudeCode: Bool = false) {
         guard !isDemoMode, !availabilityOverridden else { return }
-        checking = true
+        // Runs every time the AI tab opens. Once an AI is known there's nothing to wait for (the tab shows a spinner only
+        // while nothing is), and only values that changed are published: each change redraws the open island, and this
+        // lands while it's still springing to the new tab.
+        if !isConfigured, !checking { checking = true }
         let resolver = self.resolver, cli = agents.cliPath
         Task.detached(priority: .utility) {
+            // All the slow parts (Keychain, Apple Intelligence's status, T3 Code) off the main thread.
             let source = resolver.resolve()?.source
             let t3 = T3ChatEngine.status(cliPath: cli)
+            let device = OnDeviceEngine.status
+            let savedKey = Keychain.read(ClaudeCredentialResolver.keychainAccount) != nil
             await MainActor.run {
-                let device = OnDeviceEngine.status
                 guard !self.availabilityOverridden else { return }
                 let code = self.claudeCodeStatus
                 var set = Set<ChatEngineKind>()
@@ -225,12 +230,13 @@ final class AssistantService: ObservableObject {
                 if t3.available { set.insert(.claudeT3) }
                 if source != nil { set.insert(.claudeAPI) }
                 self.claudeCodeEngine.executable = code.isUsable && self.claudeCodeEnabled ? code.path : nil
-                self.available = set
-                self.statusNotes = [.onDevice: device.note, .claudeT3: t3.note, .claudeCode: self.claudeCodeNote,
-                                    .claudeAPI: source.map { "Connected · \($0.title)" } ?? "Not connected"]
-                self.credentialSource = source
-                self.checking = false
-                self.hasSavedKey = Keychain.read(ClaudeCredentialResolver.keychainAccount) != nil
+                let notes: [ChatEngineKind: String] = [.onDevice: device.note, .claudeT3: t3.note, .claudeCode: self.claudeCodeNote,
+                                                        .claudeAPI: source.map { "Connected · \($0.title)" } ?? "Not connected"]
+                if self.available != set { self.available = set }
+                if self.statusNotes != notes { self.statusNotes = notes }
+                if self.credentialSource != source { self.credentialSource = source }
+                if self.checking { self.checking = false }
+                if self.hasSavedKey != savedKey { self.hasSavedKey = savedKey }
             }
         }
         if claudeCodeEnabled && (recheckClaudeCode || !claudeCodeChecked) { detectClaudeCodeNow() }

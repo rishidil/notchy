@@ -84,8 +84,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if isDemoMode, !rendersHidden, let i = CommandLine.arguments.firstIndex(of: "--show"), i + 1 < CommandLine.arguments.count,
            let vm = controller?.viewModel {
             let states = CommandLine.arguments[i + 1].split(separator: ",").map(String.init)
+            // From a timer, not the main queue, so each change runs in the same order as a click or touch: AppKit then
+            // serves any main-queue work it queues before SwiftUI draws, exactly as it does for real input.
             for (n, state) in states.enumerated() {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3 + 5 * Double(n)) { DemoData.showState(state, on: vm) }
+                let timer = Timer(timeInterval: 3 + 5 * Double(n), repeats: false) { _ in DemoData.showState(state, on: vm) }
+                RunLoop.main.add(timer, forMode: .common)
             }
         }
         // First launch: let people choose what their notch shows.

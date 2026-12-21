@@ -76,4 +76,23 @@ extension NotchViewModel {
             mediaKeyMonitors.append(local)
         }
     }
+
+    /// Demo only (`--show …,apple-hud`): plays Apple's volume indicator through the real hand-over, with Apple's island
+    /// read from a script instead of the screen: it grows for 0.25 s, holds for 1.2 s and shrinks back, as Apple's does.
+    func demoAppleHUD() {
+        guard isDemoMode, hasDynamicIsland else { return }
+        let real = measureIsland
+        let rest = islandTracker.sample(real?()) ?? DynamicIsland.Measurement(width: 200, bottom: notchSize.height)
+        let peak = DynamicIsland.Measurement(width: rest.width + 150, bottom: rest.bottom + 46)
+        let start = ProcessInfo.processInfo.systemUptime
+        measureIsland = {
+            let t = ProcessInfo.processInfo.systemUptime - start
+            let f: CGFloat = t < 0.25 ? CGFloat(t / 0.25) : (t < 1.45 ? 1 : max(0, 1 - CGFloat((t - 1.45) / 0.25)))
+            let e = f * f * (3 - 2 * f)
+            return DynamicIsland.Measurement(width: (rest.width + (peak.width - rest.width) * e).rounded(),
+                                             bottom: (rest.bottom + (peak.bottom - rest.bottom) * e).rounded())
+        }
+        appleHUDChanged(.volume, key: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.measureIsland = real }
+    }
 }

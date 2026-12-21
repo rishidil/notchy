@@ -541,6 +541,7 @@ final class NotchViewModel: ObservableObject {
     }
 
     private func tabDidChange() {
+        MotionProbe.log("tab \(tab.rawValue)")
         updateSystemMonitor()
         agents.setVisible(isExpanded && tab == .agents)
         guard isExpanded else { return }

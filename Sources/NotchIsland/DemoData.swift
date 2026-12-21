@@ -184,6 +184,9 @@ enum DemoData {
         case "filedrop":
             let p = vm.dropTileFrames[.shelf].map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: 60, y: 60)
             vm.fileDragReleased(at: p)
+        // Apple's volume indicator, simulated: Apple's island grows, holds and shrinks back while Notchy hands over
+        // (see `NotchViewModel.demoAppleHUD`). Use after an open tab or a live activity.
+        case "apple-hud": vm.demoAppleHUD()
         case "hud-open":
             vm.tab = .lyrics
             vm.expand()
