@@ -15,23 +15,109 @@ struct HomeGridArrangement: Equatable {
     var height: CGFloat
 }
 
+/// How a feature's service runs (`NotchViewModel.serviceRun`).
+enum ServiceRun: Equatable {
+    /// Neither its tab nor a tile on Home needs it.
+    case off
+    /// Only a tile on Home needs it: it loads once, then keeps itself up to date only while Home is on screen.
+    case whileHomeIsOpen
+    /// Its tab is on: it keeps itself up to date all the time, as it always has.
+    case always
+
+    /// Whether it keeps itself up to date by itself (timers) right now.
+    func polls(homeOnScreen: Bool) -> Bool { self == .always || (self == .whileHomeIsOpen && homeOnScreen) }
+}
+
+/// How the services that fill Home tiles run (`NotchViewModel.featureServices`).
+struct FeatureServices: Equatable {
+    var weather: ServiceRun
+    var agents: ServiceRun
+    var sports: ServiceRun
+}
+
 // MARK: - Home tiles
 
 extension NotchViewModel {
-    /// The layout to start with: the saved one, except in tests and the demo (sample data only), which never read it.
-    static func initialHomeLayout(isolatedForTests: Bool, demo: Bool, defaults: UserDefaults = .standard) -> HomeLayout? {
-        isolatedForTests || demo ? nil : HomeLayoutStore.load(from: defaults)
-    }
-
     /// Whether a layout change is saved: never in tests or the demo.
     static func savesHomeLayout(isolatedForTests: Bool, demo: Bool) -> Bool { !isolatedForTests && !demo }
 
-    /// Uses a layout for Home (nil or empty: the standard one) and saves it. For the Home builder.
+    /// Uses a layout for Home (nil or empty: the standard one) and saves it. For the Home builder. Starts what a new
+    /// tile needs (weather, agents, sports) and stops what no tile or tab needs any more.
     func setHomeLayout(_ layout: HomeLayout?) {
         let new = layout.flatMap { $0.isEmpty ? nil : $0 }
         guard new != homeLayout else { return }
-        if Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) { HomeLayoutStore.save(new) }
+        if let defaults = homeLayoutDefaults { HomeLayoutStore.save(new, to: defaults) }
         homeLayout = new
+        if !isolatedForTests { applyFeatureState() }
+    }
+
+    /// The kinds of tile on the Home that shows now (the Home tab on, at Large), so their services run.
+    var homeTileKindsShown: Set<HomeTileKind> {
+        guard isTabEnabled(.home), let layout = activeHomeLayout else { return [] }
+        return Set(layout.tiles.map(\.kind))
+    }
+
+    /// How a feature's service runs: for its tab (always), for a tile on Home with its tab off (loads once, then only
+    /// while Home is open: tiles show only then, so nothing runs while the island is closed), or not at all.
+    /// Without the tile case, a Weather, Agents or Sports tile added to Home with its tab off never got anything to show.
+    static func serviceRun(tabOn: Bool, tileShown: Bool) -> ServiceRun {
+        tabOn ? .always : tileShown ? .whileHomeIsOpen : .off
+    }
+
+    /// How the weather, agents and sports services run now (`applyFeatureState` starts and stops them by this).
+    var featureServices: FeatureServices {
+        let tiles = homeTileKindsShown
+        func run(_ tab: NotchTab, _ tile: HomeTileKind) -> ServiceRun {
+            Self.serviceRun(tabOn: isTabEnabled(tab), tileShown: tiles.contains(tile))
+        }
+        return FeatureServices(weather: run(.weather, .weather), agents: run(.agents, .agents), sports: run(.sports, .sports))
+    }
+
+    /// Home's tiles are on screen: the island is open on the Home tab and the display is awake.
+    static func homeTilesOnScreen(expanded: Bool, tab: NotchTab, awake: Bool) -> Bool { expanded && tab == .home && awake }
+
+    /// Whether agents' pop-ups and sound play: only with the Agents tab on, never for an Agents tile on Home alone.
+    static func announcesAgents(tabOn: Bool) -> Bool { tabOn }
+
+    /// The grid's height before it scrolls: its rows, and at least one row (the "nothing to show" line when every tile
+    /// is hidden). Settings → Home's preview sizes itself the same way (`HomeBuilderDraft.previewGridHeight`).
+    static func homeGridContentHeight(_ arrangedHeight: CGFloat) -> CGFloat { max(arrangedHeight, HomeGrid.cellHeight) }
+
+    /// The weather tile's state when it has nothing to show, in plain words: what brings it back.
+    static func weatherHiddenReason(_ status: WeatherService.Status) -> String {
+        switch status {
+        case .needsLocation: return "Allow Location in Settings → Permissions, or pick a city in Settings → Features → Weather"
+        case .failed: return "The weather couldn't load. Notchy tries again when you open Home"
+        case .idle, .loading, .ready: return "The weather hasn't loaded yet"
+        }
+    }
+
+    /// Each kind of tile's state on the notch right now, for Settings → Home's preview: whether it has something to show
+    /// and, when it hides, why (in plain words).
+    var homeTilesNow: [HomeTileKind: HomeTileNow] {
+        Dictionary(uniqueKeysWithValues: HomeTileKind.allCases.map { kind in
+            let content = homeTileContent(HomeTile(kind, kind.sizes[0]))
+            return (kind, HomeTileNow(content: content, reason: content == .content ? nil : homeTileHiddenReason(kind, content)))
+        })
+    }
+
+    /// Why a tile with nothing to show hides, said so the person knows what brings it back.
+    func homeTileHiddenReason(_ kind: HomeTileKind, _ content: HomeTileContent) -> String {
+        switch kind {
+        case .nowPlaying: return "Nothing is playing"
+        case .nextEvent: return "No event coming up"
+        case .weather: return Self.weatherHiddenReason(weather.status)
+        case .timer: return "No timer is set"
+        case .todos: return "Every to-do is done"
+        case .agents: return "No agent is at work"
+        case .sports:
+            return content == .unavailable ? "Follow a team in Settings → Features → Sports" : "Your teams don't play today"
+        case .askAI:
+            if let tab = homeShortcut.tab, homeShortcut != .off { return "Turn on the \(tab.title) tab in Settings → Tabs" }
+            return "Pick a shortcut button in Settings → Features → Home"
+        case .battery: return "This Mac has no battery"
+        case .toggles, .volume, .brightness, .apps: return "Nothing to show right now"
+        }
     }
 
     /// The demo's layouts: shown, never saved.
@@ -139,7 +225,7 @@ extension NotchViewModel {
     /// The grid's height on screen: its rows up to `homeGridMaxHeight` (then it scrolls), and one row for the
     /// "nothing to show" line when every tile is hidden.
     func homeGridVisibleHeight(_ arrangement: HomeGridArrangement) -> CGFloat {
-        min(max(arrangement.height, HomeGrid.cellHeight), homeGridMaxHeight)
+        min(Self.homeGridContentHeight(arrangement.height), homeGridMaxHeight)
     }
 
     /// Home's body height: the brief while it shows (measured; its tallest until then), the packed rows, the Edit row

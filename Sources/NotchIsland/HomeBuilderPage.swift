@@ -18,6 +18,15 @@ final class HomeBuilderStore: ObservableObject {
     /// The Home page is on screen (tests wait on it).
     private(set) var isShown = false
     func pageShown(_ shown: Bool) { isShown = shown }
+
+    /// Save: hands the draft to Home through `saveLayout` (`NotchViewModel.setHomeLayout`, which validates and saves it),
+    /// and the draft becomes what Home shows.
+    func save(_ saveLayout: (HomeLayout?) -> Void) {
+        guard var d = draft, d.canSave else { return }
+        saveLayout(d.layoutToSave)
+        d.markSaved()
+        draft = d
+    }
 }
 
 struct HomeBuilderPage: View {
@@ -30,10 +39,11 @@ struct HomeBuilderPage: View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Home",
                        subtitle: "Pick the tiles Home shows, their size and their order. Nothing changes on your notch until you click Save.")
-            if vm.minimal.size.isMinimal { HomeBuilderSizeNote(size: vm.minimal.size) }
+            if vm.minimal.size.isMinimal { HomeBuilderSizeNote(size: vm.minimal.size) { [vm] in vm.setSize(.large) } }
             // Only plain values go in, so the view model's unrelated updates (music, timers…) don't re-pack the preview.
+            // `now` changes only when a tile starts or stops having something to show (music starts, a timer ends).
             HomeBuilderEditor(store: store, gridWidth: vm.largeHomeGridWidth, scrollsAt: vm.largeHomeGridMaxHeight,
-                              dynamicIsland: vm.hasDynamicIsland) { [vm] layout in vm.setHomeLayout(layout) }
+                              dynamicIsland: vm.hasDynamicIsland, now: vm.homeTilesNow) { [vm] layout in vm.setHomeLayout(layout) }
                 .equatable()
         }
         .onAppear(perform: start)
@@ -73,19 +83,22 @@ private struct HomeBuilderEditor: View, Equatable {
     let gridWidth: CGFloat
     let scrollsAt: CGFloat
     let dynamicIsland: Bool
+    /// Each kind of tile's state on the notch right now (`NotchViewModel.homeTilesNow`).
+    let now: [HomeTileKind: HomeTileNow]
     let saveLayout: (HomeLayout?) -> Void
     @State private var confirmingReset = false
 
     static func == (a: Self, b: Self) -> Bool {
         a.store === b.store && a.gridWidth == b.gridWidth && a.scrollsAt == b.scrollsAt && a.dynamicIsland == b.dynamicIsland
+            && a.now == b.now
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let binding = Binding($store.draft) {
                 HomeBuilderToolbar(draft: binding, confirmingReset: $confirmingReset, save: save)
-                HomeBuilderPreview(draft: binding, gridWidth: gridWidth, scrollsAt: scrollsAt, dynamicIsland: dynamicIsland)
-                HomeBuilderInspector(draft: binding)
+                HomeBuilderPreview(draft: binding, gridWidth: gridWidth, scrollsAt: scrollsAt, dynamicIsland: dynamicIsland, now: now)
+                HomeBuilderInspector(draft: binding, now: now)
                 HomeBuilderPalette(draft: binding)
             }
         }
@@ -99,10 +112,7 @@ private struct HomeBuilderEditor: View, Equatable {
 
     /// Hands the draft to Home (validated again there, and never saved in the demo); the island springs to it.
     private func save() {
-        guard var d = store.draft, d.canSave else { return }
-        withAnimation(NotchViewModel.spring) { saveLayout(d.layoutToSave) }
-        d.markSaved()
-        store.draft = d
+        withAnimation(NotchViewModel.spring) { store.save(saveLayout) }
     }
 }
 
@@ -122,15 +132,17 @@ extension HomeBuilderDraft {
 /// At Medium and Small, Home keeps its compact look: say where tiles show.
 private struct HomeBuilderSizeNote: View {
     let size: NotchSize
+    let useLarge: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "info.circle.fill").foregroundStyle(.secondary)
-            Text("Home shows tiles at the Large size. You're using the \(size.title) notch: change it in Settings → Notch size.")
+            Text("Home shows tiles only on the Large notch. You're using \(size.title).")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
             Spacer(minLength: 8)
-            Button("Go to Notch size") { NotificationCenter.default.post(name: .showSettingsPage, object: SettingsPage.size) }
+            Button("Switch to Large", action: useLarge)
                 .controlSize(.small)
+                .help("Use the Large notch, where Home shows these tiles (you can change it back in Settings → Notch size)")
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05)))
@@ -188,19 +200,24 @@ private struct HomeBuilderPreview: View {
     /// The most of the grid Home shows before it scrolls (`largeHomeGridMaxHeight`).
     let scrollsAt: CGFloat
     let dynamicIsland: Bool
+    /// Each kind of tile's state on the notch right now: tiles with nothing to show are left out here, as on the notch.
+    let now: [HomeTileKind: HomeTileNow]
     @State private var targeted = false
 
     var body: some View {
-        let arranged = HomeGrid.arrange(draft.layout.tiles, width: gridWidth)
-        let scrollLine = HomeBuilderPage.scrollLineY(arrangedHeight: arranged.height, maxHeight: scrollsAt)
+        // Laid out like the notch right now: the same tiles, packed the same way (`HomeGrid.arrange`).
+        let arranged = draft.previewArrangement(now, width: gridWidth)
+        let hidden = draft.hiddenTiles(now)
+        let gridHeight = draft.previewGridHeight(arrangedHeight: arranged.height)
+        let scrollLine = HomeBuilderPage.scrollLineY(arrangedHeight: gridHeight, maxHeight: scrollsAt)
         let pad = MinimalLayout.contentPadding(.large)
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topLeading) {
                 if arranged.items.isEmpty {
-                    HomeBuilderEmptyGrid().frame(width: gridWidth, height: HomeGrid.cellHeight * 2)
+                    HomeBuilderEmptyGrid(allHidden: !draft.layout.isEmpty).frame(width: gridWidth, height: gridHeight)
                 } else {
-                    ForEach(Array(arranged.items.enumerated()), id: \.element.id) { index, item in
-                        HomeBuilderGridTile(draft: $draft, tile: item.tile, index: index)
+                    ForEach(arranged.items) { item in
+                        HomeBuilderGridTile(draft: $draft, tile: item.tile, index: draft.index(of: item.id) ?? draft.layout.tiles.count)
                             .frame(width: item.frame.width, height: item.frame.height)
                             .offset(x: item.frame.minX, y: item.frame.minY)
                     }
@@ -209,7 +226,7 @@ private struct HomeBuilderPreview: View {
                     HomeBuilderScrollLine().frame(width: gridWidth).offset(y: scrollLine - HomeBuilderScrollLine.lineY)
                 }
             }
-            .frame(width: gridWidth, height: arranged.items.isEmpty ? HomeGrid.cellHeight * 2 : arranged.height, alignment: .topLeading)
+            .frame(width: gridWidth, height: gridHeight, alignment: .topLeading)
             .padding(.horizontal, pad.horizontal)
             .padding(.top, pad.top + 6)
             .padding(.bottom, pad.bottom)
@@ -225,7 +242,9 @@ private struct HomeBuilderPreview: View {
                 return withAnimation(NotchViewModel.spring) { draft.drop(drag, at: nil) }
             } isTargeted: { targeted = $0 }
             .animation(NotchViewModel.spring, value: draft.layout)
-            Text("Sample data, drawn at real size for this Mac's \(dynamicIsland ? "Dynamic Island" : "notch"). Tiles with nothing to show hide on your notch.")
+            .animation(NotchViewModel.spring, value: now)
+            if !hidden.isEmpty { HomeBuilderHiddenTiles(draft: $draft, hidden: hidden) }
+            Text("Sample data, drawn at real size and laid out the way your \(dynamicIsland ? "Dynamic Island" : "notch") shows Home right now.")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .contain)
@@ -235,6 +254,96 @@ private struct HomeBuilderPreview: View {
     private var islandShape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 22, bottomTrailingRadius: 22, topTrailingRadius: 10,
                                style: .continuous)
+    }
+}
+
+/// The tiles Home leaves out right now (nothing to show), each with why. Click one to select it: its options (like
+/// "Hide when nothing is playing") are below.
+private struct HomeBuilderHiddenTiles: View {
+    @Binding var draft: HomeBuilderDraft
+    let hidden: [(tile: HomeTile, reason: String)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(hidden.count == 1
+                 ? "Hidden on your notch right now. It comes back by itself when it has something to show."
+                 : "Hidden on your notch right now. Each comes back by itself when it has something to show.")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+            HomeBuilderFlow(spacing: 6) {
+                ForEach(hidden, id: \.tile.identity) { item in chip(item.tile, item.reason) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Hidden on your notch right now")
+    }
+
+    private func chip(_ tile: HomeTile, _ reason: String) -> some View {
+        let selected = draft.selection == tile.identity
+        return Button { draft.selection = selected ? nil : tile.identity } label: {
+            HStack(spacing: 6) {
+                Image(systemName: tile.kind.symbol).font(.system(size: 10.5))
+                Text(tile.toggle.map { "\(tile.kind.title): \($0.title)" } ?? tile.kind.title).font(.system(size: 11.5, weight: .semibold)).fixedSize()
+                // A long reason wraps instead of being cut off when the chip is as wide as the page.
+                Text(reason).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 24)
+            .background(chipShape.fill(Color.primary.opacity(0.06)))
+            .overlay(chipShape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.15),
+                                            style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: selected ? [] : [3, 3])))
+            .contentShape(chipShape)
+        }
+        .buttonStyle(.plain)
+        .help("Select to change it, move it or remove it")
+        .accessibilityLabel("\(tile.kind.title), hidden: \(reason)")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    /// A capsule on one line (24 pt tall, 12 pt corners), a rounded box when the reason wraps.
+    private var chipShape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
+}
+
+/// Lays chips out in rows, wrapping to the next row when one doesn't fit.
+private struct HomeBuilderFlow: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let rows = self.rows(subviews, width: proposal.width ?? .infinity)
+        let height = rows.map(\.height).reduce(0, +) + CGFloat(max(0, rows.count - 1)) * spacing
+        let width = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        var y = bounds.minY
+        for row in rows(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for i in row.indices {
+                let size = Self.size(subviews[i], maxWidth: bounds.width)
+                subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> [(indices: [Int], width: CGFloat, height: CGFloat)] {
+        var rows: [(indices: [Int], width: CGFloat, height: CGFloat)] = []
+        for i in subviews.indices {
+            let size = Self.size(subviews[i], maxWidth: width)
+            if let last = rows.last, last.width + spacing + size.width <= width {
+                rows[rows.count - 1] = (last.indices + [i], last.width + spacing + size.width, max(last.height, size.height))
+            } else {
+                rows.append(([i], size.width, size.height))
+            }
+        }
+        return rows
+    }
+
+    /// A chip's size: its natural width, or the row's width (wrapping its text, so taller) when it's wider than that.
+    private static func size(_ subview: LayoutSubview, maxWidth: CGFloat) -> CGSize {
+        let ideal = subview.sizeThatFits(.unspecified)
+        guard maxWidth.isFinite, ideal.width > maxWidth else { return ideal }
+        return subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
     }
 }
 
@@ -271,10 +380,13 @@ private struct HomeBuilderScrollLine: View {
 }
 
 private struct HomeBuilderEmptyGrid: View {
+    /// The layout has tiles, but none has anything to show right now (as on the notch: "Nothing on Home right now").
+    var allHidden = false
+
     var body: some View {
         VStack(spacing: 4) {
-            Image(systemName: "square.dashed").font(.system(size: 16))
-            Text("Drag tiles here, or click Add below").font(.system(size: 11.5))
+            Image(systemName: allHidden ? "eye.slash" : "square.dashed").font(.system(size: 16))
+            Text(allHidden ? "Nothing on Home right now: every tile is hidden" : "Drag tiles here, or click Add below").font(.system(size: 11.5))
         }
         .foregroundStyle(.white.opacity(0.5))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -332,11 +444,13 @@ private struct HomeBuilderGridTile: View {
 
 private struct HomeBuilderInspector: View {
     @Binding var draft: HomeBuilderDraft
+    let now: [HomeTileKind: HomeTileNow]
 
     var body: some View {
         Group {
             if let tile = draft.selectedTile {
-                HomeBuilderTileOptions(draft: $draft, tile: tile)
+                HomeBuilderTileOptions(draft: $draft, tile: tile,
+                                       hiddenBecause: draft.hiddenTiles(now).first { $0.tile.identity == tile.identity }?.reason)
             } else {
                 HStack(spacing: 10) {
                     Image(systemName: "hand.tap").foregroundStyle(.secondary)
@@ -355,6 +469,8 @@ private struct HomeBuilderInspector: View {
 private struct HomeBuilderTileOptions: View {
     @Binding var draft: HomeBuilderDraft
     let tile: HomeTile
+    /// Why the notch leaves this tile out right now, or nil when it shows.
+    let hiddenBecause: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -381,6 +497,11 @@ private struct HomeBuilderTileOptions: View {
                     .fixedSize()
                     Spacer(minLength: 0)
                 }
+            }
+            if let hiddenBecause {
+                Label("Hidden on your notch right now. \(hiddenBecause).",
+                      systemImage: "eye.slash")
+                    .font(.system(size: 12)).foregroundStyle(.orange)
             }
             if let hint = tile.kind.emptyHint {
                 Toggle(hint, isOn: Binding(get: { tile.hidesWhenEmpty },
