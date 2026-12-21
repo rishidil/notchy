@@ -50,12 +50,22 @@ final class NotchWindowController {
     private var bag = Set<AnyCancellable>()
     var viewModel: NotchViewModel { vm }
 
-    /// Canvas size; SwiftUI draws the island at its top-center. With a Dynamic Island it's taller, so the open island has
-    /// room to slide down below an open Apple island (the panel only takes the mouse over the island itself). Without
-    /// one it's 370 pt, and only taller when large tabs get a row of their own (see `NotchSizing.canvasHeight`).
+    /// Canvas size; SwiftUI draws the island at its top-center. Without a Dynamic Island it's 370 pt, and only taller
+    /// when large tabs get a row of their own (see `NotchSizing.canvasHeight`); the panel takes the mouse only while the
+    /// pointer is over the island. With a Dynamic Island the window instead follows the island (`fitsIsland`).
     private var canvas: CGSize {
         CGSize(width: NotchViewModel.canvasWidth, height: vm.canvasHeight)
     }
+
+    /// With a Dynamic Island the panel takes clicks and touches whenever the island is visible (a touch doesn't move
+    /// the pointer first), so the window is sized to the island itself and nothing around it. Hidden renders (website
+    /// clips) keep the fixed canvas so every frame lines up.
+    private var fitsIsland: Bool { vm.hasDynamicIsland && !rendersHidden }
+    /// The frame the island window settles on, and the pending shrink once an animation has finished.
+    private var islandTarget: CGRect = .null
+    private var islandShrink: DispatchWorkItem?
+    /// Long enough for the island spring (response 0.42, damping 0.8) and the content transitions to finish.
+    static let islandSettleDelay: TimeInterval = 0.6
 
     init() {
         let initial = DynamicIsland.targetScreen()
@@ -113,9 +123,16 @@ final class NotchWindowController {
             .receive(on: DispatchQueue.main) // after the change lands
             .sink { [weak self] in
                 // Compare with the window itself, not the last value seen here: layout() also runs on screen changes.
-                guard let self, self.panel.frame.height != self.vm.canvasHeight else { return }
+                guard let self, !self.fitsIsland, self.panel.frame.height != self.vm.canvasHeight else { return }
                 self.layout()
             }
+            .store(in: &bag)
+
+        // With a Dynamic Island the window follows the island: it grows before the island does and shrinks once
+        // it has settled. Runs only when the view model changes; nothing is polled.
+        vm.objectWillChange
+            .receive(on: DispatchQueue.main) // after the change lands
+            .sink { [weak self] _ in self?.fitIslandWindow() }
             .store(in: &bag)
 
         // Two-finger sideways swipes over the open island switch tabs.
@@ -239,14 +256,46 @@ final class NotchWindowController {
             return DynamicIsland.measuredFrame(frame: frame, screenTopCG: topCG, bandHeight: placement.size.height)
         }
         // At .mainMenu the system menu bar takes presses meant for the tabs. The status bar level
-        // sits above it and below the native island. WindowServer passes transparent pixels through.
+        // sits above it and below the native island. WindowServer doesn't reliably pass clicks through transparent
+        // pixels, so with a Dynamic Island the window is only as big as the island (see `fitIslandWindow`).
         panel.level = Self.panelLevel(dynamicIsland: placement.hasDynamicIsland)
         if vm.hasDynamicIsland != placement.hasDynamicIsland { vm.hasDynamicIsland = placement.hasDynamicIsland }
         vm.updateIsland()
         panel.ignoresMouseEvents = rendersHidden || !vm.hasDynamicIsland || vm.isHiddenIdle || !Efficiency.shared.isAwake
 
-        panel.setFrame(CGRect(x: screenFrame.midX - canvas.width / 2, y: screenFrame.maxY - canvas.height,
-                              width: canvas.width, height: canvas.height), display: true)
+        islandShrink?.cancel()
+        islandShrink = nil
+        if fitsIsland {
+            islandTarget = vm.islandWindowFrame(screenFrame: screenFrame)
+            panel.setFrame(islandTarget, display: true)
+        } else {
+            islandTarget = .null
+            panel.setFrame(CGRect(x: screenFrame.midX - canvas.width / 2, y: screenFrame.maxY - canvas.height,
+                                  width: canvas.width, height: canvas.height), display: true)
+        }
+    }
+
+    /// Keeps the Dynamic Island window as small as the island. Growing happens at once (covering both the old and the
+    /// new size while the island animates); shrinking waits until the island has settled, so nothing is clipped.
+    private func fitIslandWindow() {
+        guard fitsIsland, !screenFrame.isEmpty else { return }
+        let target = vm.islandWindowFrame(screenFrame: screenFrame)
+        guard target != islandTarget else { return }
+        islandTarget = target
+        let covering = NotchViewModel.islandWindowFrame(during: panel.frame, to: target)
+        if covering != panel.frame { panel.setFrame(covering, display: true) }
+        islandShrink?.cancel()
+        islandShrink = nil
+        guard covering != target else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.islandShrink = nil
+            if self.fitsIsland, !self.islandTarget.isNull, self.panel.frame != self.islandTarget {
+                self.panel.setFrame(self.islandTarget, display: true)
+            }
+        }
+        islandShrink = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.islandSettleDelay, execute: work)
     }
 
     static func panelLevel(dynamicIsland: Bool) -> NSWindow.Level {
@@ -377,7 +426,8 @@ final class NotchWindowController {
         }
 
         // Touch can arrive anywhere while the pointer is stationary. On island displays visibility
-        // controls input above, independently of the pointer. Other screens retain pointer gating.
+        // controls input above, independently of the pointer; that's safe because the window covers only the island
+        // (`fitIslandWindow`). Other screens retain pointer gating.
         if !vm.hasDynamicIsland {
             let capture = inside && !vm.isHiddenIdle
             if panel.ignoresMouseEvents == capture { panel.ignoresMouseEvents = !capture }

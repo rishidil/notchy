@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.23.1: Clicks always reach your apps
+
+- **Nothing blocked in the middle of the screen.** On MacBook Pros with Apple's Dynamic Island, Notchy no longer
+  blocks clicks and touches in the middle of the screen while it shows something like a timer or a working agent.
+  Only the island itself responds; everything around it goes to your apps.
+
 ## 1.23.0: Liquid Glass
 
 - **A Liquid Glass look.** Choose **Settings → Features → Notch → Look → Liquid Glass** (macOS 26 or later). The open

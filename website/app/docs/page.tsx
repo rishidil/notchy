@@ -204,7 +204,11 @@ export default function DocsPage() {
                 Activity. Clicks and drops in the middle pass through to macOS. Notchy moves its panel
                 8 points below the detected bottom edge. It checks the window list on display changes, when the
                 pointer reaches the top edge, and while visible (every 0.4 seconds when open or 0.8 seconds for a
-                live activity). Polling stops when hidden or asleep. To try the layout, run{" "}
+                live activity). Polling stops when hidden or asleep. While the island shows, the panel takes clicks
+                and touches (a touch doesn’t move the pointer first), so its window is sized to the island itself:
+                it grows before the island animates open and shrinks once it has settled
+                (<C>NotchViewModel.islandWindowFrame</C>). Transparent canvas never covers other apps. To try the
+                layout, run{" "}
                 <C>Notchy --demo --snapshots /tmp/shots -simulateDynamicIsland YES</C> with an existing output folder.
                 Add <C>-simulateDynamicIslandExpanded YES</C> for a simulated 330 × 190 point card.
               </li>

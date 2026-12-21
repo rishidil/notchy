@@ -867,13 +867,35 @@ final class NotchViewModel: ObservableObject {
         return CGSize(width: expandedWidth, height: height)
     }
 
-    /// The panel's height with a Dynamic Island: room for Apple's tallest island (about 320 pt), the tab row and the
-    /// tallest Home.
+    /// The most the island may take with a Dynamic Island: room for Apple's tallest island (about 320 pt), the tab row and
+    /// the tallest Home. The window itself is only as big as what's drawn (see `islandWindowFrame`).
     static let islandCanvasHeight: CGFloat = 900
     static let canvasWidth: CGFloat = 780
-    /// The panel's height: fixed with a Dynamic Island. Without one it's 370 pt, unless large tabs get a row of their own.
+    /// The full canvas: fixed with a Dynamic Island (used for hidden renders). Without one it's 370 pt, unless large
+    /// tabs get a row of their own.
     var canvasHeight: CGFloat {
         hasDynamicIsland ? Self.islandCanvasHeight : NotchSizing.canvasHeight(headerHeight: headerHeight, tabsInOwnRow: tabsInOwnRow)
+    }
+
+    /// With a Dynamic Island the window covers only the island that's drawn, centered at the top of the screen, so the
+    /// transparent canvas around it never takes clicks or touches meant for other apps. (WindowServer doesn't reliably
+    /// pass clicks through transparent pixels of a SwiftUI window.) SwiftUI draws the island at the top center, so a
+    /// window that keeps its top edge and its center keeps the island in place. The width is even so the center
+    /// stays on a whole point.
+    static func islandWindowFrame(screen: CGRect, body: CGSize, offsetY: CGFloat) -> CGRect {
+        let width = min(2 * ceil(body.width / 2) + 2, 2 * ceil(canvasWidth / 2))
+        let height = min(ceil(offsetY + body.height) + 2, islandCanvasHeight, screen.height)
+        return CGRect(x: screen.midX - width / 2, y: screen.maxY - height, width: width, height: height)
+    }
+
+    /// The window frame for the island's current state (see `islandWindowFrame(screen:body:offsetY:)`).
+    func islandWindowFrame(screenFrame: CGRect) -> CGRect {
+        Self.islandWindowFrame(screen: screenFrame, body: shapeSize, offsetY: panelOffsetY)
+    }
+
+    /// While the island animates between sizes the window covers both, then settles on the new one.
+    static func islandWindowFrame(during current: CGRect, to target: CGRect) -> CGRect {
+        current.isEmpty ? target : current.union(target)
     }
 
     /// The padding the open island puts around a tab's content (top 10, bottom 14).
