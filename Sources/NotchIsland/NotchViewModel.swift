@@ -1341,8 +1341,10 @@ final class NotchViewModel: ObservableObject {
     /// hovering, the timed close and later touches would all stop working. True when it ended one (the window
     /// controller then forgets the finger too). Called with the pointer samples, so it adds no timer of its own.
     @discardableResult
-    func endStuckTouch(now: TimeInterval) -> Bool {
-        guard touch.looksStuck(now: now, buttonDown: pointerInput.buttonDown()) else { return false }
+    /// `heldByRecognizer`: the finger pan recognizer is tracking a finger right now. It sends nothing while the
+    /// finger rests (holding a slider), so silence then doesn't mean the finger lifted.
+    func endStuckTouch(now: TimeInterval, heldByRecognizer: Bool = false) -> Bool {
+        guard !heldByRecognizer, touch.looksStuck(now: now, buttonDown: pointerInput.buttonDown()) else { return false }
         touchSwipe.cancel()
         touch.ended(pointer: pointerInput.location(), lift: touch.lastLocation)
         scheduleTouchIdleClose()

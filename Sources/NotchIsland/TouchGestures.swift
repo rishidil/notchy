@@ -60,20 +60,21 @@ enum TouchInput {
 
     /// The finger steps a direct-touch pan recognizer's state stands for, in screen coordinates (y up).
     /// `location` and `translation` are in window coordinates; `time` is now (the recognizer has no event timestamp).
-    /// The recognizer begins only once the finger has moved, so its first step is reported as the finger landing where
-    /// it started (`location - translation`) and then moving to where it is now. `scrollsVertically` is asked, in
-    /// window coordinates, whether that starting point is in a list that scrolls up and down.
+    /// The recognizer begins only once the finger has moved, so the finger is reported as landing where and when the
+    /// recognizer began: distance and flick speed are measured from there, never from a guessed earlier time (that
+    /// made a slow creep read as a fast flick). Only the list check looks at where the finger really landed
+    /// (`location - translation`): `scrollsVertically` is asked, in window coordinates, whether that point is in a
+    /// list that scrolls up and down. (A pan recognizer never sends its action for `.failed`, so it isn't mapped.)
     static func panSamples(state: NSGestureRecognizer.State, location: CGPoint, translation: CGPoint, time: TimeInterval,
                            toScreen: (CGPoint) -> CGPoint, scrollsVertically: (CGPoint) -> Bool) -> [Sample] {
         let here = toScreen(location)
         switch state {
         case .began:
-            let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
-            return [Sample(phase: .began, location: toScreen(start), time: time, inScrollingContent: scrollsVertically(start)),
-                    Sample(phase: .moved, location: here, time: time)]
+            let landed = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
+            return [Sample(phase: .began, location: here, time: time, inScrollingContent: scrollsVertically(landed))]
         case .changed: return [Sample(phase: .moved, location: here, time: time)]
         case .ended: return [Sample(phase: .ended, location: here, time: time)]
-        case .cancelled, .failed: return [Sample(phase: .cancelled, location: here, time: time)]
+        case .cancelled: return [Sample(phase: .cancelled, location: here, time: time)]
         default: return []
         }
     }

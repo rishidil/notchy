@@ -59,6 +59,7 @@ final class NotchPanel: NSPanel {
     var onTouch: ((TouchInput.Sample) -> Void)?
     private var touches = TouchStream()
     private let fingerPanDelegate = FingerPanDelegate()
+    private weak var fingerPan: NSPanGestureRecognizer?
 
     override func sendEvent(_ event: NSEvent) {
         for sample in touchSamples(from: event) { onTouch?(sample) }
@@ -113,8 +114,10 @@ extension NotchPanel {
         Self.configureFingerPan(pan)
         pan.delegate = fingerPanDelegate
         view.addGestureRecognizer(pan)
+        fingerPan = pan
     }
 
+    /// The finger pan's settings, shared with `scripts/touch-probe` (keep them in step).
     static func configureFingerPan(_ pan: NSPanGestureRecognizer) {
         pan.allowedTouchTypes = [.direct]
         pan.buttonMask = 0
@@ -126,10 +129,20 @@ extension NotchPanel {
         pan.delaysRotationEvents = false
     }
 
+    /// The finger pan is following a finger right now (it may be resting: the recognizer is silent then).
+    var fingerPanHolding: Bool {
+        guard let fingerPan else { return false }
+        return fingerPan.state == .began || fingerPan.state == .changed
+    }
+
     @objc func fingerPanned(_ pan: NSPanGestureRecognizer) {
-        let samples = TouchInput.panSamples(state: pan.state, location: pan.location(in: nil),
-                                            translation: pan.translation(in: nil),
-                                            time: ProcessInfo.processInfo.systemUptime,
+        handleFingerPan(state: pan.state, location: pan.location(in: nil), translation: pan.translation(in: nil),
+                        time: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// One finger pan step (window coordinates), through the same one-finger stream as direct touches.
+    func handleFingerPan(state: NSGestureRecognizer.State, location: CGPoint, translation: CGPoint, time: TimeInterval) {
+        let samples = TouchInput.panSamples(state: state, location: location, translation: translation, time: time,
                                             toScreen: { convertPoint(toScreen: $0) },
                                             scrollsVertically: { scrollsVertically(at: $0) })
         for sample in samples where touches.accept(sample.phase, from: .panRecognizer) { onTouch?(sample) }
@@ -277,6 +290,21 @@ final class NotchWindowController {
     /// Long enough for the island spring (response 0.42, damping 0.8) and the content transitions to finish.
     static let islandSettleDelay: TimeInterval = 0.6
 
+    /// Puts the island's SwiftUI view in the panel and watches it for finger drags (touchscreen Macs).
+    static func installIsland(_ host: NSView, in canvas: NSView, on panel: NotchPanel) {
+        canvas.addSubview(host)
+        panel.contentView = canvas
+        panel.installFingerPan(on: host) // a finger drag: swipe up to close
+    }
+
+    /// Fingers on the panel go to the view model, which knows whether they landed on the island itself.
+    static func wireTouch(panel: NotchPanel, vm: NotchViewModel, screenFrame: @escaping () -> CGRect) {
+        panel.onTouch = { [weak vm] sample in
+            guard let vm else { return }
+            vm.handleTouch(sample, onIsland: vm.interactiveRect(screenFrame: screenFrame()).contains(sample.location))
+        }
+    }
+
     init() {
         let initial = DynamicIsland.targetScreen()
         vm = NotchViewModel(hasDynamicIsland: initial?.placement.hasDynamicIsland ?? false)
@@ -309,9 +337,7 @@ final class NotchWindowController {
         let host = NotchHostingView(rootView: NotchRootView(vm: vm))
         host.sizingOptions = []
         host.autoresizingMask = [] // placed by `IslandCanvasView`, never stretched with the window
-        canvasView.addSubview(host)
-        panel.contentView = canvasView
-        panel.installFingerPan(on: host) // touchscreen Macs: a finger drag (swipe up to close)
+        Self.installIsland(host, in: canvasView, on: panel)
 
         vm.onDisplayModeChange = { [weak self] in self?.layout() }
         layout(initial)
@@ -399,10 +425,7 @@ final class NotchWindowController {
             guard let self else { return false }
             return self.vm.interactiveRect(screenFrame: self.screenFrame).contains(NSEvent.mouseLocation)
         }
-        panel.onTouch = { [weak self] sample in
-            guard let self else { return }
-            self.vm.handleTouch(sample, onIsland: self.vm.interactiveRect(screenFrame: self.screenFrame).contains(sample.location))
-        }
+        Self.wireTouch(panel: panel, vm: vm, screenFrame: { [weak self] in self?.screenFrame ?? .zero })
 
         // Activity is computed from several services. Read it after the published change lands and only
         // restart measurements when the panel switches between hidden, compact and open.
@@ -756,7 +779,9 @@ final class NotchWindowController {
         let overNotch = inside && NotchViewModel.isInNotchBand(location, screenFrame: screenFrame, notchHeight: vm.bandHeight)
         // After a touch the pointer rests where the finger was: that isn't hovering, so it neither keeps the island
         // open nor opens it again. Moving the mouse or trackpad hands hovering back to the pointer.
-        if vm.endStuckTouch(now: ProcessInfo.processInfo.systemUptime) { panel.resetTouches() }
+        if vm.endStuckTouch(now: ProcessInfo.processInfo.systemUptime, heldByRecognizer: panel.fingerPanHolding) {
+            panel.resetTouches()
+        }
         if !fileDrag, vm.pointerParkedByTouch(at: location) {
             schedulePoll(engaged: vm.isExpanded) // a closed island under a resting pointer drops to the idle rate
             return

@@ -66,18 +66,39 @@ final class ProbeWindow: NSWindow {
     }
 }
 
+/// Lets every recognizer see every touch, so one never hides another.
+final class Simultaneous: NSObject, NSGestureRecognizerDelegate {
+    func gestureRecognizer(_ g: NSGestureRecognizer, shouldRecognizeSimultaneouslyWith other: NSGestureRecognizer) -> Bool { true }
+}
+
 final class ProbeView: NSView {
+    let simultaneous = Simultaneous()
     override init(frame: NSRect) {
         super.init(frame: frame)
         allowedTouchTypes = [.direct, .indirect]
         wantsRestingTouches = true
+        // Two pans: the default (left button allowed), and exactly what Notchy ships (NotchPanel.configureFingerPan:
+        // direct touches, no mouse buttons, delays nothing). The log says which one fires.
         let pan = NSPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         pan.allowedTouchTypes = [.direct]
+        pan.delegate = simultaneous
         addGestureRecognizer(pan)
+        let shipped = NSPanGestureRecognizer(target: self, action: #selector(pannedShipped(_:)))
+        shipped.allowedTouchTypes = [.direct]
+        shipped.buttonMask = 0
+        shipped.delaysPrimaryMouseButtonEvents = false
+        shipped.delaysSecondaryMouseButtonEvents = false
+        shipped.delaysOtherMouseButtonEvents = false
+        shipped.delaysKeyEvents = false
+        shipped.delaysMagnificationEvents = false
+        shipped.delaysRotationEvents = false
+        shipped.delegate = simultaneous
+        addGestureRecognizer(shipped)
         let tap = NSClickGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.allowedTouchTypes = [.direct]
         tap.buttonMask = 0 // fingers only: trackpad and mouse clicks are logged by sendEvent
         tap.delaysPrimaryMouseButtonEvents = false
+        tap.delegate = simultaneous
         addGestureRecognizer(tap)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -88,9 +109,11 @@ final class ProbeView: NSView {
         let text = "Tap and swipe here with a finger, then click with the trackpad, then with a mouse.\nLog: \(logURL.path)"
         text.draw(in: bounds.insetBy(dx: 20, dy: 20), withAttributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 15)])
     }
-    @objc func panned(_ g: NSPanGestureRecognizer) {
+    @objc func panned(_ g: NSPanGestureRecognizer) { logPan(g, "pan recognizer (default, left button)") }
+    @objc func pannedShipped(_ g: NSPanGestureRecognizer) { logPan(g, "pan recognizer (as shipped, buttonMask 0)") }
+    func logPan(_ g: NSPanGestureRecognizer, _ name: String) {
         let t = g.translation(in: self), v = g.velocity(in: self)
-        log(String(format: "pan recognizer state=%ld translation=(%.1f, %.1f) velocity=(%.0f, %.0f)", g.state.rawValue, t.x, t.y, v.x, v.y))
+        log(String(format: "%@ state=%ld translation=(%.1f, %.1f) velocity=(%.0f, %.0f)", name, g.state.rawValue, t.x, t.y, v.x, v.y))
     }
     @objc func tapped(_ g: NSClickGestureRecognizer) {
         let p = g.location(in: self)

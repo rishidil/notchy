@@ -451,7 +451,7 @@ import Testing
         var stream = TouchStream()
         pan(vm, [(.began, 100, 60, 1, 10, 0.05), (.changed, 102, 80, 2, 30, 0.1)], stream: &stream)
         #expect(vm.isExpanded)
-        pan(vm, [(.changed, 103, 100, 3, 50, 0.15)], stream: &stream)
+        pan(vm, [(.changed, 103, 105, 3, 55, 0.15)], stream: &stream) // 45 pt up from where the recognizer began
         #expect(!vm.isExpanded)
     }
 
@@ -459,8 +459,8 @@ import Testing
         let (vm, _) = touchVM()
         vm.expand()
         var stream = TouchStream()
-        pan(vm, [(.began, 100, 60, 0, 10, 0.0), (.changed, 100, 70, 0, 20, 0.03), (.ended, 100, 75, 0, 25, 0.05)],
-            stream: &stream)
+        pan(vm, [(.began, 100, 60, 0, 10, 0.0), (.changed, 100, 70, 0, 20, 0.03), (.ended, 100, 80, 0, 30, 0.05)],
+            stream: &stream) // 20 pt in 0.05 s: 400 pt/s
         #expect(!vm.isExpanded)
     }
 
@@ -502,10 +502,15 @@ import Testing
         let id: (CGPoint) -> CGPoint = { $0 }
         let began = TouchInput.panSamples(state: .began, location: CGPoint(x: 10, y: 20), translation: CGPoint(x: 4, y: 6),
                                           time: 1, toScreen: id, scrollsVertically: { _ in false })
-        #expect(began.map(\.phase) == [.began, .moved])
-        #expect(began.first?.location == CGPoint(x: 6, y: 14))
+        var askedAt: CGPoint?
+        let landing = TouchInput.panSamples(state: .began, location: CGPoint(x: 10, y: 20), translation: CGPoint(x: 4, y: 6),
+                                            time: 1, toScreen: id, scrollsVertically: { askedAt = $0; return true })
+        #expect(began.map(\.phase) == [.began])
+        #expect(began.first?.location == CGPoint(x: 10, y: 20)) // measured from where the recognizer began
+        #expect(askedAt == CGPoint(x: 6, y: 14))                  // the list check uses where the finger landed
+        #expect(landing.first?.inScrollingContent == true)
         for (state, phase) in [(NSGestureRecognizer.State.changed, TouchInput.Phase.moved), (.ended, .ended),
-                               (.cancelled, .cancelled), (.failed, .cancelled)] {
+                               (.cancelled, .cancelled)] {
             let out = TouchInput.panSamples(state: state, location: .zero, translation: .zero, time: 0,
                                             toScreen: id, scrollsVertically: { _ in Issue.record("asked"); return false })
             #expect(out.map(\.phase) == [phase])
@@ -540,5 +545,59 @@ import Testing
         #expect(pan?.delaysKeyEvents == false)
         #expect(pan?.delegate?.gestureRecognizer?(pan!, shouldRecognizeSimultaneouslyWith: NSClickGestureRecognizer()) == true)
         #expect(host.allowedTouchTypes.contains(.direct))
+    }
+
+    @Test func aSlowCreepUpThenAShortLiftDoesNotClose() {
+        // The recognizer begins after the finger has crept 10 pt; 17 pt more over a second is no flick.
+        let (vm, _) = touchVM()
+        vm.expand()
+        var stream = TouchStream()
+        pan(vm, [(.began, 100, 60, 0, 10, 0), (.changed, 100, 66, 0, 16, 0.5), (.changed, 100, 72, 0, 22, 0.9),
+                 (.ended, 100, 77, 0, 27, 1.0)], stream: &stream)
+        #expect(vm.isExpanded)
+    }
+
+    @Test func holdingASliderStillWithAFingerDoesNotCloseTheIslandUnderIt() {
+        // A pan sends nothing while the finger rests. That silence isn't a lost lift while the recognizer holds it.
+        let (vm, clock) = touchVM()
+        tapOpen(vm)
+        var stream = TouchStream()
+        pan(vm, [(.began, 100, 50, 30, 0, 10)], stream: &stream) // sideways: a slider
+        #expect(!vm.endStuckTouch(now: 20, heldByRecognizer: true))
+        clock.advance(30)
+        #expect(vm.isExpanded)
+        #expect(vm.touch.fingerDown)
+        pan(vm, [(.changed, 140, 50, 70, 0, 20), (.ended, 140, 50, 70, 0, 20.1)], stream: &stream)
+        #expect(!vm.touch.fingerDown) // the lift still arrives: the finger was never dropped
+        clock.advance(vm.touchCloseDelay)
+        #expect(!vm.isExpanded)
+    }
+
+    @Test func theIslandWindowWatchesForFingerDragsAndSwipingUpClosesIt() throws {
+        // Wired exactly as the window controller wires it: deleting the recognizer or its wiring fails here.
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        vm.pointerInput = .init(location: { CGPoint(x: 900, y: 900) }, buttonDown: { false }, onIsland: { false })
+        vm.scheduleTouchWork = { _, _ in }
+        let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+                               defer: true)
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        NotchWindowController.installIsland(host, in: NSView(), on: panel)
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        NotchWindowController.wireTouch(panel: panel, vm: vm, screenFrame: { screen })
+        let pans = host.gestureRecognizers.compactMap { $0 as? NSPanGestureRecognizer }
+        #expect(pans.count == 1)
+        let pan = try #require(pans.first)
+        #expect(pan.allowedTouchTypes == [.direct])
+        #expect(pan.buttonMask == 0)
+        #expect(!panel.fingerPanHolding) // nothing is touching it
+
+        vm.expand()
+        let rect = vm.interactiveRect(screenFrame: screen)
+        let start = panel.convertPoint(fromScreen: CGPoint(x: rect.midX, y: rect.minY + 20))
+        panel.handleFingerPan(state: .began, location: start, translation: CGPoint(x: 0, y: 10), time: 0)
+        #expect(vm.isExpanded)
+        panel.handleFingerPan(state: .changed, location: CGPoint(x: start.x, y: start.y + 50),
+                              translation: CGPoint(x: 0, y: 60), time: 0.1)
+        #expect(!vm.isExpanded)
     }
 }
