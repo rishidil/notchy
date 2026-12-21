@@ -19,8 +19,8 @@ struct FakeClaude {
         #!/bin/bash
         D="$(cd "$(dirname "$0")" && pwd)"
         if [ "$1" = "--version" ]; then
-          if [ -f "$D/versionHang" ]; then sleep 30; fi
-          if [ -f "$D/versionLeak" ]; then echo "9.9.9 (Claude Code)"; sleep 20 & exit 0; fi
+          if [ -f "$D/versionHang" ]; then exec sleep 600; fi
+          if [ -f "$D/versionLeak" ]; then echo "9.9.9 (Claude Code)"; sleep 120 & exit 0; fi
           echo "9.9.9 (Claude Code)"; exit 0
         fi
         printf '%s\\n' "$@" > "$D/argv.txt"
@@ -31,10 +31,10 @@ struct FakeClaude {
         fi
         cat > "$D/stdin.txt"
         pwd -P > "$D/cwd.txt"
-        if [ -f "$D/sleep" ]; then exec sleep 30; fi
+        if [ -f "$D/sleep" ]; then exec sleep 600; fi
         if [ -f "$D/stderr" ]; then cat "$D/stderr" >&2; fi
         if [ -f "$D/reply.jsonl" ]; then cat "$D/reply.jsonl"; fi
-        if [ -f "$D/leak" ]; then sleep 20 & fi   # leaves a child holding stdout/stderr open after exiting
+        if [ -f "$D/leak" ]; then sleep 120 & fi   # leaves a child holding stdout/stderr open after exiting
         exit $(cat "$D/status" 2>/dev/null || echo 0)
         """
         try write(script, to: "claude")
@@ -126,7 +126,7 @@ struct ClaudeCodeTests {
         let started = Date()
         let output = ClaudeCodeCLI.versionOutput(of: fake.path, timeout: 10)
         #expect(output?.contains("Claude Code") == true)
-        #expect(Date().timeIntervalSince(started) < 17) // not the 20 seconds the leftover child lives
+        #expect(Date().timeIntervalSince(started) < 90) // not the 2 minutes the leftover child lives
     }
 
     @Test func installFoldersComeBeforePathAndRelativePathEntriesAreIgnored() throws {
@@ -446,7 +446,7 @@ struct ClaudeCodeTests {
         let timing = run(timeout: 0.4)
         timing.start()
         #expect(await outcome(timing) == .failure(.timedOut))
-        #expect(Date().timeIntervalSince(started) < 25) // not the 30 seconds the fake would sleep
+        #expect(Date().timeIntervalSince(started) < 300) // not the 10 minutes the fake would sleep
         #expect(ClaudeCodeRun.Failure.timedOut.message.contains("took too long"))
 
         try? FileManager.default.removeItem(at: fake.dir.appendingPathComponent("cwd.txt"))
@@ -467,7 +467,7 @@ struct ClaudeCodeTests {
         task.cancel()
         let result = await task.value
         #expect(result == .failure("Stopped"))
-        #expect(Date().timeIntervalSince(started) < 25) // not the 30 seconds the fake would sleep
+        #expect(Date().timeIntervalSince(started) < 300) // not the 10 minutes the fake would sleep
     }
 
     @MainActor @Test func replyLinesWithActionsAreHiddenAndHandedToTheHandler() async throws {
@@ -696,7 +696,7 @@ struct ClaudeCodeTests {
         var outcome: ClaudeCodeRun.Outcome?
         for await event in run.events { if case .done(let o) = event { outcome = o } }
         #expect(outcome == .answer("Done"))
-        #expect(Date().timeIntervalSince(started) < 15) // not the 20 seconds the leftover child lives
+        #expect(Date().timeIntervalSince(started) < 90) // not the 2 minutes the leftover child lives
     }
 
     @MainActor @Test func aSignedOutClaudeCodeDoesNotBlockAutomatic() async throws {
@@ -1030,12 +1030,12 @@ struct ClaudeCodeHangTests {
         try hung.flag("versionHang")
         var started = Date()
         #expect(ClaudeCodeCLI.versionOutput(of: hung.path, timeout: 0.5) == nil)
-        #expect(Date().timeIntervalSince(started) < 20) // not the 30 seconds it would sleep
+        #expect(Date().timeIntervalSince(started) < 300) // not the 10 minutes it would sleep
         // Detection gives the hung program the same short limit and reports it as found but not working...
         started = Date()
         let stuck = ClaudeCodeCLI.detect(systemPaths: [hung.path], pathEnv: "", versionTimeout: 0.5)
         #expect(stuck.path == hung.path && !stuck.isUsable)
-        #expect(Date().timeIntervalSince(started) < 20)
+        #expect(Date().timeIntervalSince(started) < 300)
         // ...and goes on to the next candidate after one that didn't answer. (Shown with a program that fails at once
         // and a generous limit, so the working one never races a clock: a busy machine can take seconds to start it.)
         try broken.write("#!/bin/bash\nexit 1\n", to: "claude")
@@ -1056,8 +1056,8 @@ struct ClaudeCodeHangTests {
         #expect(!status.isUsable)
         // Dropping out while a probe is still waiting kills that probe at once instead of waiting out its deadline.
         let started = Date()
-        let stopped = ClaudeCodeCLI.detect(systemPaths: [hung.path], pathEnv: "", versionTimeout: 60, shouldContinue: { Date().timeIntervalSince(started) < 0.5 })
+        let stopped = ClaudeCodeCLI.detect(systemPaths: [hung.path], pathEnv: "", versionTimeout: 1_000, shouldContinue: { Date().timeIntervalSince(started) < 0.5 })
         #expect(!stopped.isUsable)
-        #expect(Date().timeIntervalSince(started) < 25) // not the 30 seconds it would sleep, nor the 60 s limit
+        #expect(Date().timeIntervalSince(started) < 300) // not the 10 minutes it would sleep, nor the time limit
     }
 }

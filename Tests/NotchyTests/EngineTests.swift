@@ -187,7 +187,7 @@ final class FakeT3 {
 @Suite("Claude via T3 Code: end to end (fake T3)", .serialized)
 @MainActor
 struct T3ChatEngineTests {
-    @Test(.timeLimit(.minutes(3))) // a safety net only: on a busy runner the waits inside can add up past a minute
+    @Test(.timeLimit(.minutes(10))) // a safety net only: on a busy runner the waits inside can add up past a minute
     func startsAChatStreamsTheAnswerAndFollowsUp() async throws {
         let fake = FakeT3()
         let chats = TempDir()

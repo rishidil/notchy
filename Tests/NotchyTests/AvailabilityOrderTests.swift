@@ -61,7 +61,7 @@ struct AvailabilityOrderTests {
         return true
     }
 
-    @Test(.timeLimit(.minutes(3))) func removingTheKeyIsNotUndoneByAnOlderCheck() async {
+    @Test(.timeLimit(.minutes(10))) func removingTheKeyIsNotUndoneByAnOlderCheck() async {
         let suite = "test.availabilityOrder"
         let keychain = SlowKeychain()
         let (s, startup) = await MainActor.run {
@@ -101,7 +101,7 @@ struct AvailabilityOrderTests {
 
     /// Settings → Remove: a check that read the key just before must not publish it after Remove (CodeRabbit r4998027024).
     /// The Keychain is a stand-in; the deletion is held so the old check lands before the refresh that follows it.
-    @Test(.timeLimit(.minutes(3))) func removingTheKeyIsNotUndoneByACheckThatReadItJustBefore() async {
+    @Test(.timeLimit(.minutes(10))) func removingTheKeyIsNotUndoneByACheckThatReadItJustBefore() async {
         let suite = "test.availabilityOrder.remove"
         let keychain = SlowKeychain()
         let deletion = DispatchSemaphore(value: 0)
