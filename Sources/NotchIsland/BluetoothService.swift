@@ -125,6 +125,15 @@ final class BluetoothService: NSObject, ObservableObject {
 
     /// Only the CoreBluetooth manager whose creation shows the permission prompt; released once it's answered.
     private var permissionRequest: CBCentralManager?
+    /// Waiting for the answer to the Bluetooth prompt (Allow All's next step).
+    private var accessAnswered: [() -> Void] = []
+
+    private func finishAccessRequest() {
+        permissionRequest = nil
+        let waiting = accessAnswered
+        accessAnswered = []
+        waiting.forEach { $0() }
+    }
 
     /// Starts if Bluetooth access has been decided; otherwise waits for `requestAccess` (the tab, Settings or Allow All).
     func start() {
@@ -163,9 +172,12 @@ final class BluetoothService: NSObject, ObservableObject {
 
     /// Shows macOS's Bluetooth prompt without blocking, then starts once it's answered. Only for something the user
     /// did (the tab's Allow button, Settings → Permissions, Allow All).
-    func requestAccess() {
-        guard !isDemoMode else { return }
-        guard !Self.startsWithoutPrompt(Self.authorization) else { start(); return }
+    /// `then` runs once the question is answered (or right away if it already was), so Allow All asks one thing after
+    /// another without blocking the main thread.
+    func requestAccess(then done: (() -> Void)? = nil) {
+        guard !isDemoMode else { done?(); return }
+        guard !Self.startsWithoutPrompt(Self.authorization) else { start(); done?(); return }
+        if let done { accessAnswered.append(done) }
         guard permissionRequest == nil else { return }
         permissionRequest = CBCentralManager(delegate: self, queue: .main,
                                              options: [CBCentralManagerOptionShowPowerAlertKey: false])
@@ -173,7 +185,7 @@ final class BluetoothService: NSObject, ObservableObject {
 
     func stop() {
         isRunning = false
-        permissionRequest = nil
+        finishAccessRequest() // nothing waits on a prompt for a feature that was just turned off
         connectNote?.unregister()
         connectNote = nil
         disconnectNotes.values.forEach { $0.unregister() }
@@ -405,7 +417,7 @@ final class BluetoothService: NSObject, ObservableObject {
 extension BluetoothService: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         guard central === permissionRequest, Self.startsWithoutPrompt(Self.authorization) else { return }
-        permissionRequest = nil
         start()
+        finishAccessRequest()
     }
 }

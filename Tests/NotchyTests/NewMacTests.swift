@@ -56,24 +56,60 @@ struct NewMacTests {
         #expect(BluetoothService.startsWithoutPrompt(.restricted))
         // Asking is always something the user did, and goes through the non-blocking request.
         #expect(try source("SettingsView.swift").contains("vm.bluetooth.requestAccess()"))
-        #expect(try source("Permissions.swift").contains("vm.bluetooth.requestAccess()"))
+        #expect(try source("Permissions.swift").contains("vm.bluetooth.requestAccess(then: done)"))
         #expect(try source("FeatureTabs.swift").contains("bluetooth.requestAccess()"))
     }
 
     /// CLAUDE.md: text is never smaller than 9.5 pt. Symbols may be smaller; text views may not.
+    /// Every font under 9.5 pt must sit on an `Image(...)`: the scan looks back from the modifier to the view it applies
+    /// to, across lines, so a `Text` whose `.font` is on the next line, or a stack (`}`) that hands the font to the text
+    /// inside it, is caught too.
     @Test func noTextIsSmallerThanNineAndAHalfPoints() throws {
         let files = try FileManager.default.contentsOfDirectory(atPath: Self.root.appendingPathComponent("Sources/NotchIsland").path)
-        let pattern = try NSRegularExpression(pattern: #"Text\([^\n]*?\.font\(\.system\(size: *([0-9.]+)"#)
         var small: [String] = []
         for file in files where file.hasSuffix(".swift") {
-            let text = try source(file)
-            for line in text.split(separator: "\n") {
-                let s = String(line)
-                for m in pattern.matches(in: s, range: NSRange(s.startIndex..., in: s)) {
-                    if let r = Range(m.range(at: 1), in: s), let size = Double(s[r]), size < 9.5 { small.append("\(file): \(s)") }
-                }
-            }
+            small += try Self.smallTextFonts(in: source(file)).map { "\(file): \($0)" }
         }
         #expect(small.isEmpty, "\(small)")
+    }
+
+    /// The scan itself catches the two regressions it exists for, and lets small symbols through.
+    @Test func theFontScanSeesMultilineAndInheritedFonts() throws {
+        let nextLine = """
+        Text(day)
+            .font(.system(size: 8.5, weight: .semibold))
+        """
+        let inherited = """
+        HStack {
+            Text(elapsed)
+        }
+        .font(.system(size: 9, weight: .medium))
+        """
+        let symbol = """
+        Image(systemName: "xmark")
+            .font(.system(size: 8, weight: .bold))
+        """
+        #expect(try Self.smallTextFonts(in: nextLine).count == 1)
+        #expect(try Self.smallTextFonts(in: inherited).count == 1)
+        #expect(try Self.smallTextFonts(in: symbol).isEmpty)
+        #expect(try Self.smallTextFonts(in: "Text(\"min\").font(.system(size: 9.5))").isEmpty)
+    }
+
+    /// Fonts under 9.5 pt whose nearest preceding view is not an `Image(` (a `Text(`, a `Label(`, a stack or any `}`).
+    static func smallTextFonts(in text: String) throws -> [String] {
+        let font = try NSRegularExpression(pattern: #"\.font\(\.system\(size: *([0-9.]+)"#)
+        let owner = try NSRegularExpression(pattern: #"Image\(|Text\(|Label\(|TextField\(|Stack\(|\}"#)
+        let ns = text as NSString
+        var found: [String] = []
+        for m in font.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            guard let size = Double(ns.substring(with: m.range(at: 1))), size < 9.5 else { continue }
+            let before = NSRange(location: 0, length: m.range.location)
+            let last = owner.matches(in: text, range: before).last.map { ns.substring(with: $0.range) }
+            if last != "Image(" {
+                let line = ns.lineRange(for: m.range)
+                found.append(ns.substring(with: line).trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+        return found
     }
 }
