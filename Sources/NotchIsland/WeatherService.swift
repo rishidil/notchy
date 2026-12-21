@@ -74,15 +74,33 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     // MARK: Lifecycle
 
-    func start() {
-        guard !isRunning, !isDemoMode else { return }
+    /// Whether it refreshes every 15 minutes by itself. Off (a Weather tile on Home with the Weather tab off): it loads
+    /// once and then only while Home is open, so nothing runs while the island is closed.
+    private(set) var polls = true
+
+    func start(polls: Bool = true) {
+        guard !isDemoMode else { return }
+        guard !isRunning else { setPolls(polls); return }
         isRunning = true
+        self.polls = polls
         refresh()
+        if polls { timer = Timer.every(15 * 60) { [weak self] _ in self?.refresh() } }
+    }
+
+    /// Turns the 15-minute refresh on (catching up first if the forecast is old) or off. Only while started.
+    func setPolls(_ on: Bool) {
+        guard isRunning, on != polls else { return }
+        polls = on
+        timer?.invalidate()
+        timer = nil
+        guard on else { return }
+        refreshIfStale()
         timer = Timer.every(15 * 60) { [weak self] _ in self?.refresh() }
     }
 
     func stop() {
         isRunning = false
+        polls = true
         timer?.invalidate()
         timer = nil
     }

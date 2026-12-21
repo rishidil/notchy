@@ -204,18 +204,36 @@ final class AgentsService: ObservableObject {
 
     // MARK: Lifecycle
 
-    func start() {
-        guard !isRunning, !isDemoMode else { return }
+    /// Whether it keeps checking T3 Code by itself. Off (an Agents tile on Home with the Agents tab off): it reads once,
+    /// then checks only while Home is open, so nothing runs while the island is closed.
+    private(set) var polls = true
+
+    func start(polls: Bool = true) {
+        guard !isDemoMode else { return }
+        guard !isRunning else { setPolls(polls); return }
         isRunning = true
+        self.polls = polls
         cliPath = Self.findCLI()
         refresh(force: true)
         refreshRemoteConnected()
         // A cheap file-timestamp check every 2s; the CLI only runs when T3 Code's data actually changed.
+        if polls { timer = Timer.every(3) { [weak self] _ in self?.tick() } }
+    }
+
+    /// Turns the regular checks on (catching up first if the list is old) or off. Only while started.
+    func setPolls(_ on: Bool) {
+        guard isRunning, on != polls else { return }
+        polls = on
+        timer?.invalidate()
+        timer = nil
+        guard on else { return }
+        if Date().timeIntervalSince(lastRefresh) > 30 { refresh(force: true) }
         timer = Timer.every(3) { [weak self] _ in self?.tick() }
     }
 
     func stop() {
         isRunning = false
+        polls = true
         timer?.invalidate()
         timer = nil
         confirmCheck?.cancel()

@@ -1061,10 +1061,10 @@ private struct PermissionsPage: View {
                         purpose: "Turns what you say into text, on your Mac", state: perm(Permissions.speech)) {
                         if Permissions.speech == .denied { open("Privacy_SpeechRecognition") } else { SFSpeechRecognizer.requestAuthorization { _ in } }
                     }
-                    row("Location", symbol: "location.fill", tint: .blue, needed: vm.isTabEnabled(.weather),
+                    row("Location", symbol: "location.fill", tint: .blue, needed: Permissions.needsLocation(vm),
                         purpose: "Local weather. Or pick a city in Features instead", state: locationState) {
                         if vm.weather.locationStatus == .notDetermined {
-                            vm.weather.start()
+                            vm.weather.start(polls: vm.featureServices.weather == .always)
                             vm.weather.requestLocation()
                         } else {
                             open("Privacy_LocationServices")

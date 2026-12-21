@@ -559,22 +559,63 @@ struct HomeBuilderSaveTests {
 
     /// A Weather, Agents or Sports tile on Home ran no service while its tab was off, so it never had anything to show
     /// and stayed hidden: Save seemed to do nothing. Its service runs while the tile is on Home (at Large, where Home
-    /// shows tiles), and stops again when it's taken off.
+    /// shows tiles), and stops again when it's taken off. `applyFeatureState` starts and stops them by `featureServices`.
     @Test @MainActor func aTileOnHomeGetsItsDataWithItsTabOff() {
         let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
-        for (tab, tile) in [(NotchTab.agents, HomeTileKind.agents), (.sports, .sports)] {
-            #expect(!vm.isTabEnabled(tab), "\(tab) is off by default")
-            #expect(!vm.runsService(tab: tab, tile: tile))
-        }
+        let off = FeatureServices(weather: .off, agents: .off, sports: .off)
+        vm.setDemoTabs([.home, .calendar]) // their tabs off (never saved)
+        for tab in [NotchTab.weather, .agents, .sports] { #expect(!vm.isTabEnabled(tab), "\(tab) is off by default") }
+        #expect(vm.featureServices == off)
         vm.setHomeLayout(HomeLayout.standard(dynamicIsland: true).adding(.agents).adding(.sports).adding(.weather))
-        #expect(vm.runsService(tab: .agents, tile: .agents))
-        #expect(vm.runsService(tab: .sports, tile: .sports))
-        #expect(vm.runsService(tab: .weather, tile: .weather))
+        #expect(vm.featureServices == FeatureServices(weather: .whileHomeIsOpen, agents: .whileHomeIsOpen, sports: .whileHomeIsOpen))
+        vm.setDemoTabs([.home, .agents]) // its tab on: as it always ran
+        #expect(vm.featureServices.agents == .always)
+        vm.setDemoTabs([.home])
         vm.demoSetSize(.medium) // Medium keeps its own Home: no tiles, so no services for them
-        #expect(!vm.runsService(tab: .agents, tile: .agents))
+        #expect(vm.featureServices == off)
         vm.demoSetSize(.large)
         vm.setHomeLayout(nil)
-        #expect(!vm.runsService(tab: .agents, tile: .agents) && !vm.runsService(tab: .sports, tile: .sports))
+        #expect(vm.featureServices == off)
+    }
+
+    /// Idle means idle: a tile's service with its tab off kept polling (agents every 3 s, weather every 15 min) while
+    /// the island was closed, though tiles show only while Home is open. It keeps itself up to date only then.
+    @Test func aTileOnlyServiceDoesntPollWhileTheIslandIsClosed() {
+        #expect(NotchViewModel.serviceRun(tabOn: false, tileShown: true) == .whileHomeIsOpen)
+        #expect(NotchViewModel.serviceRun(tabOn: true, tileShown: true) == .always)
+        #expect(NotchViewModel.serviceRun(tabOn: true, tileShown: false) == .always)
+        #expect(NotchViewModel.serviceRun(tabOn: false, tileShown: false) == .off)
+        for tab in NotchTab.allCases {
+            for expanded in [false, true] {
+                let onScreen = NotchViewModel.homeTilesOnScreen(expanded: expanded, tab: tab)
+                #expect(onScreen == (expanded && tab == .home))
+                #expect(!ServiceRun.off.polls(homeOnScreen: onScreen))
+                #expect(ServiceRun.always.polls(homeOnScreen: onScreen), "a tab's service polls as it always has")
+                #expect(ServiceRun.whileHomeIsOpen.polls(homeOnScreen: onScreen) == onScreen, "\(tab) expanded: \(expanded)")
+            }
+        }
+    }
+
+    /// A Weather tile on Home with the Weather tab off starts the weather service, which asks for Location, but
+    /// Settings → Permissions said Location wasn't needed and Allow All skipped it. Both follow the service's rule.
+    @Test @MainActor func aWeatherTileNeedsLocation() {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        vm.setDemoTabs([.home, .calendar])
+        #expect(!vm.isTabEnabled(.weather) && !Permissions.needsLocation(vm))
+        vm.setHomeLayout(HomeLayout.standard(dynamicIsland: true).adding(.weather))
+        #expect(Permissions.needsLocation(vm))
+        vm.setHomeLayout(nil)
+        vm.setDemoTabs([.home, .weather])
+        #expect(Permissions.needsLocation(vm))
+    }
+
+    /// With Location denied and no city picked, the Weather tile said "The weather hasn't loaded yet", which never
+    /// changes by itself. It says how to bring the weather back.
+    @Test func aWeatherTileWithoutLocationSaysHowToFixIt() {
+        let reason = NotchViewModel.weatherHiddenReason(.needsLocation)
+        #expect(reason.contains("Settings → Permissions") && reason.contains("Settings → Features → Weather"))
+        #expect(!NotchViewModel.weatherHiddenReason(.failed("x")).contains("hasn't loaded"))
+        #expect(NotchViewModel.weatherHiddenReason(.loading) == "The weather hasn't loaded yet")
     }
 
     /// Every tile kind says, in plain words, why it's hidden when it is (never an empty reason, never jargon).

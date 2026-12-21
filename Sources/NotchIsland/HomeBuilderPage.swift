@@ -137,7 +137,7 @@ private struct HomeBuilderSizeNote: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "info.circle.fill").foregroundStyle(.secondary)
-            Text("Your notch shows these tiles only at the Large size. You're using \(size.title), so Home looks different there.")
+            Text("Home shows tiles only on the Large notch. You're using \(size.title).")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
             Spacer(minLength: 8)
             Button("Switch to Large", action: useLarge)
@@ -487,7 +487,7 @@ private struct HomeBuilderTileOptions: View {
                 }
             }
             if let hiddenBecause {
-                Label("Hidden on your notch right now: \(hiddenBecause.prefix(1).lowercased() + hiddenBecause.dropFirst()).",
+                Label("Hidden on your notch right now. \(hiddenBecause).",
                       systemImage: "eye.slash")
                     .font(.system(size: 12)).foregroundStyle(.orange)
             }

@@ -88,9 +88,15 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     // MARK: Lifecycle
 
     /// Starts when the Sports tab is on. With nobody followed this does nothing at all.
-    func start() {
-        guard !isRunning, !isDemoMode else { return }
+    /// Whether it follows games by itself (the schedule and live checks). Off (a Sports tile on Home with the Sports tab
+    /// off): it loads once, then only while Home is open, so nothing runs while the island is closed.
+    private(set) var polls = true
+
+    func start(polls: Bool = true) {
+        guard !isDemoMode else { return }
+        guard !isRunning else { setPolls(polls); return }
         isRunning = true
+        self.polls = polls
         // Sleep: stop everything. Wake: catch up once.
         awakeSink = Efficiency.shared.$isAwake.dropFirst().removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] awake in
             guard let self, self.isRunning else { return }
@@ -98,11 +104,25 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         }
         guard Efficiency.shared.isAwake else { return }
         if !followed.isEmpty, games.isEmpty { status = .loading }
-        reschedule()
+        if polls { reschedule() } else { refreshIfStale() }
+    }
+
+    /// Turns following games on (catching up first if the scores are old) or off. Only while started.
+    func setPolls(_ on: Bool) {
+        guard isRunning, on != polls else { return }
+        polls = on
+        if on {
+            refreshIfStale()
+            reschedule()
+        } else {
+            wake?.invalidate()
+            wake = nil
+        }
     }
 
     func stop() {
         isRunning = false
+        polls = true
         awakeSink = nil
         pause()
         status = .idle
@@ -119,7 +139,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     }
 
     private func didWake() {
-        guard !followed.isEmpty else { return }
+        guard !followed.isEmpty, polls else { return }
         // Something may have changed while the Mac slept: a quick look at live games, or the schedule if it's old.
         let now = Date()
         let stale = needsFull || (lastRefresh.map { now.timeIntervalSince($0) > SportsPlan.staleAfter } ?? true)
@@ -233,7 +253,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     private func reschedule() {
         wake?.invalidate()
         wake = nil
-        guard isRunning, !inFlight, Efficiency.shared.isAwake else { return }
+        guard isRunning, polls, !inFlight, Efficiency.shared.isAwake else { return }
         let now = Date()
         let plan = SportsPlan.plan(games: games, hasFollowed: !followed.isEmpty, now: now, lastRefresh: needsFull ? nil : lastRefresh,
                                    lastAttemptFailed: lastAttemptFailed, efficient: Efficiency.shared.isActive)

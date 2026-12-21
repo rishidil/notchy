@@ -15,14 +15,29 @@ struct HomeGridArrangement: Equatable {
     var height: CGFloat
 }
 
+/// How a feature's service runs (`NotchViewModel.serviceRun`).
+enum ServiceRun: Equatable {
+    /// Neither its tab nor a tile on Home needs it.
+    case off
+    /// Only a tile on Home needs it: it loads once, then keeps itself up to date only while Home is on screen.
+    case whileHomeIsOpen
+    /// Its tab is on: it keeps itself up to date all the time, as it always has.
+    case always
+
+    /// Whether it keeps itself up to date by itself (timers) right now.
+    func polls(homeOnScreen: Bool) -> Bool { self == .always || (self == .whileHomeIsOpen && homeOnScreen) }
+}
+
+/// How the services that fill Home tiles run (`NotchViewModel.featureServices`).
+struct FeatureServices: Equatable {
+    var weather: ServiceRun
+    var agents: ServiceRun
+    var sports: ServiceRun
+}
+
 // MARK: - Home tiles
 
 extension NotchViewModel {
-    /// The layout to start with: the saved one, except in tests and the demo (sample data only), which never read it.
-    static func initialHomeLayout(isolatedForTests: Bool, demo: Bool, defaults: UserDefaults = .standard) -> HomeLayout? {
-        isolatedForTests || demo ? nil : HomeLayoutStore.load(from: defaults)
-    }
-
     /// Whether a layout change is saved: never in tests or the demo.
     static func savesHomeLayout(isolatedForTests: Bool, demo: Bool) -> Bool { !isolatedForTests && !demo }
 
@@ -42,10 +57,32 @@ extension NotchViewModel {
         return Set(layout.tiles.map(\.kind))
     }
 
-    /// Whether a feature's service runs: for its tab, or for a tile on Home that shows it. Without this, a Weather,
-    /// Agents or Sports tile added to Home with its tab off never got anything to show, so it stayed hidden.
-    func runsService(tab: NotchTab, tile: HomeTileKind) -> Bool {
-        isTabEnabled(tab) || homeTileKindsShown.contains(tile)
+    /// How a feature's service runs: for its tab (always), for a tile on Home with its tab off (loads once, then only
+    /// while Home is open: tiles show only then, so nothing runs while the island is closed), or not at all.
+    /// Without the tile case, a Weather, Agents or Sports tile added to Home with its tab off never got anything to show.
+    static func serviceRun(tabOn: Bool, tileShown: Bool) -> ServiceRun {
+        tabOn ? .always : tileShown ? .whileHomeIsOpen : .off
+    }
+
+    /// How the weather, agents and sports services run now (`applyFeatureState` starts and stops them by this).
+    var featureServices: FeatureServices {
+        let tiles = homeTileKindsShown
+        func run(_ tab: NotchTab, _ tile: HomeTileKind) -> ServiceRun {
+            Self.serviceRun(tabOn: isTabEnabled(tab), tileShown: tiles.contains(tile))
+        }
+        return FeatureServices(weather: run(.weather, .weather), agents: run(.agents, .agents), sports: run(.sports, .sports))
+    }
+
+    /// Home's tiles are on screen: the island is open on the Home tab.
+    static func homeTilesOnScreen(expanded: Bool, tab: NotchTab) -> Bool { expanded && tab == .home }
+
+    /// The weather tile's state when it has nothing to show, in plain words: what brings it back.
+    static func weatherHiddenReason(_ status: WeatherService.Status) -> String {
+        switch status {
+        case .needsLocation: return "Allow Location in Settings → Permissions, or pick a city in Settings → Features → Weather"
+        case .failed: return "The weather couldn't load. Notchy tries again when you open Home"
+        case .idle, .loading, .ready: return "The weather hasn't loaded yet"
+        }
     }
 
     /// Each kind of tile's state on the notch right now, for Settings → Home's preview: whether it has something to show
@@ -62,7 +99,7 @@ extension NotchViewModel {
         switch kind {
         case .nowPlaying: return "Nothing is playing"
         case .nextEvent: return "No event coming up"
-        case .weather: return "The weather hasn't loaded yet"
+        case .weather: return Self.weatherHiddenReason(weather.status)
         case .timer: return "No timer is set"
         case .todos: return "Every to-do is done"
         case .agents: return "No agent is at work"

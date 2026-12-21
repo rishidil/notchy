@@ -586,13 +586,10 @@ final class NotchViewModel: ObservableObject {
     /// Starts only the services the user's tabs need, so nothing asks for permission or uses the network unless it's wanted.
     func applyFeatureState() {
         guard !isDemoMode else { return }
-        // A Home tile's service runs while the tile is on Home, even with its own tab off (or the tile would never fill).
-        runsService(tab: .weather, tile: .weather) ? weather.start() : weather.stop()
+        applyServiceRuns()
         bluetooth.pollsBatteries = isTabEnabled(.bluetooth) // the tab's battery levels; connection pop-ups need no polling
         needsBluetooth ? bluetooth.start() : bluetooth.stop()
         isTabEnabled(.screenTime) ? screenTime.start() : screenTime.stop()
-        runsService(tab: .agents, tile: .agents) ? agents.start() : agents.stop()
-        runsService(tab: .sports, tile: .sports) ? sports.start() : sports.stop()
         lyrics.isEnabled = isTabEnabled(.lyrics) || lyricsInNotch
         notifications.historyEnabled = isTabEnabled(.notifications)
         updateSystemMonitor()
@@ -609,12 +606,24 @@ final class NotchViewModel: ObservableObject {
         if !isolatedForTests { agents.setVisible(agentsShown) }
     }
 
+    /// Starts and stops the services Home tiles and their tabs need (`featureServices`). A tile's service with its tab
+    /// off keeps itself up to date only while Home is on screen, so nothing polls while the island is closed.
+    func applyServiceRuns() {
+        guard !isDemoMode, !isolatedForTests else { return }
+        let runs = featureServices
+        let onScreen = Self.homeTilesOnScreen(expanded: isExpanded, tab: tab)
+        if runs.weather == .off { if weather.isRunning { weather.stop() } } else { weather.start(polls: runs.weather.polls(homeOnScreen: onScreen)) }
+        if runs.agents == .off { if agents.isRunning { agents.stop() } } else { agents.start(polls: runs.agents.polls(homeOnScreen: onScreen)) }
+        if runs.sports == .off { if sports.isRunning { sports.stop() } } else { sports.start(polls: runs.sports.polls(homeOnScreen: onScreen)) }
+    }
+
     private func tabDidChange() {
         MotionProbe.log("tab \(tab.rawValue)")
         homeGridShown()
         updateSystemMonitor()
         updateAgentsShown()
         guard !isolatedForTests else { return }
+        applyServiceRuns()
         guard isExpanded else { return }
         agentThreadShown(agents.selectedID)
         if tab == .weather { weather.refreshIfStale() }
@@ -1484,6 +1493,7 @@ final class NotchViewModel: ObservableObject {
         withAnimation(Self.spring) { isExpanded = false }
         updateSystemMonitor()
         updateAgentsShown() // closed: the agents service slows its checks again (every close comes through here)
+        applyServiceRuns() // closed: a Home tile's service with its tab off stops checking
         releaseHeldBatteryReminder()
     }
 

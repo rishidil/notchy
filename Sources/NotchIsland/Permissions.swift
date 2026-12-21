@@ -78,20 +78,24 @@ enum Permissions {
         return states.allSatisfy { $0 == .granted } ? .granted : .missing
     }
 
+    /// Location is needed when the weather service runs: for the Weather tab, or for a Weather tile on Home with the
+    /// tab off (the same rule that starts it, `NotchViewModel.featureServices`).
+    static func needsLocation(_ vm: NotchViewModel) -> Bool { vm.featureServices.weather != .off }
+
     // MARK: Requesting
 
     /// Asks for everything the user's features need, one prompt after another. Full Disk Access and Accessibility can
     /// only be turned on in System Settings, so those panes are opened (Accessibility shows Apple's own prompt).
     static func requestAll(vm: NotchViewModel, completion: @escaping () -> Void) {
         let needsVoice = vm.isTabEnabled(.claude) && vm.voice.hotkey != .off
-        let needsLocation = vm.isTabEnabled(.weather) && vm.weather.manualPlace == nil && vm.weather.locationStatus == .notDetermined
+        let needsLocation = needsLocation(vm) && vm.weather.manualPlace == nil && vm.weather.locationStatus == .notDetermined
         let needsBluetooth = vm.needsBluetooth && bluetooth == .missing
 
         var steps: [(@escaping () -> Void) -> Void] = []
         if calendar == .missing { steps.append { done in EKEventStore().requestFullAccessToEvents { _, _ in DispatchQueue.main.async { vm.calendar.refresh(); done() } } } }
         if needsVoice && microphone == .missing { steps.append { done in AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async(execute: done) } } }
         if needsVoice && speech == .missing { steps.append { done in SFSpeechRecognizer.requestAuthorization { _ in DispatchQueue.main.async(execute: done) } } }
-        if needsLocation { steps.append { done in vm.weather.start(); vm.weather.requestLocation(); DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: done) } }
+        if needsLocation { steps.append { done in vm.weather.start(polls: vm.featureServices.weather == .always); vm.weather.requestLocation(); DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: done) } }
         if needsBluetooth { steps.append { done in vm.bluetooth.requestAccess(then: done) } } // next prompt once answered
         // Apple Events: ask for each installed app (System Events is started if needed; others only if running).
         steps.append { done in
