@@ -237,7 +237,18 @@ export default function DocsPage() {
               you follow, music, and an upcoming meeting. Agents are compact by default (<C>agentsCompact</C>, Settings → Features → Keep agents
               small while they work): a dot beside the notch at its normal height, green while working and orange when
               one needs you, with the needs-you moment shown as a pop-up. Opening the island while one needs you goes
-              straight to its request on the Agents tab. With the setting off, agents show a line under the notch.
+              straight to its request on the Agents tab. With the setting off, agents show a line under the notch. With a Dynamic
+              Island, <C>NotchViewModel.largeLineBelow</C> (pure and tested) keeps steady activities (agents, the AI answering,
+              a live score as <C>SportsGame.compactScore</C>, shown only if <C>SportsLine.scoreFits</C> its side slot at 9.5 pt or
+              more, never cut off) on one line beside Apple&apos;s pill, using
+              Medium&apos;s snug side slots; Medium drops its score line there too (<C>MinimalLayout.rowHeight</C> with{" "}
+              <C>dynamicIsland</C>). <C>agentsKeptSmall</C> ignores <C>agentsCompact</C> there and Settings hides the switch.
+              The capsule is as tall as Apple&apos;s pill: <C>DynamicIsland.overlayIsland</C> also probes the pill&apos;s top
+              edge (<C>Measurement.top</C>), and <C>NotchViewModel.capsuleInsets</C> fits the shape to it (half a point higher,
+              so it always covers Apple&apos;s pill), with a 3 pt inset until it&apos;s measured or when a reading fails. The
+              shape&apos;s insets animate with its radii. Only notifications, pop-ups,
+              &quot;Timer finished&quot;, a device&apos;s name, voice and the lyric keep a slim line. On-screen demo runs
+              (<C>--demo --show</C>) measure Apple&apos;s real island so this can be checked; hidden renders don&apos;t.
             </P>
             <P>
               <strong className="text-foreground">Notch size</strong> (<Src file="MinimalNotch.swift" />,{" "}

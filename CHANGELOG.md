@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.25.0: Live activities that fit the Dynamic Island
+
+- **One slim capsule, not a banner.** On a MacBook Pro with Apple's Dynamic Island, agents at work, the AI answering
+  and live scores now sit right beside Apple's island in one black capsule, exactly as tall as Apple's own pill: an
+  icon on the left, a dot, count or score on the right. No more second line hanging below the menu bar. This works
+  at the Large and Medium notch sizes.
+- **Still glanceable.** A green dot means agents are working, an orange hand and dot mean one needs you, and a
+  number shows when there are several. A live score shows as "3–2". Hover or click to see the details.
+- **Words stay where they matter.** Notifications, pop-ups like "Path copied", "Timer finished", what you're saying
+  and the lyric you asked for still get a slim line of text.
+- On a Dynamic Island Mac agents are always shown small, so **Settings → Features → Keep agents small while they work**
+  now appears only on other Macs. Nothing changes on Macs without a Dynamic Island.
+
 ## 1.24.2: Less battery use while T3 Code works
 
 - **Notchy uses less battery while T3 Code works.** A thread T3 Code doesn't list (such as a forked chat) made

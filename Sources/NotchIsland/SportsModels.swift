@@ -149,6 +149,17 @@ struct SportsGame: Identifiable, Equatable {
         return SportsText.clean(text, max: SportsText.lineLimit)
     }
 
+    /// Just the score, "3–2", for the one-line activity beside Apple's Dynamic Island (the teams are one hover away).
+    /// Nil for race sessions, for a score ESPN hasn't sent, and for one too long to fit beside the pill (up to "102–98";
+    /// see `SportsLine.compactFont`).
+    var compactScore: String? {
+        guard kind == .match else { return nil }
+        let (a, b) = (first.shortScore, second.shortScore)
+        guard !a.isEmpty, !b.isEmpty else { return nil }
+        let text = "\(a)–\(b)"
+        return text.count <= 6 ? text : nil
+    }
+
     /// A game that says "live" long after it began is a leftover; it's never polled.
     func isStale(now: Date) -> Bool { state == .live && now.timeIntervalSince(start) > SportsPlan.maxLiveAge }
 }

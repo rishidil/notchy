@@ -360,7 +360,9 @@ final class NotchWindowController {
                                                           musicPlaying: vm.music.isPlaying && vm.music.hasTrack,
                                                           expanded: DynamicIsland.isSimulatedExpanded)
             }
-            if isDemoMode { return nil }
+            // Hidden renders (website clips) stay the same on every Mac; on screen (`--demo --show`) the demo fits
+            // around Apple's real island, so it can be checked against it. Bounds only: no names or contents.
+            if rendersHidden { return nil }
             return DynamicIsland.measuredFrame(frame: frame, screenTopCG: topCG, bandHeight: placement.size.height)
         }
         // At .mainMenu the system menu bar takes presses meant for the tabs. The status bar level

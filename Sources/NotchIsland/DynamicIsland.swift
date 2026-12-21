@@ -31,6 +31,9 @@ enum DynamicIsland {
     struct Measurement: Equatable {
         var width: CGFloat
         var bottom: CGFloat
+        /// Where the pill's top edge is, measured down from the top of the screen, when macOS lets it be probed (Apple's
+        /// resting pill starts a few points below the screen edge). The one-line capsule beside it matches its height.
+        var top: CGFloat?
     }
 
     /// The stand-in's top offset and size (`simulateDynamicIsland`): a closed pill in the menu bar, or Now Playing open.
@@ -191,6 +194,16 @@ enum DynamicIsland {
             windowAt(CGPoint(x: origin.x + CGFloat(x), y: origin.y - CGFloat(y))) == number
         }
         guard let bottom = edge(from: middle, through: Int(maxIslandHeight), contains: { hit(0, $0) }) else { return nil }
+        // The pill's top edge: the first point down from the screen's edge that's inside it (a few probes).
+        var top = 0
+        if !hit(0, 0) {
+            var outside = 0, inside = middle
+            while inside - outside > 1 {
+                let mid = (outside + inside) / 2
+                if hit(0, mid) { inside = mid } else { outside = mid }
+            }
+            top = inside
+        }
         // Measure across the body of an expanded card, away from its rounded top corners.
         let row = max(middle, Int(bottom / 2))
         let limit = Int(maxIslandWidth / 2)
@@ -204,7 +217,7 @@ enum DynamicIsland {
            let outer = edge(from: neighbor, through: limit, contains: occupied) {
             radius = outer
         }
-        return Measurement(width: 2 * radius, bottom: bottom)
+        return Measurement(width: 2 * radius, bottom: bottom, top: CGFloat(top))
     }
 
     /// Measure only on demand. A separate window and a menu bar overlay can coexist during a transition.
@@ -216,7 +229,8 @@ enum DynamicIsland {
         let card = island(in: found, screenTopCG: screenTopCG, screenMidX: frame.midX)
         guard let overlay = overlayIsland(frame: frame, screenTopCG: screenTopCG, bandHeight: bandHeight,
                                           windows: windows, windowAt: windowAt) else { return card }
-        return Measurement(width: max(overlay.width, card?.width ?? 0), bottom: max(overlay.bottom, card?.bottom ?? 0))
+        return Measurement(width: max(overlay.width, card?.width ?? 0), bottom: max(overlay.bottom, card?.bottom ?? 0),
+                           top: overlay.top)
     }
 
     static func windowList() -> [WindowInfo] {
