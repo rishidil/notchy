@@ -111,7 +111,8 @@ reviews:
         - UI state on the main thread; check `@MainActor`, Task cancellation, retain cycles in closures, races.
         - Consider empty/missing data, permission denied, offline, T3 not running, and macOS 14/15 (weak-linked APIs).
         Design (island): pure black (or the optional Liquid Glass look, drawn only by `IslandSurface`, with the
-        camera strip kept black and a black fallback on macOS 14/15 and with Reduce transparency), white fills at 4–12%, SF font 9.5 pt minimum, color only with meaning
+        camera strip kept black, the panel kept in its active appearance (drawing only, not keyboard focus) only while glass is drawn, and a black
+        fallback on macOS 14/15 and with Reduce transparency), white fills at 4–12%, SF font 9.5 pt minimum, color only with meaning
         (`NotchTab.tint`, `Color.claude`), springs via `NotchViewModel.spring`, reuse `PillButton`/`PressableStyle`.
         Copy: user-facing strings are short, plain, sentence case, and say what to do next. Name settings as in the UI.
         No emoji or exclamation marks in errors.

@@ -132,6 +132,9 @@ enum DemoData {
             return
         }
         switch state {
+        // Switch the look in place (nothing saved), to check that an open island follows it.
+        case "look-black": vm.setIslandLook(.black)
+        case "look-glass": vm.setIslandLook(.glass)
         case "hud": vm.collapse(); vm.show(.hud(.volume), for: 60)
         case "brightness": vm.collapse(); vm.show(.hud(.brightness), for: 60)
         case "battery-low", "battery-critical":
