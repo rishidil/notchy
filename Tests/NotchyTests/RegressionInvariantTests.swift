@@ -758,10 +758,17 @@ struct HomePreviewInvariantTests {
                     vm.tab = .home
                     IslandSweep.measure(vm)
                     let draft = store.draft!
-                    let preview = draft.previewArrangement(vm.homeTilesNow, width: vm.largeHomeGridWidth).items
-                    let island = vm.homeGridArrangement(vm.activeHomeLayout!).items
+                    let packed = draft.previewArrangement(vm.homeTilesNow, width: vm.largeHomeGridWidth)
+                    let preview = packed.items
+                    let islandGrid = vm.homeGridArrangement(vm.activeHomeLayout!)
+                    let island = islandGrid.items
                     if preview != island {
                         failures.append("[\(config)] \(state): preview \(preview.map(\.id)) ≠ island \(island.map(\.id))")
+                    }
+                    // The same height too (up to where Home scrolls), including when every tile is hidden.
+                    let previewHeight = min(draft.previewGridHeight(arrangedHeight: packed.height), vm.homeGridMaxHeight)
+                    if abs(previewHeight - vm.homeGridVisibleHeight(islandGrid)) > 0.5 {
+                        failures.append("[\(config)] \(state): preview height \(previewHeight) ≠ island \(vm.homeGridVisibleHeight(islandGrid))")
                     }
                     let shown = Set(island.map(\.id))
                     for hidden in draft.hiddenTiles(vm.homeTilesNow) {

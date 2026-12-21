@@ -347,6 +347,12 @@ final class NotchViewModel: ObservableObject {
             guard !showing else { return }
             self?.agentThreadShown(self?.agents.selectedID, composerShowing: false)
         }.store(in: &bag)
+        // The display sleeps: a Home tile's service with its tab off stops checking (Home isn't on screen), and starts
+        // again on wake. (`$` publishes before the value changes: pass it on.)
+        if !isolatedForTests {
+            Efficiency.shared.$isAwake.dropFirst().removeDuplicates().receive(on: DispatchQueue.main)
+                .sink { [weak self] awake in self?.applyServiceRuns(awake: awake) }.store(in: &bag)
+        }
 
         // Look up lyrics when the track changes.
         Publishers.CombineLatest3(music.$title, music.$artist, music.$duration)
@@ -406,11 +412,13 @@ final class NotchViewModel: ObservableObject {
                 }
             }
         }
+        // Pop-ups and the sound belong to the Agents tab: an Agents tile on Home with the tab off only shows the count.
         agents.onFinished = { [weak self] t in
-            self?.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · \(t.title)", tint: .green), for: 5, tab: .agents)
+            guard let self, Self.announcesAgents(tabOn: self.isTabEnabled(.agents)) else { return }
+            self.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · \(t.title)", tint: .green), for: 5, tab: .agents)
         }
         agents.onNeedsInput = { [weak self] t in
-            guard let self else { return }
+            guard let self, Self.announcesAgents(tabOn: self.isTabEnabled(.agents)) else { return }
             self.agentNeedsYou(t)
         }
         sports.onScore = { [weak self] text in
@@ -608,10 +616,10 @@ final class NotchViewModel: ObservableObject {
 
     /// Starts and stops the services Home tiles and their tabs need (`featureServices`). A tile's service with its tab
     /// off keeps itself up to date only while Home is on screen, so nothing polls while the island is closed.
-    func applyServiceRuns() {
+    func applyServiceRuns(awake: Bool = Efficiency.shared.isAwake) {
         guard !isDemoMode, !isolatedForTests else { return }
         let runs = featureServices
-        let onScreen = Self.homeTilesOnScreen(expanded: isExpanded, tab: tab)
+        let onScreen = Self.homeTilesOnScreen(expanded: isExpanded, tab: tab, awake: awake)
         if runs.weather == .off { if weather.isRunning { weather.stop() } } else { weather.start(polls: runs.weather.polls(homeOnScreen: onScreen)) }
         if runs.agents == .off { if agents.isRunning { agents.stop() } } else { agents.start(polls: runs.agents.polls(homeOnScreen: onScreen)) }
         if runs.sports == .off { if sports.isRunning { sports.stop() } } else { sports.start(polls: runs.sports.polls(homeOnScreen: onScreen)) }

@@ -82,6 +82,12 @@ enum Permissions {
     /// tab off (the same rule that starts it, `NotchViewModel.featureServices`).
     static func needsLocation(_ vm: NotchViewModel) -> Bool { vm.featureServices.weather != .off }
 
+    /// Settings → Permissions' heading. It no longer says everything stays on the Mac: the weather sends a rough location.
+    static let pageSubtitle = "Set everything up once and no feature will stop to ask later."
+
+    /// What Location is for, and where it goes (the forecast comes from Open-Meteo, for the Weather tab or tile).
+    static let locationPurpose = "Weather where you are: your rough location goes to Open-Meteo for the forecast. Or pick a city in Settings → Features → Weather"
+
     // MARK: Requesting
 
     /// Asks for everything the user's features need, one prompt after another. Full Disk Access and Accessibility can

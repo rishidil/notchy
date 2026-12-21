@@ -250,6 +250,10 @@ final class SportsService: ObservableObject, @unchecked Sendable {
 
     // MARK: Scheduling
 
+    /// Whether a live poll that lost a game asks for the whole schedule next. Not while it isn't following games (a
+    /// Sports tile with the tab off and Home closed): the read already made finishes, but it starts no new one.
+    static func asksForScheduleAfterVanish(vanished: Bool, queued: Bool, polls: Bool) -> Bool { vanished && !queued && polls }
+
     private func reschedule() {
         wake?.invalidate()
         wake = nil
@@ -359,14 +363,15 @@ final class SportsService: ObservableObject, @unchecked Sendable {
             let missing = scope == .all ? [] : games.filter { g in
                 g.state == .live && !reconciled.contains(g.id) && fetched[g.leagueID].map { list in !list.contains { $0.id == g.id } } == true
             }
-            reconciled.formUnion(missing.map(\.id))
+            // Not following (Home closed): left for the next poll after Home opens, which finds it missing again.
+            if polls { reconciled.formUnion(missing.map(\.id)) }
             let vanished = !missing.isEmpty
             merge(fetched: fetched, replaceLeagues: scope == .all, keepOld: incomplete, followed: map)
             reconciled.formIntersection(games.filter { $0.state == .live }.map(\.id))
             // A schedule with no games because a day failed to load isn't "no games today".
             let newStatus: Status = SportsPlan.scheduleUnknown(todaysGames: todaysGames(now: now), anyDayFailed: !incomplete.isEmpty) ? .unavailable : .ready
             if status != newStatus { status = newStatus } // (no republish on an unchanged poll)
-            if vanished, queued == nil { queued = .all }
+            if Self.asksForScheduleAfterVanish(vanished: vanished, queued: queued != nil, polls: polls) { queued = .all }
         }
         if let next = queued {
             queued = nil

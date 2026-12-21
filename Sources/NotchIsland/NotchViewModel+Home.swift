@@ -73,8 +73,15 @@ extension NotchViewModel {
         return FeatureServices(weather: run(.weather, .weather), agents: run(.agents, .agents), sports: run(.sports, .sports))
     }
 
-    /// Home's tiles are on screen: the island is open on the Home tab.
-    static func homeTilesOnScreen(expanded: Bool, tab: NotchTab) -> Bool { expanded && tab == .home }
+    /// Home's tiles are on screen: the island is open on the Home tab and the display is awake.
+    static func homeTilesOnScreen(expanded: Bool, tab: NotchTab, awake: Bool) -> Bool { expanded && tab == .home && awake }
+
+    /// Whether agents' pop-ups and sound play: only with the Agents tab on, never for an Agents tile on Home alone.
+    static func announcesAgents(tabOn: Bool) -> Bool { tabOn }
+
+    /// The grid's height before it scrolls: its rows, and at least one row (the "nothing to show" line when every tile
+    /// is hidden). Settings → Home's preview sizes itself the same way (`HomeBuilderDraft.previewGridHeight`).
+    static func homeGridContentHeight(_ arrangedHeight: CGFloat) -> CGFloat { max(arrangedHeight, HomeGrid.cellHeight) }
 
     /// The weather tile's state when it has nothing to show, in plain words: what brings it back.
     static func weatherHiddenReason(_ status: WeatherService.Status) -> String {
@@ -218,7 +225,7 @@ extension NotchViewModel {
     /// The grid's height on screen: its rows up to `homeGridMaxHeight` (then it scrolls), and one row for the
     /// "nothing to show" line when every tile is hidden.
     func homeGridVisibleHeight(_ arrangement: HomeGridArrangement) -> CGFloat {
-        min(max(arrangement.height, HomeGrid.cellHeight), homeGridMaxHeight)
+        min(Self.homeGridContentHeight(arrangement.height), homeGridMaxHeight)
     }
 
     /// Home's body height: the brief while it shows (measured; its tallest until then), the packed rows, the Edit row

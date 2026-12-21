@@ -587,7 +587,7 @@ struct HomeBuilderSaveTests {
         #expect(NotchViewModel.serviceRun(tabOn: false, tileShown: false) == .off)
         for tab in NotchTab.allCases {
             for expanded in [false, true] {
-                let onScreen = NotchViewModel.homeTilesOnScreen(expanded: expanded, tab: tab)
+                let onScreen = NotchViewModel.homeTilesOnScreen(expanded: expanded, tab: tab, awake: true)
                 #expect(onScreen == (expanded && tab == .home))
                 #expect(!ServiceRun.off.polls(homeOnScreen: onScreen))
                 #expect(ServiceRun.always.polls(homeOnScreen: onScreen), "a tab's service polls as it always has")

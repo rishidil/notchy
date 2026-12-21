@@ -10,7 +10,10 @@
 - **Weather, agents and scores tiles fill in even with their tab off.** Adding one to Home now starts what it needs.
   Before, it stayed hidden for good, so Save seemed to do nothing. With the tab off, the tile updates while Home is
   open, so nothing runs in the background. A Weather tile also asks for Location (**Settings → Permissions → Allow
-  All** includes it), and if Location is off it tells you how to fix it.
+  All** includes it), and if Location is off it tells you how to fix it. **Settings → Permissions → Location** now
+  says plainly that your rough location goes to Open-Meteo for the forecast, or pick a city instead.
+- **A tile alone stays quiet.** An agents tile with the Agents tab off shows the count but plays no sound and shows no
+  pop-ups, and nothing checks while your display sleeps. If you install T3 Code after adding the tile, it finds it.
 - **Using a Medium or Small notch?** Settings → Home says Home shows tiles only on the Large notch and offers
   **Switch to Large**.
 

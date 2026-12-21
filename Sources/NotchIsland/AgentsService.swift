@@ -197,6 +197,9 @@ final class AgentsService: ObservableObject {
     static let home = NSHomeDirectory() + "/.t3"
     static let dbPath = home + "/userdata/statev2.sqlite"
 
+    /// Finds T3 Code's `t3` command (tests swap it for a fake).
+    var locateCLI: () -> String? = { AgentsService.findCLI() }
+
     init() { cliPath = Self.findCLI() }
 
     /// Uses a specific `t3` executable (tests).
@@ -210,10 +213,18 @@ final class AgentsService: ObservableObject {
 
     func start(polls: Bool = true) {
         guard !isDemoMode else { return }
-        guard !isRunning else { setPolls(polls); return }
+        guard !isRunning else {
+            // Started for a Home tile before T3 Code was installed: look again now (its tab turned on, or Home opened).
+            if cliPath == nil, let found = locateCLI() {
+                cliPath = found
+                refresh(force: true)
+            }
+            setPolls(polls)
+            return
+        }
         isRunning = true
         self.polls = polls
-        cliPath = Self.findCLI()
+        cliPath = locateCLI()
         refresh(force: true)
         refreshRemoteConnected()
         // A cheap file-timestamp check every 2s; the CLI only runs when T3 Code's data actually changed.
@@ -226,6 +237,10 @@ final class AgentsService: ObservableObject {
         polls = on
         timer?.invalidate()
         timer = nil
+        // Home closed: a pending re-check would read T3 Code again with nothing on screen. The next read after Home
+        // opens (or the tab turns on) confirms the stop instead.
+        confirmCheck?.cancel()
+        confirmCheck = nil
         guard on else { return }
         if Date().timeIntervalSince(lastRefresh) > 30 { refresh(force: true) }
         timer = Timer.every(3) { [weak self] _ in self?.tick() }
@@ -496,6 +511,28 @@ final class AgentsService: ObservableObject {
     /// How long a stop must be seen before it counts as finished.
     static let confirmDelay: TimeInterval = 3
 
+    /// Whether a read that saw runs stop schedules the re-check. Not while it isn't polling (a Home tile with the tab
+    /// off and Home closed): a read already started finishes, but it starts no new one; the next read confirms.
+    static func schedulesConfirmCheck(newlySeen: Bool, polls: Bool) -> Bool { newlySeen && polls }
+
+    /// Whether a re-check is waiting (tests).
+    var hasPendingConfirmCheck: Bool { confirmCheck != nil }
+
+    /// One-off re-check of runs that just stopped; skipped if the tab was turned off or the display went to sleep
+    /// meanwhile (the next tick after waking picks it up).
+    func scheduleConfirmCheck() {
+        confirmCheck?.cancel()
+        checkSkippedAsleep = false // a new stop gets its own full 3 s wait
+        let check = DispatchWorkItem { [weak self] in
+            guard let self, self.isRunning else { return }
+            self.confirmCheck = nil
+            guard Efficiency.shared.isAwake else { self.checkSkippedAsleep = true; return } // after waking
+            self.refresh(force: false)
+        }
+        confirmCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.confirmDelay, execute: check)
+    }
+
     /// Threads still "running" in the list while the database says their run stopped: the first time, keep them
     /// running and ask for a re-check (`newlySeen`); if a CLI read at least `confirmDelay` later still says so, they
     /// really finished, and stay finished for as long as the mismatch lasts (`seen` keeps them), so it's announced
@@ -562,6 +599,8 @@ final class AgentsService: ObservableObject {
 
     func refresh(force: Bool) {
         guard !isDemoMode else { return }
+        // Started before T3 Code was installed: look for it again (a few file checks), so it shows up once installed.
+        if cliPath == nil, isRunning { cliPath = locateCLI() }
         guard let cli = cliPath, !refreshing else { if cliPath == nil { loaded = true }; return }
         refreshing = true
         lastRefresh = Date()
@@ -602,20 +641,7 @@ final class AgentsService: ObservableObject {
                 let (list, seen, newlySeen) = Self.confirmStops(merged, fast: fast, seen: self.stopsSeen)
                 self.stopsSeen = seen
                 self.publish(list)
-                if !newlySeen.isEmpty {
-                    self.confirmCheck?.cancel()
-                    self.checkSkippedAsleep = false // a new stop gets its own full 3 s wait
-                    // One-off re-check; skipped if the tab was turned off or the display went to sleep meanwhile
-                    // (the next tick after waking picks it up).
-                    let check = DispatchWorkItem { [weak self] in
-                        guard let self, self.isRunning else { return }
-                        self.confirmCheck = nil
-                        guard Efficiency.shared.isAwake else { self.checkSkippedAsleep = true; return } // after waking
-                        self.refresh(force: false)
-                    }
-                    self.confirmCheck = check
-                    DispatchQueue.main.asyncAfter(deadline: .now() + Self.confirmDelay, execute: check)
-                }
+                if Self.schedulesConfirmCheck(newlySeen: !newlySeen.isEmpty, polls: self.polls) { self.scheduleConfirmCheck() }
             }
         }
     }

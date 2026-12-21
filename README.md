@@ -413,7 +413,7 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | Voice | Microphone, Speech Recognition, and Accessibility for the hold-to-talk key | Settings → Permissions → Allow All |
 | AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
 | Calendar | Calendars | Prompted on first launch |
-| Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on, or a Weather tile is on Home (also in **Settings → Permissions → Allow All**) |
+| Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on, or a Weather tile is on Home (also in **Settings → Permissions → Allow All**). Your approximate location goes to Open-Meteo for the forecast |
 | Bluetooth tab, or Devices connecting | Bluetooth | Asked when you press **Allow Bluetooth** in the Bluetooth tab, **Settings → Permissions**, or **Allow All** (needed when the Bluetooth tab is on, or Devices connecting is on at Medium or Small) |
 | Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |
@@ -577,8 +577,8 @@ blinking. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
   web search). Claude Code answers questions only (no files or web). Claude via T3 Code needs T3 Code running; its chats are saved as T3 Code threads. On-device and API
   chats are kept for the current chat only (nothing is saved after you quit).
 - **Privacy:** notification content, screen time and your files never leave your Mac, except what you choose to send
-  to Claude. Weather requests send only
-  approximate coordinates to Open-Meteo; lyrics lookups send the song title and artist to LRCLIB.
+  to Claude. The weather (the Weather tab, or a Weather tile on Home) sends your approximate location to Open-Meteo
+  to get the forecast, or the city you pick instead; lyrics lookups send the song title and artist to LRCLIB.
 - **Sports** asks ESPN's public scoreboard (`site.api.espn.com`) for the leagues of the teams you follow, and nothing else
   (no account, and nothing about you is sent). Notchy asks only for the schedule every few hours, once at each start
   time, and every 45 seconds or so while a team you follow is playing; it stops when the game ends and while your Mac

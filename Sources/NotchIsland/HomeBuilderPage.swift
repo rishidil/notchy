@@ -208,12 +208,13 @@ private struct HomeBuilderPreview: View {
         // Laid out like the notch right now: the same tiles, packed the same way (`HomeGrid.arrange`).
         let arranged = draft.previewArrangement(now, width: gridWidth)
         let hidden = draft.hiddenTiles(now)
-        let scrollLine = HomeBuilderPage.scrollLineY(arrangedHeight: arranged.height, maxHeight: scrollsAt)
+        let gridHeight = draft.previewGridHeight(arrangedHeight: arranged.height)
+        let scrollLine = HomeBuilderPage.scrollLineY(arrangedHeight: gridHeight, maxHeight: scrollsAt)
         let pad = MinimalLayout.contentPadding(.large)
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topLeading) {
                 if arranged.items.isEmpty {
-                    HomeBuilderEmptyGrid(allHidden: !draft.layout.isEmpty).frame(width: gridWidth, height: HomeGrid.cellHeight * 2)
+                    HomeBuilderEmptyGrid(allHidden: !draft.layout.isEmpty).frame(width: gridWidth, height: gridHeight)
                 } else {
                     ForEach(arranged.items) { item in
                         HomeBuilderGridTile(draft: $draft, tile: item.tile, index: draft.index(of: item.id) ?? draft.layout.tiles.count)
@@ -225,7 +226,7 @@ private struct HomeBuilderPreview: View {
                     HomeBuilderScrollLine().frame(width: gridWidth).offset(y: scrollLine - HomeBuilderScrollLine.lineY)
                 }
             }
-            .frame(width: gridWidth, height: arranged.items.isEmpty ? HomeGrid.cellHeight * 2 : arranged.height, alignment: .topLeading)
+            .frame(width: gridWidth, height: gridHeight, alignment: .topLeading)
             .padding(.horizontal, pad.horizontal)
             .padding(.top, pad.top + 6)
             .padding(.bottom, pad.bottom)
@@ -281,20 +282,24 @@ private struct HomeBuilderHiddenTiles: View {
         return Button { draft.selection = selected ? nil : tile.identity } label: {
             HStack(spacing: 6) {
                 Image(systemName: tile.kind.symbol).font(.system(size: 10.5))
-                Text(tile.toggle.map { "\(tile.kind.title): \($0.title)" } ?? tile.kind.title).font(.system(size: 11.5, weight: .semibold))
-                Text(reason).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                Text(tile.toggle.map { "\(tile.kind.title): \($0.title)" } ?? tile.kind.title).font(.system(size: 11.5, weight: .semibold)).fixedSize()
+                // A long reason wraps instead of being cut off when the chip is as wide as the page.
+                Text(reason).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 10).frame(height: 24)
-            .background(Capsule().fill(Color.primary.opacity(0.06)))
-            .overlay(Capsule().strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.15),
+            .padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 24)
+            .background(chipShape.fill(Color.primary.opacity(0.06)))
+            .overlay(chipShape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.15),
                                             style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: selected ? [] : [3, 3])))
-            .contentShape(Capsule())
+            .contentShape(chipShape)
         }
         .buttonStyle(.plain)
         .help("Select to change it, move it or remove it")
         .accessibilityLabel("\(tile.kind.title), hidden: \(reason)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
+
+    /// A capsule on one line (24 pt tall, 12 pt corners), a rounded box when the reason wraps.
+    private var chipShape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
 }
 
 /// Lays chips out in rows, wrapping to the next row when one doesn't fit.
@@ -313,7 +318,7 @@ private struct HomeBuilderFlow: Layout {
         for row in rows(subviews, width: bounds.width) {
             var x = bounds.minX
             for i in row.indices {
-                let size = subviews[i].sizeThatFits(.unspecified)
+                let size = Self.size(subviews[i], maxWidth: bounds.width)
                 subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
@@ -324,7 +329,7 @@ private struct HomeBuilderFlow: Layout {
     private func rows(_ subviews: Subviews, width: CGFloat) -> [(indices: [Int], width: CGFloat, height: CGFloat)] {
         var rows: [(indices: [Int], width: CGFloat, height: CGFloat)] = []
         for i in subviews.indices {
-            let size = subviews[i].sizeThatFits(.unspecified)
+            let size = Self.size(subviews[i], maxWidth: width)
             if let last = rows.last, last.width + spacing + size.width <= width {
                 rows[rows.count - 1] = (last.indices + [i], last.width + spacing + size.width, max(last.height, size.height))
             } else {
@@ -332,6 +337,13 @@ private struct HomeBuilderFlow: Layout {
             }
         }
         return rows
+    }
+
+    /// A chip's size: its natural width, or the row's width (wrapping its text, so taller) when it's wider than that.
+    private static func size(_ subview: LayoutSubview, maxWidth: CGFloat) -> CGSize {
+        let ideal = subview.sizeThatFits(.unspecified)
+        guard maxWidth.isFinite, ideal.width > maxWidth else { return ideal }
+        return subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
     }
 }
 

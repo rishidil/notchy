@@ -309,6 +309,13 @@ extension HomeBuilderDraft {
         HomeGrid.arrange(shownTiles(now), width: width)
     }
 
+    /// The preview grid's height for packed rows `arrangedHeight` high: what the island gives them (at least one row,
+    /// so a layout whose tiles are all hidden gets the island's one-row "nothing to show" line), and a two-row drop
+    /// target while the draft has no tiles at all.
+    func previewGridHeight(arrangedHeight: CGFloat) -> CGFloat {
+        layout.isEmpty ? HomeGrid.cellHeight * 2 : NotchViewModel.homeGridContentHeight(arrangedHeight)
+    }
+
     /// The draft's tiles the notch leaves out right now, in order, each with why.
     func hiddenTiles(_ now: [HomeTileKind: HomeTileNow]) -> [(tile: HomeTile, reason: String)] {
         let shown = Set(shownTiles(now).map(\.identity))

@@ -55,9 +55,17 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     private var timer: Timer?
     private var lastFetch: Date?
     private(set) var isRunning = false
+    /// Counts starts and stops: a forecast asked for before a stop is dropped, even if the service started again since.
+    private var activation = 0
+    private let defaults: UserDefaults
+    /// Sends one forecast request (tests swap it, so nothing leaves the Mac).
+    var send: (URL, @escaping (Data?, Error?) -> Void) -> Void = { url, done in
+        URLSession.shared.dataTask(with: url) { data, _, error in done(data, error) }.resume()
+    }
 
-    override init() {
-        let defaults = UserDefaults.standard
+    /// `defaults` is where the unit and picked city are kept (tests pass their own).
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         if let f = defaults.object(forKey: "weatherFahrenheit") as? Bool {
             useFahrenheit = f
         } else {
@@ -82,6 +90,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         guard !isDemoMode else { return }
         guard !isRunning else { setPolls(polls); return }
         isRunning = true
+        activation += 1
         self.polls = polls
         refresh()
         if polls { timer = Timer.every(15 * 60) { [weak self] _ in self?.refresh() } }
@@ -100,6 +109,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     func stop() {
         isRunning = false
+        activation += 1
         polls = true
         timer?.invalidate()
         timer = nil
@@ -125,7 +135,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     func setFahrenheit(_ on: Bool) {
         useFahrenheit = on
-        UserDefaults.standard.set(on, forKey: "weatherFahrenheit")
+        defaults.set(on, forKey: "weatherFahrenheit")
         if isRunning { refresh() }
     }
 
@@ -133,9 +143,9 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     func setPlace(_ place: Place?) {
         manualPlace = place
         if let place, let data = try? JSONEncoder().encode(place) {
-            UserDefaults.standard.set(data, forKey: "weatherPlace")
+            defaults.set(data, forKey: "weatherPlace")
         } else {
-            UserDefaults.standard.removeObject(forKey: "weatherPlace")
+            defaults.removeObject(forKey: "weatherPlace")
             placeName = nil
         }
         current = nil
@@ -186,7 +196,8 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let loc = locations.last, manualPlace == nil else { return }
+        // Stopped meanwhile (the Weather tab turned off, or its Home tile removed): the location goes nowhere.
+        guard Self.usesLocation(running: isRunning, manualPlace: manualPlace), let loc = locations.last else { return }
         coordinate = loc.coordinate
         fetch(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
         CLGeocoder().reverseGeocodeLocation(loc) { [weak self] marks, _ in
@@ -203,7 +214,13 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     // MARK: Forecast
 
+    /// Whether a location from macOS is used to ask for the forecast: only while running, and only with no city picked.
+    static func usesLocation(running: Bool, manualPlace: Place?) -> Bool { running && manualPlace == nil }
+
     private func fetch(latitude: Double, longitude: Double) {
+        // Nothing is sent while stopped; a reply to a request sent before a stop is dropped.
+        guard isRunning else { return }
+        let sentIn = activation
         if current == nil { status = .loading }
         var c = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
         c.queryItems = [
@@ -217,17 +234,17 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
             .init(name: "temperature_unit", value: useFahrenheit ? "fahrenheit" : "celsius"),
             .init(name: "wind_speed_unit", value: useFahrenheit ? "mph" : "kmh"),
         ]
-        URLSession.shared.dataTask(with: c.url!) { [weak self] data, _, error in
+        send(c.url!) { [weak self] data, error in
             let parsed = data.flatMap { try? JSONDecoder().decode(ForecastResponse.self, from: $0) }
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.isRunning, sentIn == self.activation else { return }
                 guard let parsed else {
                     if self.current == nil { self.status = .failed(error == nil ? "Weather unavailable" : "You're offline") }
                     return
                 }
                 self.apply(parsed)
             }
-        }.resume()
+        }
     }
 
     private func apply(_ r: ForecastResponse) {
