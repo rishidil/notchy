@@ -281,7 +281,7 @@ private struct TogglesTile: View {
         if let one = tile.toggle {
             QuickToggleChip(toggle: one, toggles: toggles, volume: volume).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            TogglesRow(toggles: toggles, volume: volume).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            TogglesRow(toggles: toggles, volume: volume, switches: tile.switches).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
 }

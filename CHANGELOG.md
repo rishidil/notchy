@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.28.0: Pick what's on your switches and apps tiles
+
+- **Choose the switches in the switches row.** In **Settings → Home**, click the switches row to pick which of Dark
+  Mode, Keep Awake, Mute, Screenshot and Sleep Display it holds, and their order.
+- **Drop a switch on the row to put it in.** Dragging a single switch tile onto the switches row now adds that switch
+  to the row instead of swapping the two tiles. Drag a switch out of the row onto Home to give it a tile of its own.
+- **Choose the apps on the apps tile.** Click the apps tile to add apps, remove them or change their order (with the
+  buttons, or by dragging them in the list). They're the same apps as **Settings → Connections → App shelf**.
+- **Nothing changes until you click Save**, as with the rest of Home. Layouts saved by 1.27 load as they were.
+
 ## 1.27.0: Build your own Home
 
 - **Choose what Home shows in Settings → Home.** Drag tiles onto a true-size preview of your notch: now playing, next

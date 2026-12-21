@@ -34,6 +34,12 @@ extension NotchViewModel {
         homeLayout = new
     }
 
+    /// Uses these apps on the apps tile, in order (Settings → Home's Save). The list is the app shelf's own, so the
+    /// tile, its + button and Settings → Connections → App shelf stay in step. Never saved in tests or the demo.
+    func setHomeApps(_ ids: [String]) {
+        shelf.setApps(ids, persist: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode))
+    }
+
     /// The demo's layouts: shown, never saved.
     func demoSetHomeLayout(_ layout: HomeLayout?) {
         if layout != homeLayout { homeLayout = layout }

@@ -424,7 +424,8 @@ final class AppShelf: ObservableObject {
         running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
     }
 
-    private static func makeApp(_ bundleID: String) -> ShelfApp? {
+    /// An installed app by its bundle identifier, or nil when it isn't installed.
+    static func makeApp(_ bundleID: String) -> ShelfApp? {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
         let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         return ShelfApp(id: bundleID, url: url, name: name, icon: NSWorkspace.shared.icon(forFile: url.path))
@@ -444,23 +445,37 @@ final class AppShelf: ObservableObject {
         load()
     }
 
+    /// Uses these apps, in this order (Settings → Home's Save). Apps that aren't installed are left out. `persist`
+    /// is false in tests and the demo, which never save.
+    func setApps(_ ids: [String], persist: Bool) {
+        let new = HomeAppList.validated(ids).compactMap { id in apps.first { $0.id == id } ?? Self.makeApp(id) }
+        guard new != apps else { return }
+        apps = new
+        if persist { save() }
+    }
+
     func addApps() {
+        Self.pickApps { [weak self] ids in
+            guard let self else { return }
+            for id in ids where !self.apps.contains(where: { $0.id == id }) {
+                if let app = Self.makeApp(id) { self.apps.append(app) }
+            }
+            self.save()
+        }
+    }
+
+    /// Asks which apps to add (the standard Open panel, in /Applications) and hands back their bundle identifiers.
+    static func pickApps(title: String = "Add apps to the Notch shelf", _ done: @escaping ([String]) -> Void) {
         AppFocus.shared.activate()
         let panel = NSOpenPanel()
-        panel.title = "Add apps to the Notch shelf"
+        panel.title = title
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = true
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.begin { [weak self] response in
+        panel.begin { response in
             DispatchQueue.main.async { AppFocus.shared.returnFocusIfIdle() } // the picker is gone: keyboard back
-            guard let self, response == .OK else { return }
-            for url in panel.urls {
-                guard let id = Bundle(url: url)?.bundleIdentifier,
-                      !self.apps.contains(where: { $0.id == id }),
-                      let app = Self.makeApp(id) else { continue }
-                self.apps.append(app)
-            }
-            self.save()
+            guard response == .OK else { return }
+            done(panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier })
         }
     }
 }

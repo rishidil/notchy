@@ -29,7 +29,7 @@ extension HomeTileKind {
         case .timer: "The timer, while one is set"
         case .todos: "Your to-dos that aren't done yet"
         case .agents: "T3 Code agents at work or waiting for you"
-        case .toggles: "Dark Mode, Keep Awake, Mute, Screenshot and Sleep Display"
+        case .toggles: "Dark Mode, Keep Awake, Mute, Screenshot and Sleep Display: pick which ones"
         case .volume: "A volume slider"
         case .brightness: "A brightness slider"
         case .apps: "Your favorite apps"
@@ -54,16 +54,19 @@ extension HomeTileKind {
     }
 }
 
-/// What can be dragged in the builder: a tile from the palette, or a tile already on the grid. Sent as plain text, and
-/// read strictly: anything else dropped on the builder (text from another app) is ignored.
+/// What can be dragged in the builder: a tile from the palette, a tile already on the grid, or one switch out of the
+/// switches row. Sent as plain text, and read strictly: anything else dropped on the builder (text from another app) is
+/// ignored.
 enum HomeBuilderDrag: Equatable {
     case palette(HomeTileKind)
     case tile(String)
+    case rowSwitch(HomeQuickToggle)
 
     var text: String {
         switch self {
         case .palette(let kind): "notchy.home.palette:\(kind.rawValue)"
         case .tile(let identity): "notchy.home.tile:\(identity)"
+        case .rowSwitch(let toggle): "notchy.home.switch:\(toggle.rawValue)"
         }
     }
 
@@ -71,6 +74,8 @@ enum HomeBuilderDrag: Equatable {
         guard text.count <= 80 else { return nil }
         if let kind = text.dropPrefix("notchy.home.palette:").flatMap(HomeTileKind.init(rawValue:)) {
             self = .palette(kind)
+        } else if let toggle = text.dropPrefix("notchy.home.switch:").flatMap(HomeQuickToggle.init(rawValue:)) {
+            self = .rowSwitch(toggle)
         } else if let identity = text.dropPrefix("notchy.home.tile:"), !identity.isEmpty {
             self = .tile(identity)
         } else {
@@ -83,6 +88,38 @@ private extension String {
     func dropPrefix(_ prefix: String) -> String? { hasPrefix(prefix) ? String(dropFirst(prefix.count)) : nil }
 }
 
+/// The apps tile's apps: bundle identifiers, in order. The list itself is `AppShelf`'s (the one the tile and
+/// Settings → Connections → App shelf already use); this only keeps what the builder hands it sane.
+enum HomeAppList {
+    /// More apps than this never fit, even in the "+N" menu.
+    static let maxApps = 40
+
+    /// Keeps bundle identifiers that look like one (letters, digits, dots, hyphens and underscores, at most 255
+    /// characters), each once, at most `maxApps`.
+    static func validated(_ ids: [String]) -> [String] {
+        var seen: Set<String> = []
+        var out: [String] = []
+        for id in ids where out.count < maxApps && isBundleID(id) && seen.insert(id).inserted { out.append(id) }
+        return out
+    }
+
+    /// An app being dragged in Settings → Home's apps list, as plain text.
+    static func dragText(_ id: String) -> String { "notchy.home.app:\(id)" }
+
+    /// The app a drag carries, read strictly: only one of `apps` (anything else, like text from another app, is nil).
+    static func dragged(_ text: String, in apps: [String]) -> String? {
+        guard text.count <= 300, text.hasPrefix("notchy.home.app:") else { return nil }
+        let id = String(text.dropFirst("notchy.home.app:".count))
+        return apps.contains(id) ? id : nil
+    }
+
+    static func isBundleID(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.count <= 255 && id.unicodeScalars.allSatisfy {
+            CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "." || $0 == "-" || $0 == "_"
+        }
+    }
+}
+
 /// The builder's working copy of Home. All edits are pure value changes; `selection` follows the tile being edited.
 struct HomeBuilderDraft: Equatable {
     private(set) var dynamicIsland: Bool
@@ -90,22 +127,30 @@ struct HomeBuilderDraft: Equatable {
     private(set) var saved: HomeLayout
     /// The layout being edited.
     private(set) var layout: HomeLayout
+    /// The apps tile's apps as Home shows them now (`AppShelf`), and as edited. Saved with the layout.
+    private(set) var savedApps: [String]
+    private(set) var apps: [String]
     /// The selected tile's identity (`HomeTile.identity`), if any. Always a tile on the grid: anything else clears it.
     var selection: String? {
         didSet { if let s = selection, index(of: s) == nil { selection = nil } }
     }
 
-    init(saved: HomeLayout?, dynamicIsland: Bool) {
+    init(saved: HomeLayout?, dynamicIsland: Bool, apps: [String] = []) {
         self.dynamicIsland = dynamicIsland
         let current = saved.flatMap { $0.isEmpty ? nil : $0 } ?? .standard(dynamicIsland: dynamicIsland)
         self.saved = current
         self.layout = current
+        let list = HomeAppList.validated(apps)
+        self.savedApps = list
+        self.apps = list
     }
 
     var standard: HomeLayout { .standard(dynamicIsland: dynamicIsland) }
 
     /// The draft differs from what Home shows now.
-    var hasChanges: Bool { layout != saved }
+    var hasChanges: Bool { layout != saved || appsChanged }
+    /// The apps tile's apps differ from what Home shows now.
+    var appsChanged: Bool { apps != savedApps }
     /// Save is possible: something changed, and at least one tile is left (an empty Home would show nothing).
     var canSave: Bool { hasChanges && !layout.isEmpty }
     /// Reset to default would change the draft.
@@ -178,9 +223,23 @@ struct HomeBuilderDraft: Equatable {
     @discardableResult mutating func drop(_ drag: HomeBuilderDrag, at index: Int?) -> Bool {
         let before = layout
         switch drag {
-        case .palette(let kind): add(kind, at: index)
+        case .palette(let kind):
+            // A switch from the palette dropped on the switches row joins the row.
+            if kind == .toggles, let index, layout.tiles.indices.contains(index), layout.tiles[index].isSwitchesRow {
+                return dropInRow(drag, at: nil)
+            }
+            add(kind, at: index)
+        case .rowSwitch(let toggle):
+            if let index, layout.tiles.indices.contains(index), layout.tiles[index].isSwitchesRow {
+                return dropInRow(drag, at: nil) // dropped on its own row, not on a switch: to the row's end
+            }
+            takeOutOfRow(toggle, at: index)
         case .tile(let identity):
             guard let from = self.index(of: identity) else { return false }
+            // Dropped on a tile that holds it (a switch on the switches row): it goes in, the row keeps its place.
+            if let index, layout.tiles.indices.contains(index), layout.tiles[index].holds(layout.tiles[from]) {
+                return dropInRow(drag, at: nil)
+            }
             // Dropped on another tile: it takes that tile's place, which pushes the target one step toward where the
             // dragged tile came from (dropped on the next tile, the two swap). `moving` removes before inserting, so
             // inserting at the target's own index puts it right after the target when the target was later.
@@ -206,7 +265,8 @@ struct HomeBuilderDraft: Equatable {
         let old = tiles[i]
         let toggle = old.kind == .toggles && size == .small ? (old.toggle ?? freeToggle(except: identity)) : nil
         if old.kind == .toggles && size == .small && toggle == nil { return nil }
-        tiles[i] = HomeTile(old.kind, size, hidesWhenEmpty: old.hidesWhenEmpty, toggle: toggle)
+        tiles[i] = HomeTile(old.kind, size, hidesWhenEmpty: old.hidesWhenEmpty, toggle: toggle,
+                            switches: old.isSwitchesRow ? old.switches : nil)
         let next = HomeLayout(tiles: tiles)
         return next.tiles.count == layout.tiles.count ? next : nil
     }
@@ -258,6 +318,7 @@ struct HomeBuilderDraft: Equatable {
     /// Throws the draft away: back to what Home shows now.
     mutating func revert() {
         layout = saved
+        apps = savedApps
         if let s = selection, index(of: s) == nil { selection = nil }
     }
 
@@ -272,7 +333,10 @@ struct HomeBuilderDraft: Equatable {
     var layoutToSave: HomeLayout? { layout == standard ? nil : layout }
 
     /// After a successful save: the draft becomes what Home shows.
-    mutating func markSaved() { saved = layout }
+    mutating func markSaved() {
+        saved = layout
+        savedApps = apps
+    }
 
     /// Home's layout changed somewhere else (another Settings window, a later feature). Without unsaved edits the draft
     /// follows it; with edits, only the baseline moves, so the edits stay and "Unsaved changes" stays honest.
@@ -285,5 +349,151 @@ struct HomeBuilderDraft: Equatable {
         let hadChanges = hasChanges
         saved = current
         if !hadChanges { revert() }
+    }
+}
+
+// MARK: - The switches row's switches
+
+extension HomeBuilderDraft {
+    /// Where the switches row is, if it's on the grid (there's at most one).
+    var rowIndex: Int? { layout.tiles.firstIndex(where: \.isSwitchesRow) }
+    var rowSwitches: [HomeQuickToggle] { rowIndex.map { layout.tiles[$0].switches } ?? [] }
+
+    /// The switches the row doesn't hold yet, for its Add menu.
+    var switchesToAdd: [HomeQuickToggle] { HomeQuickToggle.allCases.filter { !rowSwitches.contains($0) } }
+
+    /// The row holding `switches` instead (validated like every edit). Nothing happens without a row, or when it would
+    /// be left empty.
+    private mutating func setRow(_ switches: [HomeQuickToggle]) {
+        guard let i = rowIndex, !switches.isEmpty else { return }
+        var tiles = layout.tiles
+        let old = tiles[i]
+        tiles[i] = HomeTile(old.kind, old.size, hidesWhenEmpty: old.hidesWhenEmpty, switches: switches)
+        let next = HomeLayout(tiles: tiles)
+        guard next.tiles.count == layout.tiles.count else { return }
+        layout = next
+    }
+
+    /// Puts a switch in the row at `position` (the end when nil); one already there moves to it. As on the grid, a
+    /// switch dropped on another takes that one's place.
+    mutating func addSwitch(_ toggle: HomeQuickToggle, at position: Int? = nil) {
+        guard rowIndex != nil else { return }
+        var list = rowSwitches.filter { $0 != toggle }
+        list.insert(toggle, at: min(max(0, position ?? list.count), list.count))
+        setRow(list)
+    }
+
+    /// Takes a switch out of the row. The row keeps at least one: remove the tile itself to take the last one off.
+    mutating func removeSwitch(_ toggle: HomeQuickToggle) {
+        setRow(rowSwitches.filter { $0 != toggle })
+    }
+
+    func canRemoveSwitch(_ toggle: HomeQuickToggle) -> Bool { rowSwitches.contains(toggle) && rowSwitches.count > 1 }
+
+    /// Moves a switch one place earlier (`by: -1`) or later (`by: 1`) in the row.
+    mutating func moveSwitch(_ toggle: HomeQuickToggle, by step: Int) {
+        guard canMoveSwitch(toggle, by: step), let from = rowSwitches.firstIndex(of: toggle) else { return }
+        var list = rowSwitches
+        list.swapAt(from, from + step)
+        setRow(list)
+    }
+
+    func canMoveSwitch(_ toggle: HomeQuickToggle, by step: Int) -> Bool {
+        guard let from = rowSwitches.firstIndex(of: toggle) else { return false }
+        return rowSwitches.indices.contains(from + step)
+    }
+
+    /// Handles a drop on the switches row, on the switch at `position` (nil: the row itself, so the end). A switch from
+    /// the row moves there; a Small switch tile joins the row there and leaves the grid; Switches from the palette adds
+    /// the first switch the row doesn't hold. Anything else is dropped on the row's place, as on any tile. Returns
+    /// whether anything changed.
+    @discardableResult mutating func dropInRow(_ drag: HomeBuilderDrag, at position: Int?) -> Bool {
+        guard let row = rowIndex else { return false }
+        let before = layout
+        let rowID = layout.tiles[row].identity
+        switch drag {
+        case .rowSwitch(let toggle):
+            if rowSwitches.contains(toggle) { addSwitch(toggle, at: position) } else { return false }
+        case .palette(.toggles):
+            guard let free = switchesToAdd.first else { return false }
+            addSwitch(free, at: position)
+        case .tile(let identity):
+            guard let i = index(of: identity), layout.tiles[row].holds(layout.tiles[i]), let toggle = layout.tiles[i].toggle
+            else { return drop(drag, at: row) }
+            // Already in the row and dropped on the row itself: its own tile just goes.
+            if !rowSwitches.contains(toggle) || position != nil { addSwitch(toggle, at: position) }
+            layout = layout.removing(at: i)
+        case .palette:
+            return drop(drag, at: row)
+        }
+        if layout != before { selection = rowID }
+        return layout != before
+    }
+
+    /// A switch dragged out of the row onto the grid: it leaves the row and gets a Small tile of its own, taking the
+    /// place of the tile it was dropped on (`index`; nil: the end). When it already has one, that tile moves there. The
+    /// row's last switch turns the row into that Small tile.
+    private mutating func takeOutOfRow(_ toggle: HomeQuickToggle, at index: Int?) {
+        guard let row = rowIndex, rowSwitches.contains(toggle) else { return }
+        let single = HomeTile(.toggles, .small, toggle: toggle)
+        let target = index.flatMap { layout.tiles.indices.contains($0) ? layout.tiles[$0].identity : nil }
+        var tiles = layout.tiles
+        if rowSwitches.count == 1 {
+            tiles.remove(at: row)
+        } else {
+            let old = tiles[row]
+            tiles[row] = HomeTile(old.kind, old.size, hidesWhenEmpty: old.hidesWhenEmpty, switches: old.switches.filter { $0 != toggle })
+        }
+        let had = tiles.firstIndex { $0.identity == single.identity }
+        if had == nil && tiles.count >= HomeLayout.maxTiles { return }
+        let moving = had.map { tiles.remove(at: $0) } ?? single
+        // Dropped on its own Small tile: that tile stays where it is.
+        let at = target == single.identity ? had : target.flatMap { t in tiles.firstIndex { $0.identity == t } }
+        tiles.insert(moving, at: min(at ?? tiles.count, tiles.count))
+        let next = HomeLayout(tiles: tiles)
+        guard next.tiles.contains(where: { $0.identity == single.identity }) else { return }
+        layout = next
+        selection = single.identity
+    }
+}
+
+// MARK: - The apps tile's apps
+
+extension HomeBuilderDraft {
+    /// Adds apps at the end (ones already there stay where they are).
+    mutating func addApps(_ ids: [String]) { apps = HomeAppList.validated(apps + ids) }
+
+    mutating func removeApp(_ id: String) { apps.removeAll { $0 == id } }
+
+    /// Moves an app one place earlier (`by: -1`) or later (`by: 1`).
+    mutating func moveApp(_ id: String, by step: Int) {
+        guard canMoveApp(id, by: step), let from = apps.firstIndex(of: id) else { return }
+        apps.swapAt(from, from + step)
+    }
+
+    func canMoveApp(_ id: String, by step: Int) -> Bool {
+        guard let from = apps.firstIndex(of: id) else { return false }
+        return apps.indices.contains(from + step)
+    }
+
+    /// Moves an app so it ends up where `before` is (nil: the end), for dragging apps in the list.
+    mutating func moveApp(_ id: String, before: String?) {
+        guard id != before, apps.contains(id) else { return }
+        var list = apps.filter { $0 != id }
+        list.insert(id, at: before.flatMap { list.firstIndex(of: $0) } ?? list.count)
+        apps = list
+    }
+
+    /// What to hand `AppShelf` on Save: the apps, or nil when they didn't change (so nothing is written).
+    var appsToSave: [String]? { appsChanged ? apps : nil }
+
+    /// The apps changed somewhere else (the island's + button, Settings → Connections): like `savedLayoutChanged`,
+    /// an untouched list follows them, edits stay.
+    mutating func savedAppsChanged(_ ids: [String]) {
+        let new = HomeAppList.validated(ids)
+        guard new != savedApps else { return }
+        let hadChanges = appsChanged
+        savedApps = new
+        if !hadChanges { apps = new }
     }
 }

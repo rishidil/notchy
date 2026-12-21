@@ -521,10 +521,12 @@ struct TogglesRow: View {
     @ObservedObject var toggles: SystemToggles
     @ObservedObject var volume: VolumeController
     var spacing: CGFloat = 8
+    /// The switches to show, in order (the Home layout's switches row picks them).
+    var switches: [HomeQuickToggle] = HomeQuickToggle.allCases
 
     var body: some View {
         HStack(spacing: spacing) {
-            ForEach(HomeQuickToggle.allCases) { t in
+            ForEach(switches) { t in
                 QuickToggleChip(toggle: t, toggles: toggles, volume: volume)
             }
         }
