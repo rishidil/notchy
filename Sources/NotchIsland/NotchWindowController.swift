@@ -14,25 +14,39 @@ final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
 
-    /// Liquid Glass is on (Settings → Features → Notch → Look). The panel never becomes key or makes Notchy the active
-    /// app, so AppKit would draw its glass in the subdued, inactive style: flat gray frost with no rim or lensing.
-    /// While glass is chosen the panel reports an active appearance instead, so the open island gets real Liquid Glass.
-    /// The Black look keeps AppKit's own answer, so it draws exactly as before.
-    var keepsActiveAppearance = false
-
-    /// AppKit's private hook for "draw this window as active". If a future macOS renames it, this simply isn't called
-    /// and glass goes back to the subdued style: nothing breaks.
-    @objc func _hasActiveAppearance() -> Bool {
-        if keepsActiveAppearance { return true }
-        return Self.inheritedActiveAppearance(of: self)
+    /// Liquid Glass is drawn (see `IslandLook.keepsWindowActive`). The panel is usually not key (it takes the keyboard
+    /// only for tabs with a text field), and AppKit draws glass in a window that isn't key in its subdued style: flat
+    /// gray frost with no rim or lensing. While glass is drawn the panel reports an active *appearance* instead, so the
+    /// open island gets real Liquid Glass. That only changes how it's drawn: whether it can take the keyboard is still
+    /// `allowsKey`, and it never makes Notchy the active app. The Black look keeps AppKit's own answer, so it draws
+    /// exactly as before.
+    var keepsActiveAppearance = false {
+        didSet { if keepsActiveAppearance != oldValue { refreshActiveAppearance() } }
     }
 
-    private static func inheritedActiveAppearance(of window: NSPanel) -> Bool {
-        let selector = NSSelectorFromString("_hasActiveAppearance")
-        // Looked up on NSPanel, not this subclass: that's AppKit's own implementation (a `super` call).
-        guard let method = class_getInstanceMethod(NSPanel.self, selector) else { return window.isKeyWindow }
-        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
-        return unsafeBitCast(method_getImplementation(method), to: Getter.self)(window, selector)
+    static let activeAppearanceSelector = NSSelectorFromString("_hasActiveAppearance")
+    /// AppKit asks views to redraw for a new key state only when the key state changes, so a new answer is pushed out
+    /// with AppKit's own "key state changed" broadcast (glass, controls and SwiftUI's active state all follow it).
+    static let keyStateRefreshSelector = NSSelectorFromString("_sendForcedWindowChangedKeyState")
+
+    /// AppKit's private hook for "draw this window as active". If a future macOS renames it, this simply isn't called
+    /// and glass goes back to the subdued style: nothing breaks. (A test fails when the hook disappears.)
+    @objc func _hasActiveAppearance() -> Bool {
+        keepsActiveAppearance || inheritedActiveAppearance()
+    }
+
+    /// AppKit's own answer (a `super` call): the implementation NSPanel inherits, looked up once.
+    func inheritedActiveAppearance() -> Bool {
+        guard let getter = Self.inheritedGetter else { return isKeyWindow }
+        return getter(self, Self.activeAppearanceSelector)
+    }
+
+    private typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+    private static let inheritedGetter: Getter? = class_getInstanceMethod(NSPanel.self, activeAppearanceSelector)
+        .map { unsafeBitCast(method_getImplementation($0), to: Getter.self) }
+
+    private func refreshActiveAppearance() {
+        if responds(to: Self.keyStateRefreshSelector) { perform(Self.keyStateRefreshSelector) }
     }
 
     /// Two-finger sideways swipes over the open island switch tabs. Scroll events reach the window under the pointer
@@ -174,10 +188,17 @@ final class NotchWindowController {
             self?.vm.panelResignedKey()
         }
 
-        // Liquid Glass draws in its active style only while it's the chosen look (see `keepsActiveAppearance`).
-        vm.$islandLook
-            .sink { [weak self] look in
-                self?.panel.keepsActiveAppearance = IslandLook.keepsWindowActive(look: look, glassAvailable: IslandLook.glassAvailable)
+        // Liquid Glass draws in its active style only while glass is actually drawn (see `keepsActiveAppearance`):
+        // follow the setting and Reduce transparency (an event when the accessibility display options change).
+        let reduceTransparency = NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+            .map { _ in NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
+            .prepend(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+        vm.$islandLook.combineLatest(reduceTransparency)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] look, reduce in
+                self?.panel.keepsActiveAppearance = IslandLook.keepsWindowActive(
+                    look: look, glassAvailable: IslandLook.glassAvailable, reduceTransparency: reduce)
             }
             .store(in: &bag)
 

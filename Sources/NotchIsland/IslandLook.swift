@@ -59,10 +59,13 @@ enum IslandLook: String, CaseIterable, Identifiable {
     /// exactly what the Black look costs.
     static func drawsGlass(look: IslandLook, raised: Bool) -> Bool { look == .glass && raised }
 
-    /// Whether the island's panel should draw as an active window. The panel never becomes key (so it never takes
-    /// focus from your app), and AppKit draws glass in an inactive window subdued: flat gray frost with no rim or
-    /// lensing. So while Liquid Glass is the chosen look the panel keeps an active appearance. Black never changes it.
-    static func keepsWindowActive(look: IslandLook, glassAvailable: Bool) -> Bool { look == .glass && glassAvailable }
+    /// Whether the island's panel should draw as an active window. The panel is usually not key (it takes the keyboard
+    /// only for tabs with a text field), and AppKit draws glass in a window that isn't key subdued: flat gray frost with
+    /// no rim or lensing. So while glass is actually drawn the panel keeps an active appearance. That's separate from
+    /// keyboard focus, which it doesn't change. Black, and glass that falls back to black, keep AppKit's own answer.
+    static func keepsWindowActive(look: IslandLook, glassAvailable: Bool, reduceTransparency: Bool) -> Bool {
+        look.effective(glassAvailable: glassAvailable, reduceTransparency: reduceTransparency) == .glass
+    }
 
     /// Height of the black strip Liquid Glass keeps at the top: the island's top band (with Apple's Dynamic Island,
     /// tall enough to cover Apple's pill and the header beside it). None on screens without a notch or Dynamic Island,

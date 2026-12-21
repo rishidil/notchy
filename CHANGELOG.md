@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.23.3: Liquid Glass that looks like glass
+## 1.24.1: Liquid Glass that looks like glass
 
 - **Real Liquid Glass.** With **Settings → Features → Notch → Look → Liquid Glass**, the open notch and pop-ups now
   look like Apple's glass: dark and clear, with a bright edge and your wallpaper bending at the rim. Before, they
