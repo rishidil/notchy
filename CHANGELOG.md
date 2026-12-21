@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.25.4: Fewer checks on your agents once you close Notchy
+
+- **Notchy stops checking on your agents as often once you close it.** If you closed the island while the Agents tab
+  was showing, it kept checking T3 Code at the faster pace it uses while you watch, until you switched tabs. Now it
+  slows down as soon as the island closes and speeds up again when you open the Agents tab, saving battery.
+
 ## 1.25.3: More checks so fixed bugs stay fixed
 
 - **Behind the scenes: more automatic checks so fixed bugs stay fixed.** Nothing changes in how Notchy looks or works.

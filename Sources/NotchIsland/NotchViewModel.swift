@@ -1456,6 +1456,7 @@ final class NotchViewModel: ObservableObject {
         guard isExpanded else { return }
         withAnimation(Self.spring) { isExpanded = false }
         updateSystemMonitor()
+        updateAgentsShown() // closed: the agents service slows its checks again (every close comes through here)
         releaseHeldBatteryReminder()
     }
 

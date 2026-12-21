@@ -547,8 +547,8 @@ struct IdleInvariantTests {
     }
 
     /// Closing the island on the Agents tab slows the agents' checks again, as switching tabs does.
-    @Test(.disabled("tracked: #58, closing the island on the Agents tab keeps the agents' faster checks running"))
-    @MainActor func closingTheIslandOnTheAgentsTabSlowsItsChecksAgain() {
+    /// Every way the island closes (a click outside, Esc, touch auto-close, the menu bar) goes through `collapse()`.
+    @Test @MainActor func closingTheIslandOnTheAgentsTabSlowsItsChecksAgain() {
         for config in IslandConfig.all where config.look == .black && config.screen != .offscreen && config.size == .large {
             let vm = IslandSweep.model(config)
             defer { vm.timer.cancel(); vm.dismissTransient() }
@@ -556,6 +556,9 @@ struct IdleInvariantTests {
             #expect(vm.agentsShown, "[\(config)] the Agents tab is open")
             vm.collapse()
             #expect(!vm.agentsShown, "[\(config)] closed, but the agents service still checks as if its tab were on screen")
+            vm.expand()
+            #expect(vm.agentsShown, "[\(config)] opened again on the Agents tab, but the agents service wasn't told")
+            vm.collapse()
         }
     }
 
