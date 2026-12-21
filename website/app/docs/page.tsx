@@ -216,8 +216,11 @@ export default function DocsPage() {
                 live activity). Polling stops when hidden or asleep. While the island shows, the panel takes clicks
                 and touches (a touch doesn’t move the pointer first), so its window is sized to the island itself:
                 it grows before the island animates open and shrinks once it has settled
-                (<C>NotchViewModel.islandWindowFrame</C>). The only transparent space it covers is the gap above an island
-                that has slid below a large Apple island, and only while it shows. Switching desktops holds the layout
+                (<C>NotchViewModel.islandWindowFrame</C>). The window only changes how much of the island shows: the SwiftUI
+                view sits inside it at a fixed canvas size, pinned to the top center (<C>IslandCanvasView</C>), so resizing the
+                window never resizes or moves what&apos;s drawn. The window is fitted in a run-loop block (<C>BeforeDraw</C>), so it
+                has grown before SwiftUI draws the change, whatever made it. The only transparent space it covers is the gap
+                above an island that has slid below a large Apple island, and only while it shows. Switching desktops holds the layout
                 still until Apple’s island measures the same twice (<C>SpaceSwitchHold</C>). To try the
                 layout, run{" "}
                 <C>Notchy --demo --snapshots /tmp/shots -simulateDynamicIsland YES</C> with an existing output folder.
@@ -286,7 +289,11 @@ export default function DocsPage() {
               always in a row of their own. To see each size, run{" "}
               <C>Notchy --demo --snapshots /tmp/shots --sizes</C>. Snapshots can&apos;t capture Liquid Glass (the window
               server draws it), so to check the glass look run <C>Notchy --demo --glass --show tab-home,notification</C>: it
-              shows each demo state on the real screen for five seconds, with sample data and nothing saved.
+              shows each demo state on the real screen for five seconds, with sample data and nothing saved. Each state
+              starts from a timer, so it runs in the same order as a click. <C>apple-hud</C> plays Apple&apos;s volume indicator
+              through the real hand-over (with Apple&apos;s island read from a script). To measure motion, add{" "}
+              <C>NOTCHY_MOTION_PROBE=1</C>: the island&apos;s window is tinted red so a screen recording shows its edges, and
+              window changes and main-thread stalls over 12 ms are logged to standard error.
             </P>
             <P>
               <strong className="text-foreground">Sports</strong> (<Src file="SportsService.swift" />,{" "}

@@ -178,6 +178,10 @@ final class AssistantService: ObservableObject {
     /// This chat has contained dropped files (still in the engine's context): every action needs confirming.
     private(set) var chatHasFiles = false
     private var availabilityOverridden = false
+    /// Bumped by every availability check; only the newest check's results are published.
+    private var availabilityGeneration = 0
+    /// How many availability checks have come back, published or dropped (tests wait on it instead of on time).
+    private(set) var availabilityChecksFinished = 0
     /// Whether `claude` has been looked for yet (the result is cached in `claudeCodeStatus`).
     private var claudeCodeChecked = false
     /// Finds `claude`. Replaceable in tests.
@@ -210,14 +214,24 @@ final class AssistantService: ObservableObject {
     /// (Settings opening, a failure), never on a timer.
     func refreshAvailability(recheckClaudeCode: Bool = false) {
         guard !isDemoMode, !availabilityOverridden else { return }
-        checking = true
+        // Runs every time the AI tab opens. Once an AI is known there's nothing to wait for (the tab shows a spinner only
+        // while nothing is), and only values that changed are published: each change redraws the open island, and this
+        // lands while it's still springing to the new tab.
+        if !isConfigured, !checking { checking = true }
+        // Checks run side by side and can finish in any order: only the newest one may publish, so an older check
+        // can't bring back a key that was just removed.
+        availabilityGeneration &+= 1
+        let generation = availabilityGeneration
         let resolver = self.resolver, cli = agents.cliPath
         Task.detached(priority: .utility) {
+            // All the slow parts (Keychain, Apple Intelligence's status, T3 Code) off the main thread.
             let source = resolver.resolve()?.source
             let t3 = T3ChatEngine.status(cliPath: cli)
+            let device = OnDeviceEngine.status
+            let savedKey = resolver.keychainKey() != nil
             await MainActor.run {
-                let device = OnDeviceEngine.status
-                guard !self.availabilityOverridden else { return }
+                self.availabilityChecksFinished += 1
+                guard !self.availabilityOverridden, generation == self.availabilityGeneration else { return }
                 let code = self.claudeCodeStatus
                 var set = Set<ChatEngineKind>()
                 if device.available { set.insert(.onDevice) }
@@ -225,12 +239,13 @@ final class AssistantService: ObservableObject {
                 if t3.available { set.insert(.claudeT3) }
                 if source != nil { set.insert(.claudeAPI) }
                 self.claudeCodeEngine.executable = code.isUsable && self.claudeCodeEnabled ? code.path : nil
-                self.available = set
-                self.statusNotes = [.onDevice: device.note, .claudeT3: t3.note, .claudeCode: self.claudeCodeNote,
-                                    .claudeAPI: source.map { "Connected · \($0.title)" } ?? "Not connected"]
-                self.credentialSource = source
-                self.checking = false
-                self.hasSavedKey = Keychain.read(ClaudeCredentialResolver.keychainAccount) != nil
+                let notes: [ChatEngineKind: String] = [.onDevice: device.note, .claudeT3: t3.note, .claudeCode: self.claudeCodeNote,
+                                                        .claudeAPI: source.map { "Connected · \($0.title)" } ?? "Not connected"]
+                if self.available != set { self.available = set }
+                if self.statusNotes != notes { self.statusNotes = notes }
+                if self.credentialSource != source { self.credentialSource = source }
+                if self.checking { self.checking = false }
+                if self.hasSavedKey != savedKey { self.hasSavedKey = savedKey }
             }
         }
         if claudeCodeEnabled && (recheckClaudeCode || !claudeCodeChecked) { detectClaudeCodeNow() }
@@ -312,9 +327,11 @@ final class AssistantService: ObservableObject {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
         testResult = nil
+        keyWillChange()
+        let store = keyStore
         // Same serial queue as Remove, so a Remove clicked just before can never erase this new key.
         Self.keyQueue.async { [weak self] in
-            Keychain.write(k, for: ClaudeCredentialResolver.keychainAccount)
+            store.write(k)
             DispatchQueue.main.async {
                 self?.refreshAvailability()
                 self?.testConnection()
@@ -322,16 +339,29 @@ final class AssistantService: ObservableObject {
         }
     }
 
+    /// Where the API key is saved. Replaceable in tests, so they never touch the real Keychain.
+    struct KeyStore: Sendable {
+        var write: @Sendable (String) -> Void = { Keychain.write($0, for: ClaudeCredentialResolver.keychainAccount) }
+        var delete: @Sendable () -> Void = { Keychain.delete(ClaudeCredentialResolver.keychainAccount) }
+    }
+    var keyStore = KeyStore()
+
+    /// The key is about to change: availability checks already running read the old one, so none of them may publish.
+    /// The refresh after the change publishes the new state.
+    private func keyWillChange() { availabilityGeneration &+= 1 }
+
     /// Saving and removing the API key run one after another, in the order they were asked for, off the main thread.
     static let keyQueue = DispatchQueue(label: "dev.notchisland.api-key", qos: .userInitiated)
 
     func removeKey() {
         testResult = nil
         hasSavedKey = false
+        keyWillChange()
+        let store = keyStore
         // Keychain calls are I/O (and after an update the delete becomes a delete plus an overwrite): keep them off the
         // main thread, then refresh once the key is gone.
         Self.keyQueue.async { [weak self] in
-            Keychain.delete(ClaudeCredentialResolver.keychainAccount)
+            store.delete()
             DispatchQueue.main.async { self?.refreshAvailability() }
         }
     }

@@ -10,6 +10,18 @@
   tap the button again or tap somewhere else.
 - Sideways finger drags still move sliders and rows inside a tab; tap a tab to switch.
 
+## 1.25.1: Smoother tabs and volume handover
+
+- **No more jump when you open the AI tab.** On a MacBook Pro with Apple's Dynamic Island, switching to a taller tab
+  (like AI) made the whole open island drop down about 30 points and spring back up. It now stays put and simply
+  grows. The same fix stops the island jittering while it slides down out of the way of Apple's volume and brightness
+  indicator.
+- **The first frame of every change is drawn whole.** The island's window now grows before the island draws, so the
+  start of an animation is never cut off.
+- **Less work when you open the AI tab.** Notchy still checks which AI is ready each time you open it, but now does the
+  slow parts in the background and only redraws when something actually changed, so the tab's animation isn't
+  interrupted.
+
 ## 1.25.0: Live activities that fit the Dynamic Island
 
 - **One slim capsule, not a banner.** On a MacBook Pro with Apple's Dynamic Island, agents at work, the AI answering

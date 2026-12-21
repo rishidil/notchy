@@ -154,10 +154,60 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// Runs work once a change has landed but before the run loop next draws (SwiftUI and Core Animation draw just before it
+/// waits for events). A main-queue hop isn't enough: when the change itself came from main-queue work (a service
+/// publishing, a timer), AppKit draws before it serves the next main-queue block, so the island's first frames were
+/// drawn before its window had grown. A run-loop block runs in the same turn, whatever made the change. Many requests in
+/// one turn run the work once.
+final class BeforeDraw {
+    private let work: () -> Void
+    private var pending = false
+
+    init(_ work: @escaping () -> Void) { self.work = work }
+
+    func request() {
+        guard !pending else { return }
+        pending = true
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            guard let self else { return }
+            self.pending = false
+            self.work()
+        }
+    }
+}
+
+/// The island window's content view. The island's SwiftUI view sits inside it at a fixed canvas size, pinned to the top
+/// center, and the window only decides how much of that canvas shows. Resizing the window (it follows the island on Macs
+/// with a Dynamic Island) then never resizes or re-lays out the SwiftUI view, so nothing moves on screen: before, a
+/// taller window resized the SwiftUI view too, and until SwiftUI had drawn again (one or more frames, longer while a tab
+/// was being built) the old picture sat at the bottom of the bigger window, so the whole island dropped and sprang back.
+final class IslandCanvasView: NSView {
+    /// The SwiftUI view's fixed size (see `NotchViewModel.canvasHeight`).
+    var canvas: CGSize = .zero {
+        didSet { if canvas != oldValue { placeContent() } }
+    }
+
+    override var isFlipped: Bool { true }
+
+    /// Where the SwiftUI view sits in a window of `size`: its full canvas, top edge on the window's top edge, centered.
+    static func contentFrame(window size: CGSize, canvas: CGSize) -> CGRect {
+        CGRect(x: ((size.width - canvas.width) / 2).rounded(), y: 0, width: canvas.width, height: canvas.height)
+    }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) { placeContent() } // in the same turn as the resize
+
+    private func placeContent() {
+        let frame = Self.contentFrame(window: bounds.size, canvas: canvas)
+        for view in subviews where view.frame != frame { view.frame = frame }
+    }
+}
+
 final class NotchWindowController {
     private let panel: NotchPanel
     /// Takes the keyboard from the panel for an instant when it should let go (see `KeyboardHandback`).
     private let keySink: KeySinkPanel
+    /// Holds the island's SwiftUI view at a fixed size while the window around it resizes (see `IslandCanvasView`).
+    private let canvasView = IslandCanvasView()
     private let vm: NotchViewModel
     private var screenFrame: CGRect = .zero
     private var monitors: [Any] = []
@@ -215,11 +265,21 @@ final class NotchWindowController {
 
         let host = NotchHostingView(rootView: NotchRootView(vm: vm))
         host.sizingOptions = []
-        panel.contentView = host
+        host.autoresizingMask = [] // placed by `IslandCanvasView`, never stretched with the window
+        canvasView.addSubview(host)
+        panel.contentView = canvasView
 
         vm.onDisplayModeChange = { [weak self] in self?.layout() }
         layout(initial)
         if rendersHidden { panel.alphaValue = 0 }
+        if MotionProbe.enabled {
+            panel.backgroundColor = NSColor.red.withAlphaComponent(0.35)
+            MotionProbe.startStallWatch()
+            NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: nil) { [weak self] _ in
+                guard let self else { return }
+                MotionProbe.log("window \(Int(self.panel.frame.width))x\(Int(self.panel.frame.height)) target \(Int(self.islandTarget.width))x\(Int(self.islandTarget.height))")
+            }
+        }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.screenParametersChanged() }
@@ -277,11 +337,10 @@ final class NotchWindowController {
             }
             .store(in: &bag)
 
-        // With a Dynamic Island the window follows the island: it grows before the island does and shrinks once
+        // With a Dynamic Island the window follows the island: it grows before the island draws and shrinks once
         // it has settled. Runs only when the view model changes; nothing is polled.
         vm.objectWillChange
-            .receive(on: DispatchQueue.main) // after the change lands
-            .sink { [weak self] _ in self?.fitIslandWindow() }
+            .sink { [weak self] _ in self?.fitIslandWindowSoon() }
             .store(in: &bag)
 
         // Two-finger sideways swipes over the open island switch tabs.
@@ -400,6 +459,7 @@ final class NotchWindowController {
 
     private func layout(_ target: (screen: NSScreen, placement: DynamicIsland.Placement)? = DynamicIsland.targetScreen()) {
         updateMenuButton(visible: target?.placement.hasDynamicIsland == true && vm.showIslandButton && !isDemoMode)
+        canvasView.canvas = canvas
         guard let (screen, placement) = target else {
             panel.ignoresMouseEvents = true
             vm.measureIsland = nil
@@ -435,6 +495,7 @@ final class NotchWindowController {
 
         islandShrink?.cancel()
         islandShrink = nil
+        canvasView.canvas = canvas
         if fitsIsland {
             let target = vm.islandWindowFrame(screenFrame: screenFrame)
             islandTarget = target
@@ -453,6 +514,13 @@ final class NotchWindowController {
         }
     }
 
+    /// Fits the window once a change has landed, before SwiftUI draws it (see `BeforeDraw`).
+    private lazy var islandFit = BeforeDraw { [weak self] in self?.fitIslandWindow() }
+
+    private func fitIslandWindowSoon() {
+        if fitsIsland { islandFit.request() }
+    }
+
     /// Keeps the Dynamic Island window as small as the island. Growing happens at once (covering both the old and the
     /// new size while the island animates); shrinking waits until the island has settled, so nothing is clipped.
     private func fitIslandWindow() {
@@ -461,7 +529,7 @@ final class NotchWindowController {
         guard target != islandTarget else { return }
         islandTarget = target
         let covering = NotchViewModel.islandWindowFrame(during: panel.frame, to: target, screen: screenFrame)
-        if covering != panel.frame { panel.setFrame(covering, display: true) }
+        if covering != panel.frame { MotionProbe.timed("grow") { panel.setFrame(covering, display: true) } }
         islandShrink?.cancel()
         islandShrink = nil
         guard covering != target else { return }
@@ -480,7 +548,7 @@ final class NotchWindowController {
                 return
             }
             if self.fitsIsland, !self.islandTarget.isNull, self.panel.frame != self.islandTarget {
-                self.panel.setFrame(self.islandTarget, display: true)
+                MotionProbe.timed("shrink") { self.panel.setFrame(self.islandTarget, display: true) }
             }
         }
         islandShrink = work
