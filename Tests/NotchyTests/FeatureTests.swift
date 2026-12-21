@@ -294,6 +294,23 @@ struct ToolGatingTests {
 
 @Suite("Security hardening")
 struct SecurityTests {
+    /// Any website can open a notchy:// link. Demo states (sample data, a scripted Apple volume indicator, snapshots
+    /// written to a path) only work when Notchy itself was launched with `--demo`; a link can't turn that on.
+    @Test @MainActor func demoLinksDoNothingOutsideDemoMode() {
+        #expect(!isDemoMode)
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        vm.measureIsland = { DynamicIsland.Measurement(width: 200, bottom: 38) }
+        let reading = vm.measureIslandChanges, tab = vm.tab
+        for state in ["apple-hud", "tab-claude", "hud", "notification", "snap", "look-glass", "size-small-tab-home"] {
+            vm.handle(URL(string: "notchy://demo?state=\(state)&path=/tmp/notchy-link-test.png")!)
+        }
+        #expect(vm.measureIslandChanges == reading) // Apple's island is still read from the screen, not a script
+        #expect(!vm.hudHandover.isActive)
+        #expect(!vm.isExpanded && vm.tab == tab && vm.transient == nil)
+        #expect(vm.islandLook == IslandLook.load())
+        #expect(!FileManager.default.fileExists(atPath: "/tmp/notchy-link-test.png"))
+    }
+
     @Test func t3TokenOnlyGoesToThisMac() {
         #expect(T3Remote.originFromRuntime(Data(#"{"origin":"http://127.0.0.1:3773"}"#.utf8)) != nil)
         #expect(T3Remote.originFromRuntime(Data(#"{"origin":"http://localhost:3773"}"#.utf8)) != nil)
