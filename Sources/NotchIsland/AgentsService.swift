@@ -151,7 +151,11 @@ final class AgentsService: ObservableObject {
     @Published private(set) var pending: [PendingRequest] = []
     /// The request being answered right now.
     @Published private(set) var responding: String?
-    @Published private(set) var remoteConnected = T3Remote.shared.isConnected
+    /// Whether Notchy has a T3 Code access token saved. Starts false and is read off the main thread (it's a Keychain
+    /// read, which can be slow), when the service starts, when Settings shows it, and after answering or disconnecting.
+    @Published private(set) var remoteConnected = false
+    /// Reads whether a T3 Code session is saved. Replaceable in tests, so they never touch the real Keychain.
+    var remoteSessionSaved: @Sendable () -> Bool = { T3Remote.shared.isConnected }
     @Published private(set) var extraFolders: [String] = UserDefaults.standard.stringArray(forKey: "t3ExtraFolders") ?? []
 
     /// Fired when a thread stops running, or starts needing input.
@@ -205,6 +209,7 @@ final class AgentsService: ObservableObject {
         isRunning = true
         cliPath = Self.findCLI()
         refresh(force: true)
+        refreshRemoteConnected()
         // A cheap file-timestamp check every 2s; the CLI only runs when T3 Code's data actually changed.
         timer = Timer.every(3) { [weak self] _ in self?.tick() }
     }
@@ -910,7 +915,7 @@ final class AgentsService: ObservableObject {
     func respond(to request: PendingRequest, decision: String? = nil, answers: [String: Any]? = nil,
                  databasePath: String = dbPath, completion: ((Bool) -> Void)? = nil, onFailure: ((String) -> Void)? = nil) {
         guard let cli = cliPath, responding == nil else { completion?(false); return }
-        let send = sendAnswer
+        let send = sendAnswer, sessionSaved = remoteSessionSaved
         if isDemoMode {
             let current = pending.first { $0.threadID == request.threadID }?.id
             guard ApprovalArming.acceptsAction(displayedID: request.id, currentID: current) else { completion?(false); return }
@@ -940,10 +945,11 @@ final class AgentsService: ObservableObject {
             } catch {
                 failure = error.localizedDescription
             }
+            let connected = sessionSaved() // a Keychain read: here, not on the main thread
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.responding = nil
-                self.remoteConnected = T3Remote.shared.isConnected
+                if self.remoteConnected != connected { self.remoteConnected = connected }
                 if let failure {
                     if let onFailure { onFailure(failure) } else { self.lastError = failure }
                     completion?(false)
@@ -962,12 +968,29 @@ final class AgentsService: ObservableObject {
     /// Revokes the token Notchy uses to answer requests.
     func disconnectRemote() {
         let cli = cliPath
+        let saved = remoteSessionSaved
         queue.async { [weak self] in
             T3Remote.shared.disconnect(cli: cli)
             // A chat may have saved a fresh session while this one was revoked; that one is kept, so show it.
-            let stillConnected = T3Remote.shared.isConnected
-            DispatchQueue.main.async { self?.remoteConnected = stillConnected }
+            let stillConnected = saved()
+            DispatchQueue.main.async { self?.publishRemoteConnected(stillConnected) }
         }
+    }
+
+    /// Reads whether a T3 Code token is saved, on the service's serial queue (it's a Keychain read, which can stall when
+    /// the keychain is locked or busy), then publishes it on the main thread. Reads and disconnects share that queue, so
+    /// their results arrive in the order they were asked for. Called on demand only, never on a timer.
+    func refreshRemoteConnected() {
+        guard !isDemoMode else { return }
+        let saved = remoteSessionSaved
+        queue.async { [weak self] in
+            let connected = saved()
+            DispatchQueue.main.async { self?.publishRemoteConnected(connected) }
+        }
+    }
+
+    private func publishRemoteConnected(_ connected: Bool) {
+        if remoteConnected != connected { remoteConnected = connected }
     }
 
     // MARK: Settings

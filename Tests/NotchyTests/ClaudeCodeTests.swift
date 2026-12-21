@@ -519,7 +519,8 @@ struct ClaudeCodeTests {
 
         let calls = Counter()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
-        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in calls.bump(); return found }, defaults: defaults)
+        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in calls.bump(); return found }, defaults: defaults,
+                                 resolver: .noKeys)
         // Waits for what the next assertions read (detection runs on its own task) and for the look to be over.
         func settle(until ready: () -> Bool) async {
             await waitUntil { !s.checking && ready() }
@@ -772,7 +773,8 @@ struct ClaudeCodeTests {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         let calls = Counter()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
-        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in calls.bump(); return found }, defaults: defaults)
+        let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in calls.bump(); return found }, defaults: defaults,
+                                 resolver: .noKeys)
         #expect(await waitUntil { !s.checking && s.statusNotes[.claudeCode] != nil })
         s.refreshAvailability(recheckClaudeCode: true)
         #expect(await waitUntil { !s.checking })
@@ -799,7 +801,7 @@ struct ClaudeCodeTests {
                 return .notInstalled
             }
             return found
-        }, defaults: defaults)
+        }, defaults: defaults, resolver: .noKeys)
         #expect(await waitUntil { s.available.contains(.claudeCode) })
         #expect(calls.value == 1)
         s.refreshAvailability(recheckClaudeCode: true)
