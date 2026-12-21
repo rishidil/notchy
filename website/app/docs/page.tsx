@@ -182,10 +182,11 @@ export default function DocsPage() {
                 brightness; Notchy never asks for Accessibility just for this. The burst measures every 33 ms while
                 Apple’s island moves and every 100 ms while it holds still, follows it back and stops, at most four
                 seconds after the last change. Apple’s island at rest is the smallest regular reading of the last
-                three seconds, so a change reported after Apple’s HUD is already up still slides back on time. Only
-                a key press lays out the size Apple’s island grew to last time before measuring (forgotten if a
-                press from rest doesn’t grow it); other changes (auto-brightness, Control Center, AirPods) only
-                measure. These moves use a quicker spring (<C>NotchViewModel.handoverSpring</C>) so both islands
+                three seconds, so a change reported after Apple’s HUD is already up still slides back on time. The
+                change itself lays out the size Apple’s island grew to last time, in the same turn, before measuring:
+                a key press always (the size is forgotten if a press from rest doesn’t grow it), a change event while
+                its last guess came true (one that Apple’s island didn’t show, such as auto-brightness or Control
+                Center, stops event guesses until Apple’s island grows for one again). These moves use a quicker spring (<C>NotchViewModel.handoverSpring</C>) so both islands
                 move together.
               </li>
               <li>
@@ -207,7 +208,9 @@ export default function DocsPage() {
                 live activity). Polling stops when hidden or asleep. While the island shows, the panel takes clicks
                 and touches (a touch doesn’t move the pointer first), so its window is sized to the island itself:
                 it grows before the island animates open and shrinks once it has settled
-                (<C>NotchViewModel.islandWindowFrame</C>). Transparent canvas never covers other apps. To try the
+                (<C>NotchViewModel.islandWindowFrame</C>). The only transparent space it covers is the gap above an island
+                that has slid below a large Apple island, and only while it shows. Switching desktops holds the layout
+                still until Apple’s island measures the same twice (<C>SpaceSwitchHold</C>). To try the
                 layout, run{" "}
                 <C>Notchy --demo --snapshots /tmp/shots -simulateDynamicIsland YES</C> with an existing output folder.
                 Add <C>-simulateDynamicIslandExpanded YES</C> for a simulated 330 × 190 point card.

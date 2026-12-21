@@ -192,9 +192,9 @@ final class AppFocus: NSObject, NSMenuItemValidation {
               canBecomeKey: w.canBecomeKey, className: String(describing: type(of: w)))
     }
 
-    /// The island's panel let go of the keyboard (it ordered out and back in). Settings refuses to become key meanwhile,
-    /// so nothing of Notchy's should hold the keyboard while another app is in front; if something still does, give it
-    /// back to that app.
+    /// The island's panel let go of the keyboard (an invisible sink window took it and left the screen; see
+    /// `KeyboardHandback`). Settings refuses to become key meanwhile, so nothing of Notchy's should hold the keyboard
+    /// while another app is in front; if something still does, give it back to that app.
     func panelDroppingKey(_ drop: () -> Void) {
         isDroppingKey = true
         drop()

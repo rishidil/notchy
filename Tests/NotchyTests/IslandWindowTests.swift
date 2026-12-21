@@ -82,8 +82,10 @@ struct IslandWindowTests {
         let closed = frame(CGSize(width: 330, height: 38))
         let open = frame(CGSize(width: 640, height: 420))
         // Opening grows the window at once; closing keeps it big until the island has shrunk.
-        #expect(NotchViewModel.islandWindowFrame(during: closed, to: open) == open)
-        #expect(NotchViewModel.islandWindowFrame(during: open, to: closed) == open)
+        let opening = NotchViewModel.islandWindowFrame(during: closed, to: open)
+        #expect(opening.contains(open))
+        #expect(opening.maxY == open.maxY && opening.midX == open.midX) // same top edge and center
+        #expect(NotchViewModel.islandWindowFrame(during: open, to: closed) == open) // shrinking adds nothing
         // Nothing yet (first layout): straight to the target.
         #expect(NotchViewModel.islandWindowFrame(during: .zero, to: closed) == closed)
     }
@@ -100,14 +102,29 @@ struct IslandWindowTests {
         let hud = vm.islandWindowFrame(screenFrame: screen)
         expectHugs(hud, vm.shapeSize)
         #expect(hud.height > idle.height && hud.height < 100)
-        // Apple's island opens below the band: the window grows by the slide.
-        vm.measureIsland = { DynamicIsland.Measurement(width: 330, bottom: 192) }
-        vm.updateIsland()
-        if vm.panelOffsetY > 0 { // only while awake; the tests normally are
-            let slid = vm.islandWindowFrame(screenFrame: screen)
-            expectHugs(slid, vm.shapeSize, offset: vm.panelOffsetY)
-            #expect(slid.height > hud.height)
-        }
-        vm.measureIsland = nil
+        // Apple's island opens below the band: the window grows by the slide. Applied directly, so the test doesn't
+        // depend on whether the display is awake (`updateIsland` measures only then).
+        vm.applyIsland(DynamicIsland.Measurement(width: 330, bottom: 192), animation: .default)
+        #expect(vm.panelOffsetY > 0)
+        let slid = vm.islandWindowFrame(screenFrame: screen)
+        expectHugs(slid, vm.shapeSize, offset: vm.panelOffsetY)
+        #expect(slid.height > hud.height)
+    }
+
+    // MARK: Room for the spring's overshoot
+
+    @Test func growingLeavesRoomForTheSpringsOvershoot() {
+        let closed = frame(CGSize(width: 185, height: 38))
+        let open = frame(CGSize(width: 640, height: 420))
+        let opening = NotchViewModel.islandWindowFrame(during: closed, to: open)
+        // Spring at damping 0.8: about 1.5% past the end. The window allows more on each side and at the bottom.
+        let overshootW = (open.width - closed.width) * 0.015, overshootH = (open.height - closed.height) * 0.015
+        #expect(opening.width >= open.width + 2 * overshootW)
+        #expect(opening.height >= open.height + overshootH)
+        #expect(opening.width.truncatingRemainder(dividingBy: 2) == 0)
+        // Never past the old canvas.
+        let widest = frame(CGSize(width: NotchViewModel.canvasWidth, height: NotchViewModel.islandCanvasHeight))
+        let huge = NotchViewModel.islandWindowFrame(during: closed, to: widest)
+        #expect(huge.width <= 2 * ceil(NotchViewModel.canvasWidth / 2) && huge.height <= NotchViewModel.islandCanvasHeight)
     }
 }
