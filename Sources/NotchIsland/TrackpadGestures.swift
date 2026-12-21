@@ -52,7 +52,8 @@ extension NotchViewModel {
     /// calendar card still switches without animation: they don't come through here.)
     func selectTab(_ t: NotchTab) {
         guard let animation = Self.tabSwitchAnimation(expanded: isExpanded), t != tab else { tab = t; return }
-        MotionLog.easeNextChange(duration: Self.tabSwitchDuration)
+        // With a Dynamic Island the island's own spring (`IslandResizeAnimation`) moves it, not this ease.
+        if !hasDynamicIsland { MotionLog.easeNextChange(duration: Self.tabSwitchDuration) }
         withAnimation(animation) { tab = t }
     }
 

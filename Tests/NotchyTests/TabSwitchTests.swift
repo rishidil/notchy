@@ -59,6 +59,23 @@ struct TabSwitchTests {
         }
     }
 
+    /// With a Dynamic Island the island's spring resizes it on a tab switch, so the log must not say it eased.
+    @MainActor @Test func aDynamicIslandTabSwitchIsNotMarkedEased() {
+        Self.recordingEase {
+            let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+            DemoData.apply(to: vm)
+            vm.hasNotch = true
+            vm.notchSize = CGSize(width: 185, height: 38)
+            DemoData.apply(state: "home", on: vm)
+            _ = MotionLog.takePendingEase()
+            #expect(vm.isExpanded)
+            DemoData.apply(state: "tab-claude", on: vm)
+            #expect(vm.tab == .claude && MotionLog.takePendingEase() == nil)
+            vm.selectTab(.home)
+            #expect(vm.tab == .home && MotionLog.takePendingEase() == nil)
+        }
+    }
+
     /// A marker no island line picked up must not make a later spring look eased to the analyzer.
     @MainActor @Test func aStaleEaseMarkerDoesNotMarkALaterSpring() {
         Self.recordingEase {
