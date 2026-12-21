@@ -539,7 +539,7 @@ open "notchy://settings?page=connections"`}</Pre>
             <Pre>{`git clone ${repo}.git && cd notchy
 ./build.sh            # build build/Notchy.app
 ./build.sh install    # build, copy to /Applications, launch
-./scripts/test.sh     # unit tests (offline, a few seconds)
+./scripts/test.sh     # unit tests (offline, about 20–30 s)
 ./scripts/motion-check.sh   # on-screen motion check (before releases; needs ffmpeg + Screen Recording)`}</Pre>
             <P>
               Both scripts check that the SDK can compile SwiftUI&apos;s <C>@State</C>. The macOS 27.3 SDK needs a macro
@@ -554,7 +554,7 @@ open "notchy://settings?page=connections"`}</Pre>
               and screen through every step of the island&apos;s spring (the window always holds the island and never much
               more, the top edge stays pinned), plus keyboard focus on every tab, idle timers and one-line live activities;
               every bug fix adds a test named for its symptom. <C>./scripts/motion-check.sh</C> plays the demo on screen,
-              records the top of the screen and flags frames where the island drops, jumps or blinks. Live tests against
+              records only a strip around the island and flags frames where the island drops, jumps or blinks. Live tests against
               real services are opt-in:
             </P>
             <Pre>{`NOTCHY_LIVE_ONDEVICE=1 ./scripts/test.sh --filter Live     # Apple's model on this Mac

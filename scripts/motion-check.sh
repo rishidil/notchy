@@ -6,14 +6,17 @@
 #   ./scripts/motion-check.sh --no-build    use the existing build/Notchy.app
 #   ./scripts/motion-check.sh --step 2      seconds per demo step (default 1.6)
 #   ./scripts/motion-check.sh --spaces      also switch desktops for real (Control-→ and back; needs Accessibility)
-#   ./scripts/motion-check.sh --self-test   check the detector itself on synthetic recordings (no recording needed)
+#   ./scripts/motion-check.sh --keep        keep the recording (deleted after the check otherwise)
+#   ./scripts/motion-check.sh --self-test   check the detector itself on synthetic recordings. It still shows a demo
+#                                           Notchy on screen for about a minute (to get a real motion log), but
+#                                           records nothing
 #
 # It plays Home → AI → Home, every tab, opening and closing, the timer pill, the agents capsule, a volume-indicator
 # hand-over and a desktop switch through `--demo --show` (sample data, nothing saved), with a plain gray backdrop
-# behind the top of the screen. It records the screen with `screencapture -v`, crops the top strip, and `scripts/motion-analyze.py` compares
-# every frame with where Notchy says the island is (NOTCHY_MOTION_LOG): the top edge leaving the screen's top, jumps
+# behind the top of the screen. It records only that strip (840 × 560 pt around the island, `screencapture -v -R`), so
+# nothing else on your screen is captured, and `scripts/motion-analyze.py` compares every frame with where Notchy says the island is (NOTCHY_MOTION_LOG): the top edge leaving the screen's top, jumps
 # faster than the spring, blank frames (blinks), and a settled island in the wrong place. Prints PASS or FAIL with the
-# frame numbers and a contact sheet. Exit codes: 0 pass, 1 fail, 2 couldn't record (the reason is printed).
+# frame numbers and a contact sheet of the same strip. The recording is deleted afterwards unless you pass --keep. Exit codes: 0 pass, 1 fail, 2 couldn't record (the reason is printed).
 #
 # Needs ffmpeg (brew install ffmpeg), python3, and Screen Recording permission for the app you run it from (System
 # Settings → Privacy & Security → Screen & System Audio Recording). It only quits what it starts; a Notchy you have
@@ -21,17 +24,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BUILD=1 STEP=1.6 SPACES=0 SELFTEST=0
+BUILD=1 STEP=1.6 SPACES=0 SELFTEST=0 KEEP=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-build) BUILD=0 ;;
-    --step) STEP="$2"; shift ;;
+    --step) STEP="${2:-}"; shift ;;
     --spaces) SPACES=1 ;;
+    --keep) KEEP=1 ;;
     --self-test) SELFTEST=1 ;;
     *) echo "Unknown option: $1"; exit 2 ;;
   esac
   shift
 done
+# Seconds per step: a positive number (the app clamps it to 0.5–30 s).
+[[ "$STEP" =~ ^[0-9]+(\.[0-9]+)?$ ]] && python3 -c "import sys; sys.exit(0 if float('$STEP') > 0 else 1)" \
+  || { echo "--step needs a positive number of seconds, like 1.6"; exit 2; }
 
 for tool in ffmpeg python3 screencapture swiftc; do
   command -v "$tool" >/dev/null || { echo "motion-check needs $tool (ffmpeg: brew install ffmpeg)"; exit 2; }
@@ -59,7 +66,8 @@ PIDS=()
 cleanup() {
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT TERM
 
 # Plays the journey with the motion log on. Without a recording it still checks the sequence runs.
 run_demo() {
@@ -143,7 +151,8 @@ run_demo
 DURATION=$(python3 -c "print(int(3 + $STEPS * $STEP + 2))")
 echo "Recording ${DURATION}s of the top of the screen ($STEPS demo steps)…"
 python3 -c 'import time; print("%.4f" % time.time())' >"$OUT/capture-start"
-screencapture -v -V "$DURATION" -x "$OUT/recording.mov" >/dev/null 2>&1 & REC_PID=$!
+# Only the backdrop's strip (-R, in points): nothing else on the screen is recorded.
+screencapture -v -V "$DURATION" -x -R "$RX,$RY,$RW,$RH" "$OUT/recording.mov" >/dev/null 2>&1 & REC_PID=$!
 PIDS+=("$REC_PID")
 
 if [ "$SPACES" = 1 ]; then
@@ -152,19 +161,22 @@ if [ "$SPACES" = 1 ]; then
     osascript -e 'tell application "System Events" to key code 124 using control down' >/dev/null 2>&1 || true
     sleep 2
     osascript -e 'tell application "System Events" to key code 123 using control down' >/dev/null 2>&1 || true ) &
+  PIDS+=("$!")
 fi
 
 wait "$REC_PID" || true
 kill "$APP_PID" 2>/dev/null || true
 [ -s "$OUT/recording.mov" ] || { echo "BLOCKED: screencapture didn't produce a recording"; exit 2; }
 
-# The recording is the whole main screen in pixels: crop it to the region.
-CROP=$(python3 -c "s=float('$SCALE'); print('%d:%d:%d:%d' % ($RW*s, $RH*s, $RX*s, $RY*s))")
 echo "Checking frames…"
 set +e
-python3 -I scripts/motion-analyze.py --video "$OUT/recording.mov" --log "$OUT/motion.log" --region "$REGION" \
-  --crop "$CROP" --out "$OUT"
+python3 -I scripts/motion-analyze.py --video "$OUT/recording.mov" --log "$OUT/motion.log" --region "$REGION" --out "$OUT"
 STATUS=$?
 set -e
-echo "Report: $OUT/report.txt (recording: $OUT/recording.mov)"
+if [ "$KEEP" = 1 ]; then
+  echo "Report: $OUT/report.txt (recording kept: $OUT/recording.mov)"
+else
+  rm -f "$OUT/recording.mov"
+  echo "Report: $OUT/report.txt (recording deleted; pass --keep to keep it)"
+fi
 exit $STATUS

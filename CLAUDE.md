@@ -148,7 +148,7 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 
 ## Tests
 
-- `./scripts/test.sh`: all unit tests, offline, a few seconds. Must pass before every PR.
+- `./scripts/test.sh`: all unit tests, offline, about 20–30 s. Must pass before every PR.
 - Add tests next to the feature (`Tests/NotchyTests/*Tests.swift`). Suites that share static state are `.serialized`.
 - **Every bug fix ships with a regression test named for the symptom** (`theIslandStaysPinnedToTheScreenTop`, not
   `testFix42`) that fails before the fix and passes after it. Prefer a property-style check that sweeps every state
@@ -159,9 +159,11 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
   `.disabled("tracked: <bug>")` until it's fixed.
 - **Window, motion or focus changes also run `./scripts/motion-check.sh`** on a Mac with a notch or Dynamic Island
   and attach its result (the PASS/FAIL lines and the contact sheet) to the PR. It plays the demo journey on screen,
-  records the top of the screen and flags the island's top edge leaving the screen's top, jumps faster than the
-  spring, blank frames and a settled island in the wrong place. It needs Screen Recording permission for the app you
-  run it from; `--self-test` checks the detector itself without recording. CI can't run it (no notch).
+  records only an 840 × 560 pt strip around the island over a gray backdrop (deleted after the check unless
+  `--keep`), and flags the island's top edge leaving the screen's top, jumps faster than the spring, blank frames and
+  a settled island in the wrong place. It needs Screen Recording permission for the app you run it from and an
+  unlocked screen. `--self-test` checks the detector itself without recording, but still shows a demo Notchy on
+  screen for about a minute. CI can't run it (no notch).
 - Live tests are opt-in and must clean up (tokens, keychain items, threads):
   `NOTCHY_LIVE_ONDEVICE=1`, `NOTCHY_LIVE_T3_CHAT=1`, `NOTCHY_LIVE_T3=1`, `NOTCHY_LIVE_CLAUDE=1` (+ API key),
   `NOTCHY_LIVE_CLAUDE_CLI=1` (your real `claude`), `NOTCHY_LIVE_SPORTS=1` (reads ESPN's real scoreboards; no account).

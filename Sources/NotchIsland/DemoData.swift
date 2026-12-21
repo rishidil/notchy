@@ -144,14 +144,14 @@ enum DemoData {
         case "space-switch":
             // scripts/motion-check.sh: a desktop switch. Apple's island reads as sliding (a different size every time) for
             // a second, then steady again; Notchy must hold still throughout (`SpaceSwitchHold`).
-            guard vm.hasDynamicIsland, let real = vm.measureIsland else { break }
+            guard vm.hasDynamicIsland, let real = vm.demoRealReader else { break }
             var reading: CGFloat = 0
-            vm.measureIsland = {
+            let bottom = vm.notchSize.height - 3
+            vm.demoReadIsland(from: {
                 reading += 1
-                return DynamicIsland.Measurement(width: 40 + 60 * reading.truncatingRemainder(dividingBy: 4), bottom: vm.notchSize.height - 3)
-            }
+                return DynamicIsland.Measurement(width: 40 + 60 * reading.truncatingRemainder(dividingBy: 4), bottom: bottom)
+            }, real: real, for: 1.0)
             vm.spaceDidChange()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { vm.measureIsland = real }
         case "hud": vm.collapse(); vm.show(.hud(.volume), for: 60)
         case "brightness": vm.collapse(); vm.show(.hud(.brightness), for: 60)
         case "battery-low", "battery-critical":

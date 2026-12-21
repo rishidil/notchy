@@ -144,7 +144,7 @@ final class NotchViewModel: ObservableObject {
     }
     /// Counts replacements of `measureIsland`, so a temporary reading (`demoAppleHUD`) can tell whether it's still in place.
     private(set) var measureIslandChanges = 0
-    /// Demo only (`demoAppleHUD`): the real reading while a scripted one is in place, and when the script went in.
+    /// Demo only (`demoReadIsland`): the real reading while a scripted one is in place, and when the script went in.
     var demoHUDOriginal: (() -> DynamicIsland.Measurement?)?
     var demoHUDInstalled = -1
     var islandTracker = DynamicIsland.Tracker()
@@ -577,11 +577,22 @@ final class NotchViewModel: ObservableObject {
         updateSystemMonitor()
     }
 
+    /// The Agents tab is on screen: the agents service checks T3 Code more often and loads the open chat's messages.
+    static func agentsTabShown(expanded: Bool, tab: NotchTab) -> Bool { expanded && tab == .agents }
+
+    /// What the agents service was last told (tests read it; isolated models don't tell the service).
+    private(set) var agentsShown = false
+
+    private func updateAgentsShown() {
+        agentsShown = Self.agentsTabShown(expanded: isExpanded, tab: tab)
+        if !isolatedForTests { agents.setVisible(agentsShown) }
+    }
+
     private func tabDidChange() {
         MotionProbe.log("tab \(tab.rawValue)")
         updateSystemMonitor()
+        updateAgentsShown()
         guard !isolatedForTests else { return }
-        agents.setVisible(isExpanded && tab == .agents)
         guard isExpanded else { return }
         agentThreadShown(agents.selectedID)
         if tab == .weather { weather.refreshIfStale() }
@@ -1396,6 +1407,8 @@ final class NotchViewModel: ObservableObject {
         withAnimation(Self.spring) { isExpanded = true }
         agentThreadShown(agents.selectedID)
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        // Tests: the agents' part of the refresh below, at once (isolated models refresh no services).
+        if isolatedForTests { updateAgentsShown() }
         guard !isDemoMode, !isolatedForTests else { return }
         // Refresh once the open animation has finished, so the work (and the redraws it causes) can't make it stutter.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in

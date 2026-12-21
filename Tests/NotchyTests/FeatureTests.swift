@@ -301,7 +301,7 @@ struct SecurityTests {
         let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
         vm.measureIsland = { DynamicIsland.Measurement(width: 200, bottom: 38) }
         let reading = vm.measureIslandChanges, tab = vm.tab
-        for state in ["apple-hud", "tab-claude", "hud", "notification", "snap", "look-glass", "size-small-tab-home"] {
+        for state in ["apple-hud", "space-switch", "tab-claude", "hud", "notification", "snap", "look-glass", "size-small-tab-home"] {
             vm.handle(URL(string: "notchy://demo?state=\(state)&path=/tmp/notchy-link-test.png")!)
         }
         #expect(vm.measureIslandChanges == reading) // Apple's island is still read from the screen, not a script

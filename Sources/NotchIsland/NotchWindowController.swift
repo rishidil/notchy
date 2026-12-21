@@ -644,6 +644,7 @@ final class NotchWindowController {
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.updateMouse() }
         t.tolerance = interval * 0.25
         RunLoop.main.add(t, forMode: .common)
+        RepeatingTimers.track(t)
         pollTimer = t
     }
 

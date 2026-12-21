@@ -1,7 +1,8 @@
 import AppKit
 import Foundation
 
-/// Every repeating timer Notchy starts through `Timer.every` (and the System tab's sampler), so a test can check that
+/// Every repeating timer Notchy starts through `Timer.every` (and the System tab's sampler, the pointer sampler and
+/// `MotionProbe`'s stall watch), so a test can check that
 /// nothing keeps waking Notchy once it's idle (CLAUDE.md, "Idle means idle"). Weak references only: it never keeps a
 /// timer alive, and it costs one array append per timer started (they start rarely).
 enum RepeatingTimers {

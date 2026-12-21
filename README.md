@@ -544,7 +544,7 @@ Automation: `notchy://ask?q=…`, `notchy://open?tab=claude`, `notchy://timer?mi
 ### Tests
 
 ```bash
-./scripts/test.sh                                              # unit tests (offline, ~1s)
+./scripts/test.sh                                              # unit tests (offline, about 20–30 s)
 NOTCHY_LIVE_ONDEVICE=1 ./scripts/test.sh                       # + Apple's on-device model
 NOTCHY_LIVE_T3_CHAT=1 ./scripts/test.sh                        # + a real chat through T3 Code (your Claude plan)
 NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh   # + real Claude API calls (a few cents)
@@ -557,7 +557,7 @@ The suite covers request building, the streaming parser (text, thinking, web sea
 refusals and fallbacks), attachments, credentials, engine routing, the on-device prompt, the API conversation against
 a mocked server, the Claude Code engine against a fake `claude` command, the T3 Code chat engine end to end against a fake `t3` command and database, and T3 Code's
 request/response format. A regression net sweeps every screen, tab, notch size and look through every step of the
-island's animation; `scripts/motion-check.sh` records the demo on screen and flags the island dropping, jumping or
+island's animation; `scripts/motion-check.sh` records the demo around the island and flags the island dropping, jumping or
 blinking. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
 
 ### Limitations

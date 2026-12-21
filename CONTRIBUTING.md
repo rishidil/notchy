@@ -15,7 +15,7 @@ style, and the performance and security rules every change must follow. The
 ```bash
 git clone https://github.com/rishidil/notchy.git && cd notchy
 ./build.sh run            # build and launch from build/
-./scripts/test.sh         # unit tests (offline, a few seconds)
+./scripts/test.sh         # unit tests (offline, about 20–30 s)
 cd website && npm ci && npm run dev   # website at http://localhost:3000/notchy/
 ```
 

@@ -525,6 +525,40 @@ struct IdleInvariantTests {
         }
     }
 
+    /// The agents service checks T3 Code more often only while its tab is on screen: told on every tab switch, in
+    /// every size and screen, and never for a closed island.
+    @Test @MainActor func theAgentsServiceIsToldWhenItsTabIsOnScreen() async {
+        for expanded in [false, true] {
+            for tab in NotchTab.allCases {
+                #expect(NotchViewModel.agentsTabShown(expanded: expanded, tab: tab) == (expanded && tab == .agents))
+            }
+        }
+        for config in IslandConfig.all where config.look == .black && config.screen != .offscreen {
+            try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+            for state in IslandSweep.tabStates {
+                IslandSweep.show(state, on: vm)
+                #expect(vm.agentsShown == (vm.isExpanded && vm.tab == .agents), "[\(config)] \(state): agents told \(vm.agentsShown)")
+                IslandSweep.show("home", on: vm)
+                #expect(!vm.agentsShown, "[\(config)] \(state) → home: agents still told the tab is on screen")
+            }
+        }
+    }
+
+    /// Closing the island on the Agents tab slows the agents' checks again, as switching tabs does.
+    @Test(.disabled("tracked: #58, closing the island on the Agents tab keeps the agents' faster checks running"))
+    @MainActor func closingTheIslandOnTheAgentsTabSlowsItsChecksAgain() {
+        for config in IslandConfig.all where config.look == .black && config.screen != .offscreen && config.size == .large {
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient() }
+            IslandSweep.show("tab-agents", on: vm)
+            #expect(vm.agentsShown, "[\(config)] the Agents tab is open")
+            vm.collapse()
+            #expect(!vm.agentsShown, "[\(config)] closed, but the agents service still checks as if its tab were on screen")
+        }
+    }
+
     @Test @MainActor func theHookSeesTimersAndForgetsStoppedOnes() {
         let t = Timer.every(3600) { _ in }
         #expect(RepeatingTimers.active.contains { $0 === t })
@@ -629,6 +663,23 @@ struct SpaceSwitchInvariantTests {
             vm.timer.cancel()
             vm.collapse()
         }
+    }
+}
+
+/// Demo states that script Apple's island (`apple-hud`, `space-switch`, used back to back by the motion check) hand
+/// the screen reader back when they end, even when one starts while the other is still running.
+@Suite("Regression net: demo readings of Apple's island end")
+struct DemoReaderInvariantTests {
+    @Test @MainActor func overlappingDemoReadingsGiveBackTheRealReader() async {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        vm.measureIsland = { DynamicIsland.Measurement(width: 200, bottom: 38) } // the screen
+        vm.demoReadIsland(from: { DynamicIsland.Measurement(width: 350, bottom: 84) }, real: vm.demoRealReader, for: 0.15)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        // The second starts while the first is still in place: it must keep the screen reader, not the first script.
+        vm.demoReadIsland(from: { DynamicIsland.Measurement(width: 80, bottom: 35) }, real: vm.demoRealReader, for: 0.15)
+        #expect(vm.measureIsland?()?.width == 80)
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        #expect(vm.measureIsland?()?.width == 200, "still reading a demo script after both ended")
     }
 }
 

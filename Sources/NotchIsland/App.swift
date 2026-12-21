@@ -87,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let states = CommandLine.arguments[i + 1].split(separator: ",").map(String.init)
             let step = CommandLine.arguments.firstIndex(of: "--show-interval")
                 .flatMap { $0 + 1 < CommandLine.arguments.count ? Double(CommandLine.arguments[$0 + 1]) : nil }
-                .map { min(max($0, 0.5), 30) } ?? 5
+                .flatMap { $0.isFinite ? min(max($0, 0.5), 30) : nil } ?? 5 // "nan" and "inf" parse as numbers
             // From a timer, not the main queue, so each change runs in the same order as a click or touch: AppKit then
             // serves any main-queue work it queues before SwiftUI draws, exactly as it does for real input.
             for (n, state) in states.enumerated() {
