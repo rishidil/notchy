@@ -153,24 +153,27 @@ final class FakeT3 {
         echo "$*" >> '\(log)'
         # Waits (up to a minute) for the test to say it saw the previous step, so no step can be skipped on a slow machine.
         release() { for _ in $(seq 1 1200); do [ -f '\(dir.url.path)/'"$1" ] && return; sleep 0.05; done; }
-        msg() { sqlite3 "$DB" "INSERT OR REPLACE INTO orchestration_v2_projection_messages VALUES ('$1','th1','$2','assistant',$3,'$4','{\\"text\\":\\"$5\\"}');"; }
+        # Waits for the database instead of failing when Notchy happens to be reading it (with no wait, a write that
+        # collides with a read fails with "database is locked", silently, and that step of the answer is lost).
+        db() { sqlite3 -cmd ".timeout 60000" "$DB" "$@"; }
+        msg() { db "INSERT OR REPLACE INTO orchestration_v2_projection_messages VALUES ('$1','th1','$2','assistant',$3,'$4','{\\"text\\":\\"$5\\"}');"; }
         case "$1 $2" in
           "project add")
-            sqlite3 "$DB" "INSERT INTO projection_projects VALUES ('p1','Notchy','${@: -1}',NULL,NULL);" ;;
+            db "INSERT INTO projection_projects VALUES ('p1','Notchy','${@: -1}',NULL,NULL);" ;;
           "thread send")
-            if [ -z "$(sqlite3 "$DB" "SELECT run_id FROM orchestration_v2_projection_runs WHERE run_id='r1'")" ]; then
+            if [ -z "$(db "SELECT run_id FROM orchestration_v2_projection_runs WHERE run_id='r1'")" ]; then
             cat > '\(dir.url.path)/first-message.txt'
-            sqlite3 "$DB" "INSERT INTO orchestration_v2_projection_runs VALUES ('r1','th1',1,'running');
+            db "INSERT INTO orchestration_v2_projection_runs VALUES ('r1','th1',1,'running');
               INSERT INTO orchestration_v2_projection_turn_items VALUES ('i1','th1','r1',1,'web_search','running','{\\"patterns\\":[\\"capital of japan\\"]}');"
             ( release search-seen; msg m1 r1 1 a "Tokyo is"; release partial-seen; msg m1 r1 0 a "Tokyo is the capital.";
-              sqlite3 "$DB" "INSERT INTO orchestration_v2_projection_turn_items VALUES ('i2','th1','r1',2,'assistant_message','completed','{}');
+              db "INSERT INTO orchestration_v2_projection_turn_items VALUES ('i2','th1','r1',2,'assistant_message','completed','{}');
                 UPDATE orchestration_v2_projection_runs SET status='completed' WHERE run_id='r1';" ) >/dev/null 2>&1 &
             echo '{"runId":"r1"}'
             else
             cat > '\(dir.url.path)/second-message.txt'
             # The finished run and its reply land together: written apart, a busy machine could put more than the
             # engine's grace between them, and the reply would be read as missing.
-            ( sqlite3 "$DB" "BEGIN; INSERT INTO orchestration_v2_projection_runs VALUES ('r2','th1',2,'completed');
+            ( db "BEGIN; INSERT INTO orchestration_v2_projection_runs VALUES ('r2','th1',2,'completed');
                 INSERT OR REPLACE INTO orchestration_v2_projection_messages VALUES ('m2','th1','r2','assistant',0,'b','{\\"text\\":\\"About 14 million people.\\"}');
                 COMMIT;" ) >/dev/null 2>&1 &
             echo '{"runId":"r2"}'
