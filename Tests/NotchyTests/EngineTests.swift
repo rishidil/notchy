@@ -249,6 +249,122 @@ struct T3ChatEngineTests {
         #expect(try String(contentsOfFile: fake.log, encoding: .utf8).contains("thread send th1 -"))
     }
 
+    /// Lets a scripted read stop the turn, the way Stop or New Chat does.
+    final class TurnHandle: @unchecked Sendable {
+        var task: Task<EngineResult, Never>?
+        func stop() { task?.cancel() }
+    }
+
+    /// Runs one question through a T3 chat engine whose database reads come from `reads` (call number, turn → snapshot),
+    /// so a test decides exactly when the reply appears without sleeping. Time is a fake clock that moves
+    /// `secondsPerRead` with each read, so the grace is measured in reads, never in how fast the machine is.
+    /// Returns the result and how many reads ran.
+    private func askWithScriptedReads(secondsPerRead: TimeInterval = 1,
+                                      _ reads: @escaping @Sendable (Int, TurnHandle) -> T3ChatDB.Snapshot?) async -> (EngineResult, Int) {
+        let fake = FakeT3()
+        // Only `project add` touches the database; `thread send` just succeeds, so nothing writes behind the test's back.
+        let script = """
+        #!/bin/bash
+        if [ "$1 $2" = "project add" ]; then
+          sqlite3 '\(fake.db)' "INSERT INTO projection_projects VALUES ('p1','Notchy','${@: -1}',NULL,NULL);"
+        fi
+        cat >/dev/null
+        echo '{}'
+        """
+        FileManager.default.createFile(atPath: fake.cli, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
+        let chats = TempDir()
+        let old = (T3ChatDB.path, T3ChatEngine.folder, T3ChatEngine.createThread, T3ChatEngine.readSnapshot,
+                   T3ChatEngine.pollInterval, T3ChatEngine.now)
+        defer {
+            (T3ChatDB.path, T3ChatEngine.folder, T3ChatEngine.createThread, T3ChatEngine.readSnapshot,
+             T3ChatEngine.pollInterval, T3ChatEngine.now) = old
+        }
+        T3ChatDB.path = fake.db
+        T3ChatEngine.folder = chats.url
+        T3ChatEngine.createThread = { _, _, _, _, _ in "th1" }
+        T3ChatEngine.pollInterval = 1_000_000 // 1 ms: the test is driven by read count, not time
+        let lock = NSLock()
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        nonisolated(unsafe) var count = 0
+        T3ChatEngine.now = { lock.lock(); defer { lock.unlock() }; return start.addingTimeInterval(Double(count) * secondsPerRead) }
+        let handle = TurnHandle()
+        T3ChatEngine.readSnapshot = { _, _ in
+            lock.lock(); count += 1; let n = count; lock.unlock()
+            return reads(n, handle)
+        }
+        let agents = AgentsService()
+        agents.overrideCLI(fake.cli)
+        let engine = T3ChatEngine(agents: agents, model: "claude-sonnet-5-5")
+        let task = Task { @MainActor in await engine.ask("What's the capital of Japan?", files: [], context: nil) { _ in } }
+        handle.task = task // set before the task first runs: this test holds the main actor until the await below
+        let result = await task.value
+        lock.lock(); defer { lock.unlock() }
+        return (result, count)
+    }
+
+    nonisolated private static func finished(_ text: String, failed: Bool = false) -> T3ChatDB.Snapshot {
+        T3ChatDB.Snapshot(text: text, activity: .writing, finished: true, failed: failed, pending: nil)
+    }
+
+    nonisolated private static let running = T3ChatDB.Snapshot(text: "", activity: .thinking, finished: false, failed: false, pending: nil)
+
+    /// T3 Code under load can mark a run completed well before it writes the reply. Notchy used to give up after
+    /// about a second and show "(No answer)" for a real answer.
+    @Test(.timeLimit(.minutes(1)))
+    func aReplyWrittenAfterTheRunFinishesStillShows() async {
+        // Finished with no reply for 9 s of reads (far past the old one-second allowance, inside the grace), then the reply.
+        let (result, reads) = await askWithScriptedReads { n, _ in Self.finished(n <= 9 ? "" : "Tokyo is the capital.") }
+        #expect(result == .answer(text: "Tokyo is the capital.", sources: [], note: nil))
+        #expect(reads == 10) // stopped reading as soon as the reply arrived
+    }
+
+    /// A reply that never arrives still ends the turn, with a message that says where to look, after exactly the
+    /// default 10 s grace: long enough for a busy T3 Code, and bounded so a finished chat stops reading.
+    @Test(.timeLimit(.minutes(1)))
+    func aReplyThatNeverComesEndsWithAClearMessageAfterTheGrace() async {
+        let (result, reads) = await askWithScriptedReads { _, _ in Self.finished("") }
+        #expect(result == .failure(T3ChatEngine.noReplyMessage))
+        #expect(T3ChatEngine.noReplyMessage.contains("Open the chat in T3 Code"))
+        // The grace starts at read 1 (1 s on the fake clock) and runs out at read 11 (11 s): 10 s, no more, no less.
+        #expect(reads == 11)
+    }
+
+    /// If the run goes back to work after looking finished (T3 Code resumed it), the next "finished, no reply" gets a
+    /// fresh grace instead of the leftover of the first one.
+    @Test(.timeLimit(.minutes(1)))
+    func aRunThatResumesGetsAFreshReplyGrace() async {
+        // 6 s per read: finished-empty at 6 s and 12 s, running at 18 s, finished-empty at 24 s and 30 s, reply at 36 s.
+        // Without the reset, the grace would be measured from 6 s and run out at read 4 (24 s).
+        let (result, reads) = await askWithScriptedReads(secondsPerRead: 6) { n, _ in
+            switch n {
+            case 3: return Self.running
+            case 6...: return Self.finished("Tokyo is the capital.")
+            default: return Self.finished("")
+            }
+        }
+        #expect(result == .answer(text: "Tokyo is the capital.", sources: [], note: nil))
+        #expect(reads == 6)
+    }
+
+    /// Stop (or New Chat) while Notchy waits for a late reply ends the turn right away, with no further reads.
+    @Test(.timeLimit(.minutes(1)))
+    func stopDuringTheReplyGraceEndsPromptly() async {
+        let (result, reads) = await askWithScriptedReads { n, turn in
+            if n == 3 { turn.stop() } // the user presses Stop in the middle of the grace
+            return Self.finished("")
+        }
+        #expect(result == .failure("Stopped"))
+        #expect(reads == 3)
+    }
+
+    /// A run that failed or was interrupted with no reply ends at once: there's no reply coming to wait for.
+    @Test(.timeLimit(.minutes(1)))
+    func aFailedRunWithoutAReplyEndsWithoutTheGrace() async {
+        let (result, reads) = await askWithScriptedReads { _, _ in Self.finished("", failed: true) }
+        #expect(result == .failure("Claude stopped without answering. Open the chat in T3 Code for details."))
+        #expect(reads == 1)
+    }
+
     @Test func noT3ShowsAHelpfulError() async {
         let agents = AgentsService()
         agents.overrideCLI(nil)

@@ -296,8 +296,19 @@ final class T3ChatEngine: ChatEngine {
     nonisolated(unsafe) static var createThread: (String, String, String, String, String) throws -> String = { cli, project, title, provider, model in
         try T3Remote.shared.createSafeThread(cli: cli, projectID: project, title: title, provider: provider, model: model)
     }
-    static let pollInterval: UInt64 = 350_000_000
+    /// How often a chat in progress reads T3 Code's database. Replaceable in tests.
+    nonisolated(unsafe) static var pollInterval: UInt64 = 350_000_000
     static let timeout: TimeInterval = 15 * 60
+    /// T3 Code can mark a run finished before it writes the reply (more so when it's busy), so a finished run with no
+    /// reply yet is read again for up to this long before Notchy says there was no answer. Replaceable in tests.
+    nonisolated(unsafe) static var replyGrace: TimeInterval = 10
+    /// Reads the newest run of a chat: (thread id, after ordinal). Replaceable in tests.
+    nonisolated(unsafe) static var readSnapshot: (String, Int) -> T3ChatDB.Snapshot? = { thread, after in
+        T3ChatDB.snapshot(threadID: thread, afterOrdinal: after)
+    }
+    /// The clock the reply grace and the turn timeout are measured with. Replaceable in tests.
+    nonisolated(unsafe) static var now: () -> Date = { Date() }
+    static let noReplyMessage = "Claude finished, but its reply didn't come through. Open the chat in T3 Code to read it."
 
     let agents: AgentsService
     var model: String
@@ -407,20 +418,30 @@ final class T3ChatEngine: ChatEngine {
         }
         threadID = thread
 
-        let deadline = Date().addingTimeInterval(Self.timeout)
+        let now = Self.now
+        let deadline = now().addingTimeInterval(Self.timeout)
         var last = EngineUpdate()
-        var emptyFinishes = 0
-        while !Task.isCancelled && Date() < deadline {
-            try? await Task.sleep(nanoseconds: Self.pollInterval)
-            let snap = await Task.detached { T3ChatDB.snapshot(threadID: thread, afterOrdinal: afterOrdinal) }.value
+        let interval = Self.pollInterval, grace = Self.replyGrace, read = Self.readSnapshot
+        var finishedWithoutReplySince: Date?
+        while !Task.isCancelled && now() < deadline {
+            try? await Task.sleep(nanoseconds: interval)
+            let snap = await Task.detached { read(thread, afterOrdinal) }.value
             if Task.isCancelled { break } // New Chat or Stop while reading: this turn is over
             guard let snap else { continue } // the run hasn't been created yet
+            // The grace covers one stretch of "finished, no reply yet": anything else starts it over.
+            if !snap.finished || snap.failed || !snap.text.isEmpty { finishedWithoutReplySince = nil }
             var u = EngineUpdate(text: snap.text, activity: snap.activity, sources: [], pending: snap.pending)
             if u.text.isEmpty && u.activity == .writing { u.activity = .thinking }
             if u.text != last.text || u.activity != last.activity || u.pending != last.pending { update(u); last = u }
             if snap.finished {
-                // The run can be marked finished a moment before its reply is written: give it a second.
-                if snap.text.isEmpty && !snap.failed && emptyFinishes < 3 { emptyFinishes += 1; continue }
+                // The run can be marked finished before its reply is written: keep reading for a bounded grace
+                // period (this loop ends with the turn, so nothing polls once the chat is done).
+                if snap.text.isEmpty && !snap.failed {
+                    let since = finishedWithoutReplySince ?? now()
+                    finishedWithoutReplySince = since
+                    if now().timeIntervalSince(since) < grace { continue }
+                    return .failure(Self.noReplyMessage)
+                }
                 if snap.failed && snap.text.isEmpty { return .failure("Claude stopped without answering. Open the chat in T3 Code for details.") }
                 var text = snap.text
                 if let handler = actionHandler {
