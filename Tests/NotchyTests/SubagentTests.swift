@@ -162,6 +162,32 @@ struct SubagentTests {
         #expect(!AgentsService.hasNewThreads(f, known: known))
     }
 
+    @Test func aThreadTheCLILeavesOutStopsTriggeringReadsAfterOneRead() throws {
+        // T3 Code's CLI doesn't list forks. Before, a fork stayed "new" forever and every database change cost a full
+        // CLI read (~0.4 s of CPU per project). After one read it counts as known.
+        let fork = """
+        {"lineage":{"parentThreadId":"parent","relationshipToParent":"fork","rootThreadId":"parent"}}
+        """
+        let f = try fast([Row(id: "parent", payload: "{}", runStatus: "completed"),
+                          Row(id: "fork", payload: fork, runStatus: "running"),
+                          Row(id: "child", payload: Self.lineage(parent: "parent"), runStatus: "running"),
+                          Row(id: "idle", payload: Self.lineage(parent: "parent"))])
+        #expect(AgentsService.hasNewThreads(f, known: ["parent", "child"])) // the first read is still made
+        let listed = shown(f)
+        let unlisted = AgentsService.unlistedThreads(f, listed: listed)
+        #expect(unlisted == ["fork"]) // sub-agents keep their own rules
+        #expect(!AgentsService.hasNewThreads(f, known: Set(listed.map(\.id)).union(unlisted)))
+        // A helper that starts running later is still new.
+        let g = try fast([Row(id: "parent", payload: "{}", runStatus: "completed"),
+                          Row(id: "fork", payload: fork, runStatus: "running"),
+                          Row(id: "idle", payload: Self.lineage(parent: "parent"), runStatus: "running")])
+        #expect(AgentsService.hasNewThreads(g, known: Set(listed.map(\.id)).union(unlisted)))
+        // A thread created after the read is new, once.
+        let h = try fast([Row(id: "parent", payload: "{}"), Row(id: "fork", payload: fork), Row(id: "fresh", payload: "{}")])
+        #expect(AgentsService.hasNewThreads(h, known: Set(listed.map(\.id)).union(unlisted)))
+        #expect(AgentsService.unlistedThreads(nil, listed: listed).isEmpty)
+    }
+
     @Test func loopingLineageNeverAttaches() throws {
         // T3 Code data is untrusted: a helper that is its own parent, or two that point at each other, are skipped.
         let f = try fast([Row(id: "self", payload: Self.lineage(parent: "self"), runStatus: "running"),

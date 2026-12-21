@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.25.1: Less battery use while T3 Code works
+
+- **Notchy uses less battery while T3 Code works.** A thread T3 Code doesn't list (such as a forked chat) made
+  Notchy re-read all your agents every few seconds while T3 Code was busy. Notchy now checks once and moves on.
+
 ## 1.24.0: See every agent at work
 
 - **Sub-agents show up.** When a T3 Code agent hands part of its work to a helper (a sub-agent), the helper now

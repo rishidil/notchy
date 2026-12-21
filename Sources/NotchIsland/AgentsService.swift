@@ -170,6 +170,9 @@ final class AgentsService: ObservableObject {
     private(set) var runningSince: [String: Date] = [:]
     /// Threads the CLI called running after their run had stopped, waiting for a second CLI read to confirm.
     private var stopsSeen: [String: Date] = [:]
+    /// Top-level threads the database had at the last CLI read that the CLI didn't list (forks, threads of folders
+    /// Notchy doesn't follow). Counted as known so they can't set off a full CLI read on every database change.
+    private var unlistedIDs: Set<String> = []
     private var confirmCheck: DispatchWorkItem?
     /// The re-check came due while the display slept; do it on the first awake tick.
     private var checkSkippedAsleep = false
@@ -287,7 +290,7 @@ final class AgentsService: ObservableObject {
                     if sinceCLI >= (self.visible ? 15 : 60) { self.refresh(force: false) }
                     return
                 }
-                let hasNew = Self.hasNewThreads(fast, known: Set(self.threads.map(\.id)))
+                let hasNew = Self.hasNewThreads(fast, known: Set(self.threads.map(\.id)).union(self.unlistedIDs))
                 // A run just stopped: ask the CLI whether it finished or is now waiting in the background
                 // (watching a PR or a long command) instead of guessing, so "Agent finished" isn't announced early.
                 let stopped = Self.runStopped(fast, in: self.threads)
@@ -453,6 +456,14 @@ final class AgentsService: ObservableObject {
         }
     }
 
+    /// Top-level threads in the database that a CLI read left out. T3 Code's CLI doesn't list every thread (forks, for
+    /// one), so without this they would stay "new" forever and every database change would cost a full CLI read.
+    /// Sub-agents aren't included: `hasNewThreads` has its own rules for them, so one that starts running still shows.
+    static func unlistedThreads(_ fast: [String: FastStatus]?, listed: [AgentThread]) -> Set<String> {
+        guard let fast else { return [] }
+        return Set(fast.compactMap { id, f in f.subagent == nil ? id : nil }).subtracting(listed.map(\.id))
+    }
+
     /// True when the database says a thread's run stopped but the list still shows it running. Only the CLI knows
     /// whether that means finished or waiting in the background.
     static func runStopped(_ fast: [String: FastStatus], in list: [AgentThread]) -> Bool {
@@ -550,6 +561,7 @@ final class AgentsService: ObservableObject {
             }
             let fast = Self.fastStatus()
             let merged = Self.overlay(fast, on: Self.attachSubagents(fast, to: all), guessFinished: false)
+            let unlisted = Self.unlistedThreads(fast, listed: merged)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.refreshing = false
@@ -560,6 +572,7 @@ final class AgentsService: ObservableObject {
                     return
                 }
                 if self.projects != projects { self.projects = projects }
+                self.unlistedIDs = unlisted
                 // The CLI said "running" but the run had already stopped: it may have finished or gone on to wait in
                 // the background. Only call it finished if the next CLI read still says "running" (checked in a few
                 // seconds), so a brief mismatch never announces "Agent finished" early.
