@@ -250,6 +250,10 @@ final class BriefService: ObservableObject {
 struct BriefCard: View {
     @ObservedObject var brief: BriefService
 
+    /// The card's tallest: the greeting, two lines of summary and two lines of chips (more scroll), and its padding.
+    /// Home's grid leaves this much room for it (checked against the real card in `HomeTilesIslandTests`).
+    static let maxHeight: CGFloat = 130
+
     var body: some View {
         if let b = brief.brief {
             VStack(alignment: .leading, spacing: 6) {

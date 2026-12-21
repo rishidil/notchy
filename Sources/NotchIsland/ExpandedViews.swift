@@ -242,51 +242,16 @@ struct BatteryBadge: View {
 struct HomeTab: View {
     @EnvironmentObject var vm: NotchViewModel
 
+    /// Large draws Home from tiles (the saved layout, or the standard one: today's Home). Medium and Small keep their
+    /// compact Home.
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if vm.brief.isVisible { BriefCard(brief: vm.brief) }
-            if vm.minimal.size.isMinimal { MinimalHome(size: vm.minimal.size, island: vm.hasDynamicIsland) }
-            else if let layout = vm.activeHomeLayout { HomeGridView(layout: layout) } // a saved layout (the Home builder)
-            else if vm.hasDynamicIsland { oneColumn } else { homeContent }
+            if let layout = vm.activeHomeLayout { HomeGridView(layout: layout) }
+            else { MinimalHome(size: vm.minimal.size, island: vm.hasDynamicIsland) }
         }
         .fixedSize(horizontal: false, vertical: vm.hasDynamicIsland) // report the natural height, not the room it's given
         .background { if vm.hasDynamicIsland { HomeHeightReader() } }
-    }
-
-    /// With a Dynamic Island: Apple's island already shows Now Playing (and volume and brightness as you change them),
-    /// so Home leaves music out and is a single column.
-    private var oneColumn: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            NextEventRow(calendar: vm.calendar)
-            HStack(spacing: 8) {
-                TogglesRow(toggles: vm.toggles, volume: vm.volume)
-                Spacer(minLength: 0)
-                HomeShortcutButton()
-            }
-            LevelSliders(volume: vm.volume, brightness: vm.brightness)
-            AppShelfRow(shelf: vm.shelf)
-        }
-    }
-
-    private var homeContent: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 12) {
-                NowPlayingCard(music: vm.music)
-                LevelSliders(volume: vm.volume, brightness: vm.brightness)
-            }
-            .frame(width: 268)
-            Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 132)
-            VStack(alignment: .leading, spacing: 10) {
-                NextEventRow(calendar: vm.calendar)
-                HStack(spacing: 8) {
-                    TogglesRow(toggles: vm.toggles, volume: vm.volume)
-                    Spacer(minLength: 0)
-                    HomeShortcutButton()
-                }
-                AppShelfRow(shelf: vm.shelf)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 }
 
@@ -584,45 +549,80 @@ struct ToggleChip: View {
     }
 }
 
+/// Home's app row: one line of apps and the add button. When more apps are pinned than fit in `width`, the last
+/// slot becomes a "+N" menu of the rest.
 struct AppShelfRow: View {
     @ObservedObject var shelf: AppShelf
+    let width: CGFloat
     @EnvironmentObject var vm: NotchViewModel
 
+    /// Each app takes 30 pt, with 6 pt between them.
+    static let slot: CGFloat = 36
+
+    /// How many apps show in `width`: all of them when they fit beside the add button, otherwise as many as fit beside
+    /// the "+N" menu and the add button.
+    static func shownCount(apps: Int, width: CGFloat) -> Int {
+        let slots = max(0, Int((width + 6) / slot))
+        return apps + 1 <= slots ? apps : max(0, slots - 2)
+    }
+
     var body: some View {
-        // Wraps onto more rows when the shelf is full; scrolls up and down if they don't fit.
-        ScrollView(.vertical, showsIndicators: false) {
-            WrapStack(spacing: 6, lineSpacing: 4) {
-                ForEach(shelf.apps) { app in
-                    Button {
-                        shelf.open(app)
-                        vm.collapse()
-                    } label: {
-                        VStack(spacing: 2) {
-                            Image(nsImage: app.icon).resizable().frame(width: 30, height: 30)
-                            Circle().fill(shelf.running.contains(app.id) ? Color.white.opacity(0.7) : .clear)
-                                .frame(width: 3, height: 3)
-                        }
-                    }
-                    .buttonStyle(PressableStyle())
-                    .help(app.name)
-                    .contextMenu {
-                        Button("Remove \(app.name) from Shelf") { shelf.remove(app) }
-                    }
-                }
-                Button {
-                    vm.collapse()
-                    shelf.addApps()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .bold))
-                        .frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
-                        .padding(.bottom, 5)
-                }
-                .buttonStyle(PressableStyle())
-                .help("Add apps")
+        let shown = Self.shownCount(apps: shelf.apps.count, width: width)
+        HStack(alignment: .top, spacing: 6) {
+            ForEach(shelf.apps.prefix(shown)) { app in appButton(app) }
+            if shown < shelf.apps.count { more(Array(shelf.apps.dropFirst(shown))) }
+            Button {
+                vm.collapse()
+                shelf.addApps()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .bold))
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
+                    .padding(.bottom, 5)
+            }
+            .buttonStyle(PressableStyle())
+            .help("Add apps")
+        }
+    }
+
+    private func appButton(_ app: AppShelf.ShelfApp) -> some View {
+        Button {
+            shelf.open(app)
+            vm.collapse()
+        } label: {
+            VStack(spacing: 2) {
+                Image(nsImage: app.icon).resizable().frame(width: 30, height: 30)
+                Circle().fill(shelf.running.contains(app.id) ? Color.white.opacity(0.7) : .clear)
+                    .frame(width: 3, height: 3)
             }
         }
+        .buttonStyle(PressableStyle())
+        .help(app.name)
+        .contextMenu {
+            Button("Remove \(app.name) from Shelf") { shelf.remove(app) }
+        }
+    }
+
+    /// The apps that don't fit, in a menu.
+    private func more(_ rest: [AppShelf.ShelfApp]) -> some View {
+        Menu {
+            ForEach(rest) { app in
+                Button(app.name) {
+                    shelf.open(app)
+                    vm.collapse()
+                }
+            }
+        } label: {
+            Text("+\(rest.count)")
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("\(rest.count) more apps")
     }
 }
 

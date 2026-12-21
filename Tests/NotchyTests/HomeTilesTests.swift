@@ -1,5 +1,7 @@
+import AppKit
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 @testable import NotchIsland
 
@@ -56,16 +58,31 @@ struct HomeTilesTests {
         }
     }
 
-    /// Frames follow the cells: inside the grid's width and height, apart by the spacing, never overlapping.
+    /// Every tile at every size, in seeded random orders and subsets (each tile at most once, as validation allows).
+    static var tileLayouts: [[HomeTile]] {
+        var out: [[HomeTile]] = [HomeLayout.standard(dynamicIsland: true).tiles, HomeLayout.standard(dynamicIsland: false).tiles,
+                                 HomeLayout.demoSample.tiles]
+        out += everyTileAtEverySize.map { [$0] }
+        var rng = SeededRandom(state: 7)
+        for _ in 0..<200 {
+            let picked = everyTileAtEverySize.shuffled(using: &rng).prefix(Int.random(in: 1...20, using: &rng))
+            out.append(HomeLayout(tiles: Array(picked)).tiles)
+        }
+        return out
+    }
+
+    /// Frames follow the cells: inside the grid's width and height, every tile at least as tall as it needs, never
+    /// overlapping, and the grid exactly as tall as its rows.
     @Test func framesStayInsideTheGridAtEveryWidth() {
         for width in [432.0, 592.0, 692.0] as [CGFloat] {
-            for sizes in Self.layouts.prefix(60) {
-                let tiles = sizes.map { size in HomeTile(HomeTileKind.allCases.first { $0.sizes.contains(size) }!, size) }
+            for tiles in Self.tileLayouts {
                 let arranged = HomeGrid.arrange(tiles, width: width)
                 let grid = CGRect(x: 0, y: 0, width: width, height: arranged.height)
+                #expect(Set(arranged.items.map(\.id)).count == arranged.items.count, "ids are unique")
+                #expect(arranged.height == (arranged.items.map(\.frame.maxY).max() ?? 0))
                 for (i, a) in arranged.items.enumerated() {
                     #expect(grid.insetBy(dx: -0.01, dy: -0.01).contains(a.frame), "\(a.frame) outside \(grid)")
-                    #expect(a.frame.height >= HomeGrid.cellHeight && a.frame.width > 0)
+                    #expect(a.frame.height >= a.tile.minHeight - 0.01 && a.frame.width > 0, "\(a.tile) in \(a.frame)")
                     for b in arranged.items.dropFirst(i + 1) { #expect(!a.frame.insetBy(dx: 0.5, dy: 0.5).intersects(b.frame)) }
                 }
             }
@@ -82,15 +99,20 @@ struct HomeTilesTests {
         ])
         // A Small after a Wide fills the hole the Wide left behind it.
         #expect(HomeGrid.pack([.medium, .wide, .small]).last == HomeGridCell(column: 2, row: 0, columns: 1, rows: 1))
-        #expect(HomeGrid.height(rows: 0) == 0)
-        #expect(HomeGrid.height(rows: 2) == 2 * HomeGrid.cellHeight + HomeGrid.spacing)
+        #expect(HomeGrid.height(rows: []) == 0)
+        #expect(HomeGrid.height(rows: [48, 48]) == 96 + HomeGrid.rowSpacing)
+        // Rows of bare controls stay compact; a two-row tile grows its lower row only if it needs to.
+        let compact = HomeGrid.pack([.large, .medium, .medium])
+        #expect(HomeGrid.rowHeights(compact, minHeights: [101, 44, 35]) == [44, 47])
+        #expect(HomeGrid.rowHeights(compact, minHeights: [80, 44, 35]) == [44, 35])
+        #expect(HomeGrid.rowHeights(HomeGrid.pack([.large]), minHeights: [106]) == [0, 96])
     }
 
     /// The default layouts are today's Home, tile for tile, in its reading order.
     @Test func theDefaultLayoutIsTodaysHome() {
         #expect(HomeLayout.standard(dynamicIsland: true).tiles.map(\.kind) == [.nextEvent, .toggles, .askAI, .volume, .brightness, .apps])
         #expect(HomeLayout.standard(dynamicIsland: false).tiles.map(\.kind)
-                == [.nowPlaying, .nextEvent, .toggles, .volume, .brightness, .apps, .askAI])
+                == [.nowPlaying, .nextEvent, .apps, .toggles, .askAI, .volume, .brightness])
         // Today's Home always shows the next event row and (without an island) the now playing card, even when empty.
         #expect(HomeLayout.standard(dynamicIsland: false).tiles.filter { [.nowPlaying, .nextEvent].contains($0.kind) }
             .allSatisfy { !$0.hidesWhenEmpty })
@@ -101,12 +123,31 @@ struct HomeTilesTests {
         }
     }
 
+    /// The standard layout is as tall as today's Home: with a Dynamic Island exactly (next event 44, switches 34,
+    /// sliders 18, apps 35, 10 pt between rows: 161 pt, measured on the old Home). On a notch Mac the old two uneven
+    /// columns (133 pt) can't be four equal ones in three rows, so it's one row taller, and no more.
+    @Test func theDefaultGridIsAsTallAsTodaysHome() {
+        for width in [432.0, 592.0, 692.0] as [CGFloat] {
+            #expect(HomeGrid.arrange(HomeLayout.standard(dynamicIsland: true).tiles, width: width).height == 161)
+            #expect(HomeGrid.arrange(HomeLayout.standard(dynamicIsland: false).tiles, width: width).height == 173)
+        }
+        // Row by row with a Dynamic Island: the next event, the switches beside the shortcut, the sliders, the apps.
+        let island = HomeGrid.arrange(HomeLayout.standard(dynamicIsland: true).tiles, width: 592).items
+        #expect(island.map(\.frame.minY) == [0, 54, 54, 98, 98, 126])
+        #expect(island.map(\.frame.height) == [44, 34, 34, 18, 18, 35])
+    }
+
     @Test func everyTileDeclaresSizesItCanUse() {
         for kind in HomeTileKind.allCases {
             #expect(!kind.sizes.isEmpty)
             #expect(Set(kind.sizes).count == kind.sizes.count)
             // XL tall only where a tile needs it.
             if kind.sizes.contains(.tallWide) { #expect(kind == .agents) }
+            for size in kind.sizes {
+                let tile = HomeTile(kind, size)
+                // A tile fits the rows its size takes (bare controls in less than a card row).
+                #expect(tile.minHeight <= HomeGrid.spanHeight(rows: size.rows, rowHeight: tile.isBare ? 101 : HomeGrid.cellHeight))
+            }
         }
     }
 
@@ -133,6 +174,8 @@ struct HomeTilesTests {
         #expect(decode(#"{"version":0,"tiles":[{"kind":"weather","size":"small"}]}"#) == nil)
         #expect(decode(#"{"version":1,"tiles":[]}"#) == nil, "nothing to show")
         #expect(decode(#"{"version":1,"tiles":[{"kind":"rocket","size":"small"}]}"#) == nil)
+        // Each tile is read on its own: one that isn't a tile (42, a string, a wrong type) is dropped, not the rest.
+        // A newer version (7) is read for what this version knows (see `HomeLayout.decode`).
         let mixed = decode("""
         {"version":7,"future":true,"tiles":[
           {"kind":"weather","size":"small","hidesWhenEmpty":false},
@@ -141,35 +184,28 @@ struct HomeTilesTests {
           {"kind":"battery","size":"huge"},
           {"kind":"todos","size":"small"},
           {"kind":"toggles","size":"small","toggle":"mute"},
-          {"kind":"toggles","size":"small","toggle":"selfDestruct"},
-          {"kind":"toggles","size":"wide","toggle":"mute"},
-          {"size":"small"}, {"kind":"apps"}, 42
-        ]}
-        """)
-        // 42 isn't a tile at all: the whole list is unreadable, so this is the classic Home.
-        #expect(mixed == nil)
-        let ok = decode("""
-        {"version":7,"tiles":[
-          {"kind":"weather","size":"small","hidesWhenEmpty":false},
-          {"kind":"aiCatchUp","size":"tallWide"},
-          {"kind":"weather","size":"medium"},
-          {"kind":"battery","size":"huge"},
-          {"kind":"todos","size":"small"},
           {"kind":"toggles","size":"small","toggle":"mute"},
           {"kind":"toggles","size":"small","toggle":"selfDestruct"},
           {"kind":"toggles","size":"wide","toggle":"mute"},
-          {"size":"small"}, {"kind":"apps"}
+          {"kind":"toggles","size":"medium"},
+          {"kind":"agents","size":"medium","hidesWhenEmpty":"yes"},
+          {"size":"small"}, {"kind":"apps"}, 42, "apps", null, [],
+          {"kind":"apps","size":"wide"}
         ]}
         """)
-        #expect(ok?.tiles == [
+        #expect(mixed?.tiles == [
             HomeTile(.weather, .small, hidesWhenEmpty: false),
-            HomeTile(.toggles, .small, toggle: .mute),
+            HomeTile(.toggles, .small, toggle: .mute), // a second Mute is dropped: one tile per switch
             HomeTile(.toggles, .small, toggle: .keepAwake), // an unknown switch falls back to Keep Awake
-            HomeTile(.toggles, .wide), // only a Small tile holds a single switch
+            HomeTile(.toggles, .wide), // only a Small tile holds a single switch; one row of all of them
+            HomeTile(.apps, .wide),
         ])
-        // Far too many tiles: only the first `maxTiles` are kept.
+        #expect(decode(#"{"version":1,"tiles":"lots"}"#) == nil)
+        #expect(decode(#"{"version":"1","tiles":[{"kind":"apps","size":"wide"}]}"#) == nil, "a version that isn't a number")
+        // Far too many tiles: duplicates go, and never more than `maxTiles`.
         let many = "{\"version\":1,\"tiles\":[" + Array(repeating: #"{"kind":"toggles","size":"small"}"#, count: 500).joined(separator: ",") + "]}"
-        #expect(decode(many)?.tiles.count == HomeLayout.maxTiles)
+        #expect(decode(many)?.tiles == [HomeTile(.toggles, .small)])
+        #expect(HomeLayout(tiles: Self.everyTileAtEverySize).tiles.count <= HomeLayout.maxTiles)
         #expect(HomeLayout.decode(Data(count: 100_000)) == nil, "oversized data isn't read")
     }
 
@@ -182,6 +218,7 @@ struct HomeTilesTests {
         #expect(layout.tiles.last == HomeTile(.nowPlaying, .medium))
         layout = layout.adding(.toggles, toggle: .mute).adding(.toggles, toggle: .darkMode)
         #expect(layout.tiles.count == 4)
+        #expect(layout.adding(.toggles, toggle: .mute) == layout, "one tile per switch")
         layout = layout.moving(from: 3, to: 0)
         #expect(layout.tiles.first == HomeTile(.toggles, .small, toggle: .darkMode))
         #expect(layout.moving(from: 99, to: 0) == layout)
@@ -189,13 +226,16 @@ struct HomeTilesTests {
         #expect(layout.resizing(at: 1, to: .large) == layout, "weather can't be Large")
         #expect(layout.resizing(at: 1, to: .medium).tiles[1].size == .medium)
         #expect(layout.resizing(at: 0, to: .wide).tiles[0] == HomeTile(.toggles, .wide), "a wide switches tile holds them all")
+        #expect(layout.resizing(at: 0, to: .wide).resizing(at: 1, to: .wide).tiles.filter { $0.kind == .toggles }.count == 2,
+                "a second row of every switch is dropped")
         #expect(layout.removing(at: -1) == layout && layout.removing(at: 4) == layout)
         #expect(layout.removing(at: 0).tiles.count == 3)
         #expect(layout.settingHidesWhenEmpty(at: 2, false).tiles[2].hidesWhenEmpty == false)
         #expect(layout.settingHidesWhenEmpty(at: 9, false) == layout)
         var full = HomeLayout(tiles: [])
-        for _ in 0..<40 { full = full.adding(.toggles) }
-        #expect(full.tiles.count == HomeLayout.maxTiles)
+        for kind in HomeTileKind.allCases { full = full.adding(kind) }
+        for t in HomeQuickToggle.allCases { full = full.adding(.toggles, toggle: t) }
+        #expect(full.tiles.count == HomeTileKind.allCases.count + HomeQuickToggle.allCases.count - 1) // keepAwake twice
     }
 
     @Test func hiddenTilesLeaveTheGrid() {
@@ -209,37 +249,119 @@ struct HomeTilesTests {
             }
         }
         #expect(shown.map(\.kind) == [.nextEvent, .volume])
-        #expect(HomeGrid.arrange(shown, width: 600).height == HomeGrid.cellHeight, "the island shrinks to one row")
+        #expect(HomeGrid.arrange(shown, width: 600).height == 44, "the island shrinks to one row (the next event's)")
+        // Identity is the kind (and the switch), so the tiles left keep theirs when others hide.
+        #expect(HomeGrid.arrange(shown, width: 600).items.map(\.id) == ["nextEvent", "volume"])
     }
 }
 
 @Suite("Home tiles on the island", .serialized)
 struct HomeTilesIslandTests {
-    /// A saved layout's island is exactly as tall as its packed rows (plus the band, tab row and padding), on every
-    /// screen kind, and still fits the window it's drawn in.
+    /// Every tile at its biggest size: the tallest layout there can be.
+    static let largest = HomeLayout(tiles: HomeTileKind.allCases.map { HomeTile($0, $0.sizes.last!, hidesWhenEmpty: false) }
+                                    + HomeQuickToggle.allCases.map { HomeTile(.toggles, .small, hidesWhenEmpty: false, toggle: $0) })
+
+    /// Home is as tall as its packed rows (plus the band, tab row and padding) on every screen kind, for the standard
+    /// layout, the demo's and the tallest; and still fits the window it's drawn in.
     @Test @MainActor func theIslandFollowsThePackedRows() {
         for config in IslandConfig.all where config.size == .large && config.look == .black {
             let vm = IslandSweep.model(config)
             defer { vm.collapse() }
-            IslandSweep.show("home-custom", on: vm)
-            #expect(vm.homeLayout == HomeLayout.demoSample)
-            let arranged = vm.homeGridArrangement(.demoSample)
-            #expect(!arranged.items.isEmpty)
-            let pad = MinimalLayout.contentPadding(.large)
-            let grid = min(arranged.height, vm.homeGridMaxHeight)
-            #expect(vm.customHomeGridBody == grid + pad.top + pad.bottom, "\(config)")
-            if config.dynamicIsland {
-                let row = vm.tabsInOwnRow ? NotchViewModel.islandTabRowHeight : 0
-                #expect(vm.shapeSize.height == min(vm.bandHeight + row + grid + pad.top + pad.bottom,
-                                                   NotchViewModel.islandCanvasHeight - vm.panelOffsetY - 24), "\(config)")
-            } else {
-                #expect(vm.expandedSize.height + NotchSizing.shadowRoom <= vm.canvasHeight + 0.5, "\(config)")
+            for (state, layout) in [("home", nil), ("home-custom", HomeLayout.demoSample), ("home-custom", Self.largest)] as [(String, HomeLayout?)] {
+                IslandSweep.show(state, on: vm)
+                vm.brief.dismiss()
+                if let layout { vm.demoSetHomeLayout(layout) }
+                #expect(vm.homeLayout == layout)
+                let arranged = vm.homeGridArrangement(vm.activeHomeLayout!)
+                #expect(!arranged.items.isEmpty)
+                let pad = MinimalLayout.contentPadding(.large)
+                let grid = min(arranged.height, vm.homeGridMaxHeight)
+                #expect(vm.homeGridBody == grid + pad.top + pad.bottom, "\(config)")
+                if config.dynamicIsland {
+                    let row = vm.tabsInOwnRow ? NotchViewModel.islandTabRowHeight : 0
+                    #expect(vm.shapeSize.height == min(vm.bandHeight + row + grid + pad.top + pad.bottom,
+                                                       NotchViewModel.islandCanvasHeight - vm.panelOffsetY - 24), "\(config)")
+                } else {
+                    #expect(vm.expandedSize.height + NotchSizing.shadowRoom <= vm.canvasHeight + 0.5, "\(config)")
+                }
+                for item in arranged.items { #expect(item.frame.maxX <= vm.homeGridWidth + 0.01) }
             }
-            // Every tile's frame is inside the grid's width.
-            for item in arranged.items { #expect(item.frame.maxX <= vm.homeGridWidth + 0.01) }
-            // Back to the classic Home: the saved layout is the demo's alone and never saved.
-            IslandSweep.show("home", on: vm)
-            #expect(vm.homeLayout == nil && vm.customHomeGridBody == nil)
+        }
+    }
+
+    /// With the brief showing, the brief and the grid together never pass Home's tallest (the grid scrolls instead),
+    /// on every screen kind, for the tallest layout and a mixed one; and the window holds the island through every
+    /// spring step of opening, switching layouts and closing.
+    @Test @MainActor func theBriefAndTheGridFitTogether() {
+        var failures: [SweepFailure] = []
+        for config in IslandConfig.all where config.size == .large {
+            let vm = IslandSweep.model(config)
+            defer { vm.collapse() }
+            var snapshots = [("start", IslandSweep.target(vm, config))]
+            for layout in [Self.largest, HomeLayout.demoSample, nil] as [HomeLayout?] {
+                IslandSweep.show("brief", on: vm)
+                vm.demoSetHomeLayout(layout)
+                IslandSweep.measure(vm)
+                #expect(vm.brief.isVisible)
+                let grid = vm.homeGridVisibleHeight(vm.homeGridArrangement(vm.activeHomeLayout!))
+                let pad = MinimalLayout.contentPadding(.large)
+                if config.dynamicIsland {
+                    #expect(NotchViewModel.briefReserve + grid <= IslandLayout.homeHeightRange.upperBound, "\(config)")
+                    #expect(vm.homeGridBody == NotchViewModel.briefReserve + grid + pad.top + pad.bottom)
+                } else {
+                    #expect(NotchViewModel.briefReserve + grid <= NotchSizing.tallestBody - pad.top - pad.bottom, "\(config)")
+                    #expect(vm.homeGridBody == NotchSizing.tallestBody)
+                    #expect(vm.expandedSize.height + NotchSizing.shadowRoom <= vm.canvasHeight + 0.5)
+                }
+                snapshots.append(("brief \(layout == nil ? "standard" : "\(layout!.tiles.count) tiles")", IslandSweep.target(vm, config)))
+                IslandSweep.show("idle", on: vm)
+                snapshots.append(("idle", IslandSweep.target(vm, config)))
+            }
+            for gap in [1.0, 0.13] {
+                runJourney(snapshots, fitsIsland: config.fitsIsland, gap: gap) { step, t, island, window, target, _ in
+                    guard target.visible, failures.count < 20 else { return }
+                    if !window.insetBy(dx: -0.5, dy: -0.5).contains(island) {
+                        failures.append(SweepFailure(config: "\(config) gap \(gap)", step: step, time: t,
+                                                     detail: "island \(island) outside window \(window)"))
+                    }
+                }
+            }
+        }
+        #expect(failures.isEmpty, "\(failures.prefix(5).map(\.description))")
+    }
+
+    /// The heights the grid gives Home's bare controls are what they really measure, so no row clips or squashes
+    /// them: the controls are drawn offscreen with the demo's sample data and measured.
+    @Test @MainActor func bareTilesFitTheirRows() {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        DemoData.apply(to: vm)
+        vm.brief.applyDemo()
+        func height<V: View>(_ view: V, width: CGFloat = 300) -> CGFloat {
+            NSHostingView(rootView: view.environmentObject(vm).frame(width: width).fixedSize(horizontal: false, vertical: true)).fittingSize.height
+        }
+        #expect(height(NextEventRow(calendar: vm.calendar)) == HomeTile(.nextEvent, .wide).minHeight)
+        #expect(height(TogglesRow(toggles: vm.toggles, volume: vm.volume)) == HomeTile(.toggles, .medium).minHeight)
+        #expect(height(MiniSlider(symbol: "sun.max.fill", value: 0.5) { _ in }) == HomeTile(.volume, .medium).minHeight)
+        #expect(height(AppShelfRow(shelf: vm.shelf, width: 400), width: 400) == HomeTile(.apps, .wide).minHeight)
+        #expect(height(HomeShortcutButton()) <= HomeTile(.askAI, .medium).minHeight)
+        #expect(height(NowPlayingCard(music: vm.music), width: 268) <= HomeTile(.nowPlaying, .large).minHeight)
+        for width in [250.0, 432.0, 692.0] as [CGFloat] {
+            #expect(height(BriefCard(brief: vm.brief), width: width) <= BriefCard.maxHeight)
+        }
+    }
+
+    @Test func theAppRowShowsWhatFitsAndAMenuForTheRest() {
+        // 7 apps and the add button fit in 288 pt (8 slots of 36, less the last gap).
+        #expect(AppShelfRow.shownCount(apps: 7, width: 282) == 7)
+        #expect(AppShelfRow.shownCount(apps: 8, width: 282) == 6, "six apps, the +2 menu and the add button")
+        #expect(AppShelfRow.shownCount(apps: 0, width: 10) == 0)
+        for apps in 0...30 {
+            for width in stride(from: 0.0, through: 700.0, by: 7.0) {
+                let shown = AppShelfRow.shownCount(apps: apps, width: width)
+                let buttons = shown + (shown < apps ? 2 : 1)
+                #expect(shown <= apps)
+                if shown > 0 { #expect(CGFloat(buttons) * 36 - 6 <= width, "\(apps) apps in \(width)") }
+            }
         }
     }
 
@@ -248,29 +370,50 @@ struct HomeTilesIslandTests {
         for config in IslandConfig.all where config.size != .large && config.look == .black && config.screen == .offscreen {
             let vm = IslandSweep.model(config)
             IslandSweep.show("home-custom", on: vm)
-            #expect(vm.activeHomeLayout == nil && vm.customHomeGridBody == nil, "\(config)")
+            #expect(vm.activeHomeLayout == nil && vm.homeGridBody == nil, "\(config)")
             vm.collapse()
         }
     }
 
-    /// The packed grid is worked out once per change, not on every redraw.
+    /// The grid is packed again only when something it depends on changes, and not at all while the island is closed.
     @Test @MainActor func theGridIsPackedOnlyWhenSomethingChanges() {
         let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
         DemoData.apply(to: vm)
-        vm.demoSetHomeLayout(.demoSample)
+        DemoData.apply(state: "home-custom", on: vm)
+        defer { vm.collapse() }
         let first = vm.homeGridArrangement(.demoSample)
         let key = vm.homeGridCache?.key
-        #expect(vm.homeGridArrangement(.demoSample) == first && vm.homeGridCache?.key == key)
-        vm.timer.cancel() // the timer tile hides when no timer is set
+        #expect(key?.tiles.map(\.kind).contains(.nowPlaying) == true)
+        #expect(vm.homeGridArrangement(.demoSample) == first && vm.homeGridCache?.key == key, "nothing changed")
+        vm.music.applyDemo(title: "", artist: "", album: "", duration: 0, position: 0, artwork: nil, playing: false)
+        let after = vm.homeGridArrangement(.demoSample)
+        #expect(vm.homeGridCache?.key != key, "the now playing tile hid")
+        #expect(after.items.count == first.items.count - 1 && !after.items.contains { $0.tile.kind == .nowPlaying })
+        // Tiles keep their identity: the ones still there have the same ids.
+        #expect(Set(after.items.map(\.id)).isSubset(of: Set(first.items.map(\.id))))
+        // Closed: the last packing stands, even as the data changes.
+        vm.collapse()
+        let closedKey = vm.homeGridCache?.key
+        vm.timer.startPomodoro()
         _ = vm.homeGridArrangement(.demoSample)
-        #expect(vm.homeGridCache?.key != nil)
+        #expect(vm.homeGridCache?.key == closedKey)
+        vm.timer.cancel()
     }
 
-    /// The test fixture and the demo never read or write the saved layout.
+    /// Tests and the demo never read or write the saved layout: starting up, and setting one.
     @Test @MainActor func theDemoNeverSavesALayout() {
+        let d = UserDefaults(suiteName: "HomeTilesIslandTests-\(UUID())")!
+        HomeLayoutStore.save(.demoSample, to: d)
+        #expect(NotchViewModel.initialHomeLayout(isolatedForTests: false, demo: true, defaults: d) == nil)
+        #expect(NotchViewModel.initialHomeLayout(isolatedForTests: true, demo: false, defaults: d) == nil)
+        #expect(NotchViewModel.initialHomeLayout(isolatedForTests: false, demo: false, defaults: d) == .demoSample)
+        #expect(!NotchViewModel.savesHomeLayout(isolatedForTests: false, demo: true))
+        #expect(!NotchViewModel.savesHomeLayout(isolatedForTests: true, demo: false))
+        #expect(NotchViewModel.savesHomeLayout(isolatedForTests: false, demo: false))
         let before = UserDefaults.standard.data(forKey: HomeLayoutStore.key)
         let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         #expect(vm.homeLayout == nil)
+        vm.setHomeLayout(.demoSample)
         DemoData.apply(state: "home-custom", on: vm)
         #expect(UserDefaults.standard.data(forKey: HomeLayoutStore.key) == before)
         vm.collapse()

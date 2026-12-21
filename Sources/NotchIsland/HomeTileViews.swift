@@ -3,8 +3,9 @@ import SwiftUI
 
 // MARK: - The grid
 
-/// Home drawn from a saved layout: its tiles packed on the 4-column grid (see `HomeGrid`). The packing is worked out
-/// by the view model (`homeGridArrangement`), so the island's height and the grid always agree.
+/// Home drawn from a layout: its tiles packed on the 4-column grid (see `HomeGrid`). The packing is worked out by the
+/// view model (`homeGridArrangement`), so the island's height and the grid always agree. Tiles keep their identity
+/// (`HomeTile.identity`), so when one hides or shows the others slide to their new places.
 struct HomeGridView: View {
     @EnvironmentObject var vm: NotchViewModel
     let layout: HomeLayout
@@ -12,6 +13,7 @@ struct HomeGridView: View {
     var body: some View {
         let arranged = vm.homeGridArrangement(layout)
         let shown = vm.homeGridVisibleHeight(arranged)
+        let flexible = !vm.hasDynamicIsland && vm.brief.isVisible
         if arranged.items.isEmpty {
             HomeGridNothingToShow().frame(height: shown)
         } else {
@@ -26,7 +28,8 @@ struct HomeGridView: View {
                 .frame(width: vm.homeGridWidth, height: arranged.height, alignment: .topLeading)
             }
             .scrollDisabled(arranged.height <= shown)
-            .frame(height: shown)
+            // On a notch Mac with the brief the body has a fixed height: take what the brief leaves (it scrolls).
+            .frame(minHeight: flexible ? 0 : shown, maxHeight: shown)
         }
     }
 }
@@ -57,8 +60,8 @@ struct HomeTileView: View {
         case .toggles: TogglesTile(toggles: vm.toggles, volume: vm.volume, tile: tile)
         case .volume: VolumeTile(volume: vm.volume)
         case .brightness: BrightnessTile(brightness: vm.brightness)
-        case .apps: HomeTileCard(padding: 6) { AppShelfRow(shelf: vm.shelf) }
-        case .askAI: HomeTileCard { HomeShortcutButton().frame(maxWidth: .infinity) }
+        case .apps: AppsTile(shelf: vm.shelf)
+        case .askAI: HomeShortcutButton().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: tile.size == .small ? .center : .trailing)
         case .battery: BatteryTile(battery: vm.battery, size: tile.size)
         case .sports: SportsTile(sports: vm.sports, size: tile.size)
         }
@@ -104,8 +107,11 @@ private struct NowPlayingTile: View {
     let size: HomeTileSize
 
     var body: some View {
-        HomeTileCard {
-            if size == .large { large } else { row }
+        if size == .large {
+            // Today's card, as Home has always shown it.
+            NowPlayingCard(music: music).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            HomeTileCard { row }
         }
     }
 
@@ -116,21 +122,6 @@ private struct NowPlayingTile: View {
             titles
             Spacer(minLength: 0)
             if music.hasTrack { controls(compact: size != .wide) }
-        }
-    }
-
-    private var large: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                ArtworkView(image: music.artwork, size: 44, radius: 9).onTapGesture { music.openPlayer() }
-                titles
-                Spacer(minLength: 0)
-            }
-            if music.hasTrack {
-                controls(compact: false).frame(maxWidth: .infinity)
-            } else {
-                Text("Play something in Spotify or Music").font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-            }
         }
     }
 
@@ -257,7 +248,7 @@ private struct AgentsTile: View {
             VStack(alignment: .leading, spacing: 4) {
                 TileCaption(symbol: waiting.isEmpty ? "hammer.fill" : "exclamationmark.bubble.fill",
                             text: summary(running: running.count, waiting: waiting.count),
-                            tint: waiting.isEmpty ? .green : .orange)
+                            tint: !waiting.isEmpty ? .orange : (running.isEmpty ? .white.opacity(0.6) : .green))
                 if size != .medium {
                     ForEach((waiting + running).prefix(size == .tallWide ? 3 : 1)) { t in
                         Text(t.title).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
@@ -284,12 +275,10 @@ private struct TogglesTile: View {
     let tile: HomeTile
 
     var body: some View {
-        HomeTileCard(padding: 6) {
-            if let one = tile.toggle {
-                QuickToggleChip(toggle: one, toggles: toggles, volume: volume).frame(maxWidth: .infinity)
-            } else {
-                TogglesRow(toggles: toggles, volume: volume, spacing: tile.size == .wide ? 8 : 4).frame(maxWidth: .infinity)
-            }
+        if let one = tile.toggle {
+            QuickToggleChip(toggle: one, toggles: toggles, volume: volume).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            TogglesRow(toggles: toggles, volume: volume).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
 }
@@ -298,11 +287,10 @@ private struct VolumeTile: View {
     @ObservedObject var volume: VolumeController
 
     var body: some View {
-        HomeTileCard(padding: 10) {
-            MiniSlider(symbol: volume.muted || volume.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                       value: volume.muted ? 0 : Double(volume.volume)) { volume.setVolume(Float($0)) }
-                .help("Volume")
-        }
+        MiniSlider(symbol: volume.muted || volume.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                   value: volume.muted ? 0 : Double(volume.volume)) { volume.setVolume(Float($0)) }
+            .help("Volume")
+            .frame(maxHeight: .infinity)
     }
 }
 
@@ -310,9 +298,20 @@ private struct BrightnessTile: View {
     @ObservedObject var brightness: BrightnessController
 
     var body: some View {
-        HomeTileCard(padding: 10) {
-            MiniSlider(symbol: "sun.max.fill", value: Double(brightness.level)) { brightness.set(Float($0)) }
-                .help("Brightness")
+        MiniSlider(symbol: "sun.max.fill", value: Double(brightness.level)) { brightness.set(Float($0)) }
+            .help("Brightness")
+            .frame(maxHeight: .infinity)
+    }
+}
+
+/// The app row, bare. Apps that don't fit go in a "+N" menu (see `AppShelfRow`).
+private struct AppsTile: View {
+    @ObservedObject var shelf: AppShelf
+
+    var body: some View {
+        GeometryReader { geo in
+            AppShelfRow(shelf: shelf, width: geo.size.width)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
 }

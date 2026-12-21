@@ -2,8 +2,11 @@
 
 ## 1.26.0: Home is now made of tiles
 
-- **Behind the scenes: Home is now built from tiles**, ready for the Home builder coming next, where you'll pick
-  which tiles Home shows and how big each one is. Nothing changes on your Home until then.
+- **Home is now built from tiles**, ready for the Home builder coming next, where you'll pick which tiles Home shows
+  and how big each one is. With a Dynamic Island, Home looks the same as before.
+- **On a Mac with a notch, Home is laid out on the new grid.** Music and your next event sit side by side, with your
+  apps under the event, then the switches and Ask AI, then volume and brightness. Home is a little taller than before.
+- **Too many apps for the row?** The last spot shows "+N": click it to open the rest.
 
 ## 1.25.7: Claude via T3 Code answers no longer go missing
 
