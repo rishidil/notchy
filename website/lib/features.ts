@@ -76,7 +76,7 @@ export const FEATURES: Feature[] = [
     category: "ai",
     tagline: "Answer your coding agents without switching apps.",
     description:
-      "See your T3 Code agents at work. When one needs you, the notch turns orange: approve its command or answer its question right there.",
+      "See your T3 Code agents at work, helpers included. When one needs you, the notch turns orange: approve its command or answer its question right there.",
     note: "Needs T3 Code. Turn it on in Settings → Tabs → Agents (T3 Code).",
     clip: "agents",
     alt: "An agent asks for approval in the notch; it's opened and approved, and the agents keep working.",
