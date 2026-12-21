@@ -1838,8 +1838,10 @@ final class NotchViewModel: ObservableObject {
         withAnimation(Self.spring) { islandLook = look }
     }
 
-    /// Height of the black strip around the camera that Liquid Glass keeps (none when the island floats below the top).
-    var cameraBandHeight: CGFloat { (hasNotch || hasDynamicIsland) && !isFloating ? notchSize.height : 0 }
+    /// Height of the black strip at the top that Liquid Glass keeps (see `IslandLook.cameraBand`).
+    var cameraBandHeight: CGFloat {
+        IslandLook.cameraBand(hasNotch: hasNotch, hasDynamicIsland: hasDynamicIsland, floating: isFloating, bandHeight: bandHeight)
+    }
 
     func setShowIdleBadge(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: "showIdleBadge")

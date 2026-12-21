@@ -52,6 +52,18 @@ enum IslandLook: String, CaseIterable, Identifiable {
 
     /// Where the black strip starts fading and where it is gone, as fractions of the black overlay's height
     /// (the camera strip plus the fade). With no camera strip there's no black at all.
+    /// Whether the island draws glass right now. Only while it's open or shows something taller than the camera strip:
+    /// a closed island (the notch, an idle logo, a Dynamic Island pill) stays plain black on every Mac, so idle costs
+    /// exactly what the Black look costs.
+    static func drawsGlass(look: IslandLook, raised: Bool) -> Bool { look == .glass && raised }
+
+    /// Height of the black strip Liquid Glass keeps at the top: the island's top band (with Apple's Dynamic Island,
+    /// tall enough to cover Apple's pill and the header beside it). None on screens without a notch or Dynamic Island,
+    /// or when the island floats below the top of the screen.
+    static func cameraBand(hasNotch: Bool, hasDynamicIsland: Bool, floating: Bool, bandHeight: CGFloat) -> CGFloat {
+        (hasNotch || hasDynamicIsland) && !floating ? bandHeight : 0
+    }
+
     static func bandStops(band: CGFloat, fade: CGFloat = bandFade) -> (solid: CGFloat, clear: CGFloat)? {
         guard band > 0 else { return nil }
         let total = band + fade
@@ -60,9 +72,9 @@ enum IslandLook: String, CaseIterable, Identifiable {
 }
 
 /// The island's background: plain black, or Liquid Glass with the camera strip kept black. (The island clips it to its
-/// shape.) Glass is drawn only while the island reaches past the camera strip (`raised`): a closed notch is all strip,
-/// so it stays plain black and costs nothing more than the Black look. Glass fades in and out as the island grows and
-/// shrinks.
+/// shape.) Glass is drawn only while the island is raised (`drawsGlass`); otherwise it's the same black fill as the
+/// Black look. Only the crossfade between the two is animated: the shape itself follows the island's own animation.
+/// (The Black look doesn't use this view at all; `NotchRootView` fills the shape black directly, as before.)
 struct IslandSurface<S: Shape>: View {
     let shape: S
     let look: IslandLook
@@ -73,14 +85,15 @@ struct IslandSurface<S: Shape>: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if look == .glass && (raised || band == 0), #available(macOS 26, *) {
-                glass.transition(.opacity)
+            if IslandLook.drawsGlass(look: look, raised: raised), #available(macOS 26, *) {
+                glass.transition(Self.crossfade)
             } else {
-                shape.fill(Color.black).transition(.opacity)
+                shape.fill(Color.black).transition(Self.crossfade)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: raised)
     }
+
+    private static var crossfade: AnyTransition { .opacity.animation(.easeInOut(duration: 0.2)) }
 
     @available(macOS 26, *)
     private var glass: some View {
