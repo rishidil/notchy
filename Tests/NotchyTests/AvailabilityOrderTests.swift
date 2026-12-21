@@ -52,13 +52,13 @@ struct AvailabilityOrderTests {
     /// Waits until `done` holds, off the main actor so the checks can publish. The limit is only a backstop against a
     /// hang: on a loaded runner a step can take seconds, and the test waits for it rather than guessing a time.
     @discardableResult
-    private func wait(until done: @escaping @MainActor () -> Bool, limit: TimeInterval = 60) async -> Bool {
-        let end = Date().addingTimeInterval(limit)
-        while Date() < end {
-            if await MainActor.run(body: done) { return true }
+    private func wait(until done: @escaping @MainActor () -> Bool, limit: TimeInterval = testPatience) async -> Bool {
+        var patience = Patience(limit, step: 0.005)
+        while await !MainActor.run(body: done) {
+            guard patience.spend() else { return false }
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
-        return await MainActor.run(body: done)
+        return true
     }
 
     @Test(.timeLimit(.minutes(3))) func removingTheKeyIsNotUndoneByAnOlderCheck() async {
