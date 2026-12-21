@@ -91,16 +91,25 @@ private extension String {
 /// The apps tile's apps: bundle identifiers, in order. The list itself is `AppShelf`'s (the one the tile and
 /// Settings → Connections → App shelf already use); this only keeps what the builder hands it sane.
 enum HomeAppList {
-    /// More apps than this never fit, even in the "+N" menu.
+    /// Adding stops here: more apps than this never fit, even in the "+N" menu. A longer list saved by an older Notchy
+    /// is kept whole (never cut on load or Save); it just can't grow.
     static let maxApps = 40
 
-    /// Keeps bundle identifiers that look like one (letters, digits, dots, hyphens and underscores, at most 255
-    /// characters), each once, at most `maxApps`.
+    /// Keeps bundle identifiers that look like one (see `isBundleID`), each once, in order. Never caps the list, so
+    /// nothing already on the shelf is lost when Settings → Home saves it.
     static func validated(_ ids: [String]) -> [String] {
         var seen: Set<String> = []
-        var out: [String] = []
-        for id in ids where out.count < maxApps && isBundleID(id) && seen.insert(id).inserted { out.append(id) }
-        return out
+        return ids.filter { isBundleID($0) && seen.insert($0).inserted }
+    }
+
+    /// `list` with `new` apps added at the end, up to `maxApps` in all (ones already there stay put), and how many new
+    /// apps didn't fit, so the caller can say so.
+    static func adding(_ new: [String], to list: [String]) -> (ids: [String], skipped: Int) {
+        let have = validated(list)
+        var seen = Set(have)
+        let fresh = validated(new).filter { seen.insert($0).inserted }
+        let room = max(0, maxApps - have.count)
+        return (have + fresh.prefix(room), max(0, fresh.count - room))
     }
 
     /// An app being dragged in Settings → Home's apps list, as plain text.
@@ -113,9 +122,13 @@ enum HomeAppList {
         return apps.contains(id) ? id : nil
     }
 
+    /// A bundle identifier as an app on the shelf can have one: at most 255 bytes, no spaces, line breaks, control
+    /// characters or path separators. Looser than Apple's letters, digits, dots and hyphens on purpose: an installed app
+    /// with an unusual identifier (an underscore, a non-English letter) stays on the shelf instead of vanishing on Save.
     static func isBundleID(_ id: String) -> Bool {
         !id.isEmpty && id.utf8.count <= 255 && id.unicodeScalars.allSatisfy {
-            CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "." || $0 == "-" || $0 == "_"
+            !CharacterSet.whitespacesAndNewlines.contains($0) && !CharacterSet.controlCharacters.contains($0)
+                && !"/\\:".unicodeScalars.contains($0)
         }
     }
 }
@@ -174,7 +187,11 @@ struct HomeBuilderDraft: Equatable {
         let present = Set(layout.tiles.map(\.identity))
         if kind == .toggles {
             // The switches row first (it's the useful one), then one Small tile per switch not shown yet.
-            if !present.contains(HomeTile(.toggles, .medium).identity) { return HomeTile(.toggles, .medium) }
+            // The row holds every switch that has no Small tile of its own (each switch is in one place).
+            if !present.contains(HomeTile(.toggles, .medium).identity),
+               case let free = HomeQuickToggle.allCases.filter({ !singleToggles.contains($0) }), !free.isEmpty {
+                return HomeTile(.toggles, .medium, switches: free)
+            }
             guard let free = freeToggle() else { return nil }
             return HomeTile(.toggles, .small, toggle: free)
         }
@@ -184,9 +201,17 @@ struct HomeBuilderDraft: Equatable {
 
     func canAdd(_ kind: HomeTileKind) -> Bool { newTile(kind) != nil && layout.tiles.count < HomeLayout.maxTiles }
 
-    /// The first switch that has no Small tile of its own yet (other than `except`).
+    /// The switches on Small tiles of their own.
+    private var singleToggles: Set<HomeQuickToggle> { Set(layout.tiles.compactMap(\.toggle)) }
+
+    /// The switches shown somewhere other than the tile `except`: on Small tiles or in the switches row.
+    private func usedToggles(except identity: String? = nil) -> Set<HomeQuickToggle> {
+        Set(layout.tiles.filter { $0.identity != identity }.flatMap { $0.switches + [$0.toggle].compactMap { $0 } })
+    }
+
+    /// The first switch shown nowhere yet (other than on `except`): not on a Small tile, not in the row.
     private func freeToggle(except identity: String? = nil) -> HomeQuickToggle? {
-        let used = Set(layout.tiles.filter { $0.identity != identity }.compactMap(\.toggle))
+        let used = usedToggles(except: identity)
         return HomeQuickToggle.allCases.first { !used.contains($0) }
     }
 
@@ -265,10 +290,14 @@ struct HomeBuilderDraft: Equatable {
         guard let i = index(of: identity), layout.tiles[i].kind.sizes.contains(size) else { return nil }
         var tiles = layout.tiles
         let old = tiles[i]
-        let toggle = old.kind == .toggles && size == .small ? (old.toggle ?? freeToggle(except: identity)) : nil
+        let used = usedToggles(except: identity)
+        // The row becoming one switch keeps its first; a switch becoming the row takes every switch shown nowhere else.
+        let toggle = old.kind == .toggles && size == .small
+            ? (old.toggle ?? old.switches.first { !used.contains($0) } ?? freeToggle(except: identity)) : nil
         if old.kind == .toggles && size == .small && toggle == nil { return nil }
+        let switches = old.isSwitchesRow ? old.switches : HomeQuickToggle.allCases.filter { !used.contains($0) }
         tiles[i] = HomeTile(old.kind, size, hidesWhenEmpty: old.hidesWhenEmpty, toggle: toggle,
-                            switches: old.isSwitchesRow ? old.switches : nil)
+                            switches: old.kind == .toggles && size != .small ? switches : nil)
         let next = HomeLayout(tiles: tiles)
         return next.tiles.count == layout.tiles.count ? next : nil
     }
@@ -284,7 +313,7 @@ struct HomeBuilderDraft: Equatable {
     /// The switches a Small switches tile can show: its own and the ones no other tile shows.
     func toggleChoices(_ identity: String) -> [HomeQuickToggle] {
         guard let tile = index(of: identity).map({ layout.tiles[$0] }), tile.toggle != nil else { return [] }
-        let used = Set(layout.tiles.filter { $0.identity != identity }.compactMap(\.toggle))
+        let used = usedToggles(except: identity)
         return HomeQuickToggle.allCases.filter { !used.contains($0) }
     }
 
@@ -361,8 +390,11 @@ extension HomeBuilderDraft {
     var rowIndex: Int? { layout.tiles.firstIndex(where: \.isSwitchesRow) }
     var rowSwitches: [HomeQuickToggle] { rowIndex.map { layout.tiles[$0].switches } ?? [] }
 
-    /// The switches the row doesn't hold yet, for its Add menu.
+    /// The switches the row doesn't hold yet, for its Add menu. One on a Small tile of its own moves into the row.
     var switchesToAdd: [HomeQuickToggle] { HomeQuickToggle.allCases.filter { !rowSwitches.contains($0) } }
+
+    /// The switch has a Small tile of its own.
+    func hasOwnTile(_ toggle: HomeQuickToggle) -> Bool { singleToggles.contains(toggle) }
 
     /// The row holding `switches` instead (validated like every edit). Nothing happens without a row, or when it would
     /// be left empty.
@@ -377,12 +409,22 @@ extension HomeBuilderDraft {
     }
 
     /// Puts a switch in the row at `position` (the end when nil); one already there moves to it. As on the grid, a
-    /// switch dropped on another takes that one's place.
+    /// switch dropped on another takes that one's place. A switch with a Small tile of its own moves into the row: the
+    /// tile goes, so the switch is in one place.
     mutating func addSwitch(_ toggle: HomeQuickToggle, at position: Int? = nil) {
-        guard rowIndex != nil else { return }
+        guard let row = rowIndex else { return }
         var list = rowSwitches.filter { $0 != toggle }
         list.insert(toggle, at: min(max(0, position ?? list.count), list.count))
-        setRow(list)
+        let single = HomeTile(.toggles, .small, toggle: toggle).identity
+        var tiles = layout.tiles
+        let old = tiles[row]
+        tiles[row] = HomeTile(old.kind, old.size, hidesWhenEmpty: old.hidesWhenEmpty, switches: list)
+        tiles.removeAll { $0.identity == single }
+        let next = HomeLayout(tiles: tiles)
+        guard next.tiles.count == tiles.count, next.tiles.contains(where: { $0.switches == list }) else { return }
+        let wasSelected = selection == single
+        layout = next
+        if wasSelected { selection = old.identity }
     }
 
     /// Takes a switch out of the row. The row keeps at least one: remove the tile itself to take the last one off.
@@ -417,14 +459,13 @@ extension HomeBuilderDraft {
         case .rowSwitch(let toggle):
             if rowSwitches.contains(toggle) { addSwitch(toggle, at: position) } else { return false }
         case .palette(.toggles):
-            guard let free = switchesToAdd.first else { return false }
+            guard let free = freeToggle() else { return false }
             addSwitch(free, at: position)
         case .tile(let identity):
             guard let i = index(of: identity), layout.tiles[row].holds(layout.tiles[i]), let toggle = layout.tiles[i].toggle
             else { return drop(drag, at: row) }
-            // Already in the row and dropped on the row itself: its own tile just goes.
-            if !rowSwitches.contains(toggle) || position != nil { addSwitch(toggle, at: position) }
-            layout = layout.removing(at: i)
+            // It joins the row and its own tile goes (a switch is in one place).
+            addSwitch(toggle, at: position)
         case .palette:
             return drop(drag, at: row)
         }
@@ -462,8 +503,13 @@ extension HomeBuilderDraft {
 // MARK: - The apps tile's apps
 
 extension HomeBuilderDraft {
-    /// Adds apps at the end (ones already there stay where they are).
-    mutating func addApps(_ ids: [String]) { apps = HomeAppList.validated(apps + ids) }
+    /// Adds apps at the end, up to `HomeAppList.maxApps` (ones already there stay where they are). Returns how many
+    /// didn't fit, so the page can say so.
+    @discardableResult mutating func addApps(_ ids: [String]) -> Int {
+        let (list, skipped) = HomeAppList.adding(ids, to: apps)
+        apps = list
+        return skipped
+    }
 
     mutating func removeApp(_ id: String) { apps.removeAll { $0 == id } }
 

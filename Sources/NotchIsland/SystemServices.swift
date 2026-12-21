@@ -454,14 +454,34 @@ final class AppShelf: ObservableObject {
         if persist { save() }
     }
 
+    /// The shelf holds `HomeAppList.maxApps` apps, as the apps tile and Settings → Home do.
+    var isFull: Bool { apps.count >= HomeAppList.maxApps }
+
+    /// Asks which apps to add and adds them, up to `HomeAppList.maxApps`. Apps that don't fit aren't dropped silently:
+    /// a message says how many and what to do.
     func addApps() {
+        if isFull { Self.tellShelfIsFull(skipped: nil); return }
         Self.pickApps { [weak self] ids in
             guard let self else { return }
-            for id in ids where !self.apps.contains(where: { $0.id == id }) {
-                if let app = Self.makeApp(id) { self.apps.append(app) }
+            let (fits, skipped) = HomeAppList.adding(ids, to: self.apps.map(\.id))
+            let new = fits.filter { id in !self.apps.contains { $0.id == id } }.compactMap(Self.makeApp)
+            if !new.isEmpty {
+                self.apps += new
+                self.save()
             }
-            self.save()
+            if skipped > 0 { Self.tellShelfIsFull(skipped: skipped) }
         }
+    }
+
+    /// Says the shelf is full (`skipped`: how many picked apps didn't fit), and what to do.
+    private static func tellShelfIsFull(skipped: Int?) {
+        AppFocus.shared.activate()
+        let alert = NSAlert()
+        alert.messageText = "The app shelf is full"
+        let what = skipped.map { $0 == 1 ? "1 app wasn't added. " : "\($0) apps weren't added. " } ?? ""
+        alert.informativeText = "It holds up to \(HomeAppList.maxApps) apps. \(what)Remove some (right-click an app) to make room, then add them again."
+        alert.runModal()
+        AppFocus.shared.returnFocusIfIdle()
     }
 
     /// Asks which apps to add (the standard Open panel, in /Applications) and hands back their bundle identifiers.

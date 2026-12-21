@@ -145,7 +145,8 @@ struct HomeBuilderDraftTests {
         }
     }
 
-    /// Each kind is on Home once. Switches: the row first, then one Small tile per switch, then nothing more.
+    /// Each kind is on Home once. Switches: the row first (every switch), then a Small tile only for a switch the row
+    /// doesn't hold (each switch is in one place).
     @Test func thePaletteAddsEachTileOnce() {
         var d = HomeBuilderDraft(saved: HomeLayout(tiles: [HomeTile(.battery, .small)]), dynamicIsland: true)
         #expect(!d.canAdd(.battery), "already on Home")
@@ -156,10 +157,12 @@ struct HomeBuilderDraftTests {
         }
         d.add(.toggles)
         #expect(d.layout.tiles.last == HomeTile(.toggles, .medium), "the switches row first")
-        for t in HomeQuickToggle.allCases {
+        #expect(!d.canAdd(.toggles), "the row holds every switch")
+        for t in [HomeQuickToggle.mute, .darkMode] {
+            d.removeSwitch(t)
             #expect(d.canAdd(.toggles))
             d.add(.toggles)
-            #expect(d.layout.tiles.last?.toggle == t)
+            #expect(d.layout.tiles.last?.toggle == t, "the switch the row let go")
         }
         #expect(!d.canAdd(.toggles), "every switch is on Home")
         expectDrawable(d, "every tile")
@@ -167,18 +170,21 @@ struct HomeBuilderDraftTests {
 
     /// A Small switches tile can't become a second switches row, and only offers switches no other tile shows.
     @Test func switchesNeverClash() {
-        var d = HomeBuilderDraft(saved: HomeLayout(tiles: [HomeTile(.toggles, .medium), HomeTile(.toggles, .small, toggle: .mute)]),
+        var d = HomeBuilderDraft(saved: HomeLayout(tiles: [HomeTile(.toggles, .medium, switches: [.darkMode, .keepAwake]),
+                                                           HomeTile(.toggles, .small, toggle: .mute)]),
                                  dynamicIsland: false)
         let small = HomeTile(.toggles, .small, toggle: .mute).identity
         let choices = d.sizeChoices(small)
         #expect(choices.first { $0.size == .medium }?.enabled == false && choices.first { $0.size == .wide }?.enabled == false)
-        #expect(d.toggleChoices(small) == HomeQuickToggle.allCases, "no other Small switch yet")
+        #expect(d.toggleChoices(small) == [.mute, .screenshot, .sleepDisplay], "not the row's switches")
         d.selection = small
-        d.setToggle(small, .darkMode)
-        #expect(d.selectedTile?.toggle == .darkMode, "the selection follows the tile")
-        // The row becomes a Small tile with the first switch that's free.
+        d.setToggle(small, .screenshot)
+        #expect(d.selectedTile?.toggle == .screenshot, "the selection follows the tile")
+        d.setToggle(d.selection!, .darkMode)
+        #expect(d.selectedTile?.toggle == .screenshot, "a switch in the row can't be picked")
+        // The row becomes a Small tile with its first switch.
         d.resize(HomeTile(.toggles, .medium).identity, to: .small)
-        #expect(d.layout.tiles.compactMap(\.toggle) == [.keepAwake, .darkMode])
+        #expect(d.layout.tiles.compactMap(\.toggle) == [.darkMode, .screenshot])
         expectDrawable(d, "switches")
     }
 

@@ -444,9 +444,26 @@ private struct HomeBuilderGridTile: View {
     @ViewBuilder private var content: some View {
         if tile.isSwitchesRow {
             HomeBuilderRowTile(draft: $draft, switches: tile.switches) { draft.selection = tile.identity }
+                .overlay(alignment: .topTrailing) { rowHandle }
         } else {
             HomeSampleTile(tile: tile, appCount: appCount).allowsHitTesting(false)
         }
+    }
+
+    /// The switches row's chips drag single switches out, so the row as a whole moves by this handle (drawn over the
+    /// corner, so the preview keeps the island's layout).
+    private var rowHandle: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.white.opacity(0.6))
+            .frame(width: 18, height: 14)
+            .background(Capsule().fill(Color.black.opacity(0.8)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+            .offset(x: 4, y: -6)
+            .contentShape(Rectangle())
+            .onTapGesture { draft.selection = tile.identity }
+            .draggable(HomeBuilderDrag.tile(tile.identity).text) { dragPreview }
+            .help("Drag to move the switches row")
     }
 
     private func outline(selected: Bool) -> some View {
@@ -730,7 +747,10 @@ private struct HomeBuilderRowSwitches: View {
                 Spacer()
                 Menu {
                     ForEach(draft.switchesToAdd) { t in
-                        Button(t.title) { withAnimation(NotchViewModel.spring) { draft.addSwitch(t) } }
+                        // A switch with its own Small tile moves into the row (a switch is in one place).
+                        Button(draft.hasOwnTile(t) ? "\(t.title) (from its own tile)" : t.title) {
+                            withAnimation(NotchViewModel.spring) { draft.addSwitch(t) }
+                        }
                     }
                 } label: {
                     Label("Add Switch", systemImage: "plus")
@@ -767,6 +787,8 @@ private struct HomeBuilderRowSwitches: View {
 private struct HomeBuilderAppsList: View {
     @Binding var draft: HomeBuilderDraft
     @State private var info = AppInfoCache()
+    /// How many picked apps didn't fit last time (the list holds `HomeAppList.maxApps`).
+    @State private var skipped = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -774,8 +796,8 @@ private struct HomeBuilderAppsList: View {
                 Text("Apps").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Button {
-                    AppShelf.pickApps(title: "Add apps to Home") { [binding = $draft] ids in
-                        withAnimation(NotchViewModel.spring) { binding.wrappedValue.addApps(ids) }
+                    AppShelf.pickApps(title: "Add apps to Home") { [binding = $draft, $skipped] ids in
+                        withAnimation(NotchViewModel.spring) { $skipped.wrappedValue = binding.wrappedValue.addApps(ids) }
                     }
                 } label: {
                     Label("Add Apps…", systemImage: "plus")
@@ -786,6 +808,11 @@ private struct HomeBuilderAppsList: View {
             }
             if draft.apps.isEmpty {
                 Text("No apps yet. Click Add Apps to pick some.").font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+            if skipped > 0 || draft.apps.count >= HomeAppList.maxApps {
+                let what = skipped == 1 ? "1 app wasn't added. " : skipped > 1 ? "\(skipped) apps weren't added. " : ""
+                Text("The tile holds up to \(HomeAppList.maxApps) apps. \(what)Remove some to make room.")
+                    .font(.system(size: 11.5)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(draft.apps, id: \.self) { id in
                 HomeBuilderAppRow(draft: $draft, id: id, app: info.app(id))

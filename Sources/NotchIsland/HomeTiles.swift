@@ -213,7 +213,8 @@ struct HomeLayout: Equatable, Sendable {
 
     /// Drops what can't be shown: sizes a tile doesn't support, a second copy of a tile (each kind once; switches once
     /// as a row and once per switch as Small tiles), a switches row with no switch in it, and anything past `maxTiles`.
-    /// Never fails.
+    /// Each switch is in one place: one with a Small tile of its own leaves the switches row (the Small tile is the more
+    /// deliberate choice, and edits that put a switch in the row take its Small tile away first). Never fails.
     static func validated(_ tiles: [HomeTile]) -> [HomeTile] {
         var out: [HomeTile] = []
         var seen: Set<String> = []
@@ -226,7 +227,13 @@ struct HomeLayout: Equatable, Sendable {
             guard seen.insert(clean.identity).inserted else { continue }
             out.append(clean)
         }
-        return out
+        let singles = Set(out.compactMap(\.toggle))
+        guard !singles.isEmpty else { return out }
+        return out.compactMap { tile in
+            guard tile.isSwitchesRow else { return tile }
+            let left = tile.switches.filter { !singles.contains($0) }
+            return left.isEmpty ? nil : HomeTile(tile.kind, tile.size, hidesWhenEmpty: tile.hidesWhenEmpty, switches: left)
+        }
     }
 
     // MARK: Defaults

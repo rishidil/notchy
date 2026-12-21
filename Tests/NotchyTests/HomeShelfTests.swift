@@ -15,15 +15,18 @@ private struct ShelfRandom: RandomNumberGenerator {
     }
 }
 
-/// Every switch Home shows, on the row or on its own tile.
-private func shownSwitches(_ layout: HomeLayout) -> Set<HomeQuickToggle> {
-    Set(layout.tiles.flatMap { $0.switches + [$0.toggle].compactMap { $0 } })
+/// Every switch Home shows, on the row or on its own tile, sorted, duplicates kept (a switch in two places shows twice).
+private func shownSwitches(_ layout: HomeLayout) -> [HomeQuickToggle] {
+    layout.tiles.flatMap { $0.switches + [$0.toggle].compactMap { $0 } }.sorted { $0.rawValue < $1.rawValue }
 }
 
 private func expectValid(_ d: HomeBuilderDraft, _ context: String, sourceLocation: SourceLocation = #_sourceLocation) {
     let tiles = d.layout.tiles
     #expect(HomeLayout.validated(tiles) == tiles, "valid: \(context)", sourceLocation: sourceLocation)
     #expect(tiles.filter(\.isSwitchesRow).allSatisfy { !$0.switches.isEmpty }, "a row holds a switch: \(context)",
+            sourceLocation: sourceLocation)
+    let switches = shownSwitches(d.layout)
+    #expect(Set(switches).count == switches.count, "no switch in two places: \(context) \(switches)",
             sourceLocation: sourceLocation)
     if let s = d.selection { #expect(d.index(of: s) != nil, "selection on the grid: \(context)", sourceLocation: sourceLocation) }
     if !tiles.isEmpty {
@@ -71,11 +74,12 @@ struct HomeShelfTests {
         let r3 = full.drop(.tile("weather"), at: 0)
         #expect(r3)
         #expect(full.layout.tiles.map(\.identity) == ["weather", "toggles"])
-        // A switch already in the row: its own tile goes, the row stays as it is.
+        // A switch with its own tile isn't in the row too: dropped on the row, it joins at the end and its tile goes.
         var dup = draft([HomeTile(.toggles, .medium), HomeTile(.toggles, .small, toggle: .mute)])
+        #expect(!dup.rowSwitches.contains(.mute))
         let r4 = dup.drop(.tile(HomeTile(.toggles, .small, toggle: .mute).identity), at: 0)
         #expect(r4)
-        #expect(dup.layout.tiles == [HomeTile(.toggles, .medium)])
+        #expect(dup.layout.tiles.count == 1 && dup.rowSwitches.last == .mute && Set(dup.rowSwitches).count == 5)
     }
 
     @Test func aSwitchDraggedOutOfTheRowGetsItsOwnSmallTile() {
@@ -96,18 +100,13 @@ struct HomeShelfTests {
         #expect(d.layout.tiles.compactMap(\.toggle) == [.darkMode, .keepAwake, .mute])
         // On the palette (the page): a switch dragged there leaves the row (`removeSwitch`).
 
-        // A switch that already has its own tile: that tile moves, no second one.
+        // A switch that has its own tile isn't in the row, so there's nothing to drag out: no second tile.
         var e = draft([HomeTile(.toggles, .medium, switches: [.mute, .darkMode]), HomeTile(.weather, .small),
                        HomeTile(.toggles, .small, toggle: .mute)])
+        #expect(e.rowSwitches == [.darkMode])
         let r8 = e.drop(.rowSwitch(.mute), at: 1)
-        #expect(r8)
-        #expect(e.layout.tiles.map(\.identity) == ["toggles", "toggles.mute", "weather"] && e.rowSwitches == [.darkMode])
-        // Dropped on its own tile: the tile stays put.
-        var f = draft([HomeTile(.toggles, .medium, switches: [.mute, .darkMode]), HomeTile(.weather, .small),
-                       HomeTile(.toggles, .small, toggle: .mute)])
-        let r9 = f.drop(.rowSwitch(.mute), at: 2)
-        #expect(r9)
-        #expect(f.layout.tiles.map(\.identity) == ["toggles", "weather", "toggles.mute"])
+        #expect(!r8)
+        #expect(e.layout.tiles.map(\.identity) == ["toggles", "weather", "toggles.mute"])
         // Dropped on the row itself (not on a switch): it moves to the row's end.
         var g = draft([HomeTile(.toggles, .medium, switches: [.mute, .darkMode])])
         let r10 = g.drop(.rowSwitch(.mute), at: 0)
@@ -221,8 +220,9 @@ struct HomeShelfTests {
     @Test func version1LayoutsLoadWithEverySwitchInTheRow() {
         func decode(_ json: String) -> HomeLayout? { HomeLayout.decode(Data(json.utf8)) }
         let old = decode(#"{"version":1,"tiles":[{"kind":"toggles","size":"medium","hidesWhenEmpty":false},{"kind":"toggles","size":"small","toggle":"mute"},{"kind":"apps","size":"wide","hidesWhenEmpty":false}]}"#)
-        #expect(old?.tiles == [HomeTile(.toggles, .medium), HomeTile(.toggles, .small, toggle: .mute), HomeTile(.apps, .wide)])
-        #expect(old?.tiles.first?.switches == HomeQuickToggle.allCases)
+        // …except a switch with its own Small tile, which stays there only (a switch is in one place).
+        #expect(old?.tiles.map(\.identity) == ["toggles", "toggles.mute", "apps"])
+        #expect(old?.tiles.first?.switches == HomeQuickToggle.allCases.filter { $0 != .mute })
         // Version 2: the switches listed, unknown ones (from a later Notchy) left out, each once.
         #expect(decode(#"{"version":2,"tiles":[{"kind":"toggles","size":"wide","switches":["mute","teleport","mute","darkMode"]}]}"#)?
             .tiles == [HomeTile(.toggles, .wide, switches: [.mute, .darkMode])])
@@ -281,9 +281,131 @@ struct HomeShelfTests {
         d.removeApp("com.apple.Music")
         d.savedAppsChanged(["com.apple.Notes"])
         #expect(d.apps.isEmpty && d.hasChanges)
-        // Never more than the most that fits, never junk.
-        #expect(HomeAppList.validated((0..<100).map { "com.example.app\($0)" }).count == HomeAppList.maxApps)
-        #expect(HomeAppList.validated(["../../etc", "a b", "com.apple.Safari\n", String(repeating: "a", count: 300)]).isEmpty)
+        // Never junk.
+        #expect(HomeAppList.validated(["../../etc", "a b", "com.apple.Safari\n", String(repeating: "a", count: 300),
+                                       "com.evil:app", "a\u{0}b"]).isEmpty)
+    }
+
+    /// A switch could be both on its own Small tile and in the switches row (adding a Small tile while the row held
+    /// that switch, adding a row while Small tiles were out, resizing, 1.27 layouts). Every way in keeps one place.
+    @Test func aSwitchIsNeverOnItsOwnTileAndInTheRow() {
+        // Validation itself: the Small tile keeps the switch, the row lets it go (and goes when that was its last).
+        #expect(HomeLayout(tiles: [HomeTile(.toggles, .wide, switches: [.mute, .darkMode]), HomeTile(.toggles, .small, toggle: .mute)])
+            .tiles == [HomeTile(.toggles, .wide, switches: [.darkMode]), HomeTile(.toggles, .small, toggle: .mute)])
+        #expect(HomeLayout(tiles: [HomeTile(.toggles, .wide, switches: [.mute]), HomeTile(.toggles, .small, toggle: .mute)])
+            .tiles == [HomeTile(.toggles, .small, toggle: .mute)])
+
+        // The palette's Switches with the row on Home: a Small tile for a switch the row doesn't hold, or nothing.
+        var d = draft([HomeTile(.toggles, .medium, switches: [.darkMode, .keepAwake])])
+        d.add(.toggles)
+        #expect(d.layout.tiles.last?.toggle == .mute, "the first switch shown nowhere")
+        #expect(d.rowSwitches == [.darkMode, .keepAwake])
+        var full = draft([HomeTile(.toggles, .medium)])
+        #expect(!full.canAdd(.toggles), "every switch is in the row already")
+        full.add(.toggles)
+        #expect(full.layout.tiles.count == 1)
+
+        // The palette's Switches with Small tiles out and no row: the row holds the others.
+        var r = draft([HomeTile(.toggles, .small, toggle: .mute), HomeTile(.weather, .small)])
+        r.add(.toggles)
+        #expect(r.rowSwitches == HomeQuickToggle.allCases.filter { $0 != .mute })
+
+        // The row's Add menu offers a switch on its own tile: it moves into the row and its tile goes.
+        var m = draft([HomeTile(.toggles, .medium, switches: [.darkMode]), HomeTile(.toggles, .small, toggle: .mute)])
+        m.selection = HomeTile(.toggles, .small, toggle: .mute).identity
+        #expect(m.switchesToAdd.contains(.mute) && m.hasOwnTile(.mute))
+        m.addSwitch(.mute)
+        #expect(m.layout.tiles == [HomeTile(.toggles, .medium, switches: [.darkMode, .mute])])
+        #expect(m.selection == Self.row, "the selection follows the switch into the row")
+
+        // A Small switch becoming the row (no row yet): every switch except the ones on other Small tiles.
+        var s = draft([HomeTile(.toggles, .small, toggle: .keepAwake), HomeTile(.toggles, .small, toggle: .mute)])
+        s.resize(HomeTile(.toggles, .small, toggle: .keepAwake).identity, to: .medium)
+        #expect(s.layout.tiles.first?.switches == HomeQuickToggle.allCases.filter { $0 != .mute })
+        #expect(s.layout.tiles.last == HomeTile(.toggles, .small, toggle: .mute))
+        // And back: the row becoming one switch keeps one shown nowhere else.
+        s.resize(Self.row, to: .small)
+        #expect(s.layout.tiles.compactMap(\.toggle).count == 2 && s.rowIndex == nil)
+
+        // A Small tile's switch picker never offers a switch in the row.
+        let p = draft([HomeTile(.toggles, .medium, switches: [.darkMode, .keepAwake]), HomeTile(.toggles, .small, toggle: .mute)])
+        #expect(p.toggleChoices(HomeTile(.toggles, .small, toggle: .mute).identity) == [.mute, .screenshot, .sleepDisplay])
+
+        // Every palette add and every resize from every start keeps one place per switch.
+        let starts: [[HomeTile]] = [
+            [HomeTile(.toggles, .medium)], [HomeTile(.toggles, .wide, switches: [.mute])],
+            HomeQuickToggle.allCases.map { HomeTile(.toggles, .small, toggle: $0) },
+            [HomeTile(.toggles, .small, toggle: .darkMode), HomeTile(.weather, .small)],
+            HomeLayout.demoSample.tiles, HomeLayout.standard(dynamicIsland: false).tiles,
+        ]
+        for (n, start) in starts.enumerated() {
+            for tile in HomeLayout(tiles: start).tiles {
+                for size in HomeTileSize.allCases {
+                    var e = draft(start)
+                    e.resize(tile.identity, to: size)
+                    expectValid(e, "start \(n) resize \(tile.identity) to \(size)")
+                }
+            }
+            var e = draft(start)
+            for _ in 0..<7 { e.add(.toggles); expectValid(e, "start \(n) add switches") }
+        }
+    }
+
+    /// The apps tile's list stopped at 40, but the shelf didn't: with 45 apps, any apps edit and Save quietly deleted 5
+    /// (and apps with an unusual bundle identifier). Nothing already on the shelf is lost; adding past 40 says so.
+    @Test func appsPastFortyAreNeverDroppedOnSave() {
+        let many = (0..<45).map { "com.example.app\($0)" } + ["com.example.under_score", "com.exämple.app"]
+        var d = draft([HomeTile(.apps, .wide)], apps: many)
+        #expect(d.apps == many, "the whole shelf is in the draft")
+        d.moveApp("com.example.app3", by: -1)
+        #expect(d.appsToSave?.count == many.count, "an edit saves every app")
+        #expect(Set(d.appsToSave ?? []) == Set(many))
+        // Adding when full: nothing added, and how many didn't fit comes back for the page to say.
+        #expect(d.addApps(["com.example.new"]) == 1)
+        #expect(d.apps.count == many.count)
+        // Below the limit: what fits goes in, the rest is counted.
+        var e = draft([HomeTile(.apps, .wide)], apps: Array(many.prefix(38)))
+        #expect(e.addApps(["a.one", "a.two", "a.three", "a.four", many[0]]) == 2)
+        #expect(e.apps.count == HomeAppList.maxApps && e.apps.suffix(2) == ["a.one", "a.two"])
+        // The shelf's own add obeys the same limit.
+        let added = HomeAppList.adding(["x.a", "x.b", "x.c"], to: Array(many.prefix(39)))
+        #expect(added.ids.count == HomeAppList.maxApps && added.skipped == 2)
+    }
+
+    /// Save wrote only the layout: the apps were marked saved but never reached the app shelf. Save hands each part
+    /// to its own writer, and only the parts that changed.
+    @Test func saveWritesTheAppsThroughTheStore() {
+        let store = HomeBuilderStore()
+        store.draft = draft([HomeTile(.apps, .wide), HomeTile(.weather, .small)], apps: ["com.apple.Safari"])
+        var layouts: [HomeLayout?] = [], appLists: [[String]] = []
+        func save() { store.save(saveLayout: { layouts.append($0) }, saveApps: { appLists.append($0) }) }
+
+        store.draft?.addApps(["com.apple.Notes"])
+        save()
+        #expect(appLists == [["com.apple.Safari", "com.apple.Notes"]], "the apps are written")
+        #expect(layouts.isEmpty, "an apps-only Save leaves the unchanged layout alone")
+        #expect(store.draft?.hasChanges == false)
+
+        store.draft?.remove("weather")
+        save()
+        #expect(layouts.count == 1 && appLists.count == 1, "a layout-only Save leaves the apps alone")
+
+        store.draft?.add(.battery)
+        store.draft?.removeApp("com.apple.Safari")
+        save()
+        #expect(layouts.count == 2 && appLists.last == ["com.apple.Notes"])
+        save()
+        #expect(layouts.count == 2 && appLists.count == 2, "nothing to save, nothing written")
+    }
+
+    /// The preview hides tiles by the island's rule. The apps tile always shows on the island (its + button, even with
+    /// no apps), so it shows in the preview whatever the draft's list holds.
+    @Test func theAppsTileShowsInThePreviewEvenWithNoApps() {
+        var d = draft([HomeTile(.apps, .wide), HomeTile(.weather, .small)], apps: ["com.apple.Safari"])
+        d.removeApp("com.apple.Safari")
+        let now: [HomeTileKind: HomeTileNow] = [.weather: HomeTileNow(content: .empty, reason: "The weather hasn't loaded yet")]
+        #expect(d.shownTiles(now).map(\.kind) == [.apps])
+        #expect(d.hiddenTiles(now).map(\.tile.kind) == [.weather])
     }
 }
 
