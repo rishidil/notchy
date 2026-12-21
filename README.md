@@ -42,7 +42,7 @@ volume/brightness, upcoming meetings and notification previews.
 | 🪄 **Drop actions** | Drag files onto the notch from any tab: ask AI, keep on shelf, AirDrop, compress, copy path or email |
 | 📥 **File shelf** | Hold dropped files, drag them out anywhere later, or AirDrop them |
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
-| 🧩 **Home builder** | Pick what Home shows in **Settings → Home** (or click **Edit** on Home): drag tiles like now playing, next event, weather, timer, to-dos, agents, switches, volume, brightness, apps, Ask AI, battery and scores onto a true-size preview, choose each tile's size (Small, Medium, Large, Wide or Tall), reorder them (drag, or **Move Earlier** / **Move Later**) and click **Save**. **Revert** throws away unsaved changes and **Reset to Default** brings back the tiles Home came with. The preview uses sample data. Tiles with nothing to show hide on their own (turn that off per tile). Home tiles show at the Large notch size |
+| 🧩 **Home builder** | Pick what Home shows in **Settings → Home** (or click **Edit** on Home): drag tiles like now playing, next event, weather, timer, to-dos, agents, switches, volume, brightness, apps, Ask AI, battery and scores onto a true-size preview, choose each tile's size (Small, Medium, Large, Wide or Tall), reorder them (drag, or **Move Earlier** / **Move Later**) and click **Save**. **Revert** throws away unsaved changes and **Reset to Default** brings back the tiles Home came with. The preview uses sample data. Tiles with nothing to show hide on their own (turn that off per tile). Home tiles show at the Large notch size. Keep up to 8 named **layouts** (pick one at the top of **Settings → Home**: add, duplicate, rename, delete, **Use on Home**), switch from the layout name next to **Edit** on Home, let a Focus switch them (**System Settings → Focus →** a Focus **→ Add Filter → Notchy**), or use the **Set Notchy Home layout** action in Shortcuts |
 | 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
 | 📏 **Notch size** | Choose **Large** (the notch you know), **Medium** or **Small** in **Settings → Notch size**. Medium and Small are rebuilt to show only the essentials: icons, short numbers and a smaller open panel. For each, you tick which live activities appear in the closed notch and which tabs appear in the open panel |
@@ -351,6 +351,9 @@ Good to know:
   answers only open web and email addresses (never `file://`, `notchy://` or other apps).
 - **Secrets stay put.** The Claude API key and the T3 Code token live in the keychain. The token is limited to reading
   and operating threads, expires after 30 days, is only ever sent to T3 Code on this Mac, and can be revoked in Settings.
+- **Shortcuts and Focus can only switch layouts.** The **Set Notchy Home layout** action and the Focus filter pick one
+  of your own saved Home layouts by its id; anything else is refused. They can't add, change or delete a layout, and
+  no link or website can switch it.
 - **Updates are verified.** An update is installed only if it's signed with the same certificate as the running app.
 - **It gives your keyboard back.** The island takes typing only while it's open on a tab with a text field (AI,
   To-Do, Agents), and returns it to the app you were using as soon as it closes. Notchy comes to the front only for
@@ -512,6 +515,8 @@ asked for permissions one more time.
 | `CalendarViews.swift`, `CalendarRange.swift`, `CalendarNavigation.swift` | Calendar tab: Day / Week / Month views, date math, loading and caching the visible range |
 | `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |
 | `HomeBuilder.swift`, `HomeBuilderPage.swift` | Settings → Home: the Home builder (a draft of the tile layout, saved on Save) and its true-size preview with sample data |
+| `HomeLayoutSet.swift`, `HomeLayoutPicker.swift`, `NotchViewModel+HomeLayouts.swift` | Several named Home layouts (saved, validated, the older single layout moved into "Everyday"), the picker above the builder and Home's layout menu |
+| `HomeLayoutIntents.swift` | The Shortcuts action and Focus filter that switch Home's layout; their metadata is made at build time by `scripts/appintents-metadata.sh` |
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
 | `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices: change notification, slow poll as backstop), media-key event tap |
 | `AppleHUDHandover.swift`, `NotchViewModel+HUDHandover.swift` | With Apple's island: moving aside for its volume and brightness HUD as soon as the change happens (short measurement burst, nothing between changes) |

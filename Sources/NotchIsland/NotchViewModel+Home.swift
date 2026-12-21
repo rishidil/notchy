@@ -26,12 +26,10 @@ extension NotchViewModel {
     /// Whether a layout change is saved: never in tests or the demo.
     static func savesHomeLayout(isolatedForTests: Bool, demo: Bool) -> Bool { !isolatedForTests && !demo }
 
-    /// Uses a layout for Home (nil or empty: the standard one) and saves it. For the Home builder.
+    /// Uses a layout for Home (nil or empty: the standard one) and saves it into the layout in use (see
+    /// `setHomeLayout(_:forLayout:)` for the others).
     func setHomeLayout(_ layout: HomeLayout?) {
-        let new = layout.flatMap { $0.isEmpty ? nil : $0 }
-        guard new != homeLayout else { return }
-        if Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) { HomeLayoutStore.save(new) }
-        homeLayout = new
+        setHomeLayout(layout, forLayout: homeLayouts.activeID)
     }
 
     /// The demo's layouts: shown, never saved.

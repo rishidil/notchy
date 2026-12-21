@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.29.0: Several Home layouts, switched by Focus
+
+- **Keep more than one Home.** In **Settings → Home**, pick a layout at the top, or use **Layouts** to add a new one,
+  duplicate, rename or delete it. You can keep up to 8, like "Everyday", "Work" and "School". The builder edits the
+  layout you picked, and **Use on Home** shows it on your notch. Your current Home becomes "Everyday".
+- **Switch from the notch.** With two or more layouts, Home shows the layout's name next to **Edit**. Click it to switch.
+- **Let a Focus switch Home for you.** Open **System Settings → Focus**, pick a Focus, click **Add Filter**, choose
+  **Notchy** and pick a layout. Home shows it while that Focus is on and goes back when it ends. If you pick a layout
+  yourself in the meantime, yours stays.
+- **Use it in Shortcuts.** The new **Set Notchy Home layout** action switches Home from any shortcut, or from a Focus
+  automation in the Shortcuts app.
+- These can only switch between your own saved layouts. They can't add, change or delete one, and they need no new
+  permissions.
+
 ## 1.27.0: Build your own Home
 
 - **Choose what Home shows in Settings → Home.** Drag tiles onto a true-size preview of your notch: now playing, next

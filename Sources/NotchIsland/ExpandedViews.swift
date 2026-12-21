@@ -269,6 +269,7 @@ struct HomeEditRow: View {
 
     var body: some View {
         HStack {
+            if vm.homeLayouts.layouts.count > 1 { HomeLayoutMenu() }
             Spacer(minLength: 0)
             PillButton(title: "Edit", symbol: "square.grid.2x2") { vm.openHomeBuilder() }
                 .accessibilityLabel("Edit Home")

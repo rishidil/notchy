@@ -22,6 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppFocus.shared.openSettings = { [weak self] page in self?.controller?.viewModel.openSettings(page: page) }
         AppFocus.shared.start() // main menu, and handing activation back when Notchy has nothing on screen
         controller?.show()
+        // Shortcuts and Focus filters switch Home's layout in this view model (see HomeLayoutIntents.swift).
+        _ = NotchyAppIntents.types
+        MainActor.assumeIsolated { HomeLayoutIntentTarget.viewModel = controller?.viewModel }
         if let pendingActivity {
             controller?.viewModel.handle(pendingActivity)
             self.pendingActivity = nil

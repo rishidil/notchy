@@ -15,6 +15,8 @@ import SwiftUI
 /// Settings window (the window controller keeps one for as long as Notchy runs). Nothing in it runs on its own.
 final class HomeBuilderStore: ObservableObject {
     @Published var draft: HomeBuilderDraft?
+    /// The saved layout the draft edits (see `editedID(in:)`, HomeLayoutPicker.swift).
+    @Published var editingLayoutID: String?
     /// The Home page is on screen (tests wait on it).
     private(set) var isShown = false
     func pageShown(_ shown: Bool) { isShown = shown }
@@ -31,27 +33,35 @@ struct HomeBuilderPage: View {
             PageHeader(title: "Home",
                        subtitle: "Pick the tiles Home shows, their size and their order. Nothing changes on your notch until you click Save.")
             if vm.minimal.size.isMinimal { HomeBuilderSizeNote(size: vm.minimal.size) }
+            HomeLayoutBar(store: store)
             // Only plain values go in, so the view model's unrelated updates (music, timers…) don't re-pack the preview.
             HomeBuilderEditor(store: store, gridWidth: vm.largeHomeGridWidth, scrollsAt: vm.largeHomeGridMaxHeight,
-                              dynamicIsland: vm.hasDynamicIsland) { [vm] layout in vm.setHomeLayout(layout) }
+                              dynamicIsland: vm.hasDynamicIsland) { [vm, store] layout in
+                vm.setHomeLayout(layout, forLayout: store.editedID(in: vm.homeLayouts))
+            }
                 .equatable()
         }
         .onAppear(perform: start)
         .onDisappear { store.pageShown(false) }
-        .onChange(of: vm.homeLayout) { _, new in store.draft?.savedLayoutChanged(new, dynamicIsland: vm.hasDynamicIsland) }
-        .onChange(of: vm.hasDynamicIsland) { _, new in store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: new) }
+        .onChange(of: vm.homeLayouts) { _, _ in store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: vm.hasDynamicIsland) }
+        .onChange(of: vm.hasDynamicIsland) { _, new in store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: new) }
     }
+
+    /// The saved tiles of the layout being edited (nil: the standard tiles).
+    private var editedTiles: HomeLayout? { vm.homeLayouts.layout(id: store.editedID(in: vm.homeLayouts))?.layout }
 
     /// Opens the kept draft (catching up with a layout saved since), or starts one from what Home shows now.
     private func start() {
         store.pageShown(true)
+        // Stay on one layout while the page is open, even if a Focus switches the one in use.
+        store.editingLayoutID = store.editedID(in: vm.homeLayouts)
         if store.draft != nil {
-            store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: vm.hasDynamicIsland)
             return
         }
         store.draft = demoEditing && isDemoMode
             ? .demoEditing(dynamicIsland: vm.hasDynamicIsland)
-            : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            : HomeBuilderDraft(saved: editedTiles, dynamicIsland: vm.hasDynamicIsland)
     }
 
     /// The Settings window's width on this page: wide enough for the island at its real size beside the sidebar.

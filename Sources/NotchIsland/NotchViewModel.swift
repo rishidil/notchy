@@ -158,6 +158,8 @@ final class NotchViewModel: ObservableObject {
     /// Medium and Small keep their own compact Home.
     /// Change it with `setHomeLayout` (saves) or `demoSetHomeLayout` (the demo, never saved).
     @Published var homeLayout: HomeLayout?
+    /// The named layouts (see `HomeLayoutSet`); `homeLayout` is the one in use. Change them with `updateHomeLayouts`.
+    @Published var homeLayouts = HomeLayoutSet.single(nil)
     /// The last packed grid (see `homeGridArrangement`), so it's worked out again only when something changes.
     var homeGridCache: (key: HomeGridKey, value: HomeGridArrangement)?
     /// The open Home grid's height when a service last changed, to spring the island when tiles hide or show.
@@ -299,7 +301,8 @@ final class NotchViewModel: ObservableObject {
         }
         if isolatedForTests { minimal = MinimalConfig() }
         // The demo always starts from the standard layout (sample data only), whatever layout this Mac has saved.
-        homeLayout = Self.initialHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode)
+        homeLayouts = Self.initialHomeLayouts(isolatedForTests: isolatedForTests, demo: isDemoMode)
+        homeLayout = homeLayouts.active.layout
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
 
