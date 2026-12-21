@@ -175,7 +175,8 @@ struct TodoPriorityActionTests {
         let levels: [TodoStore.Priority] = [.none, .low, .medium, .high]
         let opacities = levels.map(TodoRow.flagOpacity)
         #expect(opacities == opacities.sorted() && Set(opacities).count == levels.count)
-        #expect(opacities[0] >= 0.2)
+        // "None" is at least hint level (0.35), so the flag is easy to spot; it used to be 0.3 and hover-only.
+        #expect(opacities[0] >= 0.35)
     }
 
     @Test func aNewToDoCanBeAddedWithAPriorityThatResetsAfterwards() {
@@ -189,10 +190,11 @@ struct TodoPriorityActionTests {
         #expect(store.items.first?.priority == .high)
         #expect(draft.isEmpty && priority == .none)
 
-        // An empty field adds nothing and keeps the chosen priority for the to-do still to be typed.
+        // A blank field adds nothing and is cleared, but keeps the chosen priority for the to-do still to be typed.
         var empty = "   "
         priority = .medium
         TodoTab.submit(&empty, priority: &priority, to: store)
         #expect(store.items.count == 1 && priority == .medium)
+        #expect(empty.isEmpty)
     }
 }

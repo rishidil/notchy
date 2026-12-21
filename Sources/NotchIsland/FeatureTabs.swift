@@ -237,10 +237,11 @@ struct TodoTab: View {
     }
 
     /// Adds the typed to-do with the chosen priority, then clears the field and the priority for the next one.
-    /// An empty field adds nothing and keeps the chosen priority.
+    /// A blank field adds nothing: it's cleared, and the chosen priority stays for the to-do still to be typed.
     static func submit(_ draft: inout String, priority: inout TodoStore.Priority, to todos: TodoStore) {
-        guard todos.add(draft, priority: priority) != nil else { return }
+        let added = todos.add(draft, priority: priority) != nil
         draft = ""
+        guard added else { return }
         priority = .none
     }
 }
@@ -309,7 +310,7 @@ struct TodoRow: View {
 
     /// Brighter flag = more important. White only (green already means done), so just the opacity changes.
     static func flagOpacity(_ p: TodoStore.Priority) -> Double {
-        switch p { case .high: 1; case .medium: 0.65; case .low: 0.45; case .none: 0.25 }
+        switch p { case .high: 1; case .medium: 0.65; case .low: 0.5; case .none: 0.35 }
     }
 }
 
