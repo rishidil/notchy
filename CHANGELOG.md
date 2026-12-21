@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.23.1: See every agent at work
+## 1.23.2: See every agent at work
 
 - **Sub-agents show up.** When a T3 Code agent hands part of its work to a helper (a sub-agent), the helper now
   appears in the **Agents** tab under the same project, marked "sub-agent". Before, only the agent that started it
