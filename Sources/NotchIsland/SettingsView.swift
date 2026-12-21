@@ -12,15 +12,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
     private var window: NSWindow?
 
-    func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs) {
+    func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs, homeDemoEditing: Bool = false) {
         if let window {
             NotificationCenter.default.post(name: .showSettingsPage, object: page)
             AppFocus.shared.showSettings(window) // Dock icon and a working menu bar while Settings is open
             return
         }
-        let root = SettingsView(welcome: welcome, initialPage: page) { [weak self] in self?.window?.close() }
+        let root = SettingsView(welcome: welcome, initialPage: page, homeDemoEditing: homeDemoEditing) { [weak self] in self?.window?.close() }
             .environmentObject(vm)
-        let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
+        // The window follows the page's width (Settings → Home is wider, to show the island at its real size).
+        let width = SettingsView.width(for: page, vm: vm)
+        let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 580),
                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.title = "Notchy Settings"
@@ -28,11 +30,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
         w.contentViewController = NSHostingController(rootView: root)
-        w.setContentSize(NSSize(width: 780, height: 580))
+        w.setContentSize(NSSize(width: width, height: 580))
         w.center()
         w.delegate = self
         window = w
         AppFocus.shared.showSettings(w)
+    }
+
+    /// Settings → Home is wider than the other pages and the window grows to the right: keep it on its screen.
+    func windowDidResize(_ notification: Notification) {
+        guard let window, let visible = window.screen?.visibleFrame else { return }
+        let x = SettingsView.keptOnScreen(window.frame, visible: visible).origin.x
+        if x != window.frame.origin.x { window.setFrameOrigin(NSPoint(x: x, y: window.frame.origin.y)) }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -45,11 +54,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 // MARK: - Root
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case tabs, size, features, connections, permissions, developer, about
+    case tabs, home, size, features, connections, permissions, developer, about
     var id: String { rawValue }
     var title: String {
         switch self {
         case .tabs: "Tabs"
+        case .home: "Home"
         case .size: "Notch size"
         case .features: "Features"
         case .connections: "Connections"
@@ -61,6 +71,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .tabs: "square.grid.2x2.fill"
+        case .home: "house.fill"
         case .size: "rectangle.compress.vertical"
         case .features: "slider.horizontal.3"
         case .connections: "link"
@@ -77,14 +88,35 @@ extension Notification.Name {
 
 struct SettingsView: View {
     let welcome: Bool
+    /// `--demo` state `settings-home-editing`: Settings → Home opens with sample edits (never saved).
+    var homeDemoEditing = false
     let close: () -> Void
     @EnvironmentObject var vm: NotchViewModel
     @State private var page: SettingsPage
 
-    init(welcome: Bool, initialPage: SettingsPage = .tabs, close: @escaping () -> Void) {
+    init(welcome: Bool, initialPage: SettingsPage = .tabs, homeDemoEditing: Bool = false, close: @escaping () -> Void) {
         self.welcome = welcome
+        self.homeDemoEditing = homeDemoEditing
         self.close = close
         _page = State(initialValue: initialPage)
+    }
+
+    static let baseWidth: CGFloat = 780
+    static let height: CGFloat = 580
+    static let sidebarWidth: CGFloat = 200
+    static let pagePadding: CGFloat = 28
+
+    /// `frame` moved left as far as needed to end inside `visible` (never past its left edge).
+    static func keptOnScreen(_ frame: CGRect, visible: CGRect) -> CGRect {
+        var f = frame
+        if f.maxX > visible.maxX { f.origin.x = max(visible.minX, visible.maxX - f.width) }
+        return f
+    }
+
+    /// The window's width for a page: every page is 780 pt wide, except Home, which makes room for the island at its
+    /// real size.
+    static func width(for page: SettingsPage, vm: NotchViewModel) -> CGFloat {
+        page == .home ? HomeBuilderPage.windowWidth(gridWidth: vm.largeHomeGridWidth) : baseWidth
     }
 
     var body: some View {
@@ -97,6 +129,7 @@ struct SettingsView: View {
                         if welcome && page == .tabs { welcomeBanner }
                         switch page {
                         case .tabs: TabsPage()
+                        case .home: HomeBuilderPage(demoEditing: homeDemoEditing)
                         case .size: NotchSizePage()
                         case .features: FeaturesPage()
                         case .connections: ConnectionsPage()
@@ -105,7 +138,7 @@ struct SettingsView: View {
                         case .about: AboutPage()
                         }
                     }
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, Self.pagePadding)
                     .padding(.top, 36)
                     .padding(.bottom, 24)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,7 +146,7 @@ struct SettingsView: View {
                 if welcome { footer }
             }
         }
-        .frame(width: 780, height: 580)
+        .frame(width: Self.width(for: page, vm: vm), height: Self.height)
         .background(Color(nsColor: .windowBackgroundColor))
         .onReceive(NotificationCenter.default.publisher(for: .showSettingsPage)) { n in
             if let p = n.object as? SettingsPage { page = p }
@@ -150,7 +183,7 @@ struct SettingsView: View {
         .padding(.horizontal, 12)
         .padding(.top, 44)
         .padding(.bottom, 16)
-        .frame(width: 200)
+        .frame(width: Self.sidebarWidth)
         .background(.ultraThinMaterial)
     }
 

@@ -89,9 +89,9 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Everything you reach for, one hover away.",
     description:
-      "Music controls, volume and brightness, your next meeting, quick toggles like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more.",
+      "Music controls, volume and brightness, your next meeting, quick toggles like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more. Click Edit on Home to pick its tiles, their size and their order.",
     clip: "home",
-    note: "Want less? Choose a Medium or Small notch in Settings → Notch size, then tick the live activities and tabs you want. Choose a shortcut in Settings → Features → Home → Shortcut button. On PROLED MacBooks, music stays in Apple’s Dynamic Island. In Settings → Features, use Show Notchy in the menu bar to hide the laptop icon or Dynamic Island → Automatic to reset detection (macOS 27 or later). For bigger, easier-to-click tabs on any Mac, choose Large in Settings → Features → Notch → Tab buttons (Large notch).",
+    note: "Build your own Home in Settings → Home: drag in tiles like weather, timer, to-dos, agents or battery, choose Small, Medium, Large or Wide, then click Save. Want less? Choose a Medium or Small notch in Settings → Notch size, then tick the live activities and tabs you want. Choose a shortcut in Settings → Features → Home → Shortcut button. On PROLED MacBooks, music stays in Apple’s Dynamic Island. In Settings → Features, use Show Notchy in the menu bar to hide the laptop icon or Dynamic Island → Automatic to reset detection (macOS 27 or later). For bigger, easier-to-click tabs on any Mac, choose Large in Settings → Features → Notch → Tab buttons (Large notch).",
     alt: "Hovering the notch opens Home: music controls, the next meeting, quick toggles and apps.",
   },
   {

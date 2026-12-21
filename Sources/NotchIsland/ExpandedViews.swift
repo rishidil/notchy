@@ -249,11 +249,32 @@ struct HomeTab: View {
             if vm.brief.isVisible {
                 BriefCard(brief: vm.brief).background { if vm.activeHomeLayout != nil { BriefHeightReader() } }
             }
-            if let layout = vm.activeHomeLayout { HomeGridView(layout: layout) }
-            else { MinimalHome(size: vm.minimal.size, island: vm.hasDynamicIsland) }
+            if let layout = vm.activeHomeLayout {
+                VStack(alignment: .leading, spacing: NotchViewModel.homeEditRowGap) {
+                    HomeGridView(layout: layout)
+                    if vm.showsHomeEditButton { HomeEditRow() }
+                }
+            } else {
+                MinimalHome(size: vm.minimal.size, island: vm.hasDynamicIsland)
+            }
         }
         .fixedSize(horizontal: false, vertical: vm.hasDynamicIsland) // report the natural height, not the room it's given
         .background { if vm.hasDynamicIsland { HomeHeightReader() } }
+    }
+}
+
+/// Home's Edit button, under the grid: opens Settings → Home, where the tiles are picked, sized and ordered.
+struct HomeEditRow: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 0)
+            PillButton(title: "Edit", symbol: "square.grid.2x2") { vm.openHomeBuilder() }
+                .accessibilityLabel("Edit Home")
+                .help("Choose the tiles on Home in Settings")
+        }
+        .frame(height: NotchViewModel.homeEditRowHeight)
     }
 }
 

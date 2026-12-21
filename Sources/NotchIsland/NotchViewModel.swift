@@ -162,6 +162,8 @@ final class NotchViewModel: ObservableObject {
     var homeGridCache: (key: HomeGridKey, value: HomeGridArrangement)?
     /// The open Home grid's height when a service last changed, to spring the island when tiles hide or show.
     var lastHomeGridHeight: CGFloat?
+    /// The Settings page last asked for (`openSettings`), so tests can check where a button leads.
+    private(set) var lastOpenedSettingsPage: SettingsPage?
     /// The brief card's measured height on Home (0 until measured; see `briefSpace`).
     @Published var briefCardHeight: CGFloat = 0 // set through `setBriefCardHeight`
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
@@ -2186,6 +2188,8 @@ final class NotchViewModel: ObservableObject {
 
     func openSettings(welcome: Bool = false, page: SettingsPage = .tabs) {
         collapse()
+        lastOpenedSettingsPage = page
+        guard !isolatedForTests else { return } // tests check where a button leads without opening a window
         SettingsWindowController.shared.show(vm: self, welcome: welcome, page: page)
     }
 

@@ -64,8 +64,35 @@ extension NotchViewModel {
         hasDynamicIsland ? IslandLayout.homeHeightRange.upperBound : NotchSizing.tallestBody - Self.expandedContentPadding
     }
 
-    /// The most of the grid that shows before it scrolls: Home's tallest less the brief while it shows.
-    var homeGridMaxHeight: CGFloat { homeContentMax - briefSpace }
+    /// The Edit button's row under the grid (opens Settings → Home): its height, and the gap above it.
+    static let homeEditRowHeight: CGFloat = 24
+    static let homeEditRowGap: CGFloat = 6
+
+    /// Whether Home shows its Edit button: on the tile grid, unless the morning brief is showing (the brief needs the
+    /// room on a notch Mac; Edit is back once it's dismissed, and Settings → Home is always there).
+    var showsHomeEditButton: Bool { activeHomeLayout != nil && !brief.isVisible }
+
+    /// What the Edit row takes under the grid right now (0 when it's hidden).
+    var homeEditSpace: CGFloat { showsHomeEditButton ? Self.homeEditRowHeight + Self.homeEditRowGap : 0 }
+
+    /// The most of the grid that shows before it scrolls: Home's tallest less the brief (or the Edit row) while it shows.
+    var homeGridMaxHeight: CGFloat { homeContentMax - briefSpace - homeEditSpace }
+
+    /// Home's Edit button: Settings → Home, where the layout is built.
+    func openHomeBuilder() { openSettings(page: .home) }
+
+    /// The grid's width on this Mac at the Large size (where Home is drawn from tiles), for the builder's true-size
+    /// preview. The same as `homeGridWidth` when the notch is Large.
+    var largeHomeGridWidth: CGFloat {
+        guard minimal.size.isMinimal else { return homeGridWidth }
+        let large = largeNotchTabs
+        let largeButtons = tabStyle.isLarge(dynamicIsland: hasDynamicIsland) // `largeTabs` at the Large size
+        let width = hasDynamicIsland
+            ? IslandLayout.panelWidth(tabs: large, gap: centerGap, floating: isFloating, dropActions: false, size: .large,
+                                      slot: NotchSizing.buttonWidth(largeTabs: largeButtons, tabCount: large.count) + 2)
+            : NotchSizing.width(largeTabs: largeButtons, tabCount: large.count, notchWidth: notchSize.width)
+        return width - 2 * MinimalLayout.contentPadding(.large).horizontal
+    }
 
     /// Publishes the brief card's measured height (changes of half a point or less are noise).
     func setBriefCardHeight(_ measured: CGFloat) {
@@ -111,12 +138,12 @@ extension NotchViewModel {
         min(max(arrangement.height, HomeGrid.cellHeight), homeGridMaxHeight)
     }
 
-    /// Home's body height: the brief while it shows (measured; its tallest until then), the packed rows and the
-    /// content padding. Nil for other tabs, the drop tiles, and Medium and Small.
+    /// Home's body height: the brief while it shows (measured; its tallest until then), the packed rows, the Edit row
+    /// (while it shows) and the content padding. Nil for other tabs, the drop tiles, and Medium and Small.
     var homeGridBody: CGFloat? {
         guard tab == .home, !showsDropActions, let layout = activeHomeLayout else { return nil }
         let pad = MinimalLayout.contentPadding(minimal.size)
-        return briefSpace + homeGridVisibleHeight(homeGridArrangement(layout)) + pad.top + pad.bottom
+        return briefSpace + homeGridVisibleHeight(homeGridArrangement(layout)) + homeEditSpace + pad.top + pad.bottom
     }
 
     /// The open Home grid's height right now, or nil when Home's grid isn't open.
