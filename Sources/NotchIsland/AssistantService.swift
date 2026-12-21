@@ -180,6 +180,8 @@ final class AssistantService: ObservableObject {
     private var availabilityOverridden = false
     /// Bumped by every availability check; only the newest check's results are published.
     private var availabilityGeneration = 0
+    /// How many availability checks have come back, published or dropped (tests wait on it instead of on time).
+    private(set) var availabilityChecksFinished = 0
     /// Whether `claude` has been looked for yet (the result is cached in `claudeCodeStatus`).
     private var claudeCodeChecked = false
     /// Finds `claude`. Replaceable in tests.
@@ -228,6 +230,7 @@ final class AssistantService: ObservableObject {
             let device = OnDeviceEngine.status
             let savedKey = resolver.keychainKey() != nil
             await MainActor.run {
+                self.availabilityChecksFinished += 1
                 guard !self.availabilityOverridden, generation == self.availabilityGeneration else { return }
                 let code = self.claudeCodeStatus
                 var set = Set<ChatEngineKind>()

@@ -6,7 +6,8 @@ import Testing
 /// newest may publish: an older check that read the key before it was removed must not bring it back.
 @Suite("AI availability order", .serialized)
 struct AvailabilityOrderTests {
-    /// A keychain whose next read holds until released, returning what it read when it started.
+    /// A keychain whose next read waits until the test releases it, and then returns what it read when it started.
+    /// The checks never depend on timing: the test waits for each step to have happened.
     private final class SlowKeychain: @unchecked Sendable {
         private let lock = NSLock()
         private let gate = DispatchSemaphore(value: 0)
@@ -14,7 +15,9 @@ struct AvailabilityOrderTests {
         private var holdNext = false
         private var heldThread: Thread?
         private var heldKey: String?
-        private(set) var isHolding = false
+        private var holding = false
+
+        var isHolding: Bool { lock.lock(); defer { lock.unlock() }; return holding }
 
         func set(_ key: String?, holdNext: Bool = false) {
             lock.lock(); self.key = key; self.holdNext = holdNext; lock.unlock()
@@ -26,7 +29,7 @@ struct AvailabilityOrderTests {
                 holdNext = false
                 heldThread = Thread.current
                 heldKey = key
-                isHolding = true
+                holding = true
                 let held = key
                 lock.unlock()
                 gate.wait()
@@ -41,43 +44,48 @@ struct AvailabilityOrderTests {
         func release() { gate.signal() }
     }
 
-    /// Waits (off the main actor, so the checks can publish) until `done` holds or `seconds` pass.
-    private func wait(_ seconds: Double, until done: @escaping @MainActor () -> Bool = { false }) async {
-        let end = Date().addingTimeInterval(seconds)
+    /// Waits until `done` holds, off the main actor so the checks can publish. The limit is only a backstop against a
+    /// hang: on a loaded runner a step can take seconds, and the test waits for it rather than guessing a time.
+    @discardableResult
+    private func wait(until done: @escaping @MainActor () -> Bool, limit: TimeInterval = 60) async -> Bool {
+        let end = Date().addingTimeInterval(limit)
         while Date() < end {
-            if await MainActor.run(body: done) { return }
-            try? await Task.sleep(nanoseconds: 10_000_000)
+            if await MainActor.run(body: done) { return true }
+            try? await Task.sleep(nanoseconds: 5_000_000)
         }
+        return await MainActor.run(body: done)
     }
 
-    @Test func removingTheKeyIsNotUndoneByAnOlderCheck() async {
+    @Test(.timeLimit(.minutes(3))) func removingTheKeyIsNotUndoneByAnOlderCheck() async {
         let suite = "test.availabilityOrder"
         let keychain = SlowKeychain()
-        let s = await MainActor.run {
+        let (s, startup) = await MainActor.run {
             let defaults = UserDefaults(suiteName: suite)!
             defaults.removePersistentDomain(forName: suite)
             defaults.set(false, forKey: "claudeCodeEnabled") // nothing else to look for
             let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in .notInstalled }, defaults: defaults)
             s.resolver = ClaudeCredentialResolver(keychainKey: { keychain.read() }, environment: { [:] }, antToken: { nil })
-            return s
+            return (s, s.availabilityChecksFinished)
         }
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        // The service's own check at launch (made before the fake keychain went in) runs too: count it as started.
+        let launchChecks = 1 - startup
 
-        // Check A: the AI tab opens while a key is saved, and the check is slow.
+        // Check A: the AI tab opens while a key is saved, and the check is slow: held inside its keychain read.
         keychain.set("sk-ant-old", holdNext: true)
         await MainActor.run { s.refreshAvailability() }
-        await wait(2) { keychain.isHolding }
-        #expect(keychain.isHolding)
+        #expect(await wait(until: { keychain.isHolding }), "the first check never reached the keychain")
 
-        // The key is removed (Settings → Remove deletes it, then checks again): check B finishes first.
+        // The key is removed (Settings → Remove deletes it, then checks again): check B comes back while A is held.
         keychain.set(nil)
         await MainActor.run { s.refreshAvailability() }
-        await wait(3) { s.statusNotes[.claudeAPI] == "Not connected" && !s.checking }
+        // A is held, so only the launch check and B can come back: once they have, B has published.
+        #expect(await wait(until: { s.availabilityChecksFinished >= launchChecks + 1 }), "the second check never came back")
         #expect(await MainActor.run { s.statusNotes[.claudeAPI] } == "Not connected")
 
-        // Check A finishes late, with what it read before the removal.
+        // Check A comes back last, with what it read before the removal. Wait until every check has come back.
         keychain.release()
-        await wait(0.6)
+        #expect(await wait(until: { s.availabilityChecksFinished >= launchChecks + 2 }), "a check never came back")
         await MainActor.run {
             #expect(!s.hasSavedKey, "an older check brought the removed key back")
             #expect(s.credentialSource == nil)
