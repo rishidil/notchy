@@ -10,7 +10,8 @@ import AppKit
 /// - an `NSPanGestureRecognizer` limited to direct touches (`panSamples`). On a touchscreen MacBook (Mac17,13, macOS
 ///   27.2) a finger dragging on the screen reaches the window as none of the events above (no `.directTouch`, no
 ///   gesture events, no mouse events, the pointer doesn't move), yet this recognizer sees it. It only starts once the
-///   finger has moved a little, so a finger resting still is reported only by the other sources.
+///   finger has moved a little, and only for a mostly vertical drag, so a finger resting still or dragging a slider
+///   is reported only by the other sources.
 /// And whatever the event says, a tap that opens the island while the pointer is somewhere else was a finger.
 /// Everything is driven by those events and the existing pointer samples; nothing new is polled.
 enum TouchInput {
@@ -77,6 +78,13 @@ enum TouchInput {
         case .cancelled: return [Sample(phase: .cancelled, location: here, time: time)]
         default: return []
         }
+    }
+
+    /// Should the finger pan start? Only for a drag that's mostly up or down: taps never move, and sideways drags
+    /// belong to sliders and rows. `velocity` decides; if it's zero, how far the finger has gone does.
+    static func panMayBegin(velocity: CGPoint, translation: CGPoint) -> Bool {
+        let v = (velocity.x == 0 && velocity.y == 0) ? translation : velocity
+        return abs(v.y) > abs(v.x)
     }
 
     /// Event types that can carry direct (on-screen) `NSTouch`es.

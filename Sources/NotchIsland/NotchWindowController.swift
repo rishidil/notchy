@@ -62,6 +62,7 @@ final class NotchPanel: NSPanel {
     private weak var fingerPan: NSPanGestureRecognizer?
 
     override func sendEvent(_ event: NSEvent) {
+        if TouchLog.isOn, event.type != .mouseMoved { logEvent(event) }
         for sample in touchSamples(from: event) { onTouch?(sample) }
         if event.type == .scrollWheel, !tabSwipeEnabled() || touches.isTouching {
             // Collapsed: forget any half-finished swipe so it can't carry over. A finger dragging (macOS may turn it
@@ -101,15 +102,27 @@ extension NotchPanel {
                           inScrollingContent: phase == .began && scrollsVertically(at: windowPoint))
     }
 
+    /// `NOTCHY_TOUCH_LOG` only: the kind of event, and for presses whether macOS marked it as a touch.
+    private func logEvent(_ event: NSEvent) {
+        var line = "event type=\(event.type.rawValue)"
+        if TouchInput.mousePhase(event.type) != nil { line += " subtype=\(event.subtype.rawValue)" }
+        if TouchInput.carriesTouches(event.type) {
+            line += " direct=\(event.touches(matching: .any, in: nil).filter { $0.type == .direct }.count)"
+        }
+        TouchLog.log(line)
+    }
+
     /// Forget a finger whose lift never arrived (see `NotchViewModel.endStuckTouch`).
     func resetTouches() { touches.reset() }
 
-    /// Watches `view` for a finger dragging on the screen (see `TouchInput.panSamples`): on some touchscreen Macs
-    /// that's the only way a finger drag is seen. Direct touches only and no mouse buttons, so trackpad and mouse drags
-    /// never trigger it; it delays no events and runs alongside every other recognizer, so SwiftUI's taps, buttons
-    /// and scrolling work as before. Event-driven: nothing runs while no finger is on the island.
+    /// Watches `view` for a finger dragging up or down on the screen (see `TouchInput.panSamples`): on some
+    /// touchscreen Macs that's the only way a finger drag is seen. Direct touches only and no mouse buttons, so
+    /// trackpad and mouse drags never trigger it. It goes on the canvas around the SwiftUI view, not the hosting view,
+    /// and leaves the views' own `allowedTouchTypes` alone: allowing direct touches on the hosting view (1.25.7's first
+    /// build) handed fingers to it as raw touches and SwiftUI's taps and buttons stopped working. It begins only for a
+    /// mostly vertical drag (`TouchInput.panMayBegin`), delays no events and runs alongside every other recognizer,
+    /// so a tap is never its business. Event-driven: nothing runs while no finger is on the island.
     func installFingerPan(on view: NSView) {
-        view.allowedTouchTypes.insert(.direct)
         let pan = NSPanGestureRecognizer(target: self, action: #selector(fingerPanned(_:)))
         Self.configureFingerPan(pan)
         pan.delegate = fingerPanDelegate
@@ -136,6 +149,10 @@ extension NotchPanel {
     }
 
     @objc func fingerPanned(_ pan: NSPanGestureRecognizer) {
+        if TouchLog.isOn {
+            let t = pan.translation(in: nil)
+            TouchLog.log("pan state=\(pan.state.rawValue) translation=\(TouchLog.point(t)) at=\(TouchLog.point(convertPoint(toScreen: pan.location(in: nil))))")
+        }
         handleFingerPan(state: pan.state, location: pan.location(in: nil), translation: pan.translation(in: nil),
                         time: ProcessInfo.processInfo.systemUptime)
     }
@@ -168,6 +185,13 @@ extension NotchPanel {
 
 /// Lets the finger pan recognizer run alongside SwiftUI's own gestures and scroll views, never instead of them.
 final class FingerPanDelegate: NSObject, NSGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: NSGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? NSPanGestureRecognizer else { return false }
+        let v = pan.velocity(in: nil), t = pan.translation(in: nil)
+        let begins = TouchInput.panMayBegin(velocity: v, translation: t)
+        TouchLog.log("pan should begin=\(begins) velocity=\(TouchLog.point(v)) translation=\(TouchLog.point(t))")
+        return begins
+    }
     func gestureRecognizer(_ gestureRecognizer: NSGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: NSGestureRecognizer) -> Bool { true }
     func gestureRecognizer(_ gestureRecognizer: NSGestureRecognizer,
@@ -294,7 +318,7 @@ final class NotchWindowController {
     static func installIsland(_ host: NSView, in canvas: NSView, on panel: NotchPanel) {
         canvas.addSubview(host)
         panel.contentView = canvas
-        panel.installFingerPan(on: host) // a finger drag: swipe up to close
+        panel.installFingerPan(on: canvas) // a finger drag: swipe up to close (never on the hosting view itself)
     }
 
     /// Fingers on the panel go to the view model, which knows whether they landed on the island itself.
@@ -363,6 +387,7 @@ final class NotchWindowController {
             if let path = n.object as? String { self?.snapshot(to: path) }
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            TouchLog.log("panel became key")
             self?.vm.panelIsKey = true
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in

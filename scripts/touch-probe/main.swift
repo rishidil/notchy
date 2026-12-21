@@ -10,7 +10,13 @@
 //   indirect NSTouches. So a mouse event's .touch subtype does NOT mean a finger (TouchInput.pointerSubtypeMeansFinger).
 // - A finger tap still reaches SwiftUI's tap gestures, and the pointer stays where it was.
 // The click recognizer below (direct touches only) logs finger taps, to check how taps arrive on other Macs.
+// - Notchy 1.25.7's first build allowed direct touches on its SwiftUI hosting view and put the pan there: on the
+//   touchscreen no tap or button worked any more (only list scrolling). The two SwiftUI panels on the right reproduce
+//   that: tap each button and box with a finger and see which log "SwiftUI ... fired". Panel A is set up as Notchy
+//   ships now (pan on the view around the hosting view, vertical drags only, touch types untouched); panel B as the
+//   first build.
 import AppKit
+import SwiftUI
 
 let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/notchy-touch-probe.txt")
 FileManager.default.createFile(atPath: logURL.path, contents: nil)
@@ -125,12 +131,79 @@ final class ProbeView: NSView {
     override func touchesCancelled(with event: NSEvent) { log("touchesCancelled") }
 }
 
+/// A SwiftUI button and tap target, each logging when it fires.
+struct TapTargets: View {
+    let name: String
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("SwiftUI panel \(name)").foregroundStyle(.white)
+            Button("Button \(name)") { log("SwiftUI button \(name) fired") }
+            RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.15)).frame(width: 200, height: 60)
+                .overlay(Text("Tap box \(name)").foregroundStyle(.white))
+                .onTapGesture { log("SwiftUI onTapGesture \(name) fired") }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(white: 0.1))
+    }
+}
+
+/// Mirrors NotchPanel.installFingerPan / FingerPanDelegate (panel A) or the first build (panel B).
+final class PanLogger: NSObject, NSGestureRecognizerDelegate {
+    let name: String
+    let verticalOnly: Bool
+    init(name: String, verticalOnly: Bool) { self.name = name; self.verticalOnly = verticalOnly }
+    @objc func panned(_ g: NSPanGestureRecognizer) {
+        let t = g.translation(in: nil)
+        log(String(format: "pan %@ state=%ld translation=(%.1f, %.1f)", name, g.state.rawValue, t.x, t.y))
+    }
+    func gestureRecognizerShouldBegin(_ g: NSGestureRecognizer) -> Bool {
+        guard verticalOnly, let pan = g as? NSPanGestureRecognizer else { return true }
+        let v = pan.velocity(in: nil), t = pan.translation(in: nil)
+        let use = (v.x == 0 && v.y == 0) ? t : v
+        return abs(use.y) > abs(use.x)
+    }
+    func gestureRecognizer(_ g: NSGestureRecognizer, shouldRecognizeSimultaneouslyWith other: NSGestureRecognizer) -> Bool { true }
+    func gestureRecognizer(_ g: NSGestureRecognizer, shouldRequireFailureOf other: NSGestureRecognizer) -> Bool { false }
+    func gestureRecognizer(_ g: NSGestureRecognizer, shouldBeRequiredToFailBy other: NSGestureRecognizer) -> Bool { false }
+}
+var panLoggers: [PanLogger] = []
+
+func swiftUIPanel(_ name: String, frame: NSRect, firstBuild: Bool) -> NSView {
+    let container = NSView(frame: frame)
+    let host = NSHostingView(rootView: TapTargets(name: name))
+    host.frame = container.bounds
+    container.addSubview(host)
+    let logger = PanLogger(name: name, verticalOnly: !firstBuild)
+    panLoggers.append(logger)
+    let pan = NSPanGestureRecognizer(target: logger, action: #selector(PanLogger.panned(_:)))
+    pan.allowedTouchTypes = [.direct]
+    pan.buttonMask = 0
+    pan.delaysPrimaryMouseButtonEvents = false
+    pan.delaysSecondaryMouseButtonEvents = false
+    pan.delaysOtherMouseButtonEvents = false
+    pan.delaysKeyEvents = false
+    pan.delaysMagnificationEvents = false
+    pan.delaysRotationEvents = false
+    pan.delegate = logger
+    if firstBuild {
+        host.allowedTouchTypes.insert(.direct)
+        host.addGestureRecognizer(pan)
+    } else {
+        container.addGestureRecognizer(pan)
+    }
+    return container
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
-let window = ProbeWindow(contentRect: NSRect(x: 200, y: 200, width: 640, height: 420),
+let window = ProbeWindow(contentRect: NSRect(x: 200, y: 200, width: 960, height: 420),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
 window.title = "Notchy touch probe"
-window.contentView = ProbeView(frame: window.contentRect(forFrameRect: window.frame))
+let root = NSView(frame: NSRect(x: 0, y: 0, width: 960, height: 420))
+root.addSubview(ProbeView(frame: NSRect(x: 0, y: 0, width: 640, height: 420)))
+root.addSubview(swiftUIPanel("A (as shipped)", frame: NSRect(x: 640, y: 210, width: 320, height: 210), firstBuild: false))
+root.addSubview(swiftUIPanel("B (first build)", frame: NSRect(x: 640, y: 0, width: 320, height: 210), firstBuild: true))
+window.contentView = root
 window.acceptsMouseMovedEvents = false
 window.makeKeyAndOrderFront(nil)
 if let screen = window.screen, screen.responds(to: NSSelectorFromString("touchCapabilities")) {

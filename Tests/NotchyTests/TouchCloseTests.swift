@@ -544,7 +544,7 @@ import Testing
         #expect(pan?.delaysOtherMouseButtonEvents == false)
         #expect(pan?.delaysKeyEvents == false)
         #expect(pan?.delegate?.gestureRecognizer?(pan!, shouldRecognizeSimultaneouslyWith: NSClickGestureRecognizer()) == true)
-        #expect(host.allowedTouchTypes.contains(.direct))
+        #expect(host.allowedTouchTypes == NSView().allowedTouchTypes) // left alone (see the next test)
     }
 
     @Test func aSlowCreepUpThenAShortLiftDoesNotClose() {
@@ -581,11 +581,17 @@ import Testing
         let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
                                defer: true)
         let host = NSView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
-        NotchWindowController.installIsland(host, in: NSView(), on: panel)
+        let canvas = NSView(frame: host.frame)
+        let touchTypes = host.allowedTouchTypes
+        NotchWindowController.installIsland(host, in: canvas, on: panel)
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         NotchWindowController.wireTouch(panel: panel, vm: vm, screenFrame: { screen })
-        let pans = host.gestureRecognizers.compactMap { $0 as? NSPanGestureRecognizer }
+        let pans = canvas.gestureRecognizers.compactMap { $0 as? NSPanGestureRecognizer }
         #expect(pans.count == 1)
+        // Never on the SwiftUI view itself, and its touch types untouched: that took finger taps from SwiftUI.
+        #expect(host.gestureRecognizers.isEmpty)
+        #expect(host.allowedTouchTypes == touchTypes)
+        #expect(canvas.allowedTouchTypes == NSView().allowedTouchTypes)
         let pan = try #require(pans.first)
         #expect(pan.allowedTouchTypes == [.direct])
         #expect(pan.buttonMask == 0)
@@ -599,5 +605,57 @@ import Testing
         panel.handleFingerPan(state: .changed, location: CGPoint(x: start.x, y: start.y + 50),
                               translation: CGPoint(x: 0, y: 60), time: 0.1)
         #expect(!vm.isExpanded)
+    }
+
+    // MARK: Touchscreen hand test of 1.25.7's first build and main
+
+    @Test func fingerTapsStillReachTheIslandWithTheFingerPanInstalled() {
+        // The first build allowed direct touches on the hosting view and put the pan there: no tap or button worked.
+        let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+        let host = NSView(), canvas = NSView()
+        let before = host.allowedTouchTypes
+        NotchWindowController.installIsland(host, in: canvas, on: panel)
+        #expect(host.allowedTouchTypes == before)
+        #expect(host.gestureRecognizers.isEmpty)
+        // It only begins for a mostly vertical drag, so a tap (no movement) or a sideways drag is never its business.
+        #expect(!TouchInput.panMayBegin(velocity: .zero, translation: .zero))
+        #expect(!TouchInput.panMayBegin(velocity: CGPoint(x: 300, y: 40), translation: CGPoint(x: 12, y: 2)))
+        #expect(TouchInput.panMayBegin(velocity: CGPoint(x: 20, y: 400), translation: CGPoint(x: 1, y: 10)))
+        #expect(TouchInput.panMayBegin(velocity: CGPoint(x: 0, y: -300), translation: .zero))
+        #expect(TouchInput.panMayBegin(velocity: .zero, translation: CGPoint(x: 2, y: 9)))
+    }
+
+    @Test func aFingerTapLeavesTheIslandOpenUntilTheTouchTimeout() async {
+        // On the touchscreen the island vanished as the finger lifted. Whatever hover or keyboard focus does after a
+        // finger opened it (the pointer reported off the island, the panel losing the keyboard), only the touch
+        // timeout, a tap elsewhere or a swipe up closes it.
+        let nudges: [(String, (NotchViewModel) -> Void)] = [
+            ("nothing", { _ in }),
+            ("pointer reported off the island", { $0.setHovering(false) }),
+            ("pointer on then off the island", { $0.setHovering(true); $0.setHovering(false) }),
+            ("panel lost the keyboard", { $0.panelResignedKey() }),
+        ]
+        for (name, nudge) in nudges {
+            let (vm, clock) = touchVM()
+            vm.handleTap() // a finger: the pointer is elsewhere
+            #expect(vm.isExpanded, "\(name)")
+            nudge(vm)
+            try? await Task.sleep(for: .milliseconds(500)) // well past hover's own close delay (0.12–0.3 s)
+            #expect(vm.isExpanded, "\(name): closed before the touch timeout")
+            clock.advance(vm.touchCloseDelay)
+            #expect(!vm.isExpanded, "\(name): still open after the touch timeout")
+        }
+    }
+
+    @Test func thePointerLeavingStillClosesAnIslandOpenedByTheMouse() async {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        vm.pointerInput = .init(location: { CGPoint(x: 900, y: 900) }, buttonDown: { false }, onIsland: { false })
+        vm.scheduleTouchWork = { _, _ in }
+        vm.setHovering(true)
+        #expect(await eventually { vm.isExpanded })
+        vm.setHovering(false)
+        #expect(await eventually { !vm.isExpanded })
+        #expect(NotchViewModel.hoverMayClose(touchActive: false))
+        #expect(!NotchViewModel.hoverMayClose(touchActive: true))
     }
 }
