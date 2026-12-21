@@ -240,7 +240,7 @@ struct T3ChatEngineTests {
         s.choice = .claudeT3
         s.overrideAvailability([.claudeT3])
         s.send("Hi")
-        await waitUntilIdle(s, timeout: 5)
+        await waitUntilIdle(s)
         #expect(s.messages.last?.isError == true)
         #expect(s.messages.last?.text.contains("T3 Code") == true)
     }
