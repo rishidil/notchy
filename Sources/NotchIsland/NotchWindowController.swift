@@ -14,6 +14,27 @@ final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
 
+    /// Liquid Glass is on (Settings → Features → Notch → Look). The panel never becomes key or makes Notchy the active
+    /// app, so AppKit would draw its glass in the subdued, inactive style: flat gray frost with no rim or lensing.
+    /// While glass is chosen the panel reports an active appearance instead, so the open island gets real Liquid Glass.
+    /// The Black look keeps AppKit's own answer, so it draws exactly as before.
+    var keepsActiveAppearance = false
+
+    /// AppKit's private hook for "draw this window as active". If a future macOS renames it, this simply isn't called
+    /// and glass goes back to the subdued style: nothing breaks.
+    @objc func _hasActiveAppearance() -> Bool {
+        if keepsActiveAppearance { return true }
+        return Self.inheritedActiveAppearance(of: self)
+    }
+
+    private static func inheritedActiveAppearance(of window: NSPanel) -> Bool {
+        let selector = NSSelectorFromString("_hasActiveAppearance")
+        // Looked up on NSPanel, not this subclass: that's AppKit's own implementation (a `super` call).
+        guard let method = class_getInstanceMethod(NSPanel.self, selector) else { return window.isKeyWindow }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(method_getImplementation(method), to: Getter.self)(window, selector)
+    }
+
     /// Two-finger sideways swipes over the open island switch tabs. Scroll events reach the window under the pointer
     /// whether or not it's key, and the panel only gets mouse events while the pointer is over the island.
     var onTabSwipe: ((TabSwipe.Direction) -> Void)?
@@ -152,6 +173,13 @@ final class NotchWindowController {
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
             self?.vm.panelResignedKey()
         }
+
+        // Liquid Glass draws in its active style only while it's the chosen look (see `keepsActiveAppearance`).
+        vm.$islandLook
+            .sink { [weak self] look in
+                self?.panel.keepsActiveAppearance = IslandLook.keepsWindowActive(look: look, glassAvailable: IslandLook.glassAvailable)
+            }
+            .store(in: &bag)
 
         // Let the panel take keyboard focus only for the To-Do tab; hand focus back when the island closes.
         vm.$isExpanded.combineLatest(vm.$tab)

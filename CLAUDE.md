@@ -56,7 +56,10 @@ The island is the product. Keep it calm, black and glanceable.
   A closed island (notch, idle logo, Dynamic Island pill) is drawn plain black with no glass layer on every Mac, so
   idle costs the same as Black (`IslandLook.drawsGlass`); glass crossfades in only while the island is open or taller
   than the strip. Only the crossfade is animated, and the Black look draws exactly the plain black fill it always did. Glass falls back to black on macOS 14/15 and when Reduce
-  transparency is on. Nothing in it animates on its own.
+  transparency is on. Nothing in it animates on its own. The panel never becomes key, and AppKit draws glass in an
+  inactive window subdued (flat gray frost, no rim or lensing), so while glass is the chosen look `NotchPanel` reports
+  an active appearance (`IslandLook.keepsWindowActive`); Black keeps AppKit's own answer. Use `.regular` glass:
+  `.clear` lets text behind the island show through sharply.
 - **Text:** SF system font. Titles 12.5–13 pt semibold; body 11–12 pt; captions 9.5–10.5 pt. White at 0.9 (body),
   0.6 (secondary), 0.5 (captions), 0.35 (hints). Never smaller than 9.5 pt.
 - **Color means something:** each tab has one tint (`NotchTab.tint`); Claude is clay orange (`Color.claude`,

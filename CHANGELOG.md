@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.23.3: Liquid Glass that looks like glass
+
+- **Real Liquid Glass.** With **Settings → Features → Notch → Look → Liquid Glass**, the open notch and pop-ups now
+  look like Apple's glass: dark and clear, with a bright edge and your wallpaper bending at the rim. Before, they
+  showed as flat, milky gray frost.
+- **A softer top.** The black strip around the camera now melts into the glass instead of ending in a hard line.
+- Text stays easy to read over light and dark wallpapers. Black is still the default and hasn't changed.
+
 ## 1.23.1: Clicks always reach your apps
 
 - **Nothing blocked in the middle of the screen.** On MacBook Pros with Apple's Dynamic Island, Notchy no longer

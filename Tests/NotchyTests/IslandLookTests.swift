@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import NotchIsland
@@ -60,6 +61,29 @@ struct IslandLookTests {
         let stops = IslandLook.bandStops(band: 32, fade: 12)!
         #expect(abs(stops.solid - 32.0 / 44.0) < 0.0001)
         #expect(stops.clear == 1)
+    }
+
+    @Test func onlyGlassKeepsTheWindowActive() {
+        #expect(IslandLook.keepsWindowActive(look: .glass, glassAvailable: true))
+        #expect(!IslandLook.keepsWindowActive(look: .glass, glassAvailable: false))
+        #expect(!IslandLook.keepsWindowActive(look: .black, glassAvailable: true))
+    }
+
+    /// The panel answers AppKit's active-appearance question: always yes with glass, AppKit's own answer otherwise
+    /// (an off-screen panel that was never key isn't active), so the Black look draws exactly as before.
+    @Test @MainActor func panelDrawsActiveOnlyWithGlass() {
+        let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let selector = NSSelectorFromString("_hasActiveAppearance")
+        #expect(panel.responds(to: selector))
+        func active() -> Bool {
+            typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+            return unsafeBitCast(panel.method(for: selector), to: Getter.self)(panel, selector)
+        }
+        #expect(!active())
+        panel.keepsActiveAppearance = true
+        #expect(active())
+        panel.keepsActiveAppearance = false
+        #expect(!active())
     }
 
     @Test func choicesAreNamedInPlainWordsWithBlackFirst() {
