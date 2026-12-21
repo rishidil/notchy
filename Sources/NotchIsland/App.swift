@@ -57,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 shots += [("agent-done", "agent-done"), ("notification", "notification-pop"), ("device", "device-pop"),
                           ("brightness", "brightness"), ("battery-low", "battery-low"), ("battery-critical", "battery-critical")]
             }
+            // Home from a custom layout (the demo sample, every tile size).
+            shots.append(("home-custom", "home-custom"))
             // Last, because it changes which tabs are on: Home with only the default tabs (they fit beside a Dynamic Island).
             shots.append(("home-default-tabs", "home-default-tabs"))
             // `--sizes`: only the Medium and Small notch (see `NotchSize`): closed activities and the open panel.

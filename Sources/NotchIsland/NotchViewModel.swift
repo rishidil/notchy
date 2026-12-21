@@ -154,6 +154,16 @@ final class NotchViewModel: ObservableObject {
     var mediaKeyMonitors: [Any] = []
     /// Home's natural content height with a Dynamic Island (measured by the view), so the open island fits it exactly.
     @Published private(set) var homeContentHeight: CGFloat = 0
+    /// The saved Home layout (see `HomeLayout`); nil is the standard layout (today's Home). Only Large uses it:
+    /// Medium and Small keep their own compact Home.
+    /// Change it with `setHomeLayout` (saves) or `demoSetHomeLayout` (the demo, never saved).
+    @Published var homeLayout: HomeLayout?
+    /// The last packed grid (see `homeGridArrangement`), so it's worked out again only when something changes.
+    var homeGridCache: (key: HomeGridKey, value: HomeGridArrangement)?
+    /// The open Home grid's height when a service last changed, to spring the island when tiles hide or show.
+    var lastHomeGridHeight: CGFloat?
+    /// The brief card's measured height on Home (0 until measured; see `briefSpace`).
+    @Published var briefCardHeight: CGFloat = 0 // set through `setBriefCardHeight`
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
     /// Macs without a notch: keep a tiny Notchy logo at the top of the screen to click (off by default, to save space).
     @Published private(set) var showIdleLogoNoNotch = UserDefaults.standard.bool(forKey: "showIdleLogoNoNotch")
@@ -286,6 +296,8 @@ final class NotchViewModel: ObservableObject {
             enabledTabs = Set(NotchTab.defaultTabs)
         }
         if isolatedForTests { minimal = MinimalConfig() }
+        // The demo always starts from the standard layout (sample data only), whatever layout this Mac has saved.
+        homeLayout = Self.initialHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode)
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
 
@@ -316,7 +328,7 @@ final class NotchViewModel: ObservableObject {
         ]
         Publishers.MergeMany(services)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .sink { [weak self] _ in self?.servicesChanged() }
             .store(in: &bag)
         // A thread the person answers, or sees on the open Agents tab, needs no held pop-up (the thread list may not have
         // refreshed yet, and would still say it needs them).
@@ -590,6 +602,7 @@ final class NotchViewModel: ObservableObject {
 
     private func tabDidChange() {
         MotionProbe.log("tab \(tab.rawValue)")
+        homeGridShown()
         updateSystemMonitor()
         updateAgentsShown()
         guard !isolatedForTests else { return }
@@ -907,7 +920,8 @@ final class NotchViewModel: ObservableObject {
     var expandedSize: CGSize {
         if hasDynamicIsland { return islandExpandedSize }
         // The brief card's chips wrap onto up to two lines (then scroll), so Home makes room for both.
-        let body: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && brief.isVisible ? 290 : 162)))
+        var body: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && brief.isVisible ? 290 : 162)))
+        if let grid = homeGridBody { body = grid } // Home: as tall as its packed rows
         if minimal.size.isMinimal {
             // Medium and Small have their own heights, and (when the tabs have a row of their own) their own tab row.
             let extra = MinimalLayout.bodyExtra(minimal.size, tab: tab, briefVisible: brief.isVisible, dropActions: showsDropActions,
@@ -922,7 +936,9 @@ final class NotchViewModel: ObservableObject {
     /// down while Apple's island hangs below the top band. The other tabs keep their heights and scroll.
     private var islandExpandedSize: CGSize {
         let body: CGFloat
-        if tab == .home && !showsDropActions {
+        if let grid = homeGridBody {
+            body = grid // Home's tiles: as tall as their packed rows (and the brief, when it shows)
+        } else if tab == .home && !showsDropActions {
             let pad = MinimalLayout.contentPadding(minimal.size)
             body = (homeContentHeight > 0 ? homeContentHeight : (brief.isVisible ? 340 : 220)) + pad.top + pad.bottom
         } else if minimal.size.isMinimal {
@@ -1405,6 +1421,7 @@ final class NotchViewModel: ObservableObject {
         let thisOpen = openCount // callbacks below belong to this open only
         updateIsland()
         withAnimation(Self.spring) { isExpanded = true }
+        homeGridShown()
         // Tell the agents service right away (not only in the delayed refresh below, which a later open can cancel),
         // so the Agents tab never shows with its checks slowed down.
         updateAgentsShown()

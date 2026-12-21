@@ -144,7 +144,7 @@ enum IslandSweep {
                                "agent-done", "sports-live", "voice", "claude-live", "claude-done", "approval-live",
                                "approval-compact", "agents-needs-you", "timer-live", "battery-low", "battery-critical"]
     static let openStates = ["home", "claude", "action", "brief", "ai-quick", "pomodoro", "lyrics", "approval", "question",
-                             "hud-open", "drop", "drop-claude", "calendar-week", "calendar-month"]
+                             "hud-open", "drop", "drop-claude", "calendar-week", "calendar-month", "home-custom"]
     static var tabStates: [String] { NotchTab.allCases.map { "tab-\($0.rawValue)" } }
 
     /// A view model laid out like `config`, with `measureIsland` set the way `NotchWindowController.layout` sets it.

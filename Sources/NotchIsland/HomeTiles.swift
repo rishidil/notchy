@@ -1,0 +1,503 @@
+import CoreGraphics
+import Foundation
+
+// MARK: - Home tiles: the model
+//
+// Home is built from tiles on a 4-column grid. A layout is an ordered list of tiles, each at one of the sizes it
+// supports. Everything here is pure (no views, no services), so packing, validation and editing are testable.
+//
+// Home is always drawn from a layout (`HomeGridView`): the saved one, or with nothing saved the standard layout, which
+// draws today's Home (`HomeLayout.standard`). Medium and Small keep their own compact Home.
+
+/// A tile's size on the grid, in cells (columns × rows).
+enum HomeTileSize: String, CaseIterable, Codable, Sendable {
+    /// 1 × 1
+    case small
+    /// 2 × 1
+    case medium
+    /// 2 × 2
+    case large
+    /// A full row, 4 × 1
+    case wide
+    /// A full row, two rows tall (4 × 2), only for tiles that need it
+    case tallWide
+
+    var columns: Int {
+        switch self {
+        case .small: 1
+        case .medium, .large: 2
+        case .wide, .tallWide: HomeGrid.columns
+        }
+    }
+
+    var rows: Int {
+        switch self {
+        case .small, .medium, .wide: 1
+        case .large, .tallWide: 2
+        }
+    }
+
+    /// The label on the builder's size picker.
+    var shortLabel: String {
+        switch self {
+        case .small: "S"
+        case .medium: "M"
+        case .large: "L"
+        case .wide: "XL"
+        case .tallWide: "XL tall"
+        }
+    }
+}
+
+/// One of Home's quick switches, for a Small switches tile (which holds just one).
+enum HomeQuickToggle: String, CaseIterable, Identifiable, Codable, Sendable {
+    var id: Self { self }
+    case darkMode, keepAwake, mute, screenshot, sleepDisplay
+
+    var title: String {
+        switch self {
+        case .darkMode: "Dark Mode"
+        case .keepAwake: "Keep Awake"
+        case .mute: "Mute"
+        case .screenshot: "Screenshot"
+        case .sleepDisplay: "Sleep Display"
+        }
+    }
+}
+
+/// What a tile shows. Raw values are what's saved, so never rename one.
+enum HomeTileKind: String, CaseIterable, Codable, Sendable {
+    case nowPlaying, nextEvent, weather, timer, todos, agents, toggles, volume, brightness, apps, askAI, battery, sports
+
+    var title: String {
+        switch self {
+        case .nowPlaying: "Now playing"
+        case .nextEvent: "Next event"
+        case .weather: "Weather"
+        case .timer: "Timer"
+        case .todos: "To-dos"
+        case .agents: "Agents"
+        case .toggles: "Switches"
+        case .volume: "Volume"
+        case .brightness: "Brightness"
+        case .apps: "Apps"
+        case .askAI: "Ask AI"
+        case .battery: "Battery"
+        case .sports: "Sports"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .nowPlaying: "music.note"
+        case .nextEvent: "calendar"
+        case .weather: "cloud.sun.fill"
+        case .timer: "timer"
+        case .todos: "checklist"
+        case .agents: "hammer.fill"
+        case .toggles: "switch.2"
+        case .volume: "speaker.wave.2.fill"
+        case .brightness: "sun.max.fill"
+        case .apps: "square.grid.2x2.fill"
+        case .askAI: "sparkle"
+        case .battery: "battery.75percent"
+        case .sports: "sportscourt.fill"
+        }
+    }
+
+    /// The sizes this tile can be, smallest first. The first is what a new tile starts at.
+    var sizes: [HomeTileSize] {
+        switch self {
+        case .nowPlaying: [.medium, .large, .wide]
+        case .nextEvent: [.medium, .wide]
+        case .weather: [.small, .medium]
+        case .timer: [.small, .medium]
+        case .todos: [.medium, .large]
+        case .agents: [.medium, .wide, .tallWide]
+        case .toggles: [.small, .medium, .wide]
+        case .volume, .brightness: [.small, .medium, .wide]
+        case .apps: [.medium, .wide]
+        case .askAI: [.small, .medium]
+        case .battery: [.small, .medium]
+        case .sports: [.medium, .wide]
+        }
+    }
+
+    /// Hide the tile while it has nothing to show (no music, no events, no timer). People can turn this off per tile.
+    var hidesWhenEmptyByDefault: Bool {
+        switch self {
+        case .nowPlaying, .nextEvent, .weather, .timer, .agents, .sports: true
+        case .todos, .toggles, .volume, .brightness, .apps, .askAI, .battery: false
+        }
+    }
+
+}
+
+/// One tile in a layout.
+struct HomeTile: Equatable, Hashable, Sendable {
+    var kind: HomeTileKind
+    var size: HomeTileSize
+    var hidesWhenEmpty: Bool
+    /// The switch a Small switches tile shows (nil for every other tile).
+    var toggle: HomeQuickToggle?
+
+    init(_ kind: HomeTileKind, _ size: HomeTileSize, hidesWhenEmpty: Bool? = nil, toggle: HomeQuickToggle? = nil) {
+        self.kind = kind
+        self.size = size
+        self.hidesWhenEmpty = hidesWhenEmpty ?? kind.hidesWhenEmptyByDefault
+        self.toggle = kind == .toggles && size == .small ? (toggle ?? .keepAwake) : nil
+    }
+
+    /// What makes a tile unique in a layout: its kind, and for a Small switches tile its switch. Also its identity on
+    /// the grid, so a tile hiding or showing slides its neighbours instead of turning one into another.
+    var identity: String { toggle.map { "\(kind.rawValue).\($0.rawValue)" } ?? kind.rawValue }
+
+    /// Drawn without a card: the controls Home has always shown bare (switches, sliders, the shortcut, the app row and
+    /// the now playing card). The next event row brings its own card.
+    var isBare: Bool {
+        switch kind {
+        case .toggles, .volume, .brightness, .apps, .askAI: true
+        case .nowPlaying: size == .large
+        default: false
+        }
+    }
+
+    /// Volume and brightness: they share rows only with each other (see `HomeGrid.pack`).
+    var isSlider: Bool { kind == .volume || kind == .brightness }
+
+    /// The least height the tile needs. Bare controls are as tall as they've always been on Home (measured; see
+    /// `HomeTilesIslandTests`), so rows of them stay compact. Cards fill standard cells.
+    var minHeight: CGFloat {
+        switch kind {
+        case .nextEvent: return 44
+        case .toggles: return 34
+        case .apps: return 35
+        case .askAI: return 24
+        case .volume, .brightness: return 18
+        case .nowPlaying where size == .large: return 101
+        default: return HomeGrid.spanHeight(rows: size.rows, rowHeight: HomeGrid.cellHeight)
+        }
+    }
+}
+
+/// Whether a tile has something to show right now (see `HomeGrid.visibleTiles`).
+enum HomeTileContent: Equatable, Sendable {
+    /// Something to show.
+    case content
+    /// Nothing right now (no music, no upcoming event): hidden if the tile hides when empty.
+    case empty
+    /// Can't work here at all (no battery, the shortcut is off): always hidden.
+    case unavailable
+}
+
+/// A Home layout: tiles in order. Saved as versioned JSON and validated whenever it's read.
+struct HomeLayout: Equatable, Sendable {
+    static let currentVersion = 1
+    /// More tiles than this can't fit on any screen; extra ones are dropped.
+    static let maxTiles = 24
+
+    private(set) var tiles: [HomeTile]
+
+    /// A layout keeping only tiles that are valid (see `validated`).
+    init(tiles: [HomeTile]) { self.tiles = Self.validated(tiles) }
+
+    var isEmpty: Bool { tiles.isEmpty }
+
+    /// Drops what can't be shown: sizes a tile doesn't support, a second copy of a tile (each kind once; switches once
+    /// as a row and once per switch as Small tiles), and anything past `maxTiles`. Never fails.
+    static func validated(_ tiles: [HomeTile]) -> [HomeTile] {
+        var out: [HomeTile] = []
+        var seen: Set<String> = []
+        for tile in tiles where out.count < maxTiles {
+            guard tile.kind.sizes.contains(tile.size) else { continue }
+            // Re-create it, so a switch appears only on a Small switches tile.
+            let clean = HomeTile(tile.kind, tile.size, hidesWhenEmpty: tile.hidesWhenEmpty, toggle: tile.toggle)
+            guard seen.insert(clean.identity).inserted else { continue }
+            out.append(clean)
+        }
+        return out
+    }
+
+    // MARK: Defaults
+
+    /// Today's Home as tiles: what Home shows with nothing saved, and where the Home builder starts.
+    /// - With a Dynamic Island: one column, as before (next event; switches and the shortcut; volume and brightness;
+    ///   apps). Apple's island already shows what's playing, so music is left out. The same height, row for row.
+    /// - Otherwise: what's playing beside the next event and the apps, then the switches and the shortcut, then volume
+    ///   and brightness. Today's two uneven columns don't fit four equal ones in three rows (it would take 13 cells of
+    ///   12), so this is one row (about 35 pt) taller than the old Home.
+    static func standard(dynamicIsland: Bool) -> HomeLayout {
+        if dynamicIsland {
+            return HomeLayout(tiles: [
+                HomeTile(.nextEvent, .wide, hidesWhenEmpty: false),
+                HomeTile(.toggles, .medium), HomeTile(.askAI, .medium),
+                HomeTile(.volume, .medium), HomeTile(.brightness, .medium),
+                HomeTile(.apps, .wide),
+            ])
+        }
+        return HomeLayout(tiles: [
+            HomeTile(.nowPlaying, .large, hidesWhenEmpty: false), HomeTile(.nextEvent, .medium, hidesWhenEmpty: false),
+            HomeTile(.apps, .medium),
+            HomeTile(.toggles, .medium), HomeTile(.askAI, .medium),
+            HomeTile(.volume, .medium), HomeTile(.brightness, .medium),
+        ])
+    }
+
+    /// The custom layout `--demo` shows in the `home-custom` state: every size, sample data only.
+    static let demoSample = HomeLayout(tiles: [
+        HomeTile(.nowPlaying, .large), HomeTile(.weather, .small), HomeTile(.timer, .small),
+        HomeTile(.nextEvent, .medium),
+        HomeTile(.agents, .wide),
+        HomeTile(.toggles, .small, toggle: .keepAwake), HomeTile(.toggles, .small, toggle: .mute),
+        HomeTile(.volume, .medium),
+        HomeTile(.todos, .medium), HomeTile(.askAI, .small),
+    ])
+
+    // MARK: Editing (pure, for the Home builder; invalid requests leave the layout as it is)
+
+    /// Adds a tile at the end, at `size` or its smallest size. Nothing happens if it can't be added (already there).
+    func adding(_ kind: HomeTileKind, size: HomeTileSize? = nil, toggle: HomeQuickToggle? = nil) -> HomeLayout {
+        let size = size.flatMap { kind.sizes.contains($0) ? $0 : nil } ?? kind.sizes[0]
+        return HomeLayout(tiles: tiles + [HomeTile(kind, size, toggle: toggle)])
+    }
+
+    /// Moves the tile at `from` so it ends up at `to` (clamped to the list).
+    func moving(from: Int, to: Int) -> HomeLayout {
+        guard tiles.indices.contains(from) else { return self }
+        var t = tiles
+        let tile = t.remove(at: from)
+        t.insert(tile, at: min(max(0, to), t.count))
+        return HomeLayout(tiles: t)
+    }
+
+    /// Changes a tile's size, if the tile supports it.
+    func resizing(at index: Int, to size: HomeTileSize) -> HomeLayout {
+        guard tiles.indices.contains(index), tiles[index].kind.sizes.contains(size) else { return self }
+        var t = tiles
+        t[index] = HomeTile(t[index].kind, size, hidesWhenEmpty: t[index].hidesWhenEmpty, toggle: t[index].toggle)
+        return HomeLayout(tiles: t)
+    }
+
+    func removing(at index: Int) -> HomeLayout {
+        guard tiles.indices.contains(index) else { return self }
+        var t = tiles
+        t.remove(at: index)
+        return HomeLayout(tiles: t)
+    }
+
+    func settingHidesWhenEmpty(at index: Int, _ on: Bool) -> HomeLayout {
+        guard tiles.indices.contains(index) else { return self }
+        var t = tiles
+        t[index].hidesWhenEmpty = on
+        return HomeLayout(tiles: t)
+    }
+
+    // MARK: Saving
+
+    /// What's saved. Every field is optional and kinds and sizes are plain strings, and each tile is read on its own
+    /// (`LossyTile`), so one bad tile never loses the rest: whatever this version doesn't know is dropped.
+    private struct Stored: Codable {
+        struct Tile: Codable {
+            var kind: String?
+            var size: String?
+            var hidesWhenEmpty: Bool?
+            var toggle: String?
+        }
+        /// A tile, or nil if it isn't one (a number, a string, a field of the wrong type).
+        struct LossyTile: Decodable {
+            var tile: Tile?
+            init(from decoder: Decoder) throws { tile = try? Tile(from: decoder) }
+        }
+        var version: Int?
+        var tiles: [Tile]?
+
+        init(version: Int, tiles: [Tile]) {
+            self.version = version
+            self.tiles = tiles
+        }
+
+        enum CodingKeys: String, CodingKey { case version, tiles }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            version = try? c.decodeIfPresent(Int.self, forKey: .version)
+            tiles = (try? c.decodeIfPresent([LossyTile].self, forKey: .tiles))?.compactMap(\.tile)
+        }
+    }
+
+    func encoded() -> Data? {
+        let stored = Stored(version: Self.currentVersion, tiles: tiles.map {
+            .init(kind: $0.kind.rawValue, size: $0.size.rawValue, hidesWhenEmpty: $0.hidesWhenEmpty, toggle: $0.toggle?.rawValue)
+        })
+        return try? JSONEncoder().encode(stored)
+    }
+
+    /// Reads a saved layout. Nil (the standard Home) when the data is unreadable, has no version, or has no tile this
+    /// version can show. Never throws or crashes.
+    ///
+    /// A newer version (saved by a later Notchy, then downgraded) is read the same way, keeping the tiles this version
+    /// knows. So later versions may only *add* tiles, sizes and fields; a change that alters what existing fields mean
+    /// must be saved under a new key instead.
+    static func decode(_ data: Data) -> HomeLayout? {
+        guard data.count <= 64 * 1024, let stored = try? JSONDecoder().decode(Stored.self, from: data),
+              let version = stored.version, version >= 1, let raw = stored.tiles else { return nil }
+        // Every entry is read (the data is at most 64 KB); `maxTiles` applies after validation, to tiles that count.
+        let tiles = raw.compactMap { t -> HomeTile? in
+            guard let kind = t.kind.flatMap(HomeTileKind.init(rawValue:)),
+                  let size = t.size.flatMap(HomeTileSize.init(rawValue:)) else { return nil }
+            let toggle = t.toggle.flatMap(HomeQuickToggle.init(rawValue:))
+            // A Small switches tile whose switch is missing or unknown (from a later Notchy) is dropped, not guessed.
+            if kind == .toggles && size == .small && toggle == nil { return nil }
+            return HomeTile(kind, size, hidesWhenEmpty: t.hidesWhenEmpty, toggle: toggle)
+        }
+        let layout = HomeLayout(tiles: tiles)
+        return layout.isEmpty ? nil : layout
+    }
+}
+
+/// Reads and writes the saved layout (UserDefaults, like Notchy's other settings).
+enum HomeLayoutStore {
+    static let key = "homeLayout"
+
+    static func load(from defaults: UserDefaults = .standard) -> HomeLayout? {
+        defaults.data(forKey: key).flatMap(HomeLayout.decode)
+    }
+
+    /// Saves `layout`, or forgets it (back to the standard layout) when nil or empty.
+    static func save(_ layout: HomeLayout?, to defaults: UserDefaults = .standard) {
+        if let layout, !layout.isEmpty, let data = layout.encoded() { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
+}
+
+// MARK: - Packing
+
+/// Where a tile sits on the grid, in cells.
+struct HomeGridCell: Equatable, Hashable, Sendable {
+    var column: Int
+    var row: Int
+    var columns: Int
+    var rows: Int
+}
+
+/// One tile on the packed grid.
+struct HomeGridItem: Identifiable, Equatable {
+    /// The tile's identity (`HomeTile.identity`): stable while other tiles hide and show.
+    var id: String { tile.identity }
+    let tile: HomeTile
+    let frame: CGRect
+}
+
+/// The 4-column grid Home's tiles are packed into.
+///
+/// **Packing (dense first fit, row-major).** Tiles are placed one at a time, in the layout's order. Each goes into
+/// the first free spot that fits its whole block of cells, scanning rows top to bottom and, within a row, columns left
+/// to right. "Dense" means a later Small or Medium tile fills a hole an earlier, bigger tile left (like iOS widgets),
+/// so the grid has no gaps it could fill. One exception keeps rows tidy: the volume and brightness sliders only share
+/// a row with each other (an 18 pt slider beside a taller tile would float in its row, and with the Ask AI tile hidden
+/// volume would otherwise jump up beside the switches, leaving brightness alone below). The result depends only on
+/// the sizes, which tiles are sliders, and their order, so the same layout always packs the same way; nothing is ever
+/// placed outside the 4 columns, and no two tiles share a cell.
+///
+/// **Row heights.** A row is as tall as its tallest one-row tile (`HomeTile.minHeight`): 48 pt for cards, less for
+/// a row of bare controls (34 for the switches, 18 for sliders), so the standard layout keeps Home's old row heights. Then each
+/// two-row tile, top to bottom, grows its lower row if the two rows are shorter than it needs.
+enum HomeGrid {
+    static let columns = 4
+    /// A card row's height: two lines of text and a button fit with room to spare.
+    static let cellHeight: CGFloat = 48
+    /// Between columns (as between Home's switches) and between rows (as between Home's rows).
+    static let columnSpacing: CGFloat = 8
+    static let rowSpacing: CGFloat = 10
+
+    static func spanHeight(rows: Int, rowHeight: CGFloat) -> CGFloat {
+        CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * rowSpacing
+    }
+
+    /// Packs tiles of `sizes`; `sliders` marks the ones that only share rows with each other (missing: none).
+    static func pack(_ sizes: [HomeTileSize], sliders: [Bool] = [], columns: Int = columns) -> [HomeGridCell] {
+        var taken: [[Bool]] = [] // [row][column]
+        var sliderRow: [Bool?] = [] // per row: nil while empty, else whether it holds sliders
+        var slider = false
+        func free(_ c: Int, _ r: Int, _ w: Int, _ h: Int) -> Bool {
+            for row in r..<(r + h) where row < taken.count {
+                if let kind = sliderRow[row], kind != slider { return false }
+                for col in c..<(c + w) where taken[row][col] { return false }
+            }
+            return true
+        }
+        var cells: [HomeGridCell] = []
+        for (n, size) in sizes.enumerated() {
+            slider = n < sliders.count && sliders[n]
+            let w = min(size.columns, columns), h = size.rows
+            var placed: HomeGridCell?
+            var row = 0
+            while placed == nil {
+                for col in 0...(columns - w) where free(col, row, w, h) {
+                    placed = HomeGridCell(column: col, row: row, columns: w, rows: h)
+                    break
+                }
+                row += 1
+            }
+            let cell = placed!
+            while taken.count < cell.row + h { taken.append(Array(repeating: false, count: columns)); sliderRow.append(nil) }
+            for r in cell.row..<(cell.row + h) {
+                sliderRow[r] = slider
+                for c in cell.column..<(cell.column + w) { taken[r][c] = true }
+            }
+            cells.append(cell)
+        }
+        return cells
+    }
+
+    /// Rows the packed tiles take.
+    static func rowCount(_ cells: [HomeGridCell]) -> Int { cells.map { $0.row + $0.rows }.max() ?? 0 }
+
+    /// Each row's height for packed `cells` whose tiles need `minHeights` (see "Row heights" above).
+    static func rowHeights(_ cells: [HomeGridCell], minHeights: [CGFloat]) -> [CGFloat] {
+        var heights = Array(repeating: CGFloat(0), count: rowCount(cells))
+        for (cell, need) in zip(cells, minHeights) where cell.rows == 1 { heights[cell.row] = max(heights[cell.row], need) }
+        let spans = zip(cells, minHeights).filter { $0.0.rows > 1 }.sorted { ($0.0.row, $0.0.column) < ($1.0.row, $1.0.column) }
+        for (cell, need) in spans {
+            let rows = cell.row..<(cell.row + cell.rows)
+            let have = rows.reduce(CGFloat(0)) { $0 + heights[$1] } + CGFloat(cell.rows - 1) * rowSpacing
+            if have < need { heights[rows.upperBound - 1] += need - have }
+        }
+        return heights
+    }
+
+    /// The grid's height for rows of `heights` (0 for none).
+    static func height(rows heights: [CGFloat]) -> CGFloat {
+        heights.isEmpty ? 0 : heights.reduce(0, +) + CGFloat(heights.count - 1) * rowSpacing
+    }
+
+    static func columnWidth(_ width: CGFloat, columns: Int = columns) -> CGFloat {
+        max(0, (width - CGFloat(columns - 1) * columnSpacing) / CGFloat(columns))
+    }
+
+    /// A cell's frame in a grid `width` wide with rows of `heights`, its top-left corner at the origin.
+    static func frame(_ cell: HomeGridCell, width: CGFloat, rowHeights heights: [CGFloat]) -> CGRect {
+        let col = columnWidth(width)
+        let y = heights.prefix(cell.row).reduce(0, +) + CGFloat(cell.row) * rowSpacing
+        let h = heights[cell.row..<(cell.row + cell.rows)].reduce(0, +) + CGFloat(cell.rows - 1) * rowSpacing
+        return CGRect(x: CGFloat(cell.column) * (col + columnSpacing), y: y,
+                      width: CGFloat(cell.columns) * col + CGFloat(cell.columns - 1) * columnSpacing, height: h)
+    }
+
+    /// The tiles that show: unavailable tiles never do, empty ones only if they don't hide when empty.
+    static func visibleTiles(_ layout: HomeLayout, content: (HomeTile) -> HomeTileContent) -> [HomeTile] {
+        layout.tiles.filter { tile in
+            switch content(tile) {
+            case .content: true
+            case .empty: !tile.hidesWhenEmpty
+            case .unavailable: false
+            }
+        }
+    }
+
+    /// Packs the tiles that show: each with its frame, and the grid's height.
+    static func arrange(_ tiles: [HomeTile], width: CGFloat) -> (items: [HomeGridItem], height: CGFloat) {
+        let cells = pack(tiles.map(\.size), sliders: tiles.map(\.isSlider))
+        let heights = rowHeights(cells, minHeights: tiles.map(\.minHeight))
+        return (zip(tiles, cells).map { HomeGridItem(tile: $0, frame: frame($1, width: width, rowHeights: heights)) }, height(rows: heights))
+    }
+}
