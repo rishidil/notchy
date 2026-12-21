@@ -7,15 +7,16 @@
 #   ./scripts/motion-check.sh --step 2      seconds per demo step (default 1.6)
 #   ./scripts/motion-check.sh --spaces      also switch desktops for real (Control-→ and back; needs Accessibility)
 #   ./scripts/motion-check.sh --keep        keep the recording (deleted after the check otherwise)
-#   ./scripts/motion-check.sh --self-test   check the detector itself on synthetic recordings. It still shows a demo
-#                                           Notchy on screen for about a minute (to get a real motion log), but
-#                                           records nothing
+#   ./scripts/motion-check.sh --self-test   check the detector itself on synthetic recordings (a notch-shaped island
+#                                           switching tabs must pass, a one-frame 90 pt snap must fail). It still
+#                                           shows a demo Notchy on screen for about a minute (to get a real motion
+#                                           log), but records nothing
 #
 # It plays Home → AI → Home, every tab, opening and closing, the timer pill, the agents capsule, a volume-indicator
 # hand-over and a desktop switch through `--demo --show` (sample data, nothing saved), with a plain gray backdrop
 # behind the top of the screen. It records only that strip (840 × 560 pt around the island, `screencapture -v -R`), so
 # nothing else on your screen is captured, and `scripts/motion-analyze.py` compares every frame with where Notchy says the island is (NOTCHY_MOTION_LOG): the top edge leaving the screen's top, jumps
-# faster than the spring, blank frames (blinks), and a settled island in the wrong place. Prints PASS or FAIL with the
+# faster than the island's animation (its spring, or the 0.15 s ease of a tab switch), blank frames (blinks), and a settled island in the wrong place. Prints PASS or FAIL with the
 # frame numbers and a contact sheet of the same strip. The recording is deleted afterwards unless you pass --keep. Exit codes: 0 pass, 1 fail, 2 couldn't record (the reason is printed).
 #
 # Needs ffmpeg (brew install ffmpeg), python3, and Screen Recording permission for the app you run it from (System

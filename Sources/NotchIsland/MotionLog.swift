@@ -49,6 +49,13 @@ enum MotionLog {
     private static let queue = DispatchQueue(label: "notchy.motion-log", qos: .utility)
     private static let handle: FileHandle? = url.flatMap { try? FileHandle(forWritingTo: $0) }
     nonisolated(unsafe) private static var lastIsland = ""
+    /// Set just before a change that eases instead of springing (switching tabs), for the next island line: its
+    /// length and when it was set. It expires after `easeMarkerLifetime`, so a marker no island line picked up (the
+    /// screen wasn't known yet, or nothing moved) can't attach to a later spring.
+    nonisolated(unsafe) private static var pendingEase: (duration: Double, at: Date)?
+    static let easeMarkerLifetime: TimeInterval = 0.3
+    /// Tests only: record the ease marker even though the log is off, so they can see which changes ease.
+    nonisolated(unsafe) static var recordsEaseForTests = false
 
     private static func write(_ line: String) {
         guard let handle else { return }
@@ -75,17 +82,44 @@ enum MotionLog {
     /// The island's target rect on screen (what the spring is heading for), and whether it's drawn at all.
     static func island(_ vm: NotchViewModel, screen: CGRect) {
         guard isOn else { return }
+        let line = islandLine(vm, screen: screen)
+        let ease = takePendingEase()
+        guard line != lastIsland else { return }
+        lastIsland = line
+        write(line + easeSuffix(ease))
+    }
+
+    /// How a change animates: the island's spring unless its line ends `ease <seconds>` (an easeInOut that long).
+    static func easeSuffix(_ ease: Double?) -> String {
+        ease.map { String(format: " ease %.3f", $0) } ?? ""
+    }
+
+    /// The island line (without the time stamp and ease), as `scripts/motion-analyze.py` parses it:
+    /// `island x y w h` then key-value pairs.
+    static func islandLine(_ vm: NotchViewModel, screen: CGRect) -> String {
         let r = vm.islandScreenRect(screen: screen)
         // Where the black starts, down from the screen's top (the shape sits a few points inside its frame beside
         // Apple's island; see `NotchViewModel.shapeInsets`).
         let raised = vm.isExpanded || vm.collapsedSize.height > vm.bandHeight
         let insets = NotchViewModel.shapeInsets(dynamicIsland: vm.hasDynamicIsland, floating: vm.isFloating,
                                                 compact: vm.hasDynamicIsland && !raised, capsule: vm.capsuleInsets)
-        let line = "island \(rect(r)) visible \(vm.isHiddenIdle ? 0 : 1) expanded \(vm.isExpanded ? 1 : 0) top \(vm.panelOffsetY + insets.top)"
-            + " tab \(vm.tab.rawValue) look \(vm.islandLook.rawValue)"
-        guard line != lastIsland else { return }
-        lastIsland = line
-        write(line)
+        // The shape's corner radii: a notch-shaped island is only full width along its top row (the shoulders curve in)
+        // and its bottom corners curve in too, so the analyzer needs them to know how wide each row should be.
+        return "island \(rect(r)) visible \(vm.isHiddenIdle ? 0 : 1) expanded \(vm.isExpanded ? 1 : 0) top \(vm.panelOffsetY + insets.top)"
+            + " tab \(vm.tab.rawValue) look \(vm.islandLook.rawValue) rtop \(vm.topRadius) rbottom \(vm.bottomRadius)"
+    }
+
+    /// The next island change eases in and out over `duration` instead of springing (`NotchViewModel.selectTab`).
+    static func easeNextChange(duration: Double) {
+        guard isOn || recordsEaseForTests else { return }
+        pendingEase = (duration, Date())
+    }
+
+    /// The ease marker, if one was set in the last `easeMarkerLifetime` seconds; cleared either way.
+    static func takePendingEase(now: Date = Date()) -> Double? {
+        defer { pendingEase = nil }
+        guard let p = pendingEase, now.timeIntervalSince(p.at) <= easeMarkerLifetime else { return nil }
+        return p.duration
     }
 
     static func state(_ name: String) {
