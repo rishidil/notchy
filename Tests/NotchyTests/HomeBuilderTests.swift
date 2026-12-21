@@ -464,4 +464,13 @@ struct HomeBuilderIslandTests {
         #expect(!SettingsWindowController.closingCompletesOnboarding(demo: true))
         #expect(SettingsWindowController.closingCompletesOnboarding(demo: false))
     }
+
+    /// Only a sideways move counted as the person moving Settings, so after dragging it straight down, leaving Home
+    /// still moved it back to the remembered spot. Any move that isn't Notchy's own shift now counts.
+    @Test func movingSettingsStraightDownKeepsItWhereItIs() {
+        let shifted = CGPoint(x: 100, y: 300)
+        #expect(!SettingsWindowController.personMoved(shifted, shiftedTo: shifted))
+        #expect(SettingsWindowController.personMoved(CGPoint(x: 100, y: 200), shiftedTo: shifted))
+        #expect(SettingsWindowController.personMoved(CGPoint(x: 140, y: 300), shiftedTo: shifted))
+    }
 }

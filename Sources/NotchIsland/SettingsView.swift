@@ -17,7 +17,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// Where the window was before it moved left to fit Settings → Home on screen; it goes back there when it shrinks.
     private var originBeforeShift: CGPoint?
     /// The x the window was last moved to here (so a move by the person can be told apart from ours).
-    private var shiftedToX: CGFloat?
+    private var shiftedTo: CGPoint?
 
     func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs, homeDemoEditing: Bool = false) {
         if isDemoMode && page == .home {
@@ -57,15 +57,19 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let settled = SettingsView.settledFrame(window.frame, visible: visible, remembered: originBeforeShift)
         originBeforeShift = settled.remembered
         guard settled.frame.origin.x != window.frame.origin.x else { return }
-        shiftedToX = settled.frame.origin.x
-        window.setFrameOrigin(NSPoint(x: settled.frame.origin.x, y: window.frame.origin.y))
+        let origin = NSPoint(x: settled.frame.origin.x, y: window.frame.origin.y)
+        shiftedTo = origin
+        window.setFrameOrigin(origin)
     }
+
+    /// A move that isn't Notchy's own shift (any direction, even straight up or down) came from the person.
+    nonisolated static func personMoved(_ origin: CGPoint, shiftedTo: CGPoint?) -> Bool { origin != shiftedTo }
 
     /// The person moved the window: that's where it stays, so forget where it was before a shift.
     func windowDidMove(_ notification: Notification) {
-        guard let window, window.frame.origin.x != shiftedToX else { return }
+        guard let window, Self.personMoved(window.frame.origin, shiftedTo: shiftedTo) else { return }
         originBeforeShift = nil
-        shiftedToX = nil
+        shiftedTo = nil
     }
 
     /// Closing Settings marks onboarding done, except in the demo (sample data, nothing saved).
@@ -73,7 +77,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         originBeforeShift = nil
-        shiftedToX = nil
+        shiftedTo = nil
         if Self.closingCompletesOnboarding(demo: isDemoMode) { UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding") }
         window = nil
         AppFocus.shared.settingsDidClose() // back out of the Dock; the app you were using gets its menus and keyboard back
