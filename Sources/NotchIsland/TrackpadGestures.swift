@@ -47,8 +47,9 @@ extension NotchViewModel {
         expanded ? .easeInOut(duration: tabSwitchDuration) : nil
     }
 
-    /// Every switch to another tab the user makes (tab bar, slide, swipe) and demo mode's tab states go through here,
-    /// so `scripts/motion-check.sh` tests the same motion people see.
+    /// Switching tabs from the tab bar, a slide across it or a swipe, and demo mode's tab states, so
+    /// `scripts/motion-check.sh` tests the same motion as a click. (Home shortcuts spring to their tab, and the Home
+    /// calendar card still switches without animation: they don't come through here.)
     func selectTab(_ t: NotchTab) {
         guard let animation = Self.tabSwitchAnimation(expanded: isExpanded), t != tab else { tab = t; return }
         MotionLog.easeNextChange(duration: Self.tabSwitchDuration)
