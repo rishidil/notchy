@@ -306,6 +306,8 @@ final class T3ChatEngine: ChatEngine {
     nonisolated(unsafe) static var readSnapshot: (String, Int) -> T3ChatDB.Snapshot? = { thread, after in
         T3ChatDB.snapshot(threadID: thread, afterOrdinal: after)
     }
+    /// The clock the reply grace and the turn timeout are measured with. Replaceable in tests.
+    nonisolated(unsafe) static var now: () -> Date = { Date() }
     static let noReplyMessage = "Claude finished, but its reply didn't come through. Open the chat in T3 Code to read it."
 
     let agents: AgentsService
@@ -416,15 +418,18 @@ final class T3ChatEngine: ChatEngine {
         }
         threadID = thread
 
-        let deadline = Date().addingTimeInterval(Self.timeout)
+        let now = Self.now
+        let deadline = now().addingTimeInterval(Self.timeout)
         var last = EngineUpdate()
         let interval = Self.pollInterval, grace = Self.replyGrace, read = Self.readSnapshot
         var finishedWithoutReplySince: Date?
-        while !Task.isCancelled && Date() < deadline {
+        while !Task.isCancelled && now() < deadline {
             try? await Task.sleep(nanoseconds: interval)
             let snap = await Task.detached { read(thread, afterOrdinal) }.value
             if Task.isCancelled { break } // New Chat or Stop while reading: this turn is over
             guard let snap else { continue } // the run hasn't been created yet
+            // The grace covers one stretch of "finished, no reply yet": anything else starts it over.
+            if !snap.finished || snap.failed || !snap.text.isEmpty { finishedWithoutReplySince = nil }
             var u = EngineUpdate(text: snap.text, activity: snap.activity, sources: [], pending: snap.pending)
             if u.text.isEmpty && u.activity == .writing { u.activity = .thinking }
             if u.text != last.text || u.activity != last.activity || u.pending != last.pending { update(u); last = u }
@@ -432,9 +437,9 @@ final class T3ChatEngine: ChatEngine {
                 // The run can be marked finished before its reply is written: keep reading for a bounded grace
                 // period (this loop ends with the turn, so nothing polls once the chat is done).
                 if snap.text.isEmpty && !snap.failed {
-                    let since = finishedWithoutReplySince ?? Date()
+                    let since = finishedWithoutReplySince ?? now()
                     finishedWithoutReplySince = since
-                    if Date().timeIntervalSince(since) < grace { continue }
+                    if now().timeIntervalSince(since) < grace { continue }
                     return .failure(Self.noReplyMessage)
                 }
                 if snap.failed && snap.text.isEmpty { return .failure("Claude stopped without answering. Open the chat in T3 Code for details.") }
