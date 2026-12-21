@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 @testable import NotchIsland
 
 // Waiting in tests. A test never sleeps for a fixed time or bets on how fast the machine is: it waits for the condition
@@ -24,13 +25,21 @@ struct Patience {
     }
 }
 
+/// About 10 ms between checks. Not `Task.sleep`: in a cancelled task that returns at once, and the checks would then
+/// run out in a moment instead of waiting.
+func pause(_ seconds: TimeInterval = 0.01) async {
+    await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { cont.resume() }
+    }
+}
+
 /// Waits until `condition` holds and returns whether it did.
 @MainActor @discardableResult
 func waitUntil(timeout: TimeInterval = testPatience, _ condition: @MainActor () -> Bool) async -> Bool {
     var patience = Patience(timeout, step: 0.01)
     while !condition() {
         guard patience.spend() else { return false }
-        try? await Task.sleep(nanoseconds: 10_000_000)
+        await pause()
     }
     return true
 }
@@ -43,15 +52,18 @@ func waitOffMain(timeout: TimeInterval = testPatience, until condition: () -> Bo
     var patience = Patience(timeout, step: 0.01)
     while !condition() {
         guard patience.spend() else { return false }
-        try? await Task.sleep(nanoseconds: 10_000_000)
+        await pause()
     }
     return true
 }
 
-/// Waits for the answer to finish, returning as soon as it has.
+/// Waits for the answer to finish, returning as soon as it has. Says so if it never does, so the expectations after it
+/// don't fail with a confusing half-written answer.
 @MainActor
-func waitUntilIdle(_ s: AssistantService, timeout: TimeInterval = testPatience) async {
-    await waitUntil(timeout: timeout) { !s.isStreaming }
+func waitUntilIdle(_ s: AssistantService, timeout: TimeInterval = testPatience,
+                   sourceLocation: SourceLocation = #_sourceLocation) async {
+    let finished = await waitUntil(timeout: timeout) { !s.isStreaming }
+    if !finished { Issue.record("The answer never finished", sourceLocation: sourceLocation) }
 }
 
 /// Returns once everything the main queue had due within `seconds` has run. The main queue runs `asyncAfter` blocks in

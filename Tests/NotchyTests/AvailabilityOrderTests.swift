@@ -56,7 +56,7 @@ struct AvailabilityOrderTests {
         var patience = Patience(limit, step: 0.005)
         while await !MainActor.run(body: done) {
             guard patience.spend() else { return false }
-            try? await Task.sleep(nanoseconds: 5_000_000)
+            await pause(0.005)
         }
         return true
     }

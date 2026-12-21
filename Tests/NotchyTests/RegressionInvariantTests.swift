@@ -681,7 +681,8 @@ struct DemoReaderInvariantTests {
         // The second starts while the first is still in place: it must keep the screen reader, not the first script.
         vm.demoReadIsland(from: { DynamicIsland.Measurement(width: 80, bottom: 35) }, real: vm.demoRealReader, for: 0.15)
         #expect(vm.measureIsland?()?.width == 80)
-        try? await Task.sleep(nanoseconds: 400_000_000)
+        // Both hand back on the main queue at their deadlines; once a later block has run, both have had their turn.
+        await drainMainQueue(after: 0.3)
         #expect(vm.measureIsland?()?.width == 200, "still reading a demo script after both ended")
     }
 }

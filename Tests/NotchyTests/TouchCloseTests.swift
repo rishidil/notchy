@@ -61,7 +61,7 @@ import Testing
         var patience = Patience(testPatience, step: 0.02)
         while !condition() {
             guard patience.spend() else { return false }
-            try? await Task.sleep(for: .milliseconds(20))
+            await pause(0.02)
         }
         return true
     }
