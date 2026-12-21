@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.25.5: Set a to-do's priority without hovering
+## 1.25.6: Set a to-do's priority without hovering
 
 - **Every open to-do shows its flag.** Before, the priority flag only appeared when the pointer was over a to-do, so
   on a touchscreen you couldn't find it. Now a faint flag sits on every open to-do: tap or click it to go from no
