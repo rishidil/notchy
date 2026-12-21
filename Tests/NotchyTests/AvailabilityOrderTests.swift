@@ -35,8 +35,13 @@ struct AvailabilityOrderTests {
                 gate.wait()
                 return held
             }
-            // The held check reads the key again (for "saved key"): it still sees what it saw when it started.
-            let value = Thread.current == heldThread ? heldKey : key
+            // The held check reads the key once more (for "saved key") and still sees what it saw when it started. Only
+            // that one read: a later check can run on the same (reused) thread and must see the key as it is now.
+            var value = key
+            if Thread.current == heldThread {
+                value = heldKey
+                heldThread = nil
+            }
             lock.unlock()
             return value
         }
@@ -90,6 +95,47 @@ struct AvailabilityOrderTests {
             #expect(!s.hasSavedKey, "an older check brought the removed key back")
             #expect(s.credentialSource == nil)
             #expect(!s.available.contains(.claudeAPI))
+            #expect(s.statusNotes[.claudeAPI] == "Not connected")
+        }
+    }
+
+    /// Settings → Remove: a check that read the key just before must not publish it after Remove (CodeRabbit r4998027024).
+    /// The Keychain is a stand-in; the deletion is held so the old check lands before the refresh that follows it.
+    @Test(.timeLimit(.minutes(3))) func removingTheKeyIsNotUndoneByACheckThatReadItJustBefore() async {
+        let suite = "test.availabilityOrder.remove"
+        let keychain = SlowKeychain()
+        let deletion = DispatchSemaphore(value: 0)
+        let (s, startup) = await MainActor.run {
+            let defaults = UserDefaults(suiteName: suite)!
+            defaults.removePersistentDomain(forName: suite)
+            defaults.set(false, forKey: "claudeCodeEnabled")
+            let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in .notInstalled }, defaults: defaults)
+            s.resolver = ClaudeCredentialResolver(keychainKey: { keychain.read() }, environment: { [:] }, antToken: { nil })
+            s.keyStore = .init(write: { keychain.set($0) }, delete: { deletion.wait(); keychain.set(nil) })
+            return (s, s.availabilityChecksFinished)
+        }
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let launchChecks = 1 - startup
+
+        // A check reads the saved key and is held there.
+        keychain.set("sk-ant-old", holdNext: true)
+        await MainActor.run { s.refreshAvailability() }
+        #expect(await wait(until: { keychain.isHolding }), "the check never reached the keychain")
+
+        // Remove is clicked; its deletion (on its own queue) hasn't finished yet when the old check comes back.
+        await MainActor.run { s.removeKey() }
+        keychain.release()
+        #expect(await wait(until: { s.availabilityChecksFinished >= launchChecks + 1 }), "the check never came back")
+        await MainActor.run {
+            #expect(!s.hasSavedKey, "a check that read the key before Remove brought it back")
+            #expect(s.credentialSource == nil)
+        }
+
+        // The deletion finishes and the refresh after it publishes: still no key.
+        deletion.signal()
+        #expect(await wait(until: { s.availabilityChecksFinished >= launchChecks + 2 }), "the refresh never came back")
+        await MainActor.run {
+            #expect(!s.hasSavedKey)
             #expect(s.statusNotes[.claudeAPI] == "Not connected")
         }
     }

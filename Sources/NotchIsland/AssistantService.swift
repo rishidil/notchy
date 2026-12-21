@@ -327,9 +327,11 @@ final class AssistantService: ObservableObject {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
         testResult = nil
+        keyWillChange()
+        let store = keyStore
         // Same serial queue as Remove, so a Remove clicked just before can never erase this new key.
         Self.keyQueue.async { [weak self] in
-            Keychain.write(k, for: ClaudeCredentialResolver.keychainAccount)
+            store.write(k)
             DispatchQueue.main.async {
                 self?.refreshAvailability()
                 self?.testConnection()
@@ -337,16 +339,29 @@ final class AssistantService: ObservableObject {
         }
     }
 
+    /// Where the API key is saved. Replaceable in tests, so they never touch the real Keychain.
+    struct KeyStore: Sendable {
+        var write: @Sendable (String) -> Void = { Keychain.write($0, for: ClaudeCredentialResolver.keychainAccount) }
+        var delete: @Sendable () -> Void = { Keychain.delete(ClaudeCredentialResolver.keychainAccount) }
+    }
+    var keyStore = KeyStore()
+
+    /// The key is about to change: availability checks already running read the old one, so none of them may publish.
+    /// The refresh after the change publishes the new state.
+    private func keyWillChange() { availabilityGeneration &+= 1 }
+
     /// Saving and removing the API key run one after another, in the order they were asked for, off the main thread.
     static let keyQueue = DispatchQueue(label: "dev.notchisland.api-key", qos: .userInitiated)
 
     func removeKey() {
         testResult = nil
         hasSavedKey = false
+        keyWillChange()
+        let store = keyStore
         // Keychain calls are I/O (and after an update the delete becomes a delete plus an overwrite): keep them off the
         // main thread, then refresh once the key is gone.
         Self.keyQueue.async { [weak self] in
-            Keychain.delete(ClaudeCredentialResolver.keychainAccount)
+            store.delete()
             DispatchQueue.main.async { self?.refreshAvailability() }
         }
     }

@@ -81,7 +81,8 @@ extension NotchViewModel {
     /// read from a script instead of the screen: it grows for 0.25 s, holds for 1.2 s and shrinks back, as Apple's does.
     func demoAppleHUD() {
         guard isDemoMode, hasDynamicIsland else { return }
-        let real = measureIsland
+        // A demo still running (its script still in place) isn't the real reading: keep the one it saved.
+        let real = measureIslandChanges == demoHUDInstalled ? demoHUDOriginal : measureIsland
         let rest = islandTracker.sample(real?()) ?? DynamicIsland.Measurement(width: 200, bottom: notchSize.height)
         let peak = DynamicIsland.Measurement(width: rest.width + 150, bottom: rest.bottom + 46)
         let start = ProcessInfo.processInfo.systemUptime
@@ -94,10 +95,14 @@ extension NotchViewModel {
         }
         measureIsland = script
         let installed = measureIslandChanges
+        demoHUDOriginal = real
+        demoHUDInstalled = installed
         appleHUDChanged(.volume, key: false)
-        // Back to reading the screen, unless a layout change has already put a newer reading in place.
+        // Back to reading the screen, unless a layout change or a later demo has already put another reading in place
+        // (a later demo restores it in turn).
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.measureIslandChanges == installed else { return }
+            self.demoHUDOriginal = nil
             self.measureIsland = real
         }
     }

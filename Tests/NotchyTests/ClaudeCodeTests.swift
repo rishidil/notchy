@@ -530,11 +530,14 @@ struct ClaudeCodeTests {
         let calls = Counter()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
         let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in calls.bump(); return found }, defaults: defaults)
-        // Waits for what the next assertions read (detection runs on its own task), up to four seconds.
+        // Waits for what the next assertions read (detection runs on its own task). Conditions, not time: on a loaded CI
+        // runner detection can take seconds to start; the limit only stops a hang.
         func settle(until ready: () -> Bool) async {
-            try? await Task.sleep(nanoseconds: 30_000_000)
-            for _ in 0..<200 { if !s.checking && ready() { break }; try? await Task.sleep(nanoseconds: 20_000_000) }
+            let end = Date().addingTimeInterval(60)
+            while Date() < end { if !s.checking && ready() { return }; try? await Task.sleep(nanoseconds: 10_000_000) }
         }
+        // Waits until every availability check started so far has come back (published or dropped).
+        func settleChecks(after started: Int) async { await settle { s.availabilityChecksFinished >= started } }
         await settle { s.available.contains(.claudeCode) && s.claudeCodeEngine.executable == fake.path && calls.value == 1 }
         #expect(s.available.contains(.claudeCode))
         #expect(s.statusNotes[.claudeCode] == "Found · version 9.9.9")
@@ -548,8 +551,9 @@ struct ClaudeCodeTests {
         s.claudeCodeEnabled = true
         await settle { s.available.contains(.claudeCode) }
         #expect(s.available.contains(.claudeCode))
+        let finished = s.availabilityChecksFinished
         s.refreshAvailability()
-        await settle { true }
+        await settleChecks(after: finished + 1)
         #expect(calls.value == 1) // cached: no polling, no re-run for each refresh
 
         s.refreshAvailability(recheckClaudeCode: true) // Settings opening or a failure
