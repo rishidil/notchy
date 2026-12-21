@@ -123,12 +123,26 @@ struct ApprovalGuardTests {
 
     // MARK: "Starting…" outlives the view
 
-    /// A `t3` that takes a moment to answer, as T3 Code does when it starts a thread.
+    /// A `t3` that answers only once the test lets it (`release(dir)`), as T3 Code takes a moment to start a thread.
+    /// Waiting for a signal instead of a fixed delay keeps these tests reliable on a busy CI machine. It gives up after
+    /// 10 s so a failed test can't leave it running.
     private func slowCLI(_ dir: TempDir) -> String {
         let path = dir.url.appendingPathComponent("t3").path
-        let script = "#!/bin/bash\ncat > /dev/null\nsleep 0.5\necho '{\"threadId\":\"NEW\"}'\n"
+        let gate = dir.url.appendingPathComponent("release").path
+        let script = "#!/bin/bash\ncat > /dev/null\nfor _ in $(seq 500); do [ -f '\(gate)' ] && break; sleep 0.02; done\n"
+            + "echo '{\"threadId\":\"NEW\"}'\n"
         FileManager.default.createFile(atPath: path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
         return path
+    }
+
+    /// Lets the slow `t3` answer.
+    private func release(_ dir: TempDir) {
+        FileManager.default.createFile(atPath: dir.url.appendingPathComponent("release").path, contents: Data())
+    }
+
+    /// Waits (up to 5 s) until "Starting…" shows, instead of guessing how long that takes.
+    private func waitUntilStarting(_ agents: AgentsService) async {
+        for _ in 0..<250 where agents.starting == nil { try? await Task.sleep(nanoseconds: 20_000_000) }
     }
 
     private let project = AgentsService.Project(id: "P", title: "Project", path: "/tmp/p")
@@ -153,10 +167,11 @@ struct ApprovalGuardTests {
         agents.overrideCLI(slowCLI(dir))
         agents.selectedID = "X"
         async let ok = started(agents)
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        await waitUntilStarting(agents)
         // A new view reads this from the service, not from its own state.
         #expect(agents.starting?.projectID == "P")
         #expect(agents.startingProjectID == "P")
+        release(dir)
         #expect(await ok)
         // The selection follows in the same step as the completion (on the main queue); give it a moment.
         for _ in 0..<50 where agents.selectedID != "NEW" { try? await Task.sleep(nanoseconds: 20_000_000) }
@@ -171,9 +186,10 @@ struct ApprovalGuardTests {
         agents.overrideCLI(slowCLI(dir))
         agents.selectedID = "X"
         async let ok = started(agents)
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        await waitUntilStarting(agents)
         agents.pickThread("X") // selectedID doesn't change, the pick still counts
         #expect(agents.startingProjectID == nil) // the pinned screen ends with the pick
+        release(dir)
         #expect(await ok)
         try? await Task.sleep(nanoseconds: 200_000_000)
         #expect(agents.selectedID == "X")
@@ -185,9 +201,10 @@ struct ApprovalGuardTests {
         agents.overrideCLI(slowCLI(dir))
         agents.selectedID = "X"
         async let ok = started(agents)
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        await waitUntilStarting(agents)
         agents.cancelStarting()
         #expect(agents.starting == nil && agents.startingProjectID == nil)
+        release(dir)
         #expect(await ok) // T3 Code still started it
         try? await Task.sleep(nanoseconds: 200_000_000)
         #expect(agents.selectedID == "X")
@@ -207,8 +224,9 @@ struct ApprovalGuardTests {
         let agents = AgentsService()
         agents.overrideCLI(slowCLI(dir))
         async let ok = started(agents)
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        await waitUntilStarting(agents)
         #expect(!agents.sending)
+        release(dir)
         _ = await ok
     }
 
