@@ -418,18 +418,33 @@ struct ApprovalGuardTests {
 
     @Test func theWaitIsAOneShotNotATimer() async throws {
         let timer = OneShotTimer()
-        final class Count: @unchecked Sendable { var n = 0 }
+        final class Count: @unchecked Sendable { var n = 0; var drained = 0 } // only touched on the main queue
         let count = Count()
-        timer.schedule(after: 0.05) { count.n += 1 }
-        timer.schedule(after: 0.05) { count.n += 10 } // replaces the first
-        // Wait for the timer to fire (up to 3 s on a busy machine) rather than guessing how long it takes.
-        let deadline = Date().addingTimeInterval(3)
-        while count.n == 0 && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-        try await Task.sleep(nanoseconds: 100_000_000) // a replaced timer must not fire late
-        #expect(count.n == 10)
-        timer.schedule(after: 0.05) { count.n += 100 }
-        timer.cancel()
-        try await Task.sleep(nanoseconds: 200_000_000)
-        #expect(count.n == 10)
+        // Both the timer and these checks run on the main queue, which runs asyncAfter blocks in deadline order. So once
+        // a block scheduled for later has run, anything due earlier that was going to fire has fired: no guessing how
+        // long a busy runner takes. The 20 s limits only matter if something is broken.
+        func drainMainQueue(after seconds: TimeInterval) async throws {
+            let target = await MainActor.run { count.drained + 1 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { count.drained += 1 }
+            try await waitFor { count.drained >= target }
+        }
+        func waitFor(_ condition: @escaping @MainActor () -> Bool) async throws {
+            let deadline = Date().addingTimeInterval(20)
+            while await !MainActor.run(body: condition) && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        }
+
+        await MainActor.run {
+            timer.schedule(after: 0.05) { count.n += 1 }
+            timer.schedule(after: 0.05) { count.n += 10 } // replaces the first
+        }
+        try await waitFor { count.n != 0 }
+        try await drainMainQueue(after: 0.1) // a replaced timer must not fire late
+        #expect(await MainActor.run { count.n } == 10)
+        await MainActor.run {
+            timer.schedule(after: 0.05) { count.n += 100 }
+            timer.cancel()
+        }
+        try await drainMainQueue(after: 0.1) // nor a cancelled one
+        #expect(await MainActor.run { count.n } == 10)
     }
 }
