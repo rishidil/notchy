@@ -4,12 +4,13 @@ import SwiftUI
 /// Volume and brightness on a Mac with Apple's island: the change itself (not the slow island poll) moves Notchy out of
 /// the way, and a short burst of measurements follows Apple's island until it's back (see `AppleHUDHandover`).
 extension NotchViewModel {
-    /// Quicker than `spring`, so Notchy and Apple's island move together, like one surface handing over.
-    static let handoverSpring = Animation.spring(response: 0.24, dampingFraction: 0.9)
+    /// Quicker than `spring`, so Notchy and Apple's island move together, like one surface handing over. Apple's HUD
+    /// pops in within a frame or two, so Notchy has to be out of the way about as fast.
+    static let handoverSpring = Animation.spring(response: 0.18, dampingFraction: 0.92)
 
     /// A volume or brightness change (`key: false`: CoreAudio, DisplayServices), or its key (`key: true`, only with
-    /// Accessibility). Only a key press lays out Apple's last HUD size before it's measured: other changes (auto-
-    /// brightness, Control Center, AirPods, other apps) may not show Apple's HUD at all.
+    /// Accessibility). Lays out Apple's last HUD size in the same turn, before it's measured (see `AppleHUDHandover` for
+    /// when a change event may), then the burst corrects it with real measurements.
     func appleHUDChanged(_ kind: HUDKind, key: Bool) {
         // Only while Apple's island shows this HUD and some of Notchy is on screen beside it.
         guard hasDynamicIsland, !shows(kind == .volume ? .volumeHUD : .brightnessHUD), Efficiency.shared.isAwake,

@@ -34,6 +34,35 @@ final class NotchPanel: NSPanel {
     }
 }
 
+/// A transparent 1 × 1 point panel that takes the keyboard from the island for an instant and then leaves the screen,
+/// so the keyboard goes back to the app you were using while the island itself stays put (see `KeyboardHandback`).
+final class KeySinkPanel: NSPanel {
+    /// Only while it's handing the keyboard back, so AppKit never picks it as a key window otherwise.
+    var accepting = false
+    override var canBecomeKey: Bool { accepting }
+    override var canBecomeMain: Bool { false }
+}
+
+/// The windows `KeyboardHandback` touches, so the steps can be tested without a window server.
+@MainActor protocol HandbackWindow: AnyObject {
+    func makeKeyAndOrderFront(_ sender: Any?)
+    func orderOut(_ sender: Any?)
+}
+
+extension NSWindow: HandbackWindow {}
+
+/// Gives the keyboard back from the island's panel. A key window lets go of the keyboard only when another window
+/// becomes key or it leaves the screen (`resignKey()` is only a notification hook). The island used to step off screen
+/// and straight back, which sometimes showed as the whole island blinking away while switching tabs. Now an invisible
+/// sink window becomes key (the island stops being key) and leaves the screen itself; the island is never ordered out.
+enum KeyboardHandback {
+    @MainActor static func drop(from panel: HandbackWindow, via sink: HandbackWindow) {
+        _ = panel // the island stays on screen: it's never ordered out or back in
+        sink.makeKeyAndOrderFront(nil)
+        sink.orderOut(nil)
+    }
+}
+
 /// Lets clicks register even though our app is never the active app.
 final class NotchHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -41,6 +70,8 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
 
 final class NotchWindowController {
     private let panel: NotchPanel
+    /// Takes the keyboard from the panel for an instant when it should let go (see `KeyboardHandback`).
+    private let keySink: KeySinkPanel
     private let vm: NotchViewModel
     private var screenFrame: CGRect = .zero
     private var monitors: [Any] = []
@@ -50,12 +81,22 @@ final class NotchWindowController {
     private var bag = Set<AnyCancellable>()
     var viewModel: NotchViewModel { vm }
 
-    /// Canvas size; SwiftUI draws the island at its top-center. With a Dynamic Island it's taller, so the open island has
-    /// room to slide down below an open Apple island (the panel only takes the mouse over the island itself). Without
-    /// one it's 370 pt, and only taller when large tabs get a row of their own (see `NotchSizing.canvasHeight`).
+    /// Canvas size; SwiftUI draws the island at its top-center. Without a Dynamic Island it's 370 pt, and only taller
+    /// when large tabs get a row of their own (see `NotchSizing.canvasHeight`); the panel takes the mouse only while the
+    /// pointer is over the island. With a Dynamic Island the window instead follows the island (`fitsIsland`).
     private var canvas: CGSize {
         CGSize(width: NotchViewModel.canvasWidth, height: vm.canvasHeight)
     }
+
+    /// With a Dynamic Island the panel takes clicks and touches whenever the island is visible (a touch doesn't move
+    /// the pointer first), so the window is sized to the island itself and nothing around it. Hidden renders (website
+    /// clips) keep the fixed canvas so every frame lines up.
+    private var fitsIsland: Bool { vm.hasDynamicIsland && !rendersHidden }
+    /// The frame the island window settles on, and the pending shrink once an animation has finished.
+    private var islandTarget: CGRect = .null
+    private var islandShrink: DispatchWorkItem?
+    /// Long enough for the island spring (response 0.42, damping 0.8) and the content transitions to finish.
+    static let islandSettleDelay: TimeInterval = 0.6
 
     init() {
         let initial = DynamicIsland.targetScreen()
@@ -72,6 +113,19 @@ final class NotchWindowController {
         panel.acceptsMouseMovedEvents = true
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.isExcludedFromWindowsMenu = true
+        // Never fade in or out: the island must not blink when it's ordered front.
+        panel.animationBehavior = .none
+
+        keySink = KeySinkPanel(contentRect: CGRect(x: 0, y: 0, width: 1, height: 1),
+                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        keySink.isOpaque = false
+        keySink.backgroundColor = .clear
+        keySink.hasShadow = false
+        keySink.ignoresMouseEvents = true
+        keySink.animationBehavior = .none
+        keySink.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        keySink.isReleasedWhenClosed = false
+        keySink.isExcludedFromWindowsMenu = true
 
         let host = NotchHostingView(rootView: NotchRootView(vm: vm))
         host.sizingOptions = []
@@ -82,7 +136,12 @@ final class NotchWindowController {
         if rendersHidden { panel.alphaValue = 0 }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.layout() }
+        ) { [weak self] _ in self?.screenParametersChanged() }
+        // Switching desktops or full-screen apps (an event; nothing is polled): hold the island still until Apple's
+        // island has settled again (`SpaceSwitchHold`).
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.vm.spaceDidChange() }
         if !rendersHidden { installMouseMonitors() } // hidden renders never capture the pointer
         NotificationCenter.default.addObserver(forName: .notchySnapshot, object: nil, queue: .main) { [weak self] n in
             if let path = n.object as? String { self?.snapshot(to: path) }
@@ -113,9 +172,16 @@ final class NotchWindowController {
             .receive(on: DispatchQueue.main) // after the change lands
             .sink { [weak self] in
                 // Compare with the window itself, not the last value seen here: layout() also runs on screen changes.
-                guard let self, self.panel.frame.height != self.vm.canvasHeight else { return }
+                guard let self, !self.fitsIsland, self.panel.frame.height != self.vm.canvasHeight else { return }
                 self.layout()
             }
+            .store(in: &bag)
+
+        // With a Dynamic Island the window follows the island: it grows before the island does and shrinks once
+        // it has settled. Runs only when the view model changes; nothing is polled.
+        vm.objectWillChange
+            .receive(on: DispatchQueue.main) // after the change lands
+            .sink { [weak self] _ in self?.fitIslandWindow() }
             .store(in: &bag)
 
         // Two-finger sideways swipes over the open island switch tabs.
@@ -163,15 +229,17 @@ final class NotchWindowController {
         panel.orderFrontRegardless()
     }
 
-    /// Gives the keyboard back to the app you were using. `resignKey()` is only a notification hook and doesn't do
-    /// this: a key window lets go of the keyboard only when another window becomes key or it leaves the screen. So the
-    /// panel steps off screen and straight back (same run loop turn, so nothing flickers); ordering a window front never
-    /// makes it key, and `allowsKey` is already false. The keyboard then returns to the active app: the one you were
+    /// Gives the keyboard back to the app you were using (see `KeyboardHandback`): an invisible sink window at the
+    /// island's level takes it and leaves the screen, so the island never steps off screen. `allowsKey` is already
+    /// false, so AppKit can't hand the keyboard back to the panel. It then returns to the active app: the one you were
     /// using, or Settings when it's open.
     private func dropKeyboard() {
+        keySink.level = panel.level
+        keySink.setFrameOrigin(CGPoint(x: panel.frame.minX, y: panel.frame.maxY - 1))
         AppFocus.shared.panelDroppingKey {
-            panel.orderOut(nil)
-            panel.orderFrontRegardless()
+            keySink.accepting = true
+            MainActor.assumeIsolated { KeyboardHandback.drop(from: panel, via: keySink) } // always on the main queue
+            keySink.accepting = false
         }
     }
 
@@ -213,6 +281,14 @@ final class NotchWindowController {
         try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
+    /// A full-screen app hiding or showing the menu bar changes the screen's parameters but not its frame: that's part of
+    /// a desktop switch, so the island holds still through it (`SpaceSwitchHold`).
+    private func screenParametersChanged() {
+        let target = DynamicIsland.targetScreen()
+        if vm.hasDynamicIsland, let target, target.screen.frame == screenFrame { vm.spaceDidChange() }
+        layout(target)
+    }
+
     private func layout(_ target: (screen: NSScreen, placement: DynamicIsland.Placement)? = DynamicIsland.targetScreen()) {
         updateMenuButton(visible: target?.placement.hasDynamicIsland == true && vm.showIslandButton && !isDemoMode)
         guard let (screen, placement) = target else {
@@ -239,14 +315,65 @@ final class NotchWindowController {
             return DynamicIsland.measuredFrame(frame: frame, screenTopCG: topCG, bandHeight: placement.size.height)
         }
         // At .mainMenu the system menu bar takes presses meant for the tabs. The status bar level
-        // sits above it and below the native island. WindowServer passes transparent pixels through.
+        // sits above it and below the native island. WindowServer doesn't reliably pass clicks through transparent
+        // pixels, so with a Dynamic Island the window is only as big as the island (see `fitIslandWindow`).
         panel.level = Self.panelLevel(dynamicIsland: placement.hasDynamicIsland)
         if vm.hasDynamicIsland != placement.hasDynamicIsland { vm.hasDynamicIsland = placement.hasDynamicIsland }
         vm.updateIsland()
         panel.ignoresMouseEvents = rendersHidden || !vm.hasDynamicIsland || vm.isHiddenIdle || !Efficiency.shared.isAwake
 
-        panel.setFrame(CGRect(x: screenFrame.midX - canvas.width / 2, y: screenFrame.maxY - canvas.height,
-                              width: canvas.width, height: canvas.height), display: true)
+        islandShrink?.cancel()
+        islandShrink = nil
+        if fitsIsland {
+            let target = vm.islandWindowFrame(screenFrame: screenFrame)
+            islandTarget = target
+            if vm.spaceHold.isActive, panel.frame.maxY == target.maxY, panel.frame.midX == target.midX {
+                // Mid-switch on the same screen: never shrink the window now; the settle shrink does that afterwards.
+                let covering = panel.frame.union(target)
+                if covering != panel.frame { panel.setFrame(covering, display: true) }
+                if covering != target { scheduleIslandShrink() }
+            } else {
+                panel.setFrame(target, display: true)
+            }
+        } else {
+            islandTarget = .null
+            panel.setFrame(CGRect(x: screenFrame.midX - canvas.width / 2, y: screenFrame.maxY - canvas.height,
+                                  width: canvas.width, height: canvas.height), display: true)
+        }
+    }
+
+    /// Keeps the Dynamic Island window as small as the island. Growing happens at once (covering both the old and the
+    /// new size while the island animates); shrinking waits until the island has settled, so nothing is clipped.
+    private func fitIslandWindow() {
+        guard fitsIsland, !screenFrame.isEmpty else { return }
+        let target = vm.islandWindowFrame(screenFrame: screenFrame)
+        guard target != islandTarget else { return }
+        islandTarget = target
+        let covering = NotchViewModel.islandWindowFrame(during: panel.frame, to: target, screen: screenFrame)
+        if covering != panel.frame { panel.setFrame(covering, display: true) }
+        islandShrink?.cancel()
+        islandShrink = nil
+        guard covering != target else { return }
+        scheduleIslandShrink()
+    }
+
+    /// Shrinks the window to `islandTarget` once the island has settled (and never in the middle of a desktop switch,
+    /// when a window resize could make it slide with the desktop).
+    private func scheduleIslandShrink() {
+        islandShrink?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.islandShrink = nil
+            if self.vm.spaceHold.isActive {
+                self.scheduleIslandShrink()
+                return
+            }
+            if self.fitsIsland, !self.islandTarget.isNull, self.panel.frame != self.islandTarget {
+                self.panel.setFrame(self.islandTarget, display: true)
+            }
+        }
+        islandShrink = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.islandSettleDelay, execute: work)
     }
 
     static func panelLevel(dynamicIsland: Bool) -> NSWindow.Level {
@@ -377,7 +504,8 @@ final class NotchWindowController {
         }
 
         // Touch can arrive anywhere while the pointer is stationary. On island displays visibility
-        // controls input above, independently of the pointer. Other screens retain pointer gating.
+        // controls input above, independently of the pointer; that's safe because the window covers only the island
+        // (`fitIslandWindow`). Other screens retain pointer gating.
         if !vm.hasDynamicIsland {
             let capture = inside && !vm.isHiddenIdle
             if panel.ignoresMouseEvents == capture { panel.ignoresMouseEvents = !capture }

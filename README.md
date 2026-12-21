@@ -123,8 +123,8 @@ display scaling.
   Notchy hides its own pop-ups for those. Other devices (keyboards, mice, speakers and so on) and call banners
   still get Notchy’s pop-up. Home keeps your other controls in one column.
 - When you change the volume or brightness, Notchy moves aside as Apple’s island grows to show it, and slides back
-  as soon as it shrinks, even with Notchy open. Volume reacts right away; brightness as soon as macOS reports the
-  change. If you’ve already allowed Accessibility (for hold-to-talk, say), Notchy reacts to the key itself, even at
+  as soon as it shrinks, even with Notchy open. It moves the moment the change happens, to the size Apple showed
+  last time, so it's out of the way as the indicator appears. If you’ve already allowed Accessibility (for hold-to-talk, say), Notchy reacts to the key itself, even at
   full volume or brightness. Notchy never asks for Accessibility just for this.
 
 If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running

@@ -92,18 +92,48 @@ struct AppleHUDHandoverTests {
         #expect(shown(r3) == hud)
     }
 
-    @Test func otherChangesNeverJumpAheadAndNeverForgetTheSize() {
+    @Test func aChangeEventMovesAtOnceToTheSizeAppleShowedLastTime() {
+        // No Accessibility: the CoreAudio volume listener is the first sign. Notchy moves in that same turn, to the size
+        // Apple's island grew to last time, instead of waiting a measurement for Apple's HUD to appear.
+        var h = learnedHandover()
+        #expect(h.trustsChanges.contains(.volume))
+        let r = h.begin(.volume, at: 30, current: pill, key: false)
+        #expect(shown(r) == hud)
+        // Apple's island is still animating up: Notchy holds the predicted size instead of shrinking back.
+        #expect(shown(h.sample(M(width: 200, bottom: 40), at: 30.03)) == hud)
+        // Then the real measurements take over and the burst ends after Apple's island is back.
+        let result = run(&h, from: 30.03) { t in t < 31.5 ? hud : pill }
+        #expect(result.applied.last?.1 == pill)
+        #expect(!h.isActive)
+        #expect(h.trustsChanges.contains(.volume))
+    }
+
+    @Test func aChangeAppleDoesntShowMovesAtMostOnceAndKeepsTheSizeForKeys() {
         // Auto-brightness, Control Center, AirPods, other apps: Apple's island may not show anything for them.
         var h = learnedHandover()
         let r4 = h.begin(.volume, at: 30, current: pill, key: false)
-        #expect(shown(r4) == pill)
+        #expect(shown(r4) == hud) // predicted
         let result = run(&h, from: 30) { _ in pill }
-        #expect(result.applied.allSatisfy { $0.1 == pill })
+        #expect(result.applied.last?.1 == pill) // and back
         #expect(result.end - 30 < AppleHUDHandover.growthWindow + AppleHUDHandover.fastInterval + 0.01)
-        // The next real key press still moves at once.
+        // That guess was wrong, so the next change event doesn't jump ahead...
+        #expect(!h.trustsChanges.contains(.volume))
+        let r5 = h.begin(.volume, at: 40, current: pill, key: false)
+        #expect(shown(r5) == pill)
+        _ = run(&h, from: 40) { _ in pill }
+        // ...but the size is still there for a key press, which moves at once.
         #expect(h.learned[.volume] == hud)
-        let r5 = h.begin(.volume, at: 40, current: pill, key: true)
-        #expect(shown(r5) == hud)
+        let r6 = h.begin(.volume, at: 50, current: pill, key: true)
+        #expect(shown(r6) == hud)
+        // Apple's island grows for it, so change events may predict again.
+        _ = run(&h, from: 50) { t in t < 51 ? hud : pill }
+        #expect(h.trustsChanges.contains(.volume))
+    }
+
+    @Test func nothingLearnedYetMeansNoGuess() {
+        var h = AppleHUDHandover()
+        let r = h.begin(.brightness, at: 0, current: pill, key: false)
+        #expect(r == .apply(pill, next: AppleHUDHandover.fastInterval))
     }
 
     @Test func aKeyPressFromRestThatAppleDoesntShowForgetsAWrongGuess() {
@@ -278,7 +308,7 @@ struct AppleHUDHandoverTests {
         #expect(vm.islandGap == DynamicIsland.reservedWidth(cutout: 126, measured: 200, musicPlaying: false))
     }
 
-    @Test @MainActor func onlyAKeyPressJumpsAheadAndRepeatsDontAddMeasurements() {
+    @Test @MainActor func changesJumpAheadUntilOneIsWrongAndRepeatsDontAddMeasurements() {
         var island = M(width: 126, bottom: 29)
         var measurements = 0
         let vm = islandModel({ island }, measured: { measurements += 1 })
@@ -290,11 +320,17 @@ struct AppleHUDHandoverTests {
         spin(until: { !vm.hudHandover.isActive })
         #expect(vm.hudHandover.learned[.volume] == M(width: 300, bottom: 80))
 
-        // A change that isn't a key (Control Center, AirPods): no jump, and the size is kept.
+        // The next change event moves Notchy at once, in the same turn, before anything is measured.
+        vm.appleHUDChanged(.volume, key: false)
+        #expect(vm.islandBottom == 80)
+        // Apple's island didn't show it this time (Control Center, AirPods): Notchy goes back, keeps the size, and the
+        // next change event waits for a measurement instead of jumping again.
+        spin(until: { !vm.hudHandover.isActive })
+        #expect(vm.islandBottom == 29)
+        #expect(vm.hudHandover.learned[.volume] != nil)
         vm.appleHUDChanged(.volume, key: false)
         #expect(vm.islandBottom == 29)
         spin(until: { !vm.hudHandover.isActive })
-        #expect(vm.hudHandover.learned[.volume] != nil)
 
         // A key press: Notchy moves before Apple's island has grown at all.
         vm.appleHUDChanged(.volume, key: true)

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.23.1: Clicks always reach your apps
+
+- **Nothing blocked in the middle of the screen.** On MacBook Pros with Apple's Dynamic Island, Notchy no longer
+  blocks clicks and touches in the middle of the screen while it shows something like a timer or a working agent.
+  Only the island responds (and, while it sits below a large Apple island, the space just above it).
+- **Steady while you switch desktops.** Swiping between desktops or full-screen apps no longer makes the island slide,
+  shrink or stretch. It stays put and adjusts once Apple's island has settled.
+- **No blink when switching tabs.** Leaving the AI, Agents or To-Do tab no longer makes the open island flash away for
+  a moment. Typing still goes straight back to the app you were using.
+- **Out of the way of volume and brightness sooner.** When Apple's island shows the volume or brightness indicator,
+  Notchy moves aside the moment the change happens, using the size Apple showed last time, so the indicator no longer
+  overlaps it for the first frames.
+
 ## 1.23.0: Liquid Glass
 
 - **A Liquid Glass look.** Choose **Settings → Features → Notch → Look → Liquid Glass** (macOS 26 or later). The open

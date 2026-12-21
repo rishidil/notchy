@@ -11,9 +11,12 @@ import Foundation
 /// hit-tests the menu bar overlay (`DynamicIsland.measuredFrame`: about 2 ms, more with many windows open), so a burst
 /// never measures every display frame.
 ///
-/// Only a key press makes room for a size before it's measured: the size Apple's island last grew to for that HUD.
-/// Other changes (auto-brightness, Control Center, AirPods, other apps) may not show Apple's HUD at all, so they only
-/// measure. Mute shares volume's remembered size: Apple shows both in the same volume HUD.
+/// The change itself makes room for a size before it's measured: the size Apple's island last grew to for that HUD, so
+/// Notchy starts moving in the same moment Apple's HUD appears instead of a measurement later. A key press always
+/// does. A change event (CoreAudio, DisplayServices) does while its last prediction came true: other changes
+/// (auto-brightness, Control Center, AirPods, other apps) may not show Apple's HUD at all, so one that Apple's island
+/// didn't grow for stops change events from predicting until Apple's island grows for one again (at most one wrong
+/// move). Mute shares volume's remembered size: Apple shows both in the same volume HUD.
 ///
 /// Pure state, so the timing decisions are testable. Times are seconds on any monotonic clock.
 struct AppleHUDHandover {
@@ -60,6 +63,10 @@ struct AppleHUDHandover {
     private var steady: [(at: TimeInterval, measurement: Measurement)] = []
     /// The size Apple's island last grew to for each HUD, so the next key press can make room straight away.
     private(set) var learned: [HUDKind: Measurement] = [:]
+    /// HUDs whose change events (not key presses) may lay out the learned size: the last such prediction came true.
+    private(set) var trustsChanges: Set<HUDKind> = []
+    /// This burst laid out a learned size for a change event (not a key press).
+    private var predictedChange = false
 
     /// A reading from the regular (slow) measurement, between bursts.
     mutating func noteSteady(_ measured: Measurement?, at now: TimeInterval) {
@@ -90,6 +97,7 @@ struct AppleHUDHandover {
             everGrown = grown
             if grown { peak = current }
             keyAtRest = key && !grown
+            predictedChange = false
             self.kind = kind
         }
         lastChange = now
@@ -102,7 +110,13 @@ struct AppleHUDHandover {
                 backSince = nil
             }
         }
-        let guess = key ? learned[kind] : nil
+        // A change event predicts only at the start of a burst, and only while its last prediction came true.
+        let changeGuess = !key && !wasActive && !grown && trustsChanges.contains(kind)
+        if changeGuess, learned[kind] != nil {
+            predicts = true
+            predictedChange = true
+        }
+        let guess = key || changeGuess ? learned[kind] : nil
         if wasActive {
             guard let guess else { return nil }
             return .apply(Self.union(guess, previous), next: Self.fastInterval)
@@ -134,6 +148,8 @@ struct AppleHUDHandover {
             // A key press from rest that Apple's island didn't grow for: the remembered size is wrong now (a different
             // HUD style, an external display showing it). Forget it rather than jump for it again.
             if keyAtRest, !everGrown { learned[kind] = nil }
+            // A change event Apple's island didn't show: keep the size for key presses, but stop guessing for events.
+            if predictedChange, !everGrown { trustsChanges.remove(kind) }
             return finish(measured)
         }
         if elapsed >= Self.maxDuration { return finish(measured) }
@@ -148,7 +164,10 @@ struct AppleHUDHandover {
     }
 
     private mutating func finish(_ measured: Measurement?) -> Step {
-        if everGrown, let peak { learned[kind] = peak }
+        if everGrown, let peak {
+            learned[kind] = peak
+            trustsChanges.insert(kind)
+        }
         cancel()
         return .finish(measured)
     }

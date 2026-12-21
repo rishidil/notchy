@@ -867,14 +867,56 @@ final class NotchViewModel: ObservableObject {
         return CGSize(width: expandedWidth, height: height)
     }
 
-    /// The panel's height with a Dynamic Island: room for Apple's tallest island (about 320 pt), the tab row and the
-    /// tallest Home.
+    /// The most the island may take with a Dynamic Island: room for Apple's tallest island (about 320 pt), the tab row and
+    /// the tallest Home. The window itself is only as big as what's drawn (see `islandWindowFrame`).
     static let islandCanvasHeight: CGFloat = 900
     static let canvasWidth: CGFloat = 780
-    /// The panel's height: fixed with a Dynamic Island. Without one it's 370 pt, unless large tabs get a row of their own.
+    /// The full canvas: fixed with a Dynamic Island (used for hidden renders). Without one it's 370 pt, unless large
+    /// tabs get a row of their own.
     var canvasHeight: CGFloat {
         hasDynamicIsland ? Self.islandCanvasHeight : NotchSizing.canvasHeight(headerHeight: headerHeight, tabsInOwnRow: tabsInOwnRow)
     }
+
+    /// With a Dynamic Island the window covers only the island that's drawn, centered at the top of the screen, so the
+    /// transparent canvas around it never takes clicks or touches meant for other apps. (WindowServer doesn't reliably
+    /// pass clicks through transparent pixels of a SwiftUI window.) SwiftUI draws the island at the top center, so a
+    /// window that keeps its top edge and its center keeps the island in place. The width is even so the center
+    /// stays on a whole point.
+    static func islandWindowFrame(screen: CGRect, body: CGSize, offsetY: CGFloat) -> CGRect {
+        let width = min(2 * ceil(body.width / 2) + 2, 2 * ceil(canvasWidth / 2))
+        let height = min(ceil(offsetY + body.height) + 2, islandCanvasHeight, screen.height)
+        return CGRect(x: screen.midX - width / 2, y: screen.maxY - height, width: width, height: height)
+    }
+
+    /// The window frame for the island's current state (see `islandWindowFrame(screen:body:offsetY:)`).
+    func islandWindowFrame(screenFrame: CGRect) -> CGRect {
+        Self.islandWindowFrame(screen: screenFrame, body: shapeSize, offsetY: panelOffsetY)
+    }
+
+    /// While the island animates between sizes the window covers both, then settles on the new one. Growing adds room
+    /// for the spring's overshoot (`spring` at damping 0.8 overshoots by about 1.5% of the change; this allows 3%), so
+    /// the island's edges are never clipped mid-bounce; the delayed shrink then takes the window back to `target`.
+    /// The room is never past `screen`, so a window can't reach onto a display beside or below it.
+    static func islandWindowFrame(during current: CGRect, to target: CGRect, screen: CGRect) -> CGRect {
+        guard !current.isEmpty, !target.isEmpty else { return target }
+        let covering = current.union(target)
+        let growWidth = max(0, target.width - current.width), growHeight = max(0, target.height - current.height)
+        let maxWidth = max(covering.width, min(2 * ceil(canvasWidth / 2), 2 * floor(screen.width / 2)))
+        let maxHeight = max(covering.height, min(islandCanvasHeight, covering.maxY - screen.minY))
+        let width = min(covering.width + 2 * ceil(growWidth * overshootAllowance / 2), maxWidth)
+        let height = min(covering.height + ceil(growHeight * overshootAllowance), maxHeight)
+        // Same top edge and center as the island, so nothing moves.
+        return CGRect(x: covering.midX - width / 2, y: covering.maxY - height, width: width, height: height)
+    }
+
+    /// How much of a size change the window adds while growing, for the spring's overshoot.
+    static let overshootAllowance: CGFloat = 0.03
+
+    /// Switching desktops or full-screen apps: macOS slides the menu bar (and Apple's island with it) and may hide or
+    /// show the menu bar, so for a moment Apple's island measures off-center, missing or mid-animation. Notchy keeps its
+    /// last steady layout through that instead of copying every passing size (see `SpaceSwitchHold`).
+    var spaceHold = SpaceSwitchHold()
+    var spaceHoldTimer: Timer?
 
     /// The padding the open island puts around a tab's content (top 10, bottom 14).
     static let expandedContentPadding: CGFloat = 24
@@ -1757,6 +1799,13 @@ final class NotchViewModel: ObservableObject {
         keyTapActive = false
     }
 
+    /// Whether the regular measurement reads Apple's island now: not while the display sleeps (nothing to lay out), not
+    /// during a volume or brightness hand-over (its burst is measuring), and not while switching desktops (the last
+    /// steady layout holds; see `SpaceSwitchHold`).
+    static func measuresIsland(awake: Bool, handingOver: Bool, switchingSpaces: Bool) -> Bool {
+        awake && !handingOver && !switchingSpaces
+    }
+
     /// Re-read the system card on demand. Suppress redraws when nothing moves.
     func updateIsland() {
         guard hasDynamicIsland else {
@@ -1764,7 +1813,8 @@ final class NotchViewModel: ObservableObject {
             if islandBottom != 0 { islandBottom = 0 }
             return
         }
-        guard Efficiency.shared.isAwake, !hudHandover.isActive else { return } // a hand-over burst is measuring
+        guard Self.measuresIsland(awake: Efficiency.shared.isAwake, handingOver: hudHandover.isActive,
+                                  switchingSpaces: spaceHold.isActive) else { return }
         let measured = islandTracker.sample(measureIsland?())
         hudHandover.noteSteady(measured, at: ProcessInfo.processInfo.systemUptime)
         applyIsland(measured, animation: Self.spring)
