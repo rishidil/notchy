@@ -49,6 +49,8 @@ enum MotionLog {
     private static let queue = DispatchQueue(label: "notchy.motion-log", qos: .utility)
     private static let handle: FileHandle? = url.flatMap { try? FileHandle(forWritingTo: $0) }
     nonisolated(unsafe) private static var lastIsland = ""
+    /// Set just before a change that eases instead of springing (switching tabs), for the next island line.
+    nonisolated(unsafe) private static var pendingEase: Double?
 
     private static func write(_ line: String) {
         guard let handle else { return }
@@ -81,11 +83,22 @@ enum MotionLog {
         let raised = vm.isExpanded || vm.collapsedSize.height > vm.bandHeight
         let insets = NotchViewModel.shapeInsets(dynamicIsland: vm.hasDynamicIsland, floating: vm.isFloating,
                                                 compact: vm.hasDynamicIsland && !raised, capsule: vm.capsuleInsets)
+        // The shape's corner radii: a notch-shaped island is only full width along its top row (the shoulders curve in)
+        // and its bottom corners curve in too, so the analyzer needs them to know how wide each row should be.
         let line = "island \(rect(r)) visible \(vm.isHiddenIdle ? 0 : 1) expanded \(vm.isExpanded ? 1 : 0) top \(vm.panelOffsetY + insets.top)"
-            + " tab \(vm.tab.rawValue) look \(vm.islandLook.rawValue)"
+            + " tab \(vm.tab.rawValue) look \(vm.islandLook.rawValue) rtop \(vm.topRadius) rbottom \(vm.bottomRadius)"
+        let ease = pendingEase
+        pendingEase = nil
         guard line != lastIsland else { return }
         lastIsland = line
-        write(line)
+        // How this change animates: the island's spring unless it says `ease <seconds>` (an easeInOut of that length).
+        write(ease.map { line + String(format: " ease %.3f", $0) } ?? line)
+    }
+
+    /// The next island change eases in and out over `duration` instead of springing (`NotchViewModel.selectTab`).
+    static func easeNextChange(duration: Double) {
+        guard isOn else { return }
+        pendingEase = duration
     }
 
     static func state(_ name: String) {

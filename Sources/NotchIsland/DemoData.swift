@@ -183,7 +183,7 @@ enum DemoData {
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
-            vm.tab = .sports
+            vm.selectTab(.sports)
             vm.expand()
         case "idle":
             vm.timer.cancel()
@@ -205,7 +205,7 @@ enum DemoData {
         // (see `NotchViewModel.demoAppleHUD`). Use after an open tab or a live activity.
         case "apple-hud": vm.demoAppleHUD()
         case "hud-open":
-            vm.tab = .lyrics
+            vm.selectTab(.lyrics)
             vm.expand()
             vm.show(.hud(.volume), for: 60)
         case "drop": vm.demoDrop(hover: .airDrop)
@@ -215,18 +215,18 @@ enum DemoData {
         case "claude":
             vm.assistant.applyDemo(files: demoFiles().filter { $0.pathExtension == "png" })
             vm.dropPreview = false
-            vm.tab = .claude
+            vm.selectTab(.claude)
             vm.expand()
         case "home":
             vm.dropPreview = false
-            vm.tab = .home
+            vm.selectTab(.home)
             vm.expand()
         case "home-default-tabs":
             // Home with only the default tabs on (so they fit beside a Dynamic Island), and no brief.
             vm.setDemoTabs(NotchTab.defaultTabs)
             vm.brief.dismiss()
             vm.dropPreview = false
-            vm.tab = .home
+            vm.selectTab(.home)
             vm.expand()
         case "tabs-standard", "tabs-large", "tabs-large-all":
             // The Tab buttons setting on a regular notch Mac: Standard, Large with the default tabs, Large with every tab on.
@@ -235,7 +235,7 @@ enum DemoData {
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
-            vm.tab = .home
+            vm.selectTab(.home)
             vm.expand()
         case let s where s.hasPrefix("tab-") || s.hasPrefix("calendar-"):
             // tab-<name>: open that tab, with the full set of tabs and no brief card. calendar-week and calendar-month
@@ -250,7 +250,7 @@ enum DemoData {
             vm.dropPreview = false
             vm.dismissTransient()
             if t == .claude { vm.assistant.demoQuick() } // one question with its answer, not what an earlier shot left
-            vm.tab = t
+            vm.selectTab(t)
             vm.expand()
         case "voice":
             vm.collapse()
@@ -259,17 +259,17 @@ enum DemoData {
             vm.voice.cancel()
             vm.assistant.demoAction()
             vm.dropPreview = false
-            vm.tab = .claude
+            vm.selectTab(.claude)
             vm.expand()
         case "brief":
             vm.brief.applyDemo()
             vm.dropPreview = false
-            vm.tab = .home
+            vm.selectTab(.home)
             vm.expand()
         case "ai-quick":
             vm.assistant.demoQuick()
             vm.dropPreview = false
-            vm.tab = .claude
+            vm.selectTab(.claude)
             vm.expand()
         case "claude-live":
             vm.collapse()
@@ -279,7 +279,7 @@ enum DemoData {
             vm.show(.toast(symbol: "sparkle", text: "Claude · Q3 plan in one line: ship onboarding by Aug 15", tint: .claude), for: 60, tab: .claude, kind: NotchViewModel.answerPopUpKind)
         case "approval", "question":
             vm.agents.applyDemoWaiting(question: state == "question")
-            vm.tab = .agents
+            vm.selectTab(.agents)
             vm.expand()
         case "approval-live", "approval-compact":
             vm.timer.cancel()
@@ -297,7 +297,7 @@ enum DemoData {
             vm.show(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 60, tab: .agents)
         case "pomodoro":
             vm.timer.startPomodoro()
-            vm.tab = .timer
+            vm.selectTab(.timer)
             vm.expand()
         case "timer-live":
             vm.dismissTransient()
@@ -306,7 +306,7 @@ enum DemoData {
         case "lyrics":
             vm.music.applyDemo(title: "Midnight Drive", artist: "Neon Coast", album: "Afterglow", duration: 214,
                                position: 69, artwork: nil)
-            vm.tab = .lyrics
+            vm.selectTab(.lyrics)
             vm.expand()
         default: break
         }

@@ -38,6 +38,23 @@ struct TabSwipe {
 }
 
 extension NotchViewModel {
+    /// How long switching tabs in the open island takes (its height eases to the new tab's).
+    static let tabSwitchDuration = 0.15
+
+    /// The animation for switching to another tab: eased while the island is open, none while it's closed (opening it
+    /// springs to the new tab's size anyway).
+    static func tabSwitchAnimation(expanded: Bool) -> Animation? {
+        expanded ? .easeInOut(duration: tabSwitchDuration) : nil
+    }
+
+    /// Every switch to another tab the user makes (tab bar, slide, swipe) and demo mode's tab states go through here,
+    /// so `scripts/motion-check.sh` tests the same motion people see.
+    func selectTab(_ t: NotchTab) {
+        guard let animation = Self.tabSwitchAnimation(expanded: isExpanded), t != tab else { tab = t; return }
+        MotionLog.easeNextChange(duration: Self.tabSwitchDuration)
+        withAnimation(animation) { tab = t }
+    }
+
     /// Fingers moving left show the tab to the right, like turning a page. Stops at the first and last tab.
     func swipeTabs(_ direction: TabSwipe.Direction) {
         guard isExpanded, !showsDropActions, let i = tabs.firstIndex(of: tab) else { return }
@@ -46,7 +63,7 @@ extension NotchViewModel {
             NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) // already at the end
             return
         }
-        withAnimation(.easeInOut(duration: 0.15)) { tab = tabs[next] }
+        selectTab(tabs[next])
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 }
