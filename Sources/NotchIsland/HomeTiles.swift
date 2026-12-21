@@ -36,17 +36,6 @@ enum HomeTileSize: String, CaseIterable, Codable, Sendable {
         case .large, .tallWide: 2
         }
     }
-
-    /// The label on the builder's size picker.
-    var shortLabel: String {
-        switch self {
-        case .small: "S"
-        case .medium: "M"
-        case .large: "L"
-        case .wide: "XL"
-        case .tallWide: "XL tall"
-        }
-    }
 }
 
 /// One of Home's quick switches, for a Small switches tile (which holds just one).
