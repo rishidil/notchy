@@ -588,9 +588,11 @@ final class AgentsService: ObservableObject {
     enum Transition: Equatable { case needsInput, finished }
 
     /// What to announce when a thread changes. Going idle while still watching in the background isn't finishing;
-    /// "finished" comes once that background work ends too.
+    /// "finished" comes once that background work ends too. A sub-agent finishing isn't announced: an agent running
+    /// several helpers would fill the notch, and its own finish is what matters. Sub-agents still announce needing you.
     static func transition(from prev: AgentThread, to t: AgentThread) -> Transition? {
         if t.needsAttention && !prev.needsAttention { return .needsInput }
+        if t.isSubagent { return nil }
         if (prev.isRunning || prev.isWatching) && !t.isRunning && !t.isWatching && !t.needsAttention { return .finished }
         return nil
     }

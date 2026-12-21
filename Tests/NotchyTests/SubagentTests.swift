@@ -93,13 +93,26 @@ struct SubagentTests {
         #expect(child.requestIDs == ["req-1"])
     }
 
-    @Test func aFinishedSubagentIsAnnouncedAndUnreadUntilSettled() throws {
+    @Test func aSubagentNeedingYouIsAnnounced() throws {
+        let running = try #require(shown(try fast([Row(id: "child", payload: Self.lineage(parent: "parent"), runStatus: "running")]))
+            .first { $0.id == "child" })
+        let asking = try #require(shown(try fast([Row(id: "child", payload: Self.lineage(parent: "parent"), runStatus: "running")],
+                                                 pending: [("req-1", "child")])).first { $0.id == "child" })
+        #expect(AgentsService.transition(from: running, to: asking) == .needsInput)
+        var announcer = AgentAnnouncer()
+        #expect(announcer.announcements(from: [running], to: [asking]).map(\.0) == [.needsInput])
+    }
+
+    @Test func aFinishedSubagentIsQuietAndUnreadUntilSettled() throws {
         let running = try #require(shown(try fast([Row(id: "child", payload: Self.lineage(parent: "parent"), runStatus: "running")]))
             .first { $0.id == "child" })
         let done = try #require(shown(try fast([Row(id: "child", payload: Self.lineage(parent: "parent"), runStatus: "completed")]))
             .first { $0.id == "child" })
         #expect(done.isUnreadDone)
-        #expect(AgentsService.transition(from: running, to: done) == .finished)
+        // Listed as done, but not announced: the agent that started it announces its own finish.
+        #expect(AgentsService.transition(from: running, to: done) == nil)
+        var announcer = AgentAnnouncer()
+        #expect(announcer.announcements(from: [running], to: [done]).isEmpty)
         let settled = try #require(shown(try fast([Row(id: "child", payload: Self.lineage(parent: "parent", settled: true),
                                                        runStatus: "completed")])).first { $0.id == "child" })
         #expect(settled.isDone && !settled.isUnreadDone)
