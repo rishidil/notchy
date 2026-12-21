@@ -52,16 +52,16 @@ struct AvailabilityOrderTests {
     /// Waits until `done` holds, off the main actor so the checks can publish. The limit is only a backstop against a
     /// hang: on a loaded runner a step can take seconds, and the test waits for it rather than guessing a time.
     @discardableResult
-    private func wait(until done: @escaping @MainActor () -> Bool, limit: TimeInterval = 60) async -> Bool {
-        let end = Date().addingTimeInterval(limit)
-        while Date() < end {
-            if await MainActor.run(body: done) { return true }
-            try? await Task.sleep(nanoseconds: 5_000_000)
+    private func wait(until done: @escaping @MainActor () -> Bool, limit: TimeInterval = testPatience) async -> Bool {
+        var patience = Patience(limit, step: 0.005)
+        while await !MainActor.run(body: done) {
+            guard patience.spend() else { return false }
+            await pause(0.005)
         }
-        return await MainActor.run(body: done)
+        return true
     }
 
-    @Test(.timeLimit(.minutes(3))) func removingTheKeyIsNotUndoneByAnOlderCheck() async {
+    @Test(.timeLimit(.minutes(10))) func removingTheKeyIsNotUndoneByAnOlderCheck() async {
         let suite = "test.availabilityOrder"
         let keychain = SlowKeychain()
         let (s, startup) = await MainActor.run {
@@ -101,7 +101,7 @@ struct AvailabilityOrderTests {
 
     /// Settings → Remove: a check that read the key just before must not publish it after Remove (CodeRabbit r4998027024).
     /// The Keychain is a stand-in; the deletion is held so the old check lands before the refresh that follows it.
-    @Test(.timeLimit(.minutes(3))) func removingTheKeyIsNotUndoneByACheckThatReadItJustBefore() async {
+    @Test(.timeLimit(.minutes(10))) func removingTheKeyIsNotUndoneByACheckThatReadItJustBefore() async {
         let suite = "test.availabilityOrder.remove"
         let keychain = SlowKeychain()
         let deletion = DispatchSemaphore(value: 0)

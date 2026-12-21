@@ -54,15 +54,6 @@ func makeService(credential: ClaudeCredential? = ClaudeCredential(kind: .apiKey,
     return s
 }
 
-/// Waits for the answer to finish, returning as soon as it has. The timeout is generous on purpose: a loaded CI runner
-/// can stall the whole test process for several seconds, and a short deadline then fails a test that would have passed.
-@MainActor
-func waitUntilIdle(_ s: AssistantService, timeout: TimeInterval = 20) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    try? await Task.sleep(nanoseconds: 20_000_000)
-    while s.isStreaming && Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
-}
-
 @Suite("Claude API conversation", .serialized)
 @MainActor
 struct AssistantServiceTests {

@@ -8,6 +8,14 @@
 - **Pick a priority as you add.** The "Add a to-do" field has its own flag. Tap it before pressing Return to add the
   to-do with that priority; it goes back to no priority for the next one.
 
+## 1.25.5: Smoother tab switches in demo mode
+
+- **Demo mode switches tabs the way a click does.** Its tab screens now ease to the new tab's height instead of
+  jumping, so recordings and clips match what you see when you use Notchy.
+- **The motion check no longer flags things that aren't wrong.** On a Mac with a notch it now knows the island's
+  rounded shoulders and corners and the eased tab switch, so it stops reporting a narrower island or a jump on every
+  tab change, and still catches a real one-frame jump.
+
 ## 1.25.4: Fewer checks on your agents once you close Notchy
 
 - **Notchy stops checking on your agents as often once you close it.** If you closed the island while the Agents tab

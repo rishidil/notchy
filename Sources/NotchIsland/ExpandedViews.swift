@@ -112,7 +112,7 @@ struct HeaderBar: View {
             ForEach(tabs) { t in
                 let highlighted = (preview.wrappedValue ?? vm.tab) == t && !vm.showsDropActions
                 Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { vm.tab = t }
+                    vm.selectTab(t)
                 } label: {
                     Image(systemName: t.symbol)
                         .font(.system(size: vm.largeTabs ? 13 : 11, weight: .semibold))
@@ -138,7 +138,7 @@ struct HeaderBar: View {
                 .onEnded { drag in
                     guard let tab = IslandLayout.slideTarget(at: drag.location, translation: drag.translation, tabs: tabs),
                           vm.isExpanded, !vm.showsDropActions, vm.isTabEnabled(tab) else { return }
-                    withAnimation(.easeInOut(duration: 0.15)) { vm.tab = tab }
+                    vm.selectTab(tab)
                 })
         } else {
             group

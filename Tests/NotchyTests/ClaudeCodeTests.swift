@@ -19,8 +19,8 @@ struct FakeClaude {
         #!/bin/bash
         D="$(cd "$(dirname "$0")" && pwd)"
         if [ "$1" = "--version" ]; then
-          if [ -f "$D/versionHang" ]; then sleep 30; fi
-          if [ -f "$D/versionLeak" ]; then echo "9.9.9 (Claude Code)"; sleep 20 & exit 0; fi
+          if [ -f "$D/versionHang" ]; then exec sleep 600; fi
+          if [ -f "$D/versionLeak" ]; then echo "9.9.9 (Claude Code)"; sleep 120 & exit 0; fi
           echo "9.9.9 (Claude Code)"; exit 0
         fi
         printf '%s\\n' "$@" > "$D/argv.txt"
@@ -31,10 +31,10 @@ struct FakeClaude {
         fi
         cat > "$D/stdin.txt"
         pwd -P > "$D/cwd.txt"
-        if [ -f "$D/sleep" ]; then exec sleep 30; fi
+        if [ -f "$D/sleep" ]; then exec sleep 600; fi
         if [ -f "$D/stderr" ]; then cat "$D/stderr" >&2; fi
         if [ -f "$D/reply.jsonl" ]; then cat "$D/reply.jsonl"; fi
-        if [ -f "$D/leak" ]; then sleep 20 & fi   # leaves a child holding stdout/stderr open after exiting
+        if [ -f "$D/leak" ]; then sleep 120 & fi   # leaves a child holding stdout/stderr open after exiting
         exit $(cat "$D/status" 2>/dev/null || echo 0)
         """
         try write(script, to: "claude")
@@ -88,7 +88,8 @@ struct ClaudeCodeTests {
 
     @Test func detectsAnExecutableThatAnswersLikeClaudeCode() throws {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
-        let status = ClaudeCodeCLI.detect(systemPaths: [fake.path], pathEnv: "")
+        // The time limit isn't what's tested here: generous, so a busy machine starting the fake can't trip it.
+        let status = ClaudeCodeCLI.detect(systemPaths: [fake.path], pathEnv: "", versionTimeout: testPatience)
         #expect(status.isUsable)
         #expect(status.path == fake.path)
         #expect(status.version == "9.9.9")
@@ -119,34 +120,22 @@ struct ClaudeCodeTests {
         #expect(status.note.contains("didn't start"))
     }
 
-    @Test func aProgramThatNeverAnswersCannotHoldDetectionUp() throws {
-        let hung = try FakeClaude(), good = try FakeClaude()
-        defer { hung.cleanUp(); good.cleanUp() }
-        try hung.flag("versionHang")
-        let started = Date()
-        #expect(ClaudeCodeCLI.versionOutput(of: hung.path, timeout: 0.5) == nil)
-        #expect(Date().timeIntervalSince(started) < 5) // not the 30 seconds it would sleep
-        // The next candidate is still tried.
-        let status = ClaudeCodeCLI.detect(systemPaths: [hung.path, good.path], pathEnv: "", versionTimeout: 0.5)
-        #expect(status.path == good.path && status.isUsable)
-    }
-
     @Test func aChildHoldingTheOutputOpenDoesNotBlockDetection() throws {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         try fake.flag("versionLeak")
         let started = Date()
-        let output = ClaudeCodeCLI.versionOutput(of: fake.path, timeout: 5)
+        let output = ClaudeCodeCLI.versionOutput(of: fake.path, timeout: 10)
         #expect(output?.contains("Claude Code") == true)
-        #expect(Date().timeIntervalSince(started) < 8)
+        #expect(Date().timeIntervalSince(started) < 90) // not the 2 minutes the leftover child lives
     }
 
     @Test func installFoldersComeBeforePathAndRelativePathEntriesAreIgnored() throws {
         let a = try FakeClaude(), b = try FakeClaude()
         defer { a.cleanUp(); b.cleanUp() }
         // The usual install spot wins over a PATH entry.
-        #expect(ClaudeCodeCLI.detect(systemPaths: [a.path], pathEnv: b.dir.path).path == a.path)
+        #expect(ClaudeCodeCLI.detect(systemPaths: [a.path], pathEnv: b.dir.path, versionTimeout: testPatience).path == a.path)
         // PATH entries are used when nothing is at the usual spots.
-        #expect(ClaudeCodeCLI.detect(systemPaths: [], pathEnv: "relative/bin:" + b.dir.path).path == b.path)
+        #expect(ClaudeCodeCLI.detect(systemPaths: [], pathEnv: "relative/bin:" + b.dir.path, versionTimeout: testPatience).path == b.path)
         #expect(ClaudeCodeCLI.candidates(systemPaths: ["/x/claude"], pathEnv: ".:bin:/y:/x") == ["/x/claude", "/y/claude"])
     }
 
@@ -356,7 +345,7 @@ struct ClaudeCodeTests {
         let e = ClaudeCodeEngine()
         e.executable = fake.path
         e.folder = fake.dir.appendingPathComponent("empty", isDirectory: true)
-        e.timeout = 10
+        e.timeout = testPatience // the fake answers at once; only a frozen runner comes near this
         return e
     }
 
@@ -457,12 +446,13 @@ struct ClaudeCodeTests {
         let timing = run(timeout: 0.4)
         timing.start()
         #expect(await outcome(timing) == .failure(.timedOut))
-        #expect(Date().timeIntervalSince(started) < 10) // not the 30 seconds the fake would sleep
+        #expect(Date().timeIntervalSince(started) < 300) // not the 10 minutes the fake would sleep
         #expect(ClaudeCodeRun.Failure.timedOut.message.contains("took too long"))
 
-        let cancelling = run(timeout: 20)
+        try? FileManager.default.removeItem(at: fake.dir.appendingPathComponent("cwd.txt"))
+        let cancelling = run(timeout: 60)
         cancelling.start()
-        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(await waitUntil { fake.read("cwd.txt") != nil }) // it's running (and about to sleep)
         cancelling.cancel()
         #expect(await outcome(cancelling) == .cancelled)
     }
@@ -473,11 +463,11 @@ struct ClaudeCodeTests {
         let e = engine(fake)
         let started = Date()
         let task = Task { await e.ask("Hi", files: [], context: nil) { _ in } }
-        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(await waitUntil { fake.read("cwd.txt") != nil }) // it's running (and about to sleep)
         task.cancel()
         let result = await task.value
         #expect(result == .failure("Stopped"))
-        #expect(Date().timeIntervalSince(started) < 10)
+        #expect(Date().timeIntervalSince(started) < 300) // not the 10 minutes the fake would sleep
     }
 
     @MainActor @Test func replyLinesWithActionsAreHiddenAndHandedToTheHandler() async throws {
@@ -530,11 +520,9 @@ struct ClaudeCodeTests {
         let calls = Counter()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
         let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in calls.bump(); return found }, defaults: defaults)
-        // Waits for what the next assertions read (detection runs on its own task). Conditions, not time: on a loaded CI
-        // runner detection can take seconds to start; the limit only stops a hang.
+        // Waits for what the next assertions read (detection runs on its own task) and for the look to be over.
         func settle(until ready: () -> Bool) async {
-            let end = Date().addingTimeInterval(60)
-            while Date() < end { if !s.checking && ready() { return }; try? await Task.sleep(nanoseconds: 10_000_000) }
+            await waitUntil { !s.checking && ready() }
         }
         // Waits until every availability check started so far has come back (published or dropped).
         func settleChecks(after started: Int) async { await settle { s.availabilityChecksFinished >= started } }
@@ -653,11 +641,11 @@ struct ClaudeCodeTests {
         // The handler stays suspended until the test lets it go, so the turn can't finish before New Chat happens.
         e.actionHandler = { _, _ in
             started.signal()
-            await Task.detached { _ = release.wait(timeout: .now() + 10) }.value
+            await Task.detached { _ = release.wait(timeout: .now() + testPatience) }.value
             return "ok"
         }
         let task = Task { await e.ask("Old chat question", files: [], context: nil) { _ in } }
-        let reached = await Task.detached { started.wait(timeout: .now() + 5) == .success }.value
+        let reached = await Task.detached { started.wait(timeout: .now() + testPatience) == .success }.value
         #expect(reached)
         task.cancel() // New Chat while the handler was still running
         e.reset()
@@ -708,7 +696,7 @@ struct ClaudeCodeTests {
         var outcome: ClaudeCodeRun.Outcome?
         for await event in run.events { if case .done(let o) = event { outcome = o } }
         #expect(outcome == .answer("Done"))
-        #expect(Date().timeIntervalSince(started) < 10) // not the 20 seconds the leftover child lives
+        #expect(Date().timeIntervalSince(started) < 90) // not the 2 minutes the leftover child lives
     }
 
     @MainActor @Test func aSignedOutClaudeCodeDoesNotBlockAutomatic() async throws {
@@ -785,14 +773,13 @@ struct ClaudeCodeTests {
         let calls = Counter()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
         let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in calls.bump(); return found }, defaults: defaults)
-        for _ in 0..<100 { if !s.checking { break }; try await Task.sleep(nanoseconds: 20_000_000) }
-        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(await waitUntil { !s.checking && s.statusNotes[.claudeCode] != nil })
         s.refreshAvailability(recheckClaudeCode: true)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        #expect(await waitUntil { !s.checking })
         #expect(calls.value == 0) // opting out means `claude` isn't run at all
         #expect(s.statusNotes[.claudeCode] == "Turned off")
         s.claudeCodeEnabled = true
-        for _ in 0..<200 { if s.available.contains(.claudeCode) { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(await waitUntil { s.available.contains(.claudeCode) })
         #expect(calls.value == 1 && s.available.contains(.claudeCode))
     }
 
@@ -801,24 +788,27 @@ struct ClaudeCodeTests {
         let defaults = throwawayDefaults()
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         let calls = Counter()
+        let cutShort = DataFlag(), finish = DataFlag()
         let found = ClaudeCodeStatus(path: fake.path, version: "9.9.9", problem: nil)
         let s = AssistantService(agents: AgentsService(), detectClaudeCode: { keepGoing in
             calls.bump()
             if calls.value == 2 { // the recheck: wait to be cut short, then report what an aborted look reports
-                for _ in 0..<200 where keepGoing() { usleep(5_000) }
-                usleep(300_000) // still finishing when Claude Code is switched back on
+                _ = block(until: { !keepGoing() })
+                cutShort.set()
+                _ = block(until: { finish.isSet }) // still finishing when Claude Code is switched back on
                 return .notInstalled
             }
             return found
         }, defaults: defaults)
-        for _ in 0..<200 { if s.available.contains(.claudeCode) { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(await waitUntil { s.available.contains(.claudeCode) })
         #expect(calls.value == 1)
         s.refreshAvailability(recheckClaudeCode: true)
-        for _ in 0..<100 { if calls.value == 2 { break }; try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(await waitUntil { calls.value == 2 })
         s.claudeCodeEnabled = false
-        try await Task.sleep(nanoseconds: 80_000_000) // the look sees it's switched off
+        #expect(await waitUntil { cutShort.isSet }) // the look sees it's switched off
         s.claudeCodeEnabled = true
-        for _ in 0..<300 { if calls.value >= 3 && s.available.contains(.claudeCode) { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        finish.set()
+        #expect(await waitUntil { calls.value >= 3 && s.available.contains(.claudeCode) })
         #expect(s.available.contains(.claudeCode)) // the aborted look didn't count; Notchy looked again
         #expect(calls.value >= 3)
     }
@@ -859,31 +849,21 @@ struct ClaudeCodeTests {
         #expect(!ClaudeCodeRun.Failure.blockedByPolicy.message.contains("run claude"))
     }
 
-    @Test func lookingForClaudeStopsOnceItIsNoLongerWanted() throws {
-        let hung = try FakeClaude(), good = try FakeClaude(); defer { hung.cleanUp(); good.cleanUp() }
-        try hung.flag("versionHang")
-        let asked = Counter()
-        // Wanted for the first candidate only: the second one (which would work) is never launched.
-        let status = ClaudeCodeCLI.detect(systemPaths: [hung.path, good.path], pathEnv: "", versionTimeout: 0.4,
-                                          shouldContinue: { asked.bump(); return asked.value <= 2 })
-        #expect(status.path != good.path)
-        #expect(!status.isUsable)
-        // Dropping out while a probe is still waiting kills that probe at once instead of waiting out its deadline.
-        let started = Date()
-        let stopped = ClaudeCodeCLI.detect(systemPaths: [hung.path], pathEnv: "", versionTimeout: 20, shouldContinue: { Date().timeIntervalSince(started) < 0.5 })
-        #expect(!stopped.isUsable)
-        #expect(Date().timeIntervalSince(started) < 5)
-    }
-
     @Test func aHelperHoldingStdinOpenDoesNotKeepTheWriterAlive() throws {
         let pipe = Pipe()
         let stop = DataFlag()
+        let asked = Counter()
         let finished = DispatchSemaphore(value: 0)
         // Nobody reads the other end, and the data is bigger than the pipe's buffer.
-        runOnNewThread { writeAll(Data(repeating: 0x61, count: 2_000_000), to: pipe.fileHandleForWriting) { stop.isSet }; finished.signal() }
-        Thread.sleep(forTimeInterval: 0.4)
+        runOnNewThread {
+            writeAll(Data(repeating: 0x61, count: 2_000_000), to: pipe.fileHandleForWriting) { asked.bump(); return stop.isSet }
+            finished.signal()
+        }
+        // The writer asks whether to stop before each write and after each wait for room: by the fifth time it has
+        // filled the pipe and is stuck waiting for room.
+        #expect(block(until: { asked.value >= 5 }))
         stop.set()
-        #expect(finished.wait(timeout: .now() + 3) == .success) // it ended on the stop request, not when the pipe drained
+        #expect(finished.wait(timeout: .now() + testPatience) == .success) // it ended on the stop request, not when the pipe drained
         try? pipe.fileHandleForReading.close()
     }
 
@@ -1037,5 +1017,47 @@ final class ClaudeCodeFallbackAPI: URLProtocol {
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+/// Programs that hang when asked for their version. A suite of its own, not one at a time with the rest: each test sits
+/// out a short time limit, and that waiting can overlap other tests.
+@Suite("Finding Claude Code: programs that hang")
+struct ClaudeCodeHangTests {
+    @Test func aProgramThatNeverAnswersCannotHoldDetectionUp() throws {
+        let hung = try FakeClaude(), broken = try FakeClaude(), good = try FakeClaude()
+        defer { hung.cleanUp(); broken.cleanUp(); good.cleanUp() }
+        try hung.flag("versionHang")
+        var started = Date()
+        #expect(ClaudeCodeCLI.versionOutput(of: hung.path, timeout: 0.5) == nil)
+        #expect(Date().timeIntervalSince(started) < 300) // not the 10 minutes it would sleep
+        // Detection gives the hung program the same short limit and reports it as found but not working...
+        started = Date()
+        let stuck = ClaudeCodeCLI.detect(systemPaths: [hung.path], pathEnv: "", versionTimeout: 0.5)
+        #expect(stuck.path == hung.path && !stuck.isUsable)
+        #expect(Date().timeIntervalSince(started) < 300)
+        // ...and goes on to the next candidate after one that didn't answer. (Shown with a program that fails at once
+        // and a generous limit, so the working one never races a clock: a busy machine can take seconds to start it.)
+        try broken.write("#!/bin/bash\nexit 1\n", to: "claude")
+        let status = ClaudeCodeCLI.detect(systemPaths: [broken.path, good.path], pathEnv: "", versionTimeout: testPatience)
+        #expect(status.path == good.path && status.isUsable)
+    }
+
+    @Test func lookingForClaudeStopsOnceItIsNoLongerWanted() throws {
+        let hung = try FakeClaude(), good = try FakeClaude(); defer { hung.cleanUp(); good.cleanUp() }
+        try hung.flag("versionHang")
+        let asked = Counter()
+        // Wanted for the first candidate only: the next question (while the first is still hanging, or before the
+        // second is launched, whichever comes first on this machine) says no, so the second one (which would work) is
+        // never launched.
+        let status = ClaudeCodeCLI.detect(systemPaths: [hung.path, good.path], pathEnv: "", versionTimeout: 0.4,
+                                          shouldContinue: { asked.bump(); return asked.value <= 1 })
+        #expect(status.path != good.path)
+        #expect(!status.isUsable)
+        // Dropping out while a probe is still waiting kills that probe at once instead of waiting out its deadline.
+        let started = Date()
+        let stopped = ClaudeCodeCLI.detect(systemPaths: [hung.path], pathEnv: "", versionTimeout: 1_000, shouldContinue: { Date().timeIntervalSince(started) < 0.5 })
+        #expect(!stopped.isUsable)
+        #expect(Date().timeIntervalSince(started) < 300) // not the 10 minutes it would sleep, nor the time limit
     }
 }

@@ -160,10 +160,13 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 - **Window, motion or focus changes also run `./scripts/motion-check.sh`** on a Mac with a notch or Dynamic Island
   and attach its result (the PASS/FAIL lines and the contact sheet) to the PR. It plays the demo journey on screen,
   records only an 840 × 560 pt strip around the island over a gray backdrop (deleted after the check unless
-  `--keep`), and flags the island's top edge leaving the screen's top, jumps faster than the spring, blank frames and
+  `--keep`), and flags the island's top edge leaving the screen's top, jumps faster than its animation (the spring, or a tab switch's ease), blank frames and
   a settled island in the wrong place. It needs Screen Recording permission for the app you run it from and an
   unlocked screen. `--self-test` checks the detector itself without recording, but still shows a demo Notchy on
   screen for about a minute. CI can't run it (no notch).
+- Tests never sleep for a fixed time or depend on how fast the machine is: CI runners are slow and can freeze for
+  seconds. Wait on the condition (`waitUntil`, `waitUntilIdle`, `drainMainQueue` in `Waiting.swift`), inject the
+  clock, or make fakes hold each step until the test releases it (`FakeT3.release`), so no intermediate state can be skipped.
 - Live tests are opt-in and must clean up (tokens, keychain items, threads):
   `NOTCHY_LIVE_ONDEVICE=1`, `NOTCHY_LIVE_T3_CHAT=1`, `NOTCHY_LIVE_T3=1`, `NOTCHY_LIVE_CLAUDE=1` (+ API key),
   `NOTCHY_LIVE_CLAUDE_CLI=1` (your real `claude`), `NOTCHY_LIVE_SPORTS=1` (reads ESPN's real scoreboards; no account).
