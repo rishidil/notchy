@@ -121,7 +121,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
       <p>
         Swipe sideways with two fingers anywhere over the open island to switch tabs. Everything inside a tab scrolls
         up and down, so sideways swipes are always for switching tabs. On Bluetooth, scroll up and down to move through
-        your devices.
+        your devices. On a touchscreen Mac, tap a tab to switch, and swipe up on the island to close it.
       </p>
     ),
   },

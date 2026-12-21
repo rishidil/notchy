@@ -1,0 +1,191 @@
+import AppKit
+
+/// Touchscreen Macs (macOS 27). A finger has no hover: it lands, taps or drags, and lifts. The island must still close
+/// by itself after you stop touching it, and swiping up on the open island closes it, like on iPhone.
+///
+/// macOS can hand a finger to a window in more than one way, and Notchy accepts each of them (whichever arrives first
+/// for a finger owns it until it lifts, so a finger reported twice counts once):
+/// - `NSEvent.EventType.directTouch` events, or gesture events, carrying `NSTouch`es of type `.direct`;
+/// - mouse events (down, dragged, up) with `subtype == .touch`, the pointer events made from a finger.
+/// Everything is driven by those events; nothing is polled.
+enum TouchInput {
+    enum Phase: Equatable { case began, moved, ended, cancelled }
+
+    /// Where a finger reports from (see `TouchStream`).
+    enum Source: Equatable { case directTouch, touchMouse }
+
+    /// One step of a finger, in screen coordinates (y grows upward), `time` in seconds.
+    struct Sample: Equatable {
+        var phase: Phase
+        var location: CGPoint
+        var time: TimeInterval
+        /// The finger landed on content that scrolls up and down (a list), where dragging up scrolls instead of closing.
+        var inScrollingContent = false
+    }
+
+    /// A mouse event made from a finger on the screen. `subtype` is only read for mouse events: AppKit raises for others.
+    static func isTouchMouseEvent(type: NSEvent.EventType, subtype: () -> NSEvent.EventSubtype) -> Bool {
+        guard mousePhase(type) != nil else { return false }
+        return subtype() == .touch
+    }
+
+    /// The finger phase a left-button mouse event stands for (only the primary button: a finger is a left click).
+    static func mousePhase(_ type: NSEvent.EventType) -> Phase? {
+        switch type {
+        case .leftMouseDown: return .began
+        case .leftMouseDragged: return .moved
+        case .leftMouseUp: return .ended
+        default: return nil
+        }
+    }
+
+    static func phase(_ touch: NSTouch.Phase) -> Phase? {
+        if touch.contains(.began) { return .began }
+        if touch.contains(.cancelled) { return .cancelled }
+        if touch.contains(.ended) { return .ended }
+        if touch.contains(.moved) { return .moved }
+        return nil // stationary: nothing new
+    }
+
+    /// Event types that can carry direct (on-screen) `NSTouch`es.
+    static func carriesTouches(_ type: NSEvent.EventType) -> Bool {
+        type == .directTouch || type == .gesture
+    }
+}
+
+/// One finger at a time, from one source. A finger may be reported both as direct touches and as pointer events; the
+/// first source to report it owns it until it lifts, and the other is ignored. Other fingers are ignored too.
+struct TouchStream {
+    private(set) var owner: TouchInput.Source?
+    private var finger: AnyHashable?
+
+    var isTouching: Bool { owner != nil }
+
+    /// Should this step be used? `finger` identifies the touch for direct touches (nil for pointer events).
+    mutating func accept(_ phase: TouchInput.Phase, from source: TouchInput.Source, finger id: AnyHashable? = nil) -> Bool {
+        switch phase {
+        case .began:
+            guard owner == nil else { return false }
+            owner = source
+            finger = id
+            return true
+        case .moved:
+            return owner == source && finger == id
+        case .ended, .cancelled:
+            guard owner == source, finger == id else { return false }
+            owner = nil
+            finger = nil
+            return true
+        }
+    }
+
+    /// Forget a finger that never lifted (the window went away under it).
+    mutating func reset() { owner = nil; finger = nil }
+}
+
+/// Swiping up on the open island closes it. Fires once per finger: as soon as the finger has gone far enough up, or
+/// when it lifts after a quick flick. Sideways drags (sliders, side-scrolling rows) and drags that start in a list
+/// that scrolls never close it. Sideways finger drags don't switch tabs either: they belong to the sliders and rows
+/// inside a tab, and the tab bar is one tap away.
+struct TouchSwipe {
+    /// Upward travel (points) that closes the island while the finger is still down.
+    static let distance: CGFloat = 40
+    /// A shorter flick closes it too, if the finger lifts moving at least `flickSpeed` points a second.
+    static let flickDistance: CGFloat = 16
+    static let flickSpeed: CGFloat = 300
+    /// Mostly vertical: up at least twice as far as sideways (within about 27° of straight up).
+    static let verticalRatio: CGFloat = 2
+    /// Once a finger has gone this far sideways or down, it's doing something else for the rest of the touch.
+    static let giveUp: CGFloat = 24
+
+    private var start: CGPoint?
+    private var startTime: TimeInterval = 0
+
+    /// Only on the open island, and not in a list that scrolls up and down.
+    static func canStart(expanded: Bool, onIsland: Bool, inScrollingContent: Bool) -> Bool {
+        expanded && onIsland && !inScrollingContent
+    }
+
+    /// Is a finger that moved (dx, dy) (y up) in `elapsed` seconds a swipe up? `lifted`: the finger has just lifted.
+    static func isDismiss(dx: CGFloat, dy: CGFloat, elapsed: TimeInterval, lifted: Bool) -> Bool {
+        guard dy > 0, dy >= verticalRatio * abs(dx) else { return false }
+        if dy >= distance { return true }
+        guard lifted, dy >= flickDistance, elapsed > 0 else { return false }
+        return dy / CGFloat(elapsed) >= flickSpeed
+    }
+
+    static func abandons(dx: CGFloat, dy: CGFloat) -> Bool {
+        (abs(dx) >= giveUp && abs(dx) > dy) || dy <= -giveUp
+    }
+
+    mutating func began(at point: CGPoint, time: TimeInterval, eligible: Bool) {
+        start = eligible ? point : nil
+        startTime = time
+    }
+
+    /// True once: the island should close now.
+    mutating func moved(to point: CGPoint, time: TimeInterval) -> Bool { step(point, time, lifted: false) }
+
+    mutating func ended(at point: CGPoint, time: TimeInterval) -> Bool {
+        defer { start = nil }
+        return step(point, time, lifted: true)
+    }
+
+    mutating func cancel() { start = nil }
+
+    private mutating func step(_ point: CGPoint, _ time: TimeInterval, lifted: Bool) -> Bool {
+        guard let start else { return false }
+        let dx = point.x - start.x, dy = point.y - start.y
+        if Self.isDismiss(dx: dx, dy: dy, elapsed: time - startTime, lifted: lifted) {
+            self.start = nil // handled: the rest of this touch does nothing
+            return true
+        }
+        if Self.abandons(dx: dx, dy: dy) { self.start = nil }
+        return false
+    }
+}
+
+/// After a touch the pointer is parked where the finger was (or wherever the mouse left it). That isn't hovering:
+/// while it hasn't moved, Notchy ignores it, so the island can close by itself and doesn't open again under a resting
+/// pointer. Moving the mouse or trackpad ends the touch session and hovering works as usual.
+struct TouchPresence {
+    private(set) var isActive = false
+    private(set) var fingerDown = false
+    private(set) var parkedPointer: CGPoint?
+    /// How far (points) the pointer may drift and still count as parked.
+    static let slop: CGFloat = 2
+
+    mutating func began() {
+        isActive = true
+        fingerDown = true
+        parkedPointer = nil
+    }
+
+    mutating func ended(pointer: CGPoint) {
+        isActive = true
+        fingerDown = false
+        parkedPointer = pointer
+    }
+
+    /// Is the pointer at `point` left over from a touch (not a hover)? False once it moves away, which ends the session.
+    mutating func holds(_ point: CGPoint) -> Bool {
+        guard isActive else { return false }
+        if fingerDown { return true }
+        if let p = parkedPointer, abs(point.x - p.x) <= Self.slop, abs(point.y - p.y) <= Self.slop { return true }
+        self = TouchPresence()
+        return false
+    }
+
+    mutating func reset() { self = TouchPresence() }
+}
+
+extension NotchViewModel {
+    /// What the island does once you stop touching it: close, wait (something keeps it open for now: check again
+    /// shortly), or nothing (it was opened from the menu bar button, or a finger is down again).
+    enum TouchIdleStep: Equatable { case close, wait, nothing }
+
+    static func touchIdleStep(touchActive: Bool, fingerDown: Bool, openedFromMenuBar: Bool, keptOpen: Bool) -> TouchIdleStep {
+        guard touchActive, !fingerDown, !openedFromMenuBar else { return .nothing }
+        return keptOpen ? .wait : .close
+    }
+}

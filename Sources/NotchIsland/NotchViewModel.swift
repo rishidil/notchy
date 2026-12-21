@@ -227,6 +227,15 @@ final class NotchViewModel: ObservableObject {
     private var transientWork: DispatchWorkItem?
     private var trustTimer: Timer?
     private var isHovering = false
+    /// A touch ended the pointer's say over hovering; the next pointer sample sets hovering afresh (see `setHovering`).
+    private var hoverNeedsResync = false
+    /// Touchscreen Macs: the current touch session, the swipe-up being tracked, and the close after you stop touching.
+    private(set) var touch = TouchPresence()
+    private var touchSwipe = TouchSwipe()
+    private var touchIdleWork: DispatchWorkItem?
+    /// How long the island stays open after the last touch (seconds). A finger can't "leave" the island, so this
+    /// stands in for the pointer leaving; long enough to read what you opened.
+    var touchCloseDelay: TimeInterval = 5
     private var menuOpen = false
     /// A text field in the island has focus (Claude or Agents composer): stay open until the user clicks elsewhere.
     var composerActive = false
@@ -1181,7 +1190,12 @@ final class NotchViewModel: ObservableObject {
     func setHovering(_ hovering: Bool, overNotch: Bool = false) {
         let wasOverNotch = isOverNotch
         isOverNotch = hovering && overNotch
-        if hovering != isHovering {
+        if hoverNeedsResync {
+            // The pointer moved after a touch: from now on it decides again, wherever it is.
+            hoverNeedsResync = false
+            isHovering = hovering
+            scheduleHover(hovering)
+        } else if hovering != isHovering {
             isHovering = hovering
             scheduleHover(hovering)
         } else if isOverNotch && !wasOverNotch && hovering {
@@ -1223,8 +1237,7 @@ final class NotchViewModel: ObservableObject {
                 // A link's question the pop-up was offering waits again (it fills the AI tab if it is opened empty).
                 if let q = Self.linkQuestionToRestore(offered: offered, aiOn: self.isTabEnabled(.claude)) { self.assistant.holdLinkQuestion(q) }
                 self.expand(jumpToWaitingAgent: true, preferredThread: target)
-            } else if self.menuOpen || NSEvent.pressedMouseButtons & 1 != 0 || self.dropPreview
-                        || (self.composerActive && self.panelIsKey) {
+            } else if self.keptOpenForNow {
                 self.scheduleHover(false) // a menu is open or a drag is in progress: check again shortly
             } else {
                 self.collapse()
@@ -1234,6 +1247,75 @@ final class NotchViewModel: ObservableObject {
         // When hidden on a notch-less screen, wait a bit longer so quick trips to the menu bar don't open it.
         let delay = hovering && (!isHiddenIdle || hasDynamicIsland) ? 0.12 : 0.3
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Something that keeps the island open for now, whatever the pointer does: a menu, a press or drag in progress,
+    /// a file being dropped, or typing in one of its text fields.
+    private var keptOpenForNow: Bool {
+        menuOpen || NSEvent.pressedMouseButtons & 1 != 0 || dropPreview || (composerActive && panelIsKey)
+    }
+
+    // MARK: Touch
+
+    /// One step of a finger on the island's window (see `TouchInput`). `onIsland`: it landed on the island itself.
+    func handleTouch(_ sample: TouchInput.Sample, onIsland: Bool, pointer: CGPoint = NSEvent.mouseLocation) {
+        switch sample.phase {
+        case .began:
+            touch.began()
+            touchIdleWork?.cancel()
+            hoverWork?.cancel()
+            isHovering = false
+            isOverNotch = false
+            touchSwipe.began(at: sample.location, time: sample.time,
+                             eligible: TouchSwipe.canStart(expanded: isExpanded, onIsland: onIsland,
+                                                           inScrollingContent: sample.inScrollingContent))
+        case .moved:
+            if touchSwipe.moved(to: sample.location, time: sample.time) { swipedUp() }
+        case .ended, .cancelled:
+            if sample.phase == .ended, touchSwipe.ended(at: sample.location, time: sample.time) { swipedUp() }
+            touchSwipe.cancel()
+            touch.ended(pointer: pointer)
+            scheduleTouchIdleClose()
+        }
+    }
+
+    /// Swiped up with a finger: close, like Apple's Dynamic Island on iPhone.
+    private func swipedUp() {
+        touchIdleWork?.cancel()
+        collapse()
+    }
+
+    /// The pointer sample at `point` is left over from a touch and isn't hovering (see `TouchPresence`). When it has
+    /// moved, the touch session is over and the next `setHovering` decides afresh.
+    func pointerParkedByTouch(at point: CGPoint) -> Bool {
+        guard touch.isActive else { return false }
+        if touch.holds(point) { return true }
+        touchIdleWork?.cancel()
+        hoverNeedsResync = true
+        return false
+    }
+
+    /// A press in another app (a tap elsewhere) while you're using the island by touch closes it, like tapping away
+    /// from it on iPhone. (With a mouse, the pointer leaving already closed it.)
+    func pressedElsewhere() {
+        guard touch.isActive, !touch.fingerDown else { return }
+        touchIdleWork?.cancel()
+        collapse()
+    }
+
+    private func scheduleTouchIdleClose(after delay: TimeInterval? = nil) {
+        touchIdleWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            switch Self.touchIdleStep(touchActive: self.touch.isActive, fingerDown: self.touch.fingerDown,
+                                      openedFromMenuBar: self.openedFromMenuBar, keptOpen: self.keptOpenForNow) {
+            case .close: self.collapse()
+            case .wait: self.scheduleTouchIdleClose(after: 1) // typing or a menu: check again in a moment
+            case .nothing: break
+            }
+        }
+        touchIdleWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (delay ?? touchCloseDelay), execute: work)
     }
 
     /// `jumpToWaitingAgent`: opened by hovering, so show a waiting agent's request (compact mode). Opens that pick a
@@ -1328,6 +1410,12 @@ final class NotchViewModel: ObservableObject {
                 }
                 tab = t
                 dismissTransient()
+            }
+            // Opened with the pointer somewhere else: that was a finger (a mouse would be hovering the island). Close it
+            // after a while like any touch, even if macOS didn't mark the touch as one.
+            if !isHovering, !touch.isActive, !isExpanded, !isDemoMode {
+                touch.ended(pointer: NSEvent.mouseLocation)
+                scheduleTouchIdleClose()
             }
             expand(jumpToWaitingAgent: toRequest)
         }

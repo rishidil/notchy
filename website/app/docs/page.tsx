@@ -196,7 +196,12 @@ export default function DocsPage() {
                 38-point targets and move to a second row when needed.
                 The enabled tabs determine the width so changing tabs leaves the buttons in place. Sliding across
                 adjacent icons previews a tab until you lift. Lifting outside the group cancels the gesture.
-                The laptop button opens Notchy without hovering. Hide it in <strong>Settings → Features → Show Notchy
+                A finger has no hover, so a touch never counts as the pointer resting on the island: after the last
+                touch it closes by itself in five seconds (unless you&apos;re typing in it or a menu is open), a tap in
+                another app closes it, and swiping up on the open island closes it at once, like iPhone. Touches arrive
+                as direct <C>NSTouch</C>es or as mouse events with the touch subtype, both read in{" "}
+                <C>NotchPanel.sendEvent</C> (<Src file="TouchGestures.swift" />). One-finger sideways drags belong to
+                sliders and rows, so they never switch tabs. The laptop button opens Notchy without hovering. Hide it in <strong>Settings → Features → Show Notchy
                 in the menu bar</strong>. See Apple’s{" "}
                 <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111456/">Design for touch on Mac</a>.
               </li>

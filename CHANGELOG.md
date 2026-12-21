@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.25.2: Close the island with a finger
+
+- **Swipe up to close.** On a touchscreen Mac, swipe up on the open island to close it, like the Dynamic Island on
+  iPhone.
+- **It closes by itself again.** After you open the island with a finger, it now closes a few seconds after you stop
+  touching it, just like when the pointer moves away. Tapping somewhere else closes it right away. It stays open while
+  you're typing in it.
+- Sideways finger drags still move sliders and rows inside a tab; tap a tab to switch.
+
 ## 1.25.0: Live activities that fit the Dynamic Island
 
 - **One slim capsule, not a banner.** On a MacBook Pro with Apple's Dynamic Island, agents at work, the AI answering

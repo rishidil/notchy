@@ -38,7 +38,7 @@ volume/brightness, upcoming meetings and notification previews.
 | ⏳ **Screen Time** | Today's usage and top apps, tracked privately on your Mac |
 | 🔔 **Notification history** | Recent notifications in their own tab |
 | ⬆️ **Automatic updates** | Notchy checks for new versions and updates itself in a few seconds |
-| 👆 **Swipe between tabs** | Swipe sideways with two fingers anywhere over the open island to switch tabs. Everything inside a tab scrolls up and down. On Bluetooth, scroll up and down to move through your devices |
+| 👆 **Swipe between tabs** | Swipe sideways with two fingers anywhere over the open island to switch tabs. Everything inside a tab scrolls up and down. On Bluetooth, scroll up and down to move through your devices. On a touchscreen Mac, tap a tab to switch and swipe up on the island to close it |
 | 🪄 **Drop actions** | Drag files onto the notch from any tab: ask AI, keep on shelf, AirDrop, compress, copy path or email |
 | 📥 **File shelf** | Hold dropped files, drag them out anywhere later, or AirDrop them |
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
@@ -155,7 +155,9 @@ Works on any Mac with Apple silicon (M1 or newer) running macOS 14 Sonoma or lat
    *"finish setup"* pop-up once that opens the same page.
 
 To open Notchy, hover over the notch. On a PROLED MacBook Pro or another display without a notch, push the
-pointer to the very top center of the screen. You only do step 4 once.
+pointer to the very top center of the screen. It closes when the pointer moves away. On a touchscreen Mac, tap the
+island to open it and swipe up on it to close it; it also closes by itself a few seconds after you stop touching it,
+or when you tap somewhere else. You only do step 4 once.
 
 To quit or change settings, right-click the island or use the ⚙︎ in the expanded view. With Settings open, you can
 also choose **Notchy → Quit Notchy** in the menu bar or press ⌘Q.
