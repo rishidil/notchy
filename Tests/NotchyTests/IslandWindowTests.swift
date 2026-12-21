@@ -82,12 +82,38 @@ struct IslandWindowTests {
         let closed = frame(CGSize(width: 330, height: 38))
         let open = frame(CGSize(width: 640, height: 420))
         // Opening grows the window at once; closing keeps it big until the island has shrunk.
-        let opening = NotchViewModel.islandWindowFrame(during: closed, to: open)
+        let opening = NotchViewModel.islandWindowFrame(during: closed, to: open, screen: screen)
         #expect(opening.contains(open))
         #expect(opening.maxY == open.maxY && opening.midX == open.midX) // same top edge and center
-        #expect(NotchViewModel.islandWindowFrame(during: open, to: closed) == open) // shrinking adds nothing
+        #expect(NotchViewModel.islandWindowFrame(during: open, to: closed, screen: screen) == open) // shrinking adds nothing
         // Nothing yet (first layout): straight to the target.
-        #expect(NotchViewModel.islandWindowFrame(during: .zero, to: closed) == closed)
+        #expect(NotchViewModel.islandWindowFrame(during: .zero, to: closed, screen: screen) == closed)
+    }
+
+    @Test func growingNeverReachesPastTheScreen() {
+        // A short screen: the island's target already fills its height, so the overshoot room can't add any more, or
+        // the window would reach onto a display below.
+        let short = CGRect(x: 0, y: 300, width: 1280, height: 700)
+        let closed = NotchViewModel.islandWindowFrame(screen: short, body: CGSize(width: 185, height: 38), offsetY: 0)
+        let tall = NotchViewModel.islandWindowFrame(screen: short, body: CGSize(width: 640, height: 800), offsetY: 0)
+        #expect(tall.height == short.height)
+        let opening = NotchViewModel.islandWindowFrame(during: closed, to: tall, screen: short)
+        #expect(short.contains(opening))
+        #expect(opening.contains(tall) && opening.maxY == short.maxY && opening.midX == short.midX)
+        // A narrow screen caps the width the same way.
+        let narrow = CGRect(x: 0, y: 0, width: 640, height: 900)
+        let small = NotchViewModel.islandWindowFrame(screen: narrow, body: CGSize(width: 185, height: 38), offsetY: 0)
+        let wide = CGRect(x: 0, y: 900 - 420, width: 640, height: 420)
+        let widening = NotchViewModel.islandWindowFrame(during: small, to: wide, screen: narrow)
+        #expect(narrow.contains(widening))
+    }
+
+    @Test func theRegularMeasurementWaitsWhileAsleepHandingOverOrSwitchingDesktops() {
+        // `updateIsland()` measures only through this gate.
+        #expect(NotchViewModel.measuresIsland(awake: true, handingOver: false, switchingSpaces: false))
+        #expect(!NotchViewModel.measuresIsland(awake: false, handingOver: false, switchingSpaces: false)) // display asleep
+        #expect(!NotchViewModel.measuresIsland(awake: true, handingOver: true, switchingSpaces: false))
+        #expect(!NotchViewModel.measuresIsland(awake: true, handingOver: false, switchingSpaces: true))
     }
 
     @MainActor @Test func followsTheViewModel() {
@@ -116,7 +142,7 @@ struct IslandWindowTests {
     @Test func growingLeavesRoomForTheSpringsOvershoot() {
         let closed = frame(CGSize(width: 185, height: 38))
         let open = frame(CGSize(width: 640, height: 420))
-        let opening = NotchViewModel.islandWindowFrame(during: closed, to: open)
+        let opening = NotchViewModel.islandWindowFrame(during: closed, to: open, screen: screen)
         // Spring at damping 0.8: about 1.5% past the end. The window allows more on each side and at the bottom.
         let overshootW = (open.width - closed.width) * 0.015, overshootH = (open.height - closed.height) * 0.015
         #expect(opening.width >= open.width + 2 * overshootW)
@@ -124,7 +150,7 @@ struct IslandWindowTests {
         #expect(opening.width.truncatingRemainder(dividingBy: 2) == 0)
         // Never past the old canvas.
         let widest = frame(CGSize(width: NotchViewModel.canvasWidth, height: NotchViewModel.islandCanvasHeight))
-        let huge = NotchViewModel.islandWindowFrame(during: closed, to: widest)
+        let huge = NotchViewModel.islandWindowFrame(during: closed, to: widest, screen: screen)
         #expect(huge.width <= 2 * ceil(NotchViewModel.canvasWidth / 2) && huge.height <= NotchViewModel.islandCanvasHeight)
     }
 }

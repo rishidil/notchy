@@ -896,12 +896,15 @@ final class NotchViewModel: ObservableObject {
     /// While the island animates between sizes the window covers both, then settles on the new one. Growing adds room
     /// for the spring's overshoot (`spring` at damping 0.8 overshoots by about 1.5% of the change; this allows 3%), so
     /// the island's edges are never clipped mid-bounce; the delayed shrink then takes the window back to `target`.
-    static func islandWindowFrame(during current: CGRect, to target: CGRect) -> CGRect {
+    /// The room is never past `screen`, so a window can't reach onto a display beside or below it.
+    static func islandWindowFrame(during current: CGRect, to target: CGRect, screen: CGRect) -> CGRect {
         guard !current.isEmpty, !target.isEmpty else { return target }
         let covering = current.union(target)
         let growWidth = max(0, target.width - current.width), growHeight = max(0, target.height - current.height)
-        let width = min(covering.width + 2 * ceil(growWidth * overshootAllowance / 2), 2 * ceil(canvasWidth / 2))
-        let height = min(covering.height + ceil(growHeight * overshootAllowance), islandCanvasHeight)
+        let maxWidth = max(covering.width, min(2 * ceil(canvasWidth / 2), 2 * floor(screen.width / 2)))
+        let maxHeight = max(covering.height, min(islandCanvasHeight, covering.maxY - screen.minY))
+        let width = min(covering.width + 2 * ceil(growWidth * overshootAllowance / 2), maxWidth)
+        let height = min(covering.height + ceil(growHeight * overshootAllowance), maxHeight)
         // Same top edge and center as the island, so nothing moves.
         return CGRect(x: covering.midX - width / 2, y: covering.maxY - height, width: width, height: height)
     }
@@ -1796,6 +1799,13 @@ final class NotchViewModel: ObservableObject {
         keyTapActive = false
     }
 
+    /// Whether the regular measurement reads Apple's island now: not while the display sleeps (nothing to lay out), not
+    /// during a volume or brightness hand-over (its burst is measuring), and not while switching desktops (the last
+    /// steady layout holds; see `SpaceSwitchHold`).
+    static func measuresIsland(awake: Bool, handingOver: Bool, switchingSpaces: Bool) -> Bool {
+        awake && !handingOver && !switchingSpaces
+    }
+
     /// Re-read the system card on demand. Suppress redraws when nothing moves.
     func updateIsland() {
         guard hasDynamicIsland else {
@@ -1803,8 +1813,8 @@ final class NotchViewModel: ObservableObject {
             if islandBottom != 0 { islandBottom = 0 }
             return
         }
-        guard Efficiency.shared.isAwake, !hudHandover.isActive else { return } // a hand-over burst is measuring
-        guard !spaceHold.isActive else { return } // switching desktops: keep the last steady layout
+        guard Self.measuresIsland(awake: Efficiency.shared.isAwake, handingOver: hudHandover.isActive,
+                                  switchingSpaces: spaceHold.isActive) else { return }
         let measured = islandTracker.sample(measureIsland?())
         hudHandover.noteSteady(measured, at: ProcessInfo.processInfo.systemUptime)
         applyIsland(measured, animation: Self.spring)

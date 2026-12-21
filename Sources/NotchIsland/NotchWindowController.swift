@@ -349,7 +349,7 @@ final class NotchWindowController {
         let target = vm.islandWindowFrame(screenFrame: screenFrame)
         guard target != islandTarget else { return }
         islandTarget = target
-        let covering = NotchViewModel.islandWindowFrame(during: panel.frame, to: target)
+        let covering = NotchViewModel.islandWindowFrame(during: panel.frame, to: target, screen: screenFrame)
         if covering != panel.frame { panel.setFrame(covering, display: true) }
         islandShrink?.cancel()
         islandShrink = nil
