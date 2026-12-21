@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.27.2: Home looks the way Settings → Home shows it
+
+- **The preview in Settings → Home now matches your notch.** It lays tiles out the way Home shows them right now:
+  tiles with nothing to show (like now playing with no music) step aside and the rest move up, just as on your notch.
+  Before, the preview showed every tile, so after Save your notch could look different from what you'd built.
+- **See which tiles are hidden, and why.** Hidden tiles are listed under the preview with the reason, like "Nothing is
+  playing" or "No timer is set". Click one to change it, for example to keep it on Home even when it's empty.
+- **Weather, agents and scores tiles fill in even with their tab off.** Adding one to Home now starts what it needs.
+  Before, it stayed hidden for good, so Save seemed to do nothing.
+- **Using a Medium or Small notch?** Settings → Home says Home shows tiles only at the Large size and offers
+  **Switch to Large**.
+
 ## 1.27.0: Build your own Home
 
 - **Choose what Home shows in Settings → Home.** Drag tiles onto a true-size preview of your notch: now playing, next

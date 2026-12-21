@@ -287,3 +287,32 @@ struct HomeBuilderDraft: Equatable {
         if !hadChanges { revert() }
     }
 }
+
+/// A kind of tile on the notch right now, for the builder's preview: whether it has something to show and, if not, why.
+struct HomeTileNow: Equatable {
+    var content: HomeTileContent
+    /// Why it isn't showing, in plain words (nil when it has something to show).
+    var reason: String?
+
+    static let showing = HomeTileNow(content: .content, reason: nil)
+}
+
+extension HomeBuilderDraft {
+    /// The draft's tiles the notch would show right now, in order. The very filter the island uses
+    /// (`HomeGrid.visibleTiles`), so the preview packs them the way Home does: hidden tiles step aside and the rest move up.
+    func shownTiles(_ now: [HomeTileKind: HomeTileNow]) -> [HomeTile] {
+        HomeGrid.visibleTiles(layout) { (now[$0.kind] ?? .showing).content }
+    }
+
+    /// What the preview draws: the tiles the notch shows right now, packed `width` wide exactly as Home packs them.
+    func previewArrangement(_ now: [HomeTileKind: HomeTileNow], width: CGFloat) -> (items: [HomeGridItem], height: CGFloat) {
+        HomeGrid.arrange(shownTiles(now), width: width)
+    }
+
+    /// The draft's tiles the notch leaves out right now, in order, each with why.
+    func hiddenTiles(_ now: [HomeTileKind: HomeTileNow]) -> [(tile: HomeTile, reason: String)] {
+        let shown = Set(shownTiles(now).map(\.identity))
+        return layout.tiles.filter { !shown.contains($0.identity) }
+            .map { ($0, now[$0.kind]?.reason ?? "Nothing to show right now") }
+    }
+}

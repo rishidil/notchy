@@ -158,6 +158,9 @@ final class NotchViewModel: ObservableObject {
     /// Medium and Small keep their own compact Home.
     /// Change it with `setHomeLayout` (saves) or `demoSetHomeLayout` (the demo, never saved).
     @Published var homeLayout: HomeLayout?
+    /// Where the Home layout is saved and read back at launch: the person's settings, or nothing in tests and the demo
+    /// (tests that check saving pass their own).
+    let homeLayoutDefaults: UserDefaults?
     /// The last packed grid (see `homeGridArrangement`), so it's worked out again only when something changes.
     var homeGridCache: (key: HomeGridKey, value: HomeGridArrangement)?
     /// The open Home grid's height when a service last changed, to spring the island when tiles hide or show.
@@ -285,11 +288,14 @@ final class NotchViewModel: ObservableObject {
 
     /// `isolatedForTests` builds a model that reads none of the person's saved settings and starts nothing (no weather,
     /// location, Bluetooth, key tap or timers): a fixture for tests that only need the model's own logic.
-    init(hasDynamicIsland: Bool, isolatedForTests: Bool = false) {
+    /// `homeDefaults` is where the Home layout is saved (tests only; otherwise the person's settings, or nothing in tests
+    /// and the demo).
+    init(hasDynamicIsland: Bool, isolatedForTests: Bool = false, homeDefaults: UserDefaults? = nil) {
         // Set the display mode before any service decides whether to request Accessibility for media keys.
         self.hasDynamicIsland = hasDynamicIsland
         self.isolatedForTests = isolatedForTests
         let defaults = UserDefaults.standard
+        homeLayoutDefaults = homeDefaults ?? (Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) ? defaults : nil)
         let savedOrder = isolatedForTests ? [] : (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
         tabOrder = savedOrder + NotchTab.allCases.filter { !savedOrder.contains($0) }
         if !isolatedForTests, let saved = defaults.stringArray(forKey: "enabledTabs") {
@@ -299,7 +305,7 @@ final class NotchViewModel: ObservableObject {
         }
         if isolatedForTests { minimal = MinimalConfig() }
         // The demo always starts from the standard layout (sample data only), whatever layout this Mac has saved.
-        homeLayout = Self.initialHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode)
+        homeLayout = homeLayoutDefaults.flatMap { HomeLayoutStore.load(from: $0) }
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
 
@@ -580,12 +586,13 @@ final class NotchViewModel: ObservableObject {
     /// Starts only the services the user's tabs need, so nothing asks for permission or uses the network unless it's wanted.
     func applyFeatureState() {
         guard !isDemoMode else { return }
-        isTabEnabled(.weather) ? weather.start() : weather.stop()
+        // A Home tile's service runs while the tile is on Home, even with its own tab off (or the tile would never fill).
+        runsService(tab: .weather, tile: .weather) ? weather.start() : weather.stop()
         bluetooth.pollsBatteries = isTabEnabled(.bluetooth) // the tab's battery levels; connection pop-ups need no polling
         needsBluetooth ? bluetooth.start() : bluetooth.stop()
         isTabEnabled(.screenTime) ? screenTime.start() : screenTime.stop()
-        isTabEnabled(.agents) ? agents.start() : agents.stop()
-        isTabEnabled(.sports) ? sports.start() : sports.stop()
+        runsService(tab: .agents, tile: .agents) ? agents.start() : agents.stop()
+        runsService(tab: .sports, tile: .sports) ? sports.start() : sports.stop()
         lyrics.isEnabled = isTabEnabled(.lyrics) || lyricsInNotch
         notifications.historyEnabled = isTabEnabled(.notifications)
         updateSystemMonitor()
