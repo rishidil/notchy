@@ -34,6 +34,11 @@ final class AgentsService: ObservableObject {
         /// The open request ids (the same as `requestKey`, split).
         var requestIDs: [String] { requestKey.isEmpty ? [] : requestKey.split(separator: ",").map(String.init) }
         var isWaitingOnQuestion: Bool { pendingRequests > 0 && pendingQuestions == pendingRequests }
+        /// Set for a sub-agent (a helper thread another agent started): the title of the thread that started it.
+        var parentTitle: String?
+        var isSubagent: Bool { parentTitle != nil }
+        /// Where the thread lives, as shown under its title: the project, plus "sub-agent" for a helper thread.
+        var placeLabel: String { isSubagent ? "\(projectTitle) · sub-agent" : projectTitle }
 
         /// Working, and not blocked on the user.
         var isRunning: Bool { pendingRequests == 0 && ["running", "starting", "queued", "in_progress"].contains(status) }
@@ -282,8 +287,7 @@ final class AgentsService: ObservableObject {
                     if sinceCLI >= (self.visible ? 15 : 60) { self.refresh(force: false) }
                     return
                 }
-                let known = Set(self.threads.map(\.id))
-                let hasNew = fast.keys.contains { !known.contains($0) }
+                let hasNew = Self.hasNewThreads(fast, known: Set(self.threads.map(\.id)))
                 // A run just stopped: ask the CLI whether it finished or is now waiting in the background
                 // (watching a PR or a long command) instead of guessing, so "Agent finished" isn't announced early.
                 let stopped = Self.runStopped(fast, in: self.threads)
@@ -291,7 +295,7 @@ final class AgentsService: ObservableObject {
                     self.refresh(force: false)
                 } else {
                     // Always publish fresh approval/question counts; a stopped run keeps "running" until the CLI says more.
-                    self.publish(Self.overlay(fast, on: self.threads, guessFinished: false))
+                    self.publish(Self.overlay(fast, on: Self.droppingGoneSubagents(self.threads, fast: fast), guessFinished: false))
                     if stopped { self.refresh(force: false) }
                 }
                 if self.visible { self.loadMessagesIfChanged() }
@@ -308,6 +312,20 @@ final class AgentsService: ObservableObject {
         /// Never truncated: real ids are long and differ only at the end (`…:ordinal:2`).
         var requestIDs = ""
         var runID = ""
+        /// The latest executed run's status ("running", "completed", "cancelled", …), empty when none ran.
+        var runStatus = ""
+        /// Set when the thread is a sub-agent. T3 Code's CLI doesn't list these, so they're built from the database.
+        var subagent: Subagent?
+    }
+
+    /// A sub-agent thread as T3 Code's database describes it.
+    struct Subagent: Equatable {
+        var parentID: String
+        var rootID: String
+        var title: String
+        var model: String
+        var updatedAt: Date?
+        var settled: Bool
     }
 
     /// Thread status from T3 Code's database: is the latest run going, and are requests waiting on the user?
@@ -327,6 +345,31 @@ final class AgentsService: ObservableObject {
     /// counts as the latest run, or a thread that is still working would read as finished. The run key is the run's id plus its completion
     /// time: the same completion read twice matches, a retry or a new run doesn't.
     static func fastStatus(in db: OpaquePointer?) -> [String: FastStatus]? {
+        // Also reads which threads are sub-agents (in the same query). T3 Code's layout isn't a public API: if those
+        // columns change, read status alone, as before, and sub-agents just don't show.
+        statusQuery(in: db, lineage: true) ?? statusQuery(in: db, lineage: false)
+    }
+
+    /// Sub-agent columns: the lineage T3 Code keeps in each thread's JSON (only for helper threads), title, model,
+    /// update time and whether it was reviewed ("settled").
+    private static let lineageColumns = """
+        ,
+               (CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.relationshipToParent') END),
+               (CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.parentThreadId') END),
+               (CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.rootThreadId') END),
+               t.title, t.updated_at,
+               (CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.modelSelection.model') END),
+               (CASE WHEN json_valid(t.payload_json) THEN
+                    json_extract(t.payload_json, '$.settledOverride') = 'settled'
+                    OR (json_extract(t.payload_json, '$.settledAt') IS NOT NULL
+                        AND COALESCE(json_extract(t.payload_json, '$.unsettledAt') < json_extract(t.payload_json, '$.settledAt'), 1)) END)
+        """
+
+    private static func text(_ stmt: OpaquePointer?, _ col: Int32) -> String? {
+        sqlite3_column_text(stmt, col).map { String(cString: $0) }
+    }
+
+    private static func statusQuery(in db: OpaquePointer?, lineage: Bool) -> [String: FastStatus]? {
         let sql = """
         SELECT t.thread_id,
                (SELECT r.status FROM orchestration_v2_projection_runs r
@@ -336,7 +379,7 @@ final class AgentsService: ObservableObject {
                (SELECT group_concat(runtime_request_id, ',') FROM (SELECT q.runtime_request_id FROM orchestration_v2_projection_runtime_requests q
                     WHERE q.thread_id = t.thread_id AND q.status = 'pending' ORDER BY q.runtime_request_id)),
                (SELECT r.run_id || '@' || COALESCE(r.completed_at, '') FROM orchestration_v2_projection_runs r
-                    WHERE r.thread_id = t.thread_id AND \(executed) ORDER BY r.ordinal DESC LIMIT 1)
+                    WHERE r.thread_id = t.thread_id AND \(executed) ORDER BY r.ordinal DESC LIMIT 1)\(lineage ? lineageColumns : "")
         FROM orchestration_v2_projection_threads t
         WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
         """
@@ -346,13 +389,68 @@ final class AgentsService: ObservableObject {
         var result: [String: FastStatus] = [:]
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let id = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
-            let run = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
-            result[id] = FastStatus(running: run == "running", pending: Int(sqlite3_column_int(stmt, 2)),
+            let run = text(stmt, 1) ?? ""
+            var status = FastStatus(running: run == "running", pending: Int(sqlite3_column_int(stmt, 2)),
                                     questions: Int(sqlite3_column_int(stmt, 3)),
-                                    requestIDs: sqlite3_column_text(stmt, 4).map { String(cString: $0) } ?? "",
-                                    runID: sqlite3_column_text(stmt, 5).map { String(cString: $0) } ?? "")
+                                    requestIDs: text(stmt, 4) ?? "", runID: text(stmt, 5) ?? "", runStatus: run)
+            if lineage, text(stmt, 6) == "subagent", let parent = text(stmt, 7), !parent.isEmpty {
+                status.subagent = Subagent(parentID: parent, rootID: text(stmt, 8) ?? parent, title: text(stmt, 9) ?? "",
+                                           model: text(stmt, 11) ?? "", updatedAt: date(text(stmt, 10)),
+                                           settled: sqlite3_column_int(stmt, 12) != 0)
+            }
+            result[id] = status
         }
         return result
+    }
+
+    /// Adds sub-agents (which T3 Code's CLI doesn't list) under the project of the thread that started them, so they show
+    /// and count like any other thread. Only sub-agents whose parent (or top-level thread) is in the list are added, and
+    /// only ones T3 Code actually ran or that are waiting on the person; helpers that never ran there have nothing to show.
+    static func attachSubagents(_ fast: [String: FastStatus]?, to list: [AgentThread]) -> [AgentThread] {
+        guard let fast else { return list }
+        var byID = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out = list
+        // Sub-agents can start sub-agents: a few passes attach those to their (just added) parent.
+        var waiting = fast.filter { id, f in byID[id] == nil && isShowableSubagent(f) }.sorted { $0.key < $1.key }
+        for _ in 0..<4 where !waiting.isEmpty {
+            var left: [(key: String, value: FastStatus)] = []
+            for (id, f) in waiting {
+                guard let sub = f.subagent, let parent = byID[sub.parentID] ?? byID[sub.rootID] else { left.append((id, f)); continue }
+                let status = f.runStatus.isEmpty ? "idle" : f.runStatus
+                let t = AgentThread(id: id, projectID: parent.projectID, projectTitle: parent.projectTitle,
+                                    projectPath: parent.projectPath, title: sub.title.isEmpty ? "Untitled" : sub.title,
+                                    status: status, model: sub.model, updatedAt: sub.updatedAt ?? .distantPast,
+                                    settled: sub.settled,
+                                    parentTitle: parent.title)
+                byID[id] = t
+                out.append(t)
+            }
+            if left.count == waiting.count { break }
+            waiting = left
+        }
+        return out
+    }
+
+    /// Between CLI reads: a sub-agent the database no longer lists (deleted or archived) goes at once, so it can't keep
+    /// the notch orange until the next CLI read. Other threads wait for the CLI, as before.
+    static func droppingGoneSubagents(_ list: [AgentThread], fast: [String: FastStatus]) -> [AgentThread] {
+        list.filter { !$0.isSubagent || fast[$0.id] != nil }
+    }
+
+    /// A sub-agent worth showing: T3 Code ran it, or it's waiting on the person.
+    static func isShowableSubagent(_ f: FastStatus) -> Bool {
+        f.subagent != nil && (!f.runStatus.isEmpty || f.pending > 0)
+    }
+
+    /// True when the database lists a thread the list doesn't have yet. A sub-agent counts only when `attachSubagents`
+    /// would show it (it ran or needs you, and its parent is shown); others never appear, so they mustn't set off a full
+    /// CLI read on every database change.
+    static func hasNewThreads(_ fast: [String: FastStatus], known: Set<String>) -> Bool {
+        fast.contains { id, f in
+            guard !known.contains(id) else { return false }
+            guard let sub = f.subagent else { return true }
+            return isShowableSubagent(f) && (known.contains(sub.parentID) || known.contains(sub.rootID))
+        }
     }
 
     /// True when the database says a thread's run stopped but the list still shows it running. Only the CLI knows
@@ -451,7 +549,7 @@ final class AgentsService: ObservableObject {
                 }
             }
             let fast = Self.fastStatus()
-            let merged = Self.overlay(fast, on: all, guessFinished: false)
+            let merged = Self.overlay(fast, on: Self.attachSubagents(fast, to: all), guessFinished: false)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.refreshing = false
@@ -502,9 +600,11 @@ final class AgentsService: ObservableObject {
     enum Transition: Equatable { case needsInput, finished }
 
     /// What to announce when a thread changes. Going idle while still watching in the background isn't finishing;
-    /// "finished" comes once that background work ends too.
+    /// "finished" comes once that background work ends too. A sub-agent finishing isn't announced: an agent running
+    /// several helpers would fill the notch, and its own finish is what matters. Sub-agents still announce needing you.
     static func transition(from prev: AgentThread, to t: AgentThread) -> Transition? {
         if t.needsAttention && !prev.needsAttention { return .needsInput }
+        if t.isSubagent { return nil }
         if (prev.isRunning || prev.isWatching) && !t.isRunning && !t.isWatching && !t.needsAttention { return .finished }
         return nil
     }
@@ -891,7 +991,8 @@ final class AgentsService: ObservableObject {
             AgentThread(id: "t2", projectID: "p2", projectTitle: "api", projectPath: "/demo/api", title: "Add rate limiting to /login",
                         status: "completed", model: "claude-sonnet-5-5", updatedAt: now.addingTimeInterval(-600), settled: false),
             AgentThread(id: "t3", projectID: "p1", projectTitle: "webapp", projectPath: "/demo/webapp", title: "Write tests for the cart",
-                        status: "idle", model: "claude-opus-5-5", updatedAt: now.addingTimeInterval(-86400), settled: true),
+                        status: "idle", model: "claude-opus-5-5", updatedAt: now.addingTimeInterval(-86400), settled: true,
+                        parentTitle: "Fix the checkout flow bug"), // a sub-agent, so demo shots show the label
         ]
         runningSince = ["t1": now.addingTimeInterval(-4 * 60)]
         selectedID = "t1"
