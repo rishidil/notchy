@@ -68,10 +68,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         shiftedToX = nil
     }
 
+    /// Closing Settings marks onboarding done, except in the demo (sample data, nothing saved).
+    nonisolated static func closingCompletesOnboarding(demo: Bool) -> Bool { !demo }
+
     func windowWillClose(_ notification: Notification) {
         originBeforeShift = nil
         shiftedToX = nil
-        UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
+        if Self.closingCompletesOnboarding(demo: isDemoMode) { UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding") }
         window = nil
         AppFocus.shared.settingsDidClose() // back out of the Dock; the app you were using gets its menus and keyboard back
     }

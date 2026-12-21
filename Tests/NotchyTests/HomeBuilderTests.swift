@@ -358,10 +358,12 @@ struct HomeBuilderIslandTests {
         store.draft?.add(.weather)
         let edited = store.draft
         #expect(edited?.hasChanges == true)
+        #expect(await waitUntil { store.isShown })
         for page in [SettingsPage.tabs, .about, .home] {
             NotificationCenter.default.post(name: .showSettingsPage, object: page)
             host.layoutSubtreeIfNeeded()
-            await pause(0.05)
+            #expect(await waitUntil { host.layoutSubtreeIfNeeded(); return store.isShown == (page == .home) },
+                    "Settings shows \(page)")
         }
         #expect(store.draft == edited, "unsaved edits survive switching pages")
         #expect(store.draft?.hasChanges == true)
@@ -369,7 +371,7 @@ struct HomeBuilderIslandTests {
         let again = NSHostingView(rootView: SettingsView(welcome: false, initialPage: .home, homeBuilder: store) {}.environmentObject(vm))
         window.contentView = again
         again.layoutSubtreeIfNeeded()
-        await pause(0.05)
+        #expect(await waitUntil { again.layoutSubtreeIfNeeded(); return store.isShown })
         #expect(store.draft == edited)
     }
 
@@ -436,5 +438,30 @@ struct HomeBuilderIslandTests {
         #expect(vm.homeLayout == d.layout, "Home shows the saved draft")
         #expect(UserDefaults.standard.data(forKey: HomeLayoutStore.key) == before, "nothing written")
         vm.collapse()
+    }
+
+    /// A kept draft remembered the display it started on: after a Dynamic Island Mac moved to a regular display, Reset
+    /// and Save used the old display's standard layout, so Save could forget a custom layout while the preview said
+    /// "Saved". The draft follows the display Home is on now.
+    @Test func theHomeDraftFollowsADisplayChange() {
+        var draft = HomeBuilderDraft(saved: nil, dynamicIsland: true)
+        draft.savedLayoutChanged(nil, dynamicIsland: false)
+        #expect(draft.dynamicIsland == false)
+        #expect(draft.standard == .standard(dynamicIsland: false))
+        #expect(!draft.hasChanges, "with nothing saved, the draft is the new display's standard layout")
+        draft.resetToDefault()
+        #expect(draft.layout == .standard(dynamicIsland: false))
+        #expect(draft.layoutToSave == nil)
+        // Unsaved edits stay through a display change.
+        draft.add(.weather)
+        let edited = draft.layout
+        draft.savedLayoutChanged(nil, dynamicIsland: true)
+        #expect(draft.layout == edited && draft.hasChanges)
+    }
+
+    /// Closing the demo's Settings window marked onboarding done, so the next real launch skipped onboarding.
+    @Test func closingDemoSettingsLeavesOnboardingAlone() {
+        #expect(!SettingsWindowController.closingCompletesOnboarding(demo: true))
+        #expect(SettingsWindowController.closingCompletesOnboarding(demo: false))
     }
 }

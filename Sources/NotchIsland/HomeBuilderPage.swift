@@ -15,6 +15,9 @@ import SwiftUI
 /// Settings window (the window controller keeps one for as long as Notchy runs). Nothing in it runs on its own.
 final class HomeBuilderStore: ObservableObject {
     @Published var draft: HomeBuilderDraft?
+    /// The Home page is on screen (tests wait on it).
+    private(set) var isShown = false
+    func pageShown(_ shown: Bool) { isShown = shown }
 }
 
 struct HomeBuilderPage: View {
@@ -34,13 +37,16 @@ struct HomeBuilderPage: View {
                 .equatable()
         }
         .onAppear(perform: start)
-        .onChange(of: vm.homeLayout) { _, new in store.draft?.savedLayoutChanged(new) }
+        .onDisappear { store.pageShown(false) }
+        .onChange(of: vm.homeLayout) { _, new in store.draft?.savedLayoutChanged(new, dynamicIsland: vm.hasDynamicIsland) }
+        .onChange(of: vm.hasDynamicIsland) { _, new in store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: new) }
     }
 
     /// Opens the kept draft (catching up with a layout saved since), or starts one from what Home shows now.
     private func start() {
+        store.pageShown(true)
         if store.draft != nil {
-            store.draft?.savedLayoutChanged(vm.homeLayout)
+            store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
             return
         }
         store.draft = demoEditing && isDemoMode

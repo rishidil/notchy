@@ -85,7 +85,7 @@ private extension String {
 
 /// The builder's working copy of Home. All edits are pure value changes; `selection` follows the tile being edited.
 struct HomeBuilderDraft: Equatable {
-    let dynamicIsland: Bool
+    private(set) var dynamicIsland: Bool
     /// What Home uses now: the saved layout, or the standard one when nothing is saved.
     private(set) var saved: HomeLayout
     /// The layout being edited.
@@ -276,7 +276,10 @@ struct HomeBuilderDraft: Equatable {
 
     /// Home's layout changed somewhere else (another Settings window, a later feature). Without unsaved edits the draft
     /// follows it; with edits, only the baseline moves, so the edits stay and "Unsaved changes" stays honest.
-    mutating func savedLayoutChanged(_ new: HomeLayout?) {
+    /// `dynamicIsland` is the display Home is on now: when it changed (a Dynamic Island Mac moved to an external
+    /// display, or the setting changed), the standard layout, Reset and Save follow the new display's default.
+    mutating func savedLayoutChanged(_ new: HomeLayout?, dynamicIsland: Bool? = nil) {
+        if let dynamicIsland { self.dynamicIsland = dynamicIsland }
         let current = new.flatMap { $0.isEmpty ? nil : $0 } ?? standard
         guard current != saved else { return }
         let hadChanges = hasChanges
