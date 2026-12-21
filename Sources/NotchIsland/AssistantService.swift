@@ -32,7 +32,9 @@ final class AssistantService: ObservableObject {
     @Published private(set) var statusNotes: [ChatEngineKind: String] = [:]
     @Published private(set) var checking = false
     @Published private(set) var credentialSource: ClaudeCredentialSource?
-    @Published private(set) var hasSavedKey = Keychain.read(ClaudeCredentialResolver.keychainAccount) != nil
+    /// Whether an API key is saved in Notchy's keychain. Starts false and is filled in by the first availability check,
+    /// off the main thread: a slow Keychain (locked, securityd busy, iCloud Keychain syncing) must never freeze the notch.
+    @Published private(set) var hasSavedKey = false
     @Published private(set) var testResult: (ok: Bool, message: String)?
     @Published var focusRequest = 0
     /// The last `focusRequest` the AI tab acted on (kept here: the tab view is rebuilt each time it opens).
@@ -169,7 +171,7 @@ final class AssistantService: ObservableObject {
             return await MainActor.run { self?.actions.handle(name, args) ?? "Error: Notchy isn't ready." }
         }
     }
-    var resolver = ClaudeCredentialResolver() { didSet { MainActor.assumeIsolated { apiEngine.resolver = resolver } } }
+    var resolver: ClaudeCredentialResolver { didSet { MainActor.assumeIsolated { apiEngine.resolver = resolver } } }
     var session: URLSession = .shared { didSet { MainActor.assumeIsolated { apiEngine.session = session } } }
     private var task: Task<Void, Never>?
     /// This chat has contained text from a link: Claude via T3 Code (a full-access agent) is off for the rest of it,
@@ -195,10 +197,13 @@ final class AssistantService: ObservableObject {
     /// Where the Claude Code switch is kept (tests use their own, so they can't affect each other).
     private let defaults: UserDefaults
 
+    /// `resolver` is where the API key and sign-in are read from; tests pass a stand-in so they never touch the real
+    /// Keychain (assigning `resolver` after init is too late for the check `init` starts).
     init(agents: AgentsService, detectClaudeCode: @escaping @Sendable (@Sendable () -> Bool) -> ClaudeCodeStatus = { ClaudeCodeCLI.detect(shouldContinue: $0) },
-         defaults: UserDefaults = .standard, checksAvailability: Bool = true) {
+         defaults: UserDefaults = .standard, checksAvailability: Bool = true, resolver: ClaudeCredentialResolver = ClaudeCredentialResolver()) {
         self.agents = agents
         self.defaults = defaults
+        self.resolver = resolver
         claudeCodeEnabled = defaults.object(forKey: "claudeCodeEnabled") as? Bool ?? true
         self.detectClaudeCode = detectClaudeCode
         claudeCodeOptedOut.set(to: !claudeCodeEnabled)
@@ -224,11 +229,15 @@ final class AssistantService: ObservableObject {
         let generation = availabilityGeneration
         let resolver = self.resolver, cli = agents.cliPath
         Task.detached(priority: .utility) {
-            // All the slow parts (Keychain, Apple Intelligence's status, T3 Code) off the main thread.
-            let source = resolver.resolve()?.source
+            // All the slow parts (Keychain, Apple Intelligence's status, T3 Code) off the main thread. The Keychain is
+            // read once per check: "saved key" and the credential come from the same read, so they can't disagree.
+            let saved = resolver.keychainKey()
+            var once = resolver
+            once.keychainKey = { saved }
+            let source = once.resolve()?.source
             let t3 = T3ChatEngine.status(cliPath: cli)
             let device = OnDeviceEngine.status
-            let savedKey = resolver.keychainKey() != nil
+            let savedKey = saved != nil
             await MainActor.run {
                 self.availabilityChecksFinished += 1
                 guard !self.availabilityOverridden, generation == self.availabilityGeneration else { return }

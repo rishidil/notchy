@@ -92,6 +92,7 @@ struct ApprovalGuardTests {
         addPending(fake, thread: "chat", id: "OLD", ordinal: 2) // still waiting, but no longer first
         let agents = AgentsService()
         agents.overrideCLI("/usr/bin/true")
+        agents.remoteSessionSaved = { false } // never the real Keychain
         let outcome: Bool = await withCheckedContinuation { cont in
             // The click was shown for "OLD"; T3 Code now has "NEW" in front: nothing is sent.
             agents.respond(to: request("OLD", thread: "chat"), decision: "accept", databasePath: fake.db) { cont.resume(returning: $0) }
@@ -166,6 +167,7 @@ struct ApprovalGuardTests {
         let dir = TempDir()
         let agents = AgentsService()
         agents.overrideCLI(slowCLI(dir))
+        agents.remoteSessionSaved = { false } // never the real Keychain
         agents.selectedID = "X"
         async let ok = started(agents)
         await waitUntilStarting(agents)
@@ -185,6 +187,7 @@ struct ApprovalGuardTests {
         let dir = TempDir()
         let agents = AgentsService()
         agents.overrideCLI(slowCLI(dir))
+        agents.remoteSessionSaved = { false } // never the real Keychain
         agents.selectedID = "X"
         async let ok = started(agents)
         await waitUntilStarting(agents)
@@ -200,6 +203,7 @@ struct ApprovalGuardTests {
         let dir = TempDir()
         let agents = AgentsService()
         agents.overrideCLI(slowCLI(dir))
+        agents.remoteSessionSaved = { false } // never the real Keychain
         agents.selectedID = "X"
         async let ok = started(agents)
         await waitUntilStarting(agents)
@@ -224,6 +228,7 @@ struct ApprovalGuardTests {
         let dir = TempDir()
         let agents = AgentsService()
         agents.overrideCLI(slowCLI(dir))
+        agents.remoteSessionSaved = { false } // never the real Keychain
         async let ok = started(agents)
         await waitUntilStarting(agents)
         #expect(!agents.sending)
@@ -265,6 +270,7 @@ struct ApprovalGuardTests {
                                        attributes: [.posixPermissions: 0o755])
         let agents = AgentsService()
         agents.overrideCLI(cli)
+        agents.remoteSessionSaved = { false } // never the real Keychain
         nonisolated(unsafe) var own: String?
         let outcome: Bool = await withCheckedContinuation { cont in
             agents.respond(to: request("R", thread: "chat"), decision: "accept", databasePath: path,
