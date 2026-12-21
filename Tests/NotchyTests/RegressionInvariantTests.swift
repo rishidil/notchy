@@ -239,9 +239,11 @@ struct SweepFailure: CustomStringConvertible {
         let vm = IslandSweep.model(config)
         defer { vm.timer.cancel(); vm.voice.cancel(); vm.dismissTransient(); vm.collapse() }
         var out = [("start", IslandSweep.target(vm, config))]
-        for step in IslandSweep.journey {
+        for (n, step) in IslandSweep.journey.enumerated() {
             IslandSweep.show(step, on: vm)
             out.append((step, IslandSweep.target(vm, config)))
+            // Let go of the main actor now and then, so timing-sensitive tests in other suites keep their pace.
+            if n % 8 == 7 { try? await Task.sleep(nanoseconds: 1_000_000) }
         }
         store[config.description] = out
         return out
@@ -289,7 +291,7 @@ struct WindowInvariantTests {
 
     /// At every 120 Hz step of every open, close and tab-switch spring, in every state, size, look and screen, the
     /// window Notchy picks contains the island it draws (nothing is clipped while it animates).
-    @Test @MainActor func theWindowContainsTheIslandAtEverySpringStep() async {
+    @Test func theWindowContainsTheIslandAtEverySpringStep() async {
         var failures: [SweepFailure] = []
         for config in IslandConfig.all {
             let snapshots = await JourneyCache.snapshots(config)
@@ -310,7 +312,7 @@ struct WindowInvariantTests {
     /// Once the island has settled, a Dynamic Island window is no bigger than the island plus the documented headroom
     /// (2 pt of rounding each way, an even width): transparent canvas around it would swallow clicks and touches meant
     /// for other apps (the 780 × 900 pt window of 1.23.0).
-    @Test @MainActor func aSettledWindowIsNoBiggerThanTheIsland() async {
+    @Test func aSettledWindowIsNoBiggerThanTheIsland() async {
         var failures: [SweepFailure] = []
         for config in IslandConfig.all where config.fitsIsland {
             let snapshots = await JourneyCache.snapshots(config)
@@ -335,7 +337,7 @@ struct WindowInvariantTests {
     /// The window's top edge never leaves the screen's top and its center never moves, through every resize, so the
     /// island SwiftUI draws at its top center stays pinned. A tab switch never moves the island's top edge either
     /// (only Apple's island growing below the band may).
-    @Test @MainActor func theIslandStaysPinnedToTheScreenTop() async {
+    @Test func theIslandStaysPinnedToTheScreenTop() async {
         var failures: [SweepFailure] = []
         for config in IslandConfig.all {
             let snapshots = await JourneyCache.snapshots(config)
@@ -375,7 +377,7 @@ struct LiveActivityInvariantTests {
     @Test @MainActor func everyClosedActivityIsOneLineOnADynamicIslandMac() async {
         var failures: [String] = []
         for config in IslandConfig.all where config.dynamicIsland && config.screen != .offscreen {
-            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
             let vm = IslandSweep.model(config)
             defer { vm.timer.cancel(); vm.dismissTransient() }
             for state in IslandSweep.closedStates {
@@ -484,7 +486,7 @@ struct IdleInvariantTests {
     /// those states started is still scheduled.
     @Test @MainActor func noRepeatingTimerOutlivesTheDemo() async {
         for config in IslandConfig.all where config.look == .black && config.screen != .offscreen {
-            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
             let vm = IslandSweep.model(config)
             IslandSweep.show("idle", on: vm)
             // What runs before anything is shown: the services' own slow resyncs (music, updates, …). None of them may
@@ -588,7 +590,7 @@ struct SpaceSwitchInvariantTests {
         let wild: [DynamicIsland.Measurement?] = [nil, .init(width: 20, bottom: 10), .init(width: 470, bottom: 36),
                                                  .init(width: 200, bottom: 300), .init(width: 120, bottom: 70)]
         for config in IslandConfig.all where config.dynamicIsland && config.screen == .dynamicIsland && config.look == .black {
-            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
             let vm = IslandSweep.model(config)
             for state in ["idle", "timer-live", "home", "tab-claude"] {
                 IslandSweep.show(state, on: vm)
