@@ -356,9 +356,8 @@ struct HomeTilesIslandTests {
                 IslandSweep.show("idle", on: vm)
                 snapshots.append(("idle", IslandSweep.target(vm, config)))
             }
-            // Settled changes only: closing and at once reopening taller trips a window bug that isn't Home's (the window's
-            // overshoot room follows its old size, not the closed island's; tracked separately).
-            for gap in [1.0] {
+            // Settled, and quick enough that the island reopens taller before the window has shrunk (#66).
+            for gap in WindowInvariantTests.gaps {
                 runJourney(snapshots, fitsIsland: config.fitsIsland, gap: gap) { step, t, island, window, target, _ in
                     guard target.visible, failures.count < 20 else { return }
                     if !window.insetBy(dx: -0.5, dy: -0.5).contains(island) {

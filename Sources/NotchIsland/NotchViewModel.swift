@@ -981,11 +981,16 @@ final class NotchViewModel: ObservableObject {
     /// While the island animates between sizes the window covers both, then settles on the new one. Growing adds room
     /// for the spring's overshoot (`spring` at damping 0.8 overshoots by about 1.5% of the change; this allows 3%), so
     /// the island's edges are never clipped mid-bounce; the delayed shrink then takes the window back to `target`.
-    /// The room is never past `screen`, so a window can't reach onto a display beside or below it.
-    static func islandWindowFrame(during current: CGRect, to target: CGRect, screen: CGRect) -> CGRect {
+    /// The change is measured from `smallest`, the smallest window the island has headed for since the window last fit
+    /// it, not from the window: after a close the window keeps its open size until the delayed shrink, while the island
+    /// springs back up from its closed size (#66). The room is never past `screen`, so a window can't reach onto a
+    /// display beside or below it.
+    static func islandWindowFrame(during current: CGRect, to target: CGRect, screen: CGRect, smallest: CGSize? = nil) -> CGRect {
         guard !current.isEmpty, !target.isEmpty else { return target }
         let covering = current.union(target)
-        let growWidth = max(0, target.width - current.width), growHeight = max(0, target.height - current.height)
+        let fromWidth = min(current.width, smallest?.width ?? current.width)
+        let fromHeight = min(current.height, smallest?.height ?? current.height)
+        let growWidth = max(0, target.width - fromWidth), growHeight = max(0, target.height - fromHeight)
         let maxWidth = max(covering.width, min(2 * ceil(canvasWidth / 2), 2 * floor(screen.width / 2)))
         let maxHeight = max(covering.height, min(islandCanvasHeight, covering.maxY - screen.minY))
         let width = min(covering.width + 2 * ceil(growWidth * overshootAllowance / 2), maxWidth)
@@ -998,17 +1003,27 @@ final class NotchViewModel: ObservableObject {
     static let overshootAllowance: CGFloat = 0.03
 
     /// One step of keeping the Dynamic Island window as small as the island (`NotchWindowController.fitIslandWindow`):
-    /// the frame to set right away (nil: leave the window as it is) and whether to shrink to `target` once the island
-    /// has settled. Nil when the target hasn't changed. Pure, so every animation step can be tested.
+    /// the frame to set right away (nil: leave the window as it is), whether to shrink to `target` once the island
+    /// has settled, and the smallest window the island has headed for since the window last fit it (pass it back in
+    /// next time; the window fits again once it's set to its target, see `smallestAfterFit`). Nil when the target
+    /// hasn't changed. Pure, so every animation step can be tested.
     struct IslandWindowStep: Equatable {
         var setNow: CGRect?
         var shrinkLater: Bool
+        var smallest: CGSize
     }
 
-    static func islandWindowStep(current: CGRect, lastTarget: CGRect, target: CGRect, screen: CGRect) -> IslandWindowStep? {
+    static func islandWindowStep(current: CGRect, lastTarget: CGRect, target: CGRect, screen: CGRect,
+                                 smallest: CGSize? = nil) -> IslandWindowStep? {
         guard target != lastTarget else { return nil }
-        let covering = islandWindowFrame(during: current, to: target, screen: screen)
-        return IslandWindowStep(setNow: covering != current ? covering : nil, shrinkLater: covering != target)
+        // Where the island is springing from: the smallest it has headed for since the window last fit it. A window
+        // that fits its last target holds an island that has settled there (or is about to).
+        let from = smallest ?? (lastTarget.isNull ? current.size : lastTarget.size)
+        let covering = islandWindowFrame(during: current, to: target, screen: screen, smallest: from)
+        let shrinkLater = covering != target
+        let next = shrinkLater ? CGSize(width: min(from.width, target.width), height: min(from.height, target.height))
+                               : target.size
+        return IslandWindowStep(setNow: covering != current ? covering : nil, shrinkLater: shrinkLater, smallest: next)
     }
 
     /// Switching desktops or full-screen apps: macOS slides the menu bar (and Apple's island with it) and may hide or

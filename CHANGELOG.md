@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.26.2: The island's edge is no longer cut off when it reopens quickly
+
+- **On a Mac with a Dynamic Island, closing the island and opening it again right away no longer clips its edge.**
+  If it reopened taller within about half a second, its bounce could poke a few points outside its window for a
+  moment.
+
 ## 1.26.0: Home is now made of tiles
 
 - **Home is now built from tiles**, ready for the Home builder coming next, where you'll pick which tiles Home shows
