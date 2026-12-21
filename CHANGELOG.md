@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.27.0: Build your own Home
+
+- **Choose what Home shows in Settings → Home.** Drag tiles onto a true-size preview of your notch: now playing, next
+  event, weather, timer, to-dos, agents, switches, volume, brightness, apps, Ask AI, battery and scores. Pick each
+  tile's size (Small, Medium, Large, Wide or Tall) and drag tiles to change their order. The preview uses sample data.
+- **Nothing changes until you click Save.** Revert throws away changes you haven't saved, and Reset to Default brings
+  back the tiles Home came with. Not everyone can drag, so every tile can also be added with **Add** and moved with
+  **Move Earlier** and **Move Later**. Unsaved changes wait for you while you visit other Settings pages or close
+  Settings, until you quit Notchy.
+- **See where Home scrolls.** When your tiles are taller than Home, the preview draws a line where Home starts to
+  scroll.
+- **Tiles hide when they have nothing to show**, like now playing with no music. Turn that off for any tile.
+- **An Edit button on Home** opens the builder. It sits under your tiles, and steps aside while the morning brief
+  shows.
+
 ## 1.26.1: A slow keychain no longer freezes the notch
 
 - **The notch stays responsive while your Mac's keychain is slow.** Notchy checks your keychain to see whether a Claude

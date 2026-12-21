@@ -230,6 +230,16 @@ enum DemoData {
             vm.dismissTransient()
             vm.tab = .home
             vm.expand()
+        case "settings-home", "settings-home-editing":
+            // Settings → Home, the Home builder (with sample edits and a tile selected in `-editing`). Sample data only;
+            // the builder never saves in the demo. Snapshots render it offscreen; `--show` opens the real window.
+            let editing = state == "settings-home-editing"
+            vm.collapse()
+            if rendersHidden {
+                MainActor.assumeIsolated { SettingsSnapshot.prepare(vm: vm, page: .home, homeDemoEditing: editing) }
+            } else if !vm.isolatedForTests {
+                SettingsWindowController.shared.show(vm: vm, welcome: false, page: .home, homeDemoEditing: editing)
+            }
         case "home-default-tabs":
             // Home with only the default tabs on (so they fit beside a Dynamic Island), and no brief.
             vm.demoSetHomeLayout(nil)

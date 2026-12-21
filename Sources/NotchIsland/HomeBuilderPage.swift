@@ -1,0 +1,761 @@
+import AppKit
+import SwiftUI
+
+// MARK: - Settings → Home: the Home builder
+//
+// A true-size preview of the open island's Home (this Mac's real width, sample data only), a palette of tiles, and an
+// inspector for the selected tile. Edits stay in a draft (`HomeBuilderDraft`) until Save. Each piece is its own small
+// view: big view builders stall release builds (see CLAUDE.md, Gotchas).
+//
+// Costs nothing while Settings is closed: the draft is a plain value kept in `HomeBuilderStore` (nothing in it runs on
+// its own), there are no timers, and the preview draws fixed sample data (no services, so nothing personal and nothing
+// that ticks).
+
+/// Holds Settings → Home's draft above the page, so unsaved edits survive switching Settings pages and closing the
+/// Settings window (the window controller keeps one for as long as Notchy runs). Nothing in it runs on its own.
+final class HomeBuilderStore: ObservableObject {
+    @Published var draft: HomeBuilderDraft?
+    /// The Home page is on screen (tests wait on it).
+    private(set) var isShown = false
+    func pageShown(_ shown: Bool) { isShown = shown }
+}
+
+struct HomeBuilderPage: View {
+    @EnvironmentObject var vm: NotchViewModel
+    @ObservedObject var store: HomeBuilderStore
+    /// `--demo` state `settings-home-editing`: start with a few sample edits and a tile selected (never saved).
+    var demoEditing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            PageHeader(title: "Home",
+                       subtitle: "Pick the tiles Home shows, their size and their order. Nothing changes on your notch until you click Save.")
+            if vm.minimal.size.isMinimal { HomeBuilderSizeNote(size: vm.minimal.size) }
+            // Only plain values go in, so the view model's unrelated updates (music, timers…) don't re-pack the preview.
+            HomeBuilderEditor(store: store, gridWidth: vm.largeHomeGridWidth, scrollsAt: vm.largeHomeGridMaxHeight,
+                              dynamicIsland: vm.hasDynamicIsland) { [vm] layout in vm.setHomeLayout(layout) }
+                .equatable()
+        }
+        .onAppear(perform: start)
+        .onDisappear { store.pageShown(false) }
+        .onChange(of: vm.homeLayout) { _, new in store.draft?.savedLayoutChanged(new, dynamicIsland: vm.hasDynamicIsland) }
+        .onChange(of: vm.hasDynamicIsland) { _, new in store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: new) }
+    }
+
+    /// Opens the kept draft (catching up with a layout saved since), or starts one from what Home shows now.
+    private func start() {
+        store.pageShown(true)
+        if store.draft != nil {
+            store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            return
+        }
+        store.draft = demoEditing && isDemoMode
+            ? .demoEditing(dynamicIsland: vm.hasDynamicIsland)
+            : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+    }
+
+    /// The Settings window's width on this page: wide enough for the island at its real size beside the sidebar.
+    static func windowWidth(gridWidth: CGFloat) -> CGFloat {
+        let content = gridWidth + 2 * MinimalLayout.contentPadding(.large).horizontal
+        return max(SettingsView.baseWidth, ceil(SettingsView.sidebarWidth + 1 + 2 * SettingsView.pagePadding + content))
+    }
+
+    /// Where the preview draws "Home scrolls below here" (from the grid's top), or nil when the whole layout shows.
+    static func scrollLineY(arrangedHeight: CGFloat, maxHeight: CGFloat) -> CGFloat? {
+        arrangedHeight > maxHeight + 0.5 ? maxHeight : nil
+    }
+}
+
+/// The toolbar, preview, inspector and palette. Redrawn when the draft or one of its plain inputs changes, never for
+/// the view model's other updates.
+private struct HomeBuilderEditor: View, Equatable {
+    @ObservedObject var store: HomeBuilderStore
+    let gridWidth: CGFloat
+    let scrollsAt: CGFloat
+    let dynamicIsland: Bool
+    let saveLayout: (HomeLayout?) -> Void
+    @State private var confirmingReset = false
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.store === b.store && a.gridWidth == b.gridWidth && a.scrollsAt == b.scrollsAt && a.dynamicIsland == b.dynamicIsland
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let binding = Binding($store.draft) {
+                HomeBuilderToolbar(draft: binding, confirmingReset: $confirmingReset, save: save)
+                HomeBuilderPreview(draft: binding, gridWidth: gridWidth, scrollsAt: scrollsAt, dynamicIsland: dynamicIsland)
+                HomeBuilderInspector(draft: binding)
+                HomeBuilderPalette(draft: binding)
+            }
+        }
+        .confirmationDialog("Reset Home to the default tiles?", isPresented: $confirmingReset) {
+            Button("Reset to Default", role: .destructive) { withAnimation(NotchViewModel.spring) { store.draft?.resetToDefault() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Home goes back to the tiles it came with. Click Save to use them, or Revert to keep your own.")
+        }
+    }
+
+    /// Hands the draft to Home (validated again there, and never saved in the demo); the island springs to it.
+    private func save() {
+        guard var d = store.draft, d.canSave else { return }
+        withAnimation(NotchViewModel.spring) { saveLayout(d.layoutToSave) }
+        d.markSaved()
+        store.draft = d
+    }
+}
+
+extension HomeBuilderDraft {
+    /// The `settings-home-editing` demo state: a few edits on the standard layout (a tile added, one resized, one
+    /// moved) with the new weather tile selected. Sample data only, never saved.
+    static func demoEditing(dynamicIsland: Bool) -> HomeBuilderDraft {
+        var d = HomeBuilderDraft(saved: nil, dynamicIsland: dynamicIsland)
+        d.add(.weather, at: 1)
+        d.add(.timer, at: 2)
+        d.resize(HomeTile(.nextEvent, .wide).identity, to: .medium)
+        d.selection = HomeTile(.weather, .small).identity
+        return d
+    }
+}
+
+/// At Medium and Small, Home keeps its compact look: say where tiles show.
+private struct HomeBuilderSizeNote: View {
+    let size: NotchSize
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "info.circle.fill").foregroundStyle(.secondary)
+            Text("Home shows tiles at the Large size. You're using the \(size.title) notch: change it in Settings → Notch size.")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Button("Go to Notch size") { NotificationCenter.default.post(name: .showSettingsPage, object: SettingsPage.size) }
+                .controlSize(.small)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05)))
+    }
+}
+
+// MARK: Toolbar: unsaved changes, Reset to Default, Revert, Save
+
+private struct HomeBuilderToolbar: View {
+    @Binding var draft: HomeBuilderDraft
+    @Binding var confirmingReset: Bool
+    let save: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            status
+            Spacer(minLength: 8)
+            Button("Reset to Default…") { confirmingReset = true }
+                .disabled(!draft.canReset)
+                .help("Go back to the tiles Home came with")
+            Button("Revert") { withAnimation(NotchViewModel.spring) { draft.revert() } }
+                .disabled(!draft.hasChanges)
+                .help("Throw away the changes you haven't saved")
+            Button("Save", action: save)
+                .keyboardShortcut("s", modifiers: .command)
+                .buttonStyle(.borderedProminent)
+                .disabled(!draft.canSave)
+                .help("Use this layout on Home")
+        }
+        .controlSize(.regular)
+    }
+
+    @ViewBuilder private var status: some View {
+        if draft.layout.isEmpty {
+            Label("Add at least one tile to save", systemImage: "exclamationmark.circle.fill")
+                .font(.system(size: 12)).foregroundStyle(.orange)
+        } else if draft.hasChanges {
+            HStack(spacing: 6) {
+                Circle().fill(Color.orange).frame(width: 7, height: 7)
+                Text("Unsaved changes").font(.system(size: 12, weight: .medium)).foregroundStyle(.orange)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            Text(draft.layout == draft.standard ? "Using the default tiles" : "Saved")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: Preview: the island at its real size
+
+private struct HomeBuilderPreview: View {
+    @Binding var draft: HomeBuilderDraft
+    let gridWidth: CGFloat
+    /// The most of the grid Home shows before it scrolls (`largeHomeGridMaxHeight`).
+    let scrollsAt: CGFloat
+    let dynamicIsland: Bool
+    @State private var targeted = false
+
+    var body: some View {
+        let arranged = HomeGrid.arrange(draft.layout.tiles, width: gridWidth)
+        let scrollLine = HomeBuilderPage.scrollLineY(arrangedHeight: arranged.height, maxHeight: scrollsAt)
+        let pad = MinimalLayout.contentPadding(.large)
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topLeading) {
+                if arranged.items.isEmpty {
+                    HomeBuilderEmptyGrid().frame(width: gridWidth, height: HomeGrid.cellHeight * 2)
+                } else {
+                    ForEach(Array(arranged.items.enumerated()), id: \.element.id) { index, item in
+                        HomeBuilderGridTile(draft: $draft, tile: item.tile, index: index)
+                            .frame(width: item.frame.width, height: item.frame.height)
+                            .offset(x: item.frame.minX, y: item.frame.minY)
+                    }
+                }
+                if let scrollLine {
+                    HomeBuilderScrollLine().frame(width: gridWidth).offset(y: scrollLine - HomeBuilderScrollLine.lineY)
+                }
+            }
+            .frame(width: gridWidth, height: arranged.items.isEmpty ? HomeGrid.cellHeight * 2 : arranged.height, alignment: .topLeading)
+            .padding(.horizontal, pad.horizontal)
+            .padding(.top, pad.top + 6)
+            .padding(.bottom, pad.bottom)
+            .background(islandShape.fill(Color.black))
+            .overlay(islandShape.strokeBorder(Color.white.opacity(targeted ? 0.5 : 0), lineWidth: 2))
+            .environment(\.colorScheme, .dark)
+            .foregroundStyle(.white)
+            .contentShape(Rectangle())
+            .onTapGesture { draft.selection = nil }
+            .dropDestination(for: String.self) { items, _ in
+                // Dropped on the island but not on a tile: at the end.
+                guard let drag = items.first.flatMap(HomeBuilderDrag.init(text:)) else { return false }
+                return withAnimation(NotchViewModel.spring) { draft.drop(drag, at: nil) }
+            } isTargeted: { targeted = $0 }
+            .animation(NotchViewModel.spring, value: draft.layout)
+            Text("Sample data, drawn at real size for this Mac's \(dynamicIsland ? "Dynamic Island" : "notch"). Tiles with nothing to show hide on your notch.")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Home preview")
+    }
+
+    private var islandShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 22, bottomTrailingRadius: 22, topTrailingRadius: 10,
+                               style: .continuous)
+    }
+}
+
+/// "Home scrolls below here": a faint dashed line where Home's grid stops and starts to scroll, with its label.
+private struct HomeBuilderScrollLine: View {
+    /// The line's middle, from the view's top (the label sits on the line).
+    static let lineY: CGFloat = 8
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Line().stroke(Color.white.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                .frame(height: 1)
+            Text("Home scrolls below here")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.5))
+                .padding(.horizontal, 6)
+                .background(Capsule().fill(Color.black))
+                .padding(.trailing, 8)
+        }
+        .frame(height: 2 * Self.lineY)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Home scrolls below here")
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { p in
+                p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+                p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            }
+        }
+    }
+}
+
+private struct HomeBuilderEmptyGrid: View {
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: "square.dashed").font(.system(size: 16))
+            Text("Drag tiles here, or click Add below").font(.system(size: 11.5))
+        }
+        .foregroundStyle(.white.opacity(0.5))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+    }
+}
+
+/// One tile on the preview: click to select it, drag to move it, drop another tile on it to put that one here.
+private struct HomeBuilderGridTile: View {
+    @Binding var draft: HomeBuilderDraft
+    let tile: HomeTile
+    let index: Int
+    @State private var targeted = false
+
+    var body: some View {
+        let selected = draft.selection == tile.identity
+        HomeSampleTile(tile: tile)
+            .allowsHitTesting(false)
+            .padding(tile.isBare ? 2 : 0)
+            .overlay(outline(selected: selected))
+            .contentShape(Rectangle())
+            .onTapGesture { draft.selection = selected ? nil : tile.identity }
+            .draggable(HomeBuilderDrag.tile(tile.identity).text) { dragPreview }
+            .dropDestination(for: String.self) { items, _ in
+                guard let drag = items.first.flatMap(HomeBuilderDrag.init(text:)) else { return false }
+                return withAnimation(NotchViewModel.spring) { draft.drop(drag, at: index) }
+            } isTargeted: { targeted = $0 }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(tile.kind.title), \(tile.size.title)")
+            .accessibilityHint("Select to change its size, move it or remove it")
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { draft.selection = tile.identity }
+            .accessibilityAction(named: "Move earlier") { withAnimation(NotchViewModel.spring) { draft.move(tile.identity, by: -1) } }
+            .accessibilityAction(named: "Move later") { withAnimation(NotchViewModel.spring) { draft.move(tile.identity, by: 1) } }
+            .accessibilityAction(named: "Remove") { withAnimation(NotchViewModel.spring) { draft.remove(tile.identity) } }
+    }
+
+    private func outline(selected: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(selected ? Color.accentColor : Color.white.opacity(targeted ? 0.6 : 0.22),
+                          lineWidth: selected || targeted ? 2 : 1)
+    }
+
+    private var dragPreview: some View {
+        Label(tile.kind.title, systemImage: tile.kind.symbol)
+            .font(.system(size: 12, weight: .semibold))
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Capsule().fill(Color.black.opacity(0.85)))
+            .foregroundStyle(.white)
+    }
+}
+
+// MARK: Inspector: the selected tile's size, switch, "hide when empty", order and remove
+
+private struct HomeBuilderInspector: View {
+    @Binding var draft: HomeBuilderDraft
+
+    var body: some View {
+        Group {
+            if let tile = draft.selectedTile {
+                HomeBuilderTileOptions(draft: $draft, tile: tile)
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: "hand.tap").foregroundStyle(.secondary)
+                    Text("Click a tile to change its size, move it or remove it. You can also drag tiles to reorder them.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05)))
+    }
+}
+
+private struct HomeBuilderTileOptions: View {
+    @Binding var draft: HomeBuilderDraft
+    let tile: HomeTile
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: tile.kind.symbol).frame(width: 18).foregroundStyle(.secondary)
+                Text(tile.toggle.map { "\(tile.kind.title): \($0.title)" } ?? tile.kind.title)
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 8)
+                orderButtons
+            }
+            HStack(spacing: 10) {
+                Text("Size").font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
+                HomeBuilderSizePicker(draft: $draft, tile: tile)
+                Spacer(minLength: 0)
+            }
+            if tile.toggle != nil {
+                HStack(spacing: 10) {
+                    Text("Switch").font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
+                    Picker("Switch", selection: Binding(get: { tile.toggle ?? .keepAwake },
+                                                        set: { draft.setToggle(tile.identity, $0) })) {
+                        ForEach(draft.toggleChoices(tile.identity)) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    Spacer(minLength: 0)
+                }
+            }
+            if let hint = tile.kind.emptyHint {
+                Toggle(hint, isOn: Binding(get: { tile.hidesWhenEmpty },
+                                           set: { on in withAnimation(NotchViewModel.spring) { draft.setHidesWhenEmpty(tile.identity, on) } }))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 12))
+            }
+        }
+    }
+
+    private var orderButtons: some View {
+        HStack(spacing: 6) {
+            Button { withAnimation(NotchViewModel.spring) { draft.move(tile.identity, by: -1) } } label: {
+                Label("Move Earlier", systemImage: "arrow.up")
+            }
+            .disabled(!draft.canMove(tile.identity, by: -1))
+            .help("Show this tile earlier on Home")
+            Button { withAnimation(NotchViewModel.spring) { draft.move(tile.identity, by: 1) } } label: {
+                Label("Move Later", systemImage: "arrow.down")
+            }
+            .disabled(!draft.canMove(tile.identity, by: 1))
+            .help("Show this tile later on Home")
+            Button(role: .destructive) { withAnimation(NotchViewModel.spring) { draft.remove(tile.identity) } } label: {
+                Label("Remove", systemImage: "trash")
+            }
+            .help("Take this tile off Home")
+        }
+        .labelStyle(.titleAndIcon)
+        .controlSize(.small)
+    }
+}
+
+/// The sizes a tile supports, and only those. A size that would clash with another tile (a second switches row) is
+/// shown but can't be picked.
+private struct HomeBuilderSizePicker: View {
+    @Binding var draft: HomeBuilderDraft
+    let tile: HomeTile
+
+    var body: some View {
+        let choices = draft.sizeChoices(tile.identity)
+        HStack(spacing: 0) {
+            ForEach(choices, id: \.size) { choice in
+                let on = choice.size == tile.size
+                Button {
+                    withAnimation(NotchViewModel.spring) { draft.resize(tile.identity, to: choice.size) }
+                } label: {
+                    Text(choice.size.title)
+                        .font(.system(size: 12, weight: on ? .semibold : .regular))
+                        .padding(.horizontal, 12).frame(height: 24)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? Color.accentColor : .clear))
+                        .foregroundStyle(on ? Color.white : (choice.enabled ? Color.primary : Color.secondary.opacity(0.6)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!choice.enabled)
+                .accessibilityLabel(choice.size.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.07)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Size")
+    }
+}
+
+// MARK: Palette: every tile, with its sizes and an Add button
+
+private struct HomeBuilderPalette: View {
+    @Binding var draft: HomeBuilderDraft
+    @State private var targeted = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Tiles").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Text("Click Add, or drag a tile onto Home. Drag a tile from Home back here to remove it.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 8)], spacing: 8) {
+                ForEach(HomeBuilderDraft.paletteKinds, id: \.self) { kind in
+                    HomeBuilderPaletteItem(draft: $draft, kind: kind)
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(Color.accentColor.opacity(targeted ? 0.8 : 0), lineWidth: 2))
+        .dropDestination(for: String.self) { items, _ in
+            guard case .tile(let identity)? = items.first.flatMap(HomeBuilderDrag.init(text:)),
+                  draft.index(of: identity) != nil else { return false }
+            withAnimation(NotchViewModel.spring) { draft.remove(identity) }
+            return true
+        } isTargeted: { targeted = $0 }
+    }
+}
+
+private struct HomeBuilderPaletteItem: View {
+    @Binding var draft: HomeBuilderDraft
+    let kind: HomeTileKind
+
+    var body: some View {
+        let canAdd = draft.canAdd(kind)
+        HStack(spacing: 10) {
+            Image(systemName: kind.symbol)
+                .font(.system(size: 13))
+                .frame(width: 28, height: 28)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.08)))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(kind.title).font(.system(size: 12.5, weight: .semibold))
+                Text(kind.sizes.map(\.title).joined(separator: " · "))
+                    .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if canAdd {
+                Button("Add") { withAnimation(NotchViewModel.spring) { draft.add(kind) } }
+                    .controlSize(.small)
+                    .accessibilityLabel("Add \(kind.title)")
+            } else {
+                Text("On Home").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
+        .opacity(canAdd ? 1 : 0.6)
+        .help(kind.builderHint)
+        .draggable(HomeBuilderDrag.palette(kind).text) {
+            Label(kind.title, systemImage: kind.symbol).font(.system(size: 12, weight: .semibold)).padding(8)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(kind.builderHint)
+    }
+}
+
+// MARK: - Sample tiles (fixed sample data: the preview never shows anything personal)
+
+/// A tile drawn with sample data, at the same size and in the same style as on the island.
+struct HomeSampleTile: View {
+    let tile: HomeTile
+
+    var body: some View {
+        switch tile.kind {
+        case .nowPlaying: SampleNowPlaying(size: tile.size)
+        case .nextEvent: SampleNextEvent()
+        case .weather: SampleCard(symbol: "cloud.sun.fill", tint: NotchTab.weather.tint, caption: tile.size == .small ? nil : "Partly cloudy · Cupertino",
+                                  value: "68°", multicolor: true)
+        case .timer: SampleCard(symbol: "timer", tint: NotchTab.timer.tint, caption: tile.size == .small ? nil : "Focus", value: "24:13")
+        case .todos: SampleList(symbol: "checklist", tint: NotchTab.todo.tint, caption: "3 to do",
+                                rows: Array(["Send the invoice", "Book a haircut", "Water the plants"].prefix(tile.size == .large ? 3 : 1)))
+        case .agents: SampleList(symbol: "exclamationmark.bubble.fill", tint: .orange, caption: "1 needs you · 2 working",
+                                 rows: Array(["Fix the checkout bug", "Write release notes", "Update the docs"].prefix(tile.size == .tallWide ? 3 : (tile.size == .wide ? 1 : 0))))
+        case .toggles: SampleToggles(toggle: tile.toggle)
+        case .volume: MiniSlider(symbol: "speaker.wave.2.fill", value: 0.6) { _ in }.frame(maxHeight: .infinity)
+        case .brightness: MiniSlider(symbol: "sun.max.fill", value: 0.75) { _ in }.frame(maxHeight: .infinity)
+        case .apps: SampleApps()
+        case .askAI: SampleAskAI(size: tile.size)
+        case .battery: SampleCard(symbol: "battery.75percent", tint: .white.opacity(0.8), caption: tile.size == .small ? nil : "On battery", value: "82%")
+        case .sports: SampleCard(symbol: "sportscourt.fill", tint: .green, caption: "Live · 3rd", value: "BOS 3 – 2 NYR")
+        }
+    }
+}
+
+private struct SampleCaption: View {
+    let symbol: String
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint)
+            Text(text).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+        }
+    }
+}
+
+/// A card with a caption and one big value (weather, timer, battery, sports).
+private struct SampleCard: View {
+    let symbol: String
+    let tint: Color
+    let caption: String?
+    let value: String
+    var multicolor = false
+
+    var body: some View {
+        HomeTileCard {
+            HStack(spacing: 8) {
+                if caption == nil || multicolor {
+                    Image(systemName: symbol).font(.system(size: 15))
+                        .symbolRenderingMode(multicolor ? .multicolor : .monochrome)
+                        .foregroundStyle(tint)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    if let caption, !multicolor { SampleCaption(symbol: symbol, text: caption, tint: tint) }
+                    Text(value).font(.system(size: 13, weight: .semibold).monospacedDigit()).lineLimit(1)
+                    if let caption, multicolor {
+                        Text(caption).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A card with a caption and a few lines (to-dos, agents).
+private struct SampleList: View {
+    let symbol: String
+    let tint: Color
+    let caption: String
+    let rows: [String]
+
+    var body: some View {
+        HomeTileCard {
+            VStack(alignment: .leading, spacing: 4) {
+                SampleCaption(symbol: symbol, text: caption, tint: tint)
+                ForEach(rows, id: \.self) { Text($0).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9)).lineLimit(1) }
+            }
+            .frame(maxHeight: .infinity, alignment: rows.count > 1 ? .top : .center)
+        }
+    }
+}
+
+private struct SampleNowPlaying: View {
+    let size: HomeTileSize
+    private static let artwork = DemoData.artwork()
+
+    var body: some View {
+        if size == .large {
+            HStack(spacing: 14) {
+                ArtworkView(image: Self.artwork, size: 76, radius: 14)
+                VStack(alignment: .leading, spacing: 2) {
+                    titles(title: 13, artist: 11)
+                    LevelBar(level: 0.3).frame(height: 4).padding(.top, 8)
+                    HStack(spacing: 24) {
+                        Image(systemName: "backward.fill").font(.system(size: 14))
+                        Image(systemName: "pause.fill").font(.system(size: 20))
+                        Image(systemName: "forward.fill").font(.system(size: 14))
+                    }
+                    .frame(maxWidth: .infinity).padding(.top, 8)
+                }
+            }
+            .padding(.top, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            HomeTileCard {
+                HStack(spacing: 8) {
+                    ArtworkView(image: Self.artwork, size: 32, radius: 7)
+                    titles(title: 12, artist: 10.5)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 16) {
+                        if size == .wide { Image(systemName: "backward.fill").font(.system(size: 12)) }
+                        Image(systemName: "pause.fill").font(.system(size: 16))
+                        if size == .wide { Image(systemName: "forward.fill").font(.system(size: 12)) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func titles(title: CGFloat, artist: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("Midnight Drive").font(.system(size: title, weight: .semibold)).lineLimit(1)
+            Text("Neon Coast").font(.system(size: artist)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+        }
+    }
+}
+
+private struct SampleNextEvent: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: .systemBlue)).frame(width: 3, height: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Design Review").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text("In 25 min · 2:30 PM").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            PillButton(title: "Join", symbol: "video.fill", tint: .green.opacity(0.85)) {}
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.06)))
+    }
+}
+
+private struct SampleToggles: View {
+    let toggle: HomeQuickToggle?
+
+    var body: some View {
+        if let toggle {
+            chip(toggle).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            HStack(spacing: 8) { ForEach(HomeQuickToggle.allCases) { chip($0) } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+
+    private func chip(_ t: HomeQuickToggle) -> some View {
+        ToggleChip(symbol: Self.symbol(t), label: t.title, isOn: t == .keepAwake) {}
+    }
+
+    static func symbol(_ t: HomeQuickToggle) -> String {
+        switch t {
+        case .darkMode: "moon.fill"
+        case .keepAwake: "cup.and.saucer.fill"
+        case .mute: "speaker.wave.2.fill"
+        case .screenshot: "camera.viewfinder"
+        case .sleepDisplay: "lock.fill"
+        }
+    }
+}
+
+/// The app row with generic app shapes (never the person's own apps).
+private struct SampleApps: View {
+    private static let symbols = ["safari.fill", "envelope.fill", "message.fill", "music.note", "note.text", "folder.fill", "calendar"]
+
+    var body: some View {
+        GeometryReader { geo in
+            let shown = AppShelfRow.shownCount(apps: Self.symbols.count, width: geo.size.width)
+            HStack(spacing: 6) {
+                ForEach(Self.symbols.prefix(shown), id: \.self) { s in
+                    Image(systemName: s).font(.system(size: 13))
+                        .frame(width: 30, height: 30)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.12)))
+                }
+                Image(systemName: "plus").font(.system(size: 12, weight: .bold))
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct SampleAskAI: View {
+    let size: HomeTileSize
+
+    var body: some View {
+        Group {
+            if size == .small {
+                Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold))
+                    .frame(width: 24, height: 24).background(Circle().fill(NotchTab.claude.tint.opacity(0.85)))
+            } else {
+                PillButton(title: "Ask AI", symbol: "sparkle", tint: NotchTab.claude.tint.opacity(0.85)) {}
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: size == .small ? .center : .trailing)
+    }
+}
+
+// MARK: - Demo snapshots of Settings (`--demo --snapshots`)
+
+/// Renders a Settings page offscreen for `--demo --snapshots`: a window that's never shown, so it never covers the
+/// screen, with the demo's sample data. Demo mode only.
+enum SettingsSnapshot {
+    private static var window: NSWindow?
+
+    /// Builds the page offscreen (it settles before `write` is called).
+    @MainActor static func prepare(vm: NotchViewModel, page: SettingsPage, homeDemoEditing: Bool) {
+        guard isDemoMode else { return }
+        let size = NSSize(width: SettingsView.width(for: page, vm: vm), height: SettingsView.height)
+        let root = SettingsView(welcome: false, initialPage: page, homeDemoEditing: homeDemoEditing) {}.environmentObject(vm)
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.appearance = NSAppearance(named: .darkAqua)
+        w.contentView = NSHostingView(rootView: root)
+        w.contentView?.frame = NSRect(origin: .zero, size: size)
+        w.contentView?.layoutSubtreeIfNeeded()
+        window = w
+    }
+
+    /// Writes the prepared page to a PNG and lets the window go.
+    @MainActor static func write(to path: String) {
+        defer { window = nil }
+        guard isDemoMode, let view = window?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+}

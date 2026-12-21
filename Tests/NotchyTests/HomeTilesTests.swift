@@ -305,12 +305,20 @@ struct HomeTilesIslandTests {
                 #expect(vm.homeLayout == layout)
                 let arranged = vm.homeGridArrangement(vm.activeHomeLayout!)
                 #expect(!arranged.items.isEmpty)
+                if layout != Self.largest {
+                    // The standard and demo layouts show in full above the Edit row, never scrolled.
+                    #expect(arranged.height <= vm.homeGridMaxHeight, "\(state) scrolls: \(arranged.height) > \(vm.homeGridMaxHeight), \(config)")
+                }
                 let pad = MinimalLayout.contentPadding(.large)
                 let grid = min(arranged.height, vm.homeGridMaxHeight)
-                #expect(vm.homeGridBody == grid + pad.top + pad.bottom, "\(config)")
+                // The Edit row (Settings → Home) sits under the grid while the brief is away.
+                #expect(vm.showsHomeEditButton && vm.homeEditSpace == NotchViewModel.homeEditRowHeight + NotchViewModel.homeEditRowGap)
+                let edit = vm.homeEditSpace
+                #expect(vm.homeGridBody == grid + edit + pad.top + pad.bottom, "\(config)")
+                #expect(grid + edit <= vm.homeContentMax, "\(config)")
                 if config.dynamicIsland {
                     let row = vm.tabsInOwnRow ? NotchViewModel.islandTabRowHeight : 0
-                    #expect(vm.shapeSize.height == min(vm.bandHeight + row + grid + pad.top + pad.bottom,
+                    #expect(vm.shapeSize.height == min(vm.bandHeight + row + grid + edit + pad.top + pad.bottom,
                                                        NotchViewModel.islandCanvasHeight - vm.panelOffsetY - 24), "\(config)")
                 } else {
                     #expect(vm.expandedSize.height + NotchSizing.shadowRoom <= vm.canvasHeight + 0.5, "\(config)")
