@@ -38,8 +38,9 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         to the very top center to open Notchy. Tap a tab or slide across adjacent icons and lift to choose one.
         Want the same big tab buttons on another Mac? Choose <strong>Settings → Features → Notch → Tab
         buttons → Large</strong>.
-        Notchy moves below an expanded card, and moves aside as Apple’s island grows to show the volume or
-        brightness. On macOS 27.3 or later, builds with Live Activities can show
+        Live activities sit right beside Apple&apos;s island in one slim capsule: an icon and a dot, count or score,
+        with the details one hover away. Notchy moves below an expanded card, and moves aside as Apple’s island grows
+        to show the volume or brightness. On macOS 27.3 or later, builds with Live Activities can show
         your timer, AI progress or agent counts inside Apple’s island. Open the activity to return to its tab.
         If macOS needs Notchy in front, right-click Notchy and choose <strong>Show in Dynamic Island</strong>.
         To hide the laptop icon, turn

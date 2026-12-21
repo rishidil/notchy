@@ -319,7 +319,8 @@ private struct FeaturesPage: View {
                     IslandLookPicker()
                     TabStylePicker()
                     Toggle("Show the current lyric under the notch", isOn: Binding(get: { vm.lyricsInNotch }, set: { vm.setLyricsInNotch($0) }))
-                    if vm.isTabEnabled(.agents) {
+                    // Beside Apple's Dynamic Island agents are always small (see `agentsKeptSmall`), so there's nothing to choose.
+                    if vm.isTabEnabled(.agents) && !vm.hasDynamicIsland {
                         Toggle(isOn: Binding(get: { vm.agentsCompact }, set: { vm.setAgentsCompact($0) })) {
                             Text("Keep agents small while they work")
                             Text("Agents at work show as a small dot beside the notch. When one needs you, the notch drops down for a moment.")

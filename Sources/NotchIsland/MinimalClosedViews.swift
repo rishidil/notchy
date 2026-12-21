@@ -20,6 +20,8 @@ struct MinimalCollapsedView: View {
                     MinimalSlot(side: .trailing).frame(width: vm.sideWidth)
                 }
                 .frame(height: vm.bandHeight)
+                // Centered in the capsule beside Apple's pill (only while it's one line).
+                .offset(y: vm.collapsedSize.height > vm.bandHeight ? 0 : vm.capsuleContentOffset)
                 MinimalRow()
             }
             Spacer(minLength: 0)
@@ -29,7 +31,8 @@ struct MinimalCollapsedView: View {
 
     /// With no camera in the way, everything sits on one line.
     @ViewBuilder private var floating: some View {
-        if MinimalLayout.rowHeight(vm.minimal.size, activity: vm.activity, showsLyric: vm.showsLyricLine) > 0 {
+        if MinimalLayout.rowHeight(vm.minimal.size, activity: vm.activity, showsLyric: vm.showsLyricLine,
+                                   dynamicIsland: vm.hasDynamicIsland) > 0 {
             HStack(spacing: 0) {
                 MinimalSlot(side: .leading).frame(width: vm.sideWidth)
                 MinimalRow().frame(maxWidth: .infinity)
@@ -174,11 +177,23 @@ struct MinimalTrailing: View {
         case .agents(let running, let waiting): agentsCount(running: running, waiting: waiting)
         case .claude: if !small { claudeState }
         case .listening: symbol("waveform", style.icon, .white.opacity(0.7)).symbolEffect(.variableColor.iterative, options: .repeating)
-        case .sports(let line): if line.others > 0 { number("+\(line.others)", style.text, .white.opacity(0.6)) }
+        case .sports(let line): sportsScore(line)
         case .battery(let level, let onAC): number(small ? "\(level)" : "\(level)%", style.text, onAC ? .green : .white)
         case .hud(let kind): number("\(Int((vm.hudLevel(kind) * 100).rounded()))", style.text, .white.opacity(0.7))
         case .device(let d): if let level = d.battery?.lowest { BatteryRing(level: level, size: small ? 18 : 20) }
         case .toast, .notification, .none: EmptyView()
+        }
+    }
+
+    /// Medium beside Apple's Dynamic Island: the score ("3–2"), since there's no line under the island. Otherwise "+1"
+    /// for other followed games that are live (the score is on Medium's line).
+    @ViewBuilder private func sportsScore(_ line: SportsLine) -> some View {
+        if !small, vm.hasDynamicIsland, let score = line.score {
+            Text(score).font(.system(size: SportsLine.compactFont(medium: true), weight: .semibold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(SportsLine.compactMinimumScale(medium: true))
+                .padding(.horizontal, 2) // clear of the capsule's round end
+        } else if line.others > 0 {
+            number("+\(line.others)", style.text, .white.opacity(0.6))
         }
     }
 
@@ -253,7 +268,7 @@ struct MinimalRow: View {
             case .timerDone: MinimalTimerDoneRow()
             case .toast(_, let text, _): lineText(text, size: 11.5, weight: .semibold, height: 24)
             case .device(let d): MinimalDeviceRow(device: d)
-            case .sports(let line): lineText(line.text, size: 11.5, weight: .semibold, height: 22).monospacedDigit()
+            case .sports(let line) where !vm.hasDynamicIsland: lineText(line.text, size: 11.5, weight: .semibold, height: 22).monospacedDigit()
             case .listening: listeningText
             case .music where vm.showsLyricLine: MinimalLyricRow()
             default: EmptyView()

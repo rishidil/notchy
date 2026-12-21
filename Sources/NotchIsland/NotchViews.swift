@@ -45,6 +45,8 @@ struct NotchShape: Shape {
     var bottomRadius: CGFloat
     var islandInset: CGFloat = 0
     var compact = false
+    /// The one-line capsule's insets above and below (Apple's pill edges; see `NotchViewModel.capsuleInsets`).
+    var compactInsets: (top: CGFloat, bottom: CGFloat)?
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { .init(topRadius, bottomRadius) }
@@ -55,9 +57,10 @@ struct NotchShape: Shape {
         let t = topRadius, b = min(bottomRadius, rect.height / 2)
         if t == 0 {
             // Keep one continuous black surface under the system pill. Only its controls are reserved.
-            let inset = compact ? islandInset : 0
-            let body = CGRect(x: rect.minX, y: rect.minY + islandInset, width: rect.width,
-                              height: max(0, rect.height - islandInset - inset))
+            let top = compact ? (compactInsets?.top ?? islandInset) : islandInset
+            let inset = compact ? (compactInsets?.bottom ?? islandInset) : 0
+            let body = CGRect(x: rect.minX, y: rect.minY + top, width: rect.width,
+                              height: max(0, rect.height - top - inset))
             return Path(roundedRect: body, cornerRadius: compact ? body.height / 2 : b, style: .continuous)
         }
         var p = Path()
@@ -101,7 +104,8 @@ struct NotchRootView: View {
         let raised = vm.isExpanded || vm.collapsedSize.height > vm.bandHeight
         let shape = NotchShape(topRadius: vm.topRadius, bottomRadius: vm.bottomRadius,
                                islandInset: vm.hasDynamicIsland && !vm.isFloating ? 3 : 0,
-                               compact: vm.hasDynamicIsland && !raised)
+                               compact: vm.hasDynamicIsland && !raised,
+                               compactInsets: vm.hasDynamicIsland && !vm.isFloating ? vm.capsuleInsets : nil)
         let look = vm.islandLook.effective(glassAvailable: IslandLook.glassAvailable, reduceTransparency: reduceTransparency)
         ZStack(alignment: .top) {
             if look == .glass {
@@ -285,6 +289,8 @@ struct CollapsedView: View {
                     trailing.frame(width: vm.sideWidth)
                 }
                 .frame(height: vm.bandHeight)
+                // Centered in the capsule beside Apple's pill (only while it's one line).
+                .offset(y: vm.collapsedSize.height > vm.bandHeight ? 0 : vm.capsuleContentOffset)
                 bottom
             }
             Spacer(minLength: 0)
@@ -389,10 +395,11 @@ struct CollapsedView: View {
             EmptyView()
         case .agents(let running, let waiting):
             let count = waiting > 0 ? waiting : running
+            let small = vm.agentsKeptSmall
             HStack(spacing: 3) {
-                Circle().fill(waiting > 0 ? .orange : .green).frame(width: vm.agentsCompact ? 7 : 5, height: vm.agentsCompact ? 7 : 5)
+                Circle().fill(waiting > 0 ? .orange : .green).frame(width: small ? 7 : 5, height: small ? 7 : 5)
                 // Compact: just the dot for one agent, the dot and a count for several.
-                if !vm.agentsCompact || count > 1 {
+                if !small || count > 1 {
                     Text("\(count)").font(.system(size: 12, weight: .semibold).monospacedDigit())
                 }
             }
@@ -407,8 +414,12 @@ struct CollapsedView: View {
                 .foregroundStyle(.white.opacity(0.7))
                 .symbolEffect(.variableColor.iterative, options: .repeating)
         case .sports(let line):
-            // Several followed games at once: "+1" for the others.
-            if line.others > 0 {
+            // Beside Apple's island, the line under it is gone: the score takes its place ("3–2").
+            if let score = line.score, vm.hasDynamicIsland {
+                Text(score).font(.system(size: SportsLine.compactFont(medium: false), weight: .semibold).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(SportsLine.compactMinimumScale(medium: false))
+                    .padding(.horizontal, 2) // clear of the capsule's round end
+            } else if line.others > 0 { // several followed games at once: "+1" for the others
                 Text("+\(line.others)").font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
             }
         case .notification, .none:
@@ -447,11 +458,11 @@ struct CollapsedView: View {
                 Text("Connected").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
             }
             .frame(height: 24)
-        case .agents(let running, _) where !vm.agentsCompact:
+        case .agents(let running, _) where vm.showsLineBelow:
             AgentsLiveRow(agents: vm.agents, running: running)
-        case .claude:
+        case .claude where vm.showsLineBelow:
             AssistantLiveRow(claude: vm.assistant)
-        case .sports(let line):
+        case .sports(let line) where vm.showsLineBelow:
             Text(line.text)
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.95))

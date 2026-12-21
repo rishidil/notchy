@@ -407,10 +407,11 @@ struct MinimalConfig: Equatable {
 enum MinimalLayout {
     // MARK: Closed notch
 
-    /// The width of the space on each side of the notch for the icon (left) and the number (right).
-    static func sideWidth(_ size: NotchSize, notchHeight: CGFloat) -> CGFloat {
+    /// The width of the space on each side of the notch for the icon (left) and the number (right). Beside Apple's
+    /// Dynamic Island, Large uses Medium's snugger sides, so the icon and the number sit right next to Apple's pill.
+    static func sideWidth(_ size: NotchSize, notchHeight: CGFloat, dynamicIsland: Bool = false) -> CGFloat {
         switch size {
-        case .large: notchHeight + 14
+        case .large: dynamicIsland ? notchHeight + 6 : notchHeight + 14
         case .medium: notchHeight + 6
         case .small: max(24, notchHeight - 8)
         }
@@ -419,8 +420,9 @@ enum MinimalLayout {
     /// The height of the line under the notch for an activity, or 0 when everything fits beside the notch.
     /// Medium keeps a slim line only where words are the point (a pop-up's text, the score, the lyric, what you're saying).
     /// Small keeps icons and numbers, except for the pop-ups whose words are the point (a toast, "Timer finished"): an
-    /// icon alone can't tell "Path copied" from "AI is answering", and some of them are buttons.
-    static func rowHeight(_ size: NotchSize, activity: LiveActivity, showsLyric: Bool = false) -> CGFloat {
+    /// icon alone can't tell "Path copied" from "AI is answering", and some of them are buttons. Beside Apple's Dynamic
+    /// Island a live score is one line too: the score sits beside Apple's pill ("3–2"), like Large.
+    static func rowHeight(_ size: NotchSize, activity: LiveActivity, showsLyric: Bool = false, dynamicIsland: Bool = false) -> CGFloat {
         switch size {
         case .large: return 0
         case .small:
@@ -434,7 +436,8 @@ enum MinimalLayout {
             case .timerDone: return 34
             case .toast: return 24
             case .device: return 22
-            case .sports, .listening: return 22
+            case .sports: return dynamicIsland ? 0 : 22
+            case .listening: return 22
             case .music: return showsLyric ? 22 : 0
             default: return 0
             }
@@ -443,9 +446,9 @@ enum MinimalLayout {
 
     /// The closed notch's size for a live activity (never `.none`: idle is drawn by the caller).
     static func collapsedSize(_ size: NotchSize, activity: LiveActivity, notch: CGSize, centerGap: CGFloat,
-                              showsLyric: Bool = false) -> CGSize {
-        let wide = centerGap + 2 * sideWidth(size, notchHeight: notch.height)
-        let row = rowHeight(size, activity: activity, showsLyric: showsLyric)
+                              showsLyric: Bool = false, dynamicIsland: Bool = false) -> CGSize {
+        let wide = centerGap + 2 * sideWidth(size, notchHeight: notch.height, dynamicIsland: dynamicIsland)
+        let row = rowHeight(size, activity: activity, showsLyric: showsLyric, dynamicIsland: dynamicIsland)
         guard row > 0 else { return CGSize(width: wide, height: notch.height) }
         let width: CGFloat
         switch activity {

@@ -34,11 +34,18 @@ enum LiveActivity: Equatable {
     case sports(SportsLine)
 }
 
-/// The live-score line: "BOS 3 – 2 NYR · 2nd 12:41", the sport's symbol, and how many other followed games are live.
+/// The live-score line: "BOS 3 – 2 NYR · 2nd 12:41", the sport's symbol, how many other followed games are live, and
+/// the score alone ("3–2") for the one-line activity beside Apple's Dynamic Island.
 struct SportsLine: Equatable {
     var symbol: String
     var text: String
     var others = 0
+    var score: String?
+
+    /// The score's size beside Apple's island: the same as the other numbers there (Large 11.5 pt, Medium 10.5 pt).
+    static func compactFont(medium: Bool) -> CGFloat { medium ? 10.5 : 11.5 }
+    /// A three-figure score ("102–98") shrinks to fit the side slot, but never below 9.5 pt.
+    static func compactMinimumScale(medium: Bool) -> CGFloat { 9.5 / compactFont(medium: medium) }
 }
 
 final class NotchViewModel: ObservableObject {
@@ -119,6 +126,8 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var islandGap: CGFloat = 0
     /// Where Apple's island ends, measured down from the top of the screen.
     @Published private(set) var islandBottom: CGFloat = 0
+    /// Where Apple's resting pill starts, measured down from the top of the screen (nil until macOS lets it be probed).
+    @Published private(set) var islandTop: CGFloat?
     /// Reads the current width and bottom edge of Apple's island (set by the window controller; nil if not found).
     var measureIsland: (() -> DynamicIsland.Measurement?)? {
         didSet { islandTracker = DynamicIsland.Tracker() }
@@ -741,7 +750,7 @@ final class NotchViewModel: ObservableObject {
         // Claude working on an answer you're not looking at.
         i.claudeWorking = assistant.isStreaming && !(isExpanded && tab == .claude)
         if isTabEnabled(.sports), let live = sports.liveGame, let league = sports.league(of: live.game) {
-            i.sports = SportsLine(symbol: league.symbol, text: live.game.liveLine, others: live.others)
+            i.sports = SportsLine(symbol: league.symbol, text: live.game.liveLine, others: live.others, score: live.game.compactScore)
         }
         i.musicPlaying = music.isPlaying && music.hasTrack
         i.lyricsInNotch = lyricsInNotch
@@ -1006,7 +1015,7 @@ final class NotchViewModel: ObservableObject {
         if minimal.size.isMinimal { return MinimalLayout.panelWidth(minimal.size, tabCount: tabs.count, notchWidth: notchSize.width) }
         return NotchSizing.width(largeTabs: largeTabs, tabCount: tabs.count, notchWidth: notchSize.width)
     }
-    var sideWidth: CGFloat { MinimalLayout.sideWidth(minimal.size, notchHeight: notchSize.height) }
+    var sideWidth: CGFloat { MinimalLayout.sideWidth(minimal.size, notchHeight: notchSize.height, dynamicIsland: hasDynamicIsland) }
 
     /// Small always-visible box to the left of the notch, so there's something to aim for when idle.
     var idleBadgeWidth: CGFloat { notchSize.height + 8 }
@@ -1034,7 +1043,7 @@ final class NotchViewModel: ObservableObject {
         let wide = (isFloating ? 8 : centerGap) + 2 * sideWidth
         if minimal.size.isMinimal && activity != .none {
             return MinimalLayout.collapsedSize(minimal.size, activity: activity, notch: n, centerGap: isFloating ? 8 : centerGap,
-                                               showsLyric: showsLyricLine)
+                                               showsLyric: showsLyricLine, dynamicIsland: hasDynamicIsland)
         }
         switch activity {
         case .none:
@@ -1047,13 +1056,39 @@ final class NotchViewModel: ObservableObject {
         case .toast(_, let text, _): return CGSize(width: max(wide, text.count > 44 ? 480 : 360), height: n.height + 34)
         case .device: return CGSize(width: max(wide, 300), height: n.height + 30)
         case .music where showsLyricLine: return CGSize(width: max(wide, 380), height: n.height + 26)
-        case .agents: return Self.agentsCollapsedSize(compact: agentsCompact, notch: n, wide: wide)
-        case .claude: return CGSize(width: max(wide, 400), height: n.height + 26)
-        case .sports: return CGSize(width: max(wide, 360), height: n.height + 26)
+        case .agents: return Self.agentsCollapsedSize(compact: agentsKeptSmall, notch: n, wide: wide)
+        case .claude where showsLineBelow: return CGSize(width: max(wide, 400), height: n.height + 26)
+        case .sports where showsLineBelow: return CGSize(width: max(wide, 360), height: n.height + 26)
         case .listening: return CGSize(width: max(wide, 420), height: n.height + 26)
         default: return CGSize(width: wide, height: n.height)
         }
     }
+
+    /// Whether the closed notch at Large adds a line of words under the notch for this activity.
+    ///
+    /// With Apple's Dynamic Island, steady activities (agents at work, the AI answering, a live score) stay one line:
+    /// an icon and a number or short word right beside Apple's pill, in one black capsule as tall as it, like Apple's own
+    /// Live Activities. Their details are one hover away. Only moments where the words are the point keep a slim line: a
+    /// pop-up's text, a notification, "Timer finished", a device's name, what you're saying, and the lyric you asked for.
+    /// Other Macs keep the line under the notch (agents only with "Keep agents small" off).
+    static func largeLineBelow(_ activity: LiveActivity, dynamicIsland: Bool, agentsCompact: Bool, showsLyric: Bool) -> Bool {
+        switch activity {
+        case .hud, .notification, .timerDone, .toast, .device, .listening: return true
+        case .music: return showsLyric
+        case .agents: return !agentsCompact && !dynamicIsland
+        case .claude, .sports: return !dynamicIsland
+        case .none, .battery, .event, .timer: return false
+        }
+    }
+
+    /// The closed notch at Large shows a line of words under the notch right now (see `largeLineBelow`).
+    var showsLineBelow: Bool {
+        Self.largeLineBelow(activity, dynamicIsland: hasDynamicIsland, agentsCompact: agentsCompact, showsLyric: showsLyricLine)
+    }
+
+    /// Agents show as an icon and a dot beside the notch, not a line under it: with "Keep agents small" (the default),
+    /// and always beside Apple's Dynamic Island.
+    var agentsKeptSmall: Bool { agentsCompact || hasDynamicIsland }
 
     /// The agents live activity. Compact (the default): a dot beside the notch at its normal height (green while
     /// working, orange when one needs you; the needs-you moment itself is a pop-up). Otherwise a line under the notch.
@@ -1202,7 +1237,7 @@ final class NotchViewModel: ObservableObject {
 
     func expand(jumpToWaitingAgent: Bool = false, allowBrief: Bool = true, preferredThread: String? = nil) {
         guard !isExpanded else { return }
-        let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsCompact || minimal.size.isMinimal, activity: activity,
+        let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsKeptSmall || minimal.size.isMinimal, activity: activity,
                                   transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount)
         if jumped { showWaitingAgent(preferring: preferredThread) }
         openCount += 1
@@ -1276,7 +1311,7 @@ final class NotchViewModel: ObservableObject {
             }
             var toRequest = false
             if transient == nil, !isExpanded,
-               Self.opensAgentsOnOpen(compact: agentsCompact || minimal.size.isMinimal, activity: activity, transientTab: nil, attention: agents.attentionCount) {
+               Self.opensAgentsOnOpen(compact: agentsKeptSmall || minimal.size.isMinimal, activity: activity, transientTab: nil, attention: agents.attentionCount) {
                 toRequest = true // the orange "needs you" dot opens the request (and keeps it on screen)
             } else if let t = Self.tabForTap(transientShowing: transient != nil, tabForTransient: tabForTransient),
                       isTabEnabled(t) {
@@ -1826,11 +1861,44 @@ final class NotchViewModel: ObservableObject {
                                               musicPlaying: music.isPlaying && music.hasTrack)
         // Whole points: Apple's island animates, and sub-point wobble isn't worth a redraw.
         let bottom = (measured?.bottom ?? notchSize.height).rounded()
-        guard gap != islandGap || bottom != islandBottom else { return }
+        // Apple's pill doesn't move its top edge, so keep the last one read while a reading has none (a hand-over burst).
+        let top = measured?.top.map { $0.rounded() } ?? islandTop
+        guard gap != islandGap || bottom != islandBottom || top != islandTop else { return }
         withAnimation(animation) {
             islandGap = gap
             islandBottom = bottom
+            islandTop = top
         }
+    }
+
+    /// How far the one-line capsule beside Apple's island sits inside the top band, above and below. It matches Apple's
+    /// pill: the same top and bottom edges, so the two read as one island of the same height, with fully round ends.
+    /// The edges are probed on whole points while Apple draws its pill on half points (8.5 to 39.5 pt on the MacBook
+    /// Pro, read as 9 to 40), so the capsule starts half a point higher: black on black, it always covers Apple's pill
+    /// and never shows a sliver of it above. Until Apple's pill has been measured (and in demo renders) it keeps a 3 pt
+    /// inset at both edges.
+    static func capsuleInsets(band: CGFloat, islandTop: CGFloat?, islandBottom: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
+        let fallback: (top: CGFloat, bottom: CGFloat) = (3, 3)
+        guard let islandTop, islandTop >= 0, islandBottom <= band else { return fallback }
+        let top = max(0, islandTop - 0.5), bottom = band - islandBottom
+        // Anything but a pill-sized reading (a card growing, a half-read frame) keeps the fallback.
+        guard band - top - bottom >= minCapsuleHeight else { return fallback }
+        return (top, bottom)
+    }
+
+    /// Apple's resting pill is about 31 pt tall; a reading much shorter than this isn't the pill.
+    static let minCapsuleHeight: CGFloat = 24
+
+    /// The one-line capsule's insets in the top band right now (see `capsuleInsets(band:islandTop:islandBottom:)`).
+    var capsuleInsets: (top: CGFloat, bottom: CGFloat) {
+        guard hasDynamicIsland, !isFloating else { return (0, 0) }
+        return Self.capsuleInsets(band: bandHeight, islandTop: islandTop, islandBottom: islandBottom)
+    }
+
+    /// Moves the icon and number beside Apple's island to the middle of the capsule (it needn't be centered in the band).
+    var capsuleContentOffset: CGFloat {
+        let insets = capsuleInsets
+        return (insets.top - insets.bottom) / 2
     }
 
     /// Starts intercepting volume/brightness keys. Needs Accessibility permission: if it's missing,

@@ -222,13 +222,13 @@ struct IslandFitTests {
                 if rounded && point.y > -30 && abs(point.x - frame.midX) > 145 { return 19 }
                 return area.contains(point) ? 42 : 19
             }
-            #expect(probes <= 30)
+            #expect(probes <= 36) // a handful more find the pill's top edge
             return value
         }
         let compact = measure(CGRect(x: frame.midX - 29.5, y: -39.5, width: 59, height: 32))
-        #expect(compact == .init(width: 60, bottom: 40))
+        #expect(compact == .init(width: 60, bottom: 40, top: 8))
         let expanded = measure(CGRect(x: frame.midX - 151.5, y: -99.5, width: 303, height: 94), rounded: true)
-        #expect(expanded == .init(width: 304, bottom: 100))
+        #expect(expanded == .init(width: 304, bottom: 100, top: 6))
         #expect(DynamicIsland.panelOffset(islandBottom: try #require(expanded).bottom, bandHeight: 45) == 108)
         #expect(measure(frame) == nil)
         #expect(measure(.zero) == nil)
@@ -258,7 +258,7 @@ struct IslandFitTests {
                 let y = frame.maxY - p.y
                 return (5..<41).contains(y) && (abs(x) < 55 || (64..<100).contains(x)) ? 42 : 31
             }
-            #expect(result == .init(width: 200, bottom: 41))
+            #expect(result == .init(width: 200, bottom: 41, top: 5))
         }
     }
 

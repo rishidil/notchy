@@ -72,8 +72,8 @@ unless a Dynamic Island is in use.)
 
 | | Closed notch | Open panel |
 | --- | --- | --- |
-| **Large** | Icons plus a line of text under the notch | Every tab you turned on |
-| **Medium** | A slim icon and a short number or word beside the notch; one slim line underneath only for notifications, pop-ups, scores and what you're saying | Narrower and denser; the tabs you pick, plus a compact Home and Timer |
+| **Large** | Icons plus a line of text under the notch (with a Dynamic Island: an icon and a number in one slim capsule beside Apple's island; see below) | Every tab you turned on |
+| **Medium** | A slim icon and a short number or word beside the notch; one slim line underneath only for notifications, pop-ups, scores and what you're saying (with a Dynamic Island, the score sits beside Apple's island instead) | Narrower and denser; the tabs you pick, plus a compact Home and Timer |
 | **Small** | Barely wider than the notch: icons, dots and numbers only (a ring for the timer, a dot when an agent works or needs you). Notification previews are just their icon; a short text pop-up (like “Path copied”) or “Timer finished” gets a slim line of text under the notch | A small single column with only the tabs you pick: Home, AI, Calendar, Timer, To-Do, Agents, Notifications, Sports. On a MacBook with a Dynamic Island, Medium and Small panels apply too, below Apple's island |
 
 Under **Show in Medium** and **Show in Small**, tick the live activities you want in the closed notch (timer, an
@@ -110,6 +110,10 @@ display scaling.
 - Tabs share a rounded black panel with the compact island. If they need more room, they get their own row
   with a preview of the tab name as you slide. When Notchy detects a larger card, like Now Playing,
   the whole panel moves below it, including pop-ups, scores and their buttons.
+- Live activities fit the island: agents at work, the AI answering and live scores sit right beside Apple's island
+  in one black capsule exactly as tall as Apple's pill, an icon on the left and a dot, count or score (like "3–2") on
+  the right, with no second line (at the Large and Medium sizes). Hover or click to see the details. Only notifications, pop-ups, "Timer finished", what you're
+  saying and the lyric you asked for get a slim line of text under it.
 - On macOS 27.3 or later, builds with Live Activities can show a timer, AI progress or agent counts inside
   Apple’s island. Open the activity to go to the matching tab. Only one status appears at a time, with timers
   first. No prompts, answers or thread titles appear in it. Apple decides which apps share the island. While one
@@ -311,7 +315,8 @@ What you get:
   so the notch doesn't drop down. When an agent needs you, the notch drops down for a moment (*"T3 has a question for
   you · Migrate the users table"*), then the dot turns orange. Click it to open that thread with its request ready to
   answer. Prefer the full line under the notch (*"Fix the login bug · Working · 3m"*)? Turn off
-  **Settings → Features → Keep agents small while they work**.
+  **Settings → Features → Keep agents small while they work**. (On a MacBook Pro with a Dynamic Island, agents always
+  stay small beside Apple's island, so that setting isn't shown there.)
 - **Pop-ups** when an agent finishes, needs an approval or has a question. Click one to open that thread.
 
 Good to know:
