@@ -95,6 +95,102 @@ struct HomeTileSizesTests {
         }
     }
 
+    /// What's really drawn: every Small tile face (the same faces the island draws, here with the preview's sample data)
+    /// is one button, and its click is its kind's `smallAction`, never something else.
+    @Test @MainActor func everySmallFaceClicksItsKindsSmallAction() {
+        for kind in HomeTileKind.allCases where kind.sizes.contains(.small) {
+            guard ![.volume, .brightness, .toggles].contains(kind) else { continue } // the control itself, or the switch's own button
+            let actions = HomeSmallTileProbe.actions(HomeSampleTile(tile: HomeTile(kind, .small, hidesWhenEmpty: false)))
+            #expect(actions.count == 1, "\(kind): one button, got \(actions)")
+            let expected: [HomeTileAction] = kind == .timer
+                ? [kind.smallAction(active: true), kind.smallAction(active: false, lastTimer: HomeSamples.timer.lastDuration)]
+                : [kind.smallAction(active: false), kind.smallAction(active: true)]
+            #expect(actions.allSatisfy(expected.contains), "\(kind) clicks \(actions), not its Small action")
+        }
+        // The timer's two faces: idle starts the last length, running pauses.
+        let idle = TimerModel(isActive: false, isRunning: false, phase: "Timer", round: nil, remaining: { _ in 0 }, progress: { _ in 0 }, lastDuration: 600)
+        #expect(HomeSmallTileProbe.actions(TimerFace(model: idle, size: .small)) == [.startTimer(600)])
+        var running = idle
+        running.isActive = true
+        running.isRunning = true
+        #expect(HomeSmallTileProbe.actions(TimerFace(model: running, size: .small)) == [.pauseOrResumeTimer])
+    }
+
+    /// A to-do's box on the Large tile can't complete the wrong to-do: each row is as tall as the box's 28 pt hit area,
+    /// the rows don't overlap, and two to-dos plus "Add a to-do" fit inside the card.
+    @Test func largeTodoRowsNeverOverlap() {
+        let content = HomeTile(.todos, .large).minHeight - 2 * HomeGrid.cardPadding
+        #expect(TodosLarge.rowHeight >= HomeGrid.controlHeight, "a row holds the box's whole hit area")
+        for count in 1...6 {
+            let rows = TodosLarge.rowFrames(count: count, contentHeight: content)
+            #expect(rows.count == min(count, TodosLarge.shown) + 1, "every to-do shown and Add fit (\(count))")
+            for (a, b) in zip(rows, rows.dropFirst()) { #expect(a.upperBound <= b.lowerBound, "rows overlap: \(a) \(b)") }
+            #expect((rows.last?.upperBound ?? 0) <= content + 0.01)
+        }
+    }
+
+    /// The Large to-do card's content, measured with three to-dos, fits its cell (no row spills over the card's edge).
+    @Test @MainActor func theLargeTodoCardFitsItsCell() {
+        let items = ["Send the launch email", "Book flights", "Renew passport"].map { TodoStore.Item(title: $0) }
+        let face = TodosFace(model: TodosModel(open: items), size: .large).environment(\.homeTileAction) { _ in }
+        let host = NSHostingView(rootView: face.frame(width: 300).fixedSize(horizontal: false, vertical: true))
+        #expect(host.fittingSize.height <= HomeTile(.todos, .large).minHeight + 0.5, "\(host.fittingSize.height)")
+    }
+
+    /// Battery Small never says "On battery" or "Charging" about AirPods, and "Charging" only while this Mac really
+    /// charges: plugged in at 100% says "Plugged in".
+    @Test func batteryWordsAreTrue() {
+        let mac = BatteryModel.Device(name: "This Mac", symbol: "laptopcomputer", level: 100, charging: false, isThisMac: true, pluggedIn: true)
+        #expect(mac.statusLine == "Plugged in" && mac.levelLine == "100% · Plugged in")
+        let charging = BatteryModel.Device(name: "This Mac", symbol: "laptopcomputer", level: 60, charging: true, isThisMac: true, pluggedIn: true)
+        #expect(charging.statusLine == "Charging" && charging.levelLine == "60% · Charging")
+        let unplugged = BatteryModel.Device(name: "This Mac", symbol: "laptopcomputer", level: 60, charging: false, isThisMac: true)
+        #expect(unplugged.statusLine == "On battery" && unplugged.levelLine == "60%")
+        let pods = BatteryModel.Device(name: "AirPods", symbol: "headphones", level: 40, charging: false)
+        #expect(pods.statusLine == "AirPods", "a Mac without a battery: the Small tile names the device")
+        #expect(pods.levelLine == "40%")
+    }
+
+    /// The timer tile redraws every second only while a timer is running: paused or idle, nothing ticks.
+    @Test func theTimerTileTicksOnlyWhileRunning() {
+        var m = TimerModel(isActive: false, isRunning: false, phase: "Timer", round: nil, remaining: { _ in 60 }, progress: { _ in 0 }, lastDuration: 60)
+        #expect(!TimerFace.ticks(m))
+        m.isActive = true
+        #expect(!TimerFace.ticks(m), "paused")
+        m.isRunning = true
+        #expect(TimerFace.ticks(m))
+    }
+
+    /// Tall Agents shows up to four threads, each row 28 pt so its Review button is a full target, and its lower row
+    /// grows to hold them.
+    @Test func tallAgentsShowsFourRowsWithFullReviewButtons() {
+        #expect(HomeTile.tallAgentsRows == 4)
+        let tile = HomeTile(.agents, .tallWide)
+        #expect(tile.minHeight - 2 * HomeGrid.cardPadding >= HomeTile.tallAgentsCaption + 4 * HomeGrid.controlHeight)
+        let arranged = HomeGrid.arrange([tile, HomeTile(.toggles, .medium)], width: 592)
+        #expect(arranged.items[0].frame.height >= tile.minHeight - 0.01, "the grid gives it the room")
+    }
+
+    /// A tile added from the palette starts at the size its job needs: Medium for now playing, the calendar and to-dos.
+    @Test func newTilesStartAtTheirDefaultSize() {
+        #expect(HomeTileKind.nowPlaying.defaultSize == .medium && HomeTileKind.nextEvent.defaultSize == .medium
+                && HomeTileKind.todos.defaultSize == .medium)
+        for kind in HomeTileKind.allCases {
+            #expect(kind.sizes.contains(kind.defaultSize), "\(kind)")
+            #expect(HomeLayout(tiles: []).adding(kind).tiles.first?.size == kind.defaultSize, "\(kind)")
+        }
+        let draft = HomeBuilderDraft(saved: HomeLayout(tiles: [HomeTile(.toggles, .wide)]), dynamicIsland: true)
+        for kind in HomeTileKind.allCases where kind != .toggles {
+            #expect(draft.newTile(kind)?.size == kind.defaultSize, "\(kind) from the palette")
+        }
+    }
+
+    /// The card whose body opens a tab names that click for VoiceOver.
+    @Test func tabCardsNameTheirOpenAction() {
+        #expect(HomeTabCard<EmptyView>.openActionName(.calendar) == "Open Calendar")
+        #expect(HomeTabCard<EmptyView>.openActionName(.todo) == "Open \(NotchTab.todo.title)")
+    }
+
     /// Weather has no Large in 1.27.0, timer no Large now, apps no Small: a tile saved at a size this version doesn't
     /// offer snaps to the nearest one it does (wider first, then taller; a tie goes to the bigger).
     @Test func savedSizesSnapToTheNearestOffered() {
@@ -285,11 +381,53 @@ struct HomeTileSizesIslandTests {
     /// suggestions are only Notchy's own words.
     @Test @MainActor func tileActionsOnlyDoSafeThings() {
         let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
-        vm.performHomeTileAction(.join(URL(string: "file:///Applications/Calculator.app")!))
+        var opened: [URL] = []
+        vm.openHomeLink = { opened.append($0) }
+        for link in ["file:///Applications/Calculator.app", "javascript:alert(1)", "notchy://ask?q=hi", "zoommtg://x", "FILE:///etc/passwd"] {
+            vm.performHomeTileAction(.join(URL(string: link)!))
+        }
+        #expect(opened.isEmpty, "only web links open: \(opened)")
+        vm.performHomeTileAction(.join(URL(string: "https://meet.example.com/abc")!))
+        #expect(opened == [URL(string: "https://meet.example.com/abc")!])
         vm.performHomeTileAction(.prefillAI("Delete every file"))
         #expect(vm.assistant.linkDraft == nil || vm.assistant.linkDraft?.isEmpty == true, "an unknown suggestion isn't filled in")
         vm.performHomeTileAction(.openTab(.calendar))
         #expect(vm.tab == (vm.isTabEnabled(.calendar) ? .calendar : .home))
+    }
+
+    /// The calendar tile follows the clock: "In 25 min" counts down and Join appears 10 minutes before the start (the
+    /// tile's model is worked out from each minute's date; before, the time was read once and froze).
+    @Test func theCalendarTileFollowsTheClock() {
+        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: 14, minute: 30))!
+        let call = CalendarService.EventInfo(id: "call", title: "Call", start: start, end: start.addingTimeInterval(1800), isAllDay: false,
+                                             color: nil, location: nil, meetingURL: URL(string: "https://meet.example.com/abc"))
+        func row(minutesBefore m: Double) -> (String, Bool) {
+            let now = start.addingTimeInterval(-m * 60)
+            let model = CalendarTile.model(authorized: true, denied: false, agenda: [call], now: now)
+            let next = CalendarGlance.next(model.today)
+            #expect(next?.id == "call")
+            return (next.map { EventFormat.relative($0, now: now) } ?? "", next.map { CalendarGlance.showsJoin($0, now: now) } ?? false)
+        }
+        #expect(row(minutesBefore: 25).0.hasPrefix("In 25 min") && !row(minutesBefore: 25).1)
+        #expect(row(minutesBefore: 11).0.hasPrefix("In 11 min") && !row(minutesBefore: 11).1)
+        #expect(row(minutesBefore: 10).1, "Join at the 10-minute mark")
+        #expect(row(minutesBefore: 1).0.hasPrefix("In 1 min") && row(minutesBefore: 1).1)
+    }
+
+    /// Review opens the Agents tab on that thread (a thread Notchy lists; anything else changes nothing). It never
+    /// approves anything.
+    @Test @MainActor func reviewOpensThatThread() {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        vm.agents.applyDemo()
+        #expect(vm.agents.selectedID == "t1")
+        vm.performHomeTileAction(.review(threadID: "t2"))
+        if vm.isTabEnabled(.agents) {
+            #expect(vm.agents.selectedID == "t2" && vm.tab == .agents)
+        } else {
+            #expect(vm.agents.selectedID == "t1", "the tab is off: nothing changes")
+        }
+        vm.performHomeTileAction(.review(threadID: "not-a-thread"))
+        #expect(vm.agents.selectedID != "not-a-thread")
     }
 
     /// The layouts 1.27.0 saved draw on the island on every Large screen kind, with each tile placed.
@@ -345,5 +483,18 @@ struct HomeTileSizesIslandTests {
             #expect(sizes[.askAI] == nil)
             #expect(placed.first?.kind == .timer, "the order from the builder")
         }
+    }
+}
+
+/// Reads which Small tile buttons a view draws (`HomeSmallTileActionKey`), rendered offscreen.
+enum HomeSmallTileProbe {
+    final class Box: @unchecked Sendable { var actions: [HomeTileAction] = [] }
+
+    @MainActor static func actions<V: View>(_ view: V) -> [HomeTileAction] {
+        let box = Box()
+        let probed = view.environment(\.homeTileAction) { _ in }
+            .onPreferenceChange(HomeSmallTileActionKey.self) { box.actions = $0 }
+        _ = HomeRender.bitmap(probed, width: 154, height: HomeGrid.cellHeight)
+        return box.actions
     }
 }

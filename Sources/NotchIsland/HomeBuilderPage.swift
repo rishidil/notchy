@@ -604,7 +604,7 @@ enum HomeSamples {
     ])
 
     static let battery = BatteryModel(devices: [
-        .init(name: "This Mac", symbol: "laptopcomputer", level: 82, charging: true),
+        .init(name: "This Mac", symbol: "laptopcomputer", level: 82, charging: true, isThisMac: true, pluggedIn: true),
         .init(name: "AirPods", symbol: "headphones", level: 64, charging: false),
         .init(name: "Mouse", symbol: "computermouse", level: 40, charging: false),
         .init(name: "Keyboard", symbol: "keyboard", level: 15, charging: false),

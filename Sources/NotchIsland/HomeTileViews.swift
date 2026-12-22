@@ -143,15 +143,22 @@ private struct NowPlayingTile: View {
     }
 }
 
-private struct CalendarTile: View {
+struct CalendarTile: View {
     @ObservedObject var calendar: CalendarService
     let size: HomeTileSize
 
+    /// Redrawn each minute while the tile is on screen (only while Home is open), so "In 25 min" counts down and Join
+    /// appears 10 minutes before the start. Nothing ticks while Home is closed.
     var body: some View {
-        let now = Date()
-        CalendarFace(model: CalendarModel(authorized: calendar.authorized, denied: calendar.denied,
-                                          today: CalendarGlance.today(calendar.agenda, now: now),
-                                          tomorrowFirst: CalendarGlance.tomorrowFirst(calendar.agenda, now: now), now: now), size: size)
+        TimelineView(.everyMinute) { context in
+            CalendarFace(model: Self.model(authorized: calendar.authorized, denied: calendar.denied, agenda: calendar.agenda,
+                                           now: context.date), size: size)
+        }
+    }
+
+    static func model(authorized: Bool, denied: Bool, agenda: [CalendarService.EventInfo], now: Date) -> CalendarModel {
+        CalendarModel(authorized: authorized, denied: denied, today: CalendarGlance.today(agenda, now: now),
+                      tomorrowFirst: CalendarGlance.tomorrowFirst(agenda, now: now), now: now)
     }
 }
 
@@ -325,7 +332,8 @@ private struct BatteryTile: View {
     static func devices(battery: BatteryMonitor, bluetooth: BluetoothService) -> [BatteryModel.Device] {
         var out: [BatteryModel.Device] = []
         if battery.hasBattery {
-            out.append(.init(name: "This Mac", symbol: "laptopcomputer", level: battery.level, charging: battery.onAC))
+            out.append(.init(name: "This Mac", symbol: "laptopcomputer", level: battery.level, charging: battery.isCharging,
+                             isThisMac: true, pluggedIn: battery.onAC))
         }
         let devices = bluetooth.devices.filter(\.isConnected).compactMap { d -> BatteryModel.Device? in
             guard let level = d.battery?.lowest ?? d.battery?.caseLevel else { return nil }

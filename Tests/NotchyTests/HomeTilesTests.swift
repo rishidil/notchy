@@ -190,7 +190,9 @@ struct HomeTilesTests {
             for size in kind.sizes {
                 let tile = HomeTile(kind, size)
                 // A tile fits the rows its size takes (bare controls in less than a card row).
-                #expect(tile.minHeight <= HomeGrid.spanHeight(rows: size.rows, rowHeight: tile.isBare ? 101 : HomeGrid.cellHeight))
+                // (Tall Agents asks for more: four 28 pt rows, so its lower row grows.)
+                let room = kind == .agents && size == .tallWide ? HomeTile.tallAgentsHeight : HomeGrid.spanHeight(rows: size.rows, rowHeight: tile.isBare ? 101 : HomeGrid.cellHeight)
+                #expect(tile.minHeight <= room)
             }
         }
     }
@@ -263,8 +265,8 @@ struct HomeTilesTests {
         layout = layout.adding(.weather)
         #expect(layout.tiles == [HomeTile(.weather, .small)])
         #expect(layout.adding(.weather) == layout, "one weather tile")
-        layout = layout.adding(.nowPlaying, size: .tallWide) // unsupported size: its smallest
-        #expect(layout.tiles.last == HomeTile(.nowPlaying, .small))
+        layout = layout.adding(.nowPlaying, size: .tallWide) // unsupported size: its default (a song needs a Medium)
+        #expect(layout.tiles.last == HomeTile(.nowPlaying, .medium))
         layout = layout.adding(.toggles, toggle: .mute).adding(.toggles, toggle: .darkMode)
         #expect(layout.tiles.count == 4)
         #expect(layout.adding(.toggles, toggle: .mute) == layout, "one tile per switch")
@@ -287,7 +289,8 @@ struct HomeTilesTests {
         var full = HomeLayout(tiles: [])
         for kind in HomeTileKind.allCases { full = full.adding(kind) }
         for t in HomeQuickToggle.allCases { full = full.adding(.toggles, toggle: t) }
-        #expect(full.tiles.count == HomeTileKind.allCases.count + HomeQuickToggle.allCases.count - 1) // keepAwake twice
+        // Every kind at its default size (switches: the Medium row), then a Small tile for each switch.
+        #expect(full.tiles.count == HomeTileKind.allCases.count + HomeQuickToggle.allCases.count)
     }
 
     @Test func hiddenTilesLeaveTheGrid() {
@@ -411,12 +414,18 @@ struct HomeTilesIslandTests {
     }
 
     /// The very first tile to hide or show after the island opens (or after switching to Home) springs, like the rest.
+    /// Whatever the time of day: the layout has no tile that depends on the clock (the demo's calendar events are "in 25
+    /// minutes", which near midnight is tomorrow, so a calendar tile would hide and the timer could slip into its gap
+    /// without changing the grid's height), and the timer is Wide, so showing it always adds a row.
     @Test @MainActor func theFirstChangeAfterOpeningSprings() {
         let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         DemoData.apply(to: vm)
+        vm.brief.dismiss()
         defer { vm.timer.cancel(); vm.collapse() }
         // An idle timer shows quick starts by default; this one hides when idle, so starting it changes the grid.
-        vm.demoSetHomeLayout(HomeLayout(tiles: HomeLayout.demoSample.tiles.map { $0.kind == .timer ? HomeTile(.timer, .medium, hidesWhenEmpty: true) : $0 }))
+        let layout = HomeLayout(tiles: [HomeTile(.toggles, .medium), HomeTile(.askAI, .medium), HomeTile(.timer, .wide, hidesWhenEmpty: true)])
+        #expect(!layout.tiles.contains { [.nextEvent, .weather, .sports, .nowPlaying].contains($0.kind) }, "nothing that follows the clock")
+        vm.demoSetHomeLayout(layout)
         vm.tab = .home
         vm.expand()
         #expect(vm.lastHomeGridHeight == vm.openHomeGridHeight && vm.lastHomeGridHeight != nil)

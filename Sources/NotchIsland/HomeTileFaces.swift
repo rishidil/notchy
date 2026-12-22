@@ -44,7 +44,7 @@ private struct NowPlayingSmall: View {
     let model: NowPlayingModel
 
     var body: some View {
-        HomeSmallTile(action: .playPause, help: model.isPlaying ? "Pause" : (model.hasTrack ? "Play" : "Resume \(model.playerName)")) {
+        HomeSmallTile(kind: .nowPlaying, active: model.hasTrack, help: model.isPlaying ? "Pause" : (model.hasTrack ? "Play" : "Resume \(model.playerName)")) {
             HStack(spacing: 8) {
                 Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 14, weight: .semibold))
@@ -249,7 +249,7 @@ private struct CalendarSmall: View {
 
     var body: some View {
         let next = CalendarGlance.next(model.today)
-        HomeSmallTile(action: .openTab(.calendar), help: "Open Calendar") {
+        HomeSmallTile(kind: .nextEvent, help: "Open Calendar") {
             HStack(spacing: 8) {
                 CalendarDate(now: model.now)
                 VStack(alignment: .leading, spacing: 1) {
@@ -424,7 +424,7 @@ struct WeatherFace: View {
                 Spacer(minLength: 0)
             }
             if size == .small {
-                HomeSmallTile(action: .openTab(.weather), help: "Open Weather") { TileCaption(symbol: "cloud.sun.fill", text: "Loading", tint: NotchTab.weather.tint) }
+                HomeSmallTile(kind: .weather, help: "Open Weather") { TileCaption(symbol: "cloud.sun.fill", text: "Loading", tint: NotchTab.weather.tint) }
             } else {
                 HomeTabCard(tab: .weather) { loading }
             }
@@ -462,7 +462,7 @@ private struct WeatherSmall: View {
     let now: WeatherModel.Now
 
     var body: some View {
-        HomeSmallTile(action: .openTab(.weather), help: "Open Weather") {
+        HomeSmallTile(kind: .weather, help: "Open Weather") {
             HStack(spacing: 8) {
                 WeatherSymbol(name: now.symbol)
                 VStack(alignment: .leading, spacing: 1) {
@@ -554,15 +554,18 @@ struct TimerFace: View {
     let size: HomeTileSize
 
     var body: some View {
-        if model.isActive {
+        if Self.ticks(model) {
             // Ticks once a second, and only while a timer runs and Home is open.
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                TimerRunning(model: model, size: size, date: model.isRunning ? ctx.date : Date())
-            }
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in TimerRunning(model: model, size: size, date: ctx.date) }
+        } else if model.isActive {
+            TimerRunning(model: model, size: size, date: Date()) // paused: nothing moves, so nothing ticks
         } else {
             TimerIdle(model: model, size: size)
         }
     }
+
+    /// Whether the tile redraws every second: only while a timer is running (not paused, not idle).
+    static func ticks(_ model: TimerModel) -> Bool { model.isActive && model.isRunning }
 }
 
 private struct TimerRunning: View {
@@ -574,7 +577,7 @@ private struct TimerRunning: View {
         let left = TimerService.format(model.remaining(date))
         let tint = model.isRunning ? Color.white : Color.white.opacity(0.6)
         if size == .small {
-            HomeSmallTile(action: .pauseOrResumeTimer, help: model.isRunning ? "Pause the timer" : "Resume the timer") {
+            HomeSmallTile(kind: .timer, active: true, help: model.isRunning ? "Pause the timer" : "Resume the timer") {
                 HStack(spacing: 8) {
                     Image(systemName: "timer").font(.system(size: 14)).foregroundStyle(NotchTab.timer.tint)
                     VStack(alignment: .leading, spacing: 1) {
@@ -614,7 +617,7 @@ private struct TimerIdle: View {
 
     var body: some View {
         if size == .small {
-            HomeSmallTile(action: .startTimer(model.lastDuration), help: "Start a \(Self.minutes(model.lastDuration)) timer") {
+            HomeSmallTile(kind: .timer, active: false, lastTimer: model.lastDuration, help: "Start a \(Self.minutes(model.lastDuration)) timer") {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(NotchTab.timer.tint)
                         .frame(width: HomeGrid.controlHeight, height: HomeGrid.controlHeight)
@@ -671,7 +674,7 @@ private struct TodosSmall: View {
     let model: TodosModel
 
     var body: some View {
-        HomeSmallTile(action: .openTab(.todo), help: "Open To-dos") {
+        HomeSmallTile(kind: .todos, help: "Open To-dos") {
             HStack(spacing: 8) {
                 GlanceNumber(text: "\(model.open.count)", color: model.open.isEmpty ? .green : .white)
                 VStack(alignment: .leading, spacing: 1) {
@@ -728,9 +731,21 @@ private struct TodosMedium: View {
     }
 }
 
-private struct TodosLarge: View {
+/// Two to-dos and "Add a to-do", one 28 pt row each: every row is as tall as its checkbox's hit area, so no click can
+/// land on the wrong to-do (`TodosLarge.rowHeight`, checked in `HomeTileSizesTests`).
+struct TodosLarge: View {
     let model: TodosModel
     @Environment(\.homeTileAction) private var perform
+
+    static let rowHeight: CGFloat = HomeGrid.controlHeight
+    /// To-dos with a box on the Large tile (the third row is Add).
+    static let shown = 2
+
+    /// The rows' frames, top to bottom, in a card `contentHeight` tall: to-dos, then Add.
+    static func rowFrames(count: Int, contentHeight: CGFloat) -> [ClosedRange<CGFloat>] {
+        (0..<(min(count, shown) + 1)).map { CGFloat($0) * rowHeight...CGFloat($0 + 1) * rowHeight }
+            .filter { $0.upperBound <= contentHeight + 0.01 }
+    }
 
     var body: some View {
         HomeTabCard(tab: .todo) {
@@ -738,13 +753,19 @@ private struct TodosLarge: View {
                 TodosAllDone().frame(maxHeight: .infinity, alignment: .top)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    TileCaption(symbol: "checklist", text: "\(model.open.count) to do", tint: NotchTab.todo.tint).frame(height: 14)
-                    ForEach(model.open.prefix(3)) { TileTodoRow(item: $0).frame(height: 19) }
-                    Button { perform(.addTodo) } label: {
-                        Label("Add a to-do", systemImage: "plus").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
-                            .frame(maxWidth: .infinity, minHeight: 16, alignment: .leading).contentShape(Rectangle())
+                    ForEach(model.open.prefix(Self.shown)) { TileTodoRow(item: $0).frame(height: Self.rowHeight).clipped() }
+                    HStack(spacing: 8) {
+                        Button { perform(.addTodo) } label: {
+                            Label("Add a to-do", systemImage: "plus").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                                .frame(maxHeight: .infinity).contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressableStyle())
+                        Spacer(minLength: 0)
+                        if model.open.count > Self.shown {
+                            Text("\(model.open.count - Self.shown) more").font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
+                        }
                     }
-                    .buttonStyle(PressableStyle())
+                    .frame(height: Self.rowHeight)
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
             }
@@ -815,7 +836,7 @@ private struct AgentsSmall: View {
 
     var body: some View {
         let waiting = model.waiting > 0
-        HomeSmallTile(action: .openTab(.agents), help: "Open Agents") {
+        HomeSmallTile(kind: .agents, help: "Open Agents") {
             HStack(spacing: 8) {
                 GlanceNumber(text: "\(waiting ? model.waiting : model.working)", color: waiting ? .orange : (model.working > 0 ? .green : .white))
                 VStack(alignment: .leading, spacing: 1) {
@@ -879,8 +900,8 @@ private struct AgentsTall: View {
     var body: some View {
         HomeTabCard(tab: .agents) {
             VStack(alignment: .leading, spacing: 0) {
-                TileCaption(symbol: "hammer.fill", text: model.summary, tint: NotchTab.agents.tint).frame(height: 14)
-                ForEach(model.threads.prefix(3)) { t in
+                TileCaption(symbol: "hammer.fill", text: model.summary, tint: NotchTab.agents.tint).frame(height: HomeTile.tallAgentsCaption)
+                ForEach(model.threads.prefix(HomeTile.tallAgentsRows)) { t in
                     HStack(spacing: 8) {
                         AgentDot(needsYou: t.needsYou)
                         Text(t.title).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
@@ -889,9 +910,9 @@ private struct AgentsTall: View {
                         Spacer(minLength: 0)
                         Text(t.updated, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
                             .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                        if t.needsYou { TilePill(title: "Review", tint: .orange.opacity(0.9), height: 24, action: .review(threadID: t.id)) }
+                        if t.needsYou { TilePill(title: "Review", tint: .orange.opacity(0.9), action: .review(threadID: t.id)) }
                     }
-                    .frame(height: 23)
+                    .frame(height: HomeGrid.controlHeight)
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -907,7 +928,25 @@ struct BatteryModel {
         let name: String
         let symbol: String
         let level: Int
+        /// Really charging (not just plugged in at 100%).
         let charging: Bool
+        /// This Mac's own battery (Bluetooth devices are named instead).
+        var isThisMac = false
+        /// On power, whether or not it's charging (only this Mac knows).
+        var pluggedIn = false
+
+        /// The line under the percentage: this Mac's power state, or the device's name (never "On battery" for
+        /// AirPods). "Charging" only while it really charges; plugged in and full says so.
+        var statusLine: String {
+            guard isThisMac else { return name }
+            return charging ? "Charging" : (pluggedIn ? "Plugged in" : "On battery")
+        }
+
+        /// The Medium and Wide line: "82%", "82% · Charging", or "100% · Plugged in" for this Mac.
+        var levelLine: String {
+            if charging { return "\(level)% · Charging" }
+            return isThisMac && pluggedIn ? "\(level)% · Plugged in" : "\(level)%"
+        }
     }
     /// This Mac first (when it has a battery), then Bluetooth devices, lowest first.
     var devices: [Device]
@@ -918,13 +957,13 @@ struct BatteryFace: View {
     let size: HomeTileSize
 
     var body: some View {
-        if size == .small, let mac = model.devices.first {
-            HomeSmallTile(action: .openTab(.bluetooth), help: "Battery") {
+        if size == .small, let mac = model.devices.first { // this Mac, or (without a battery) the lowest device
+            HomeSmallTile(kind: .battery, help: "Battery") {
                 HStack(spacing: 8) {
                     TileBatteryRing(level: mac.level, charging: mac.charging)
                     VStack(alignment: .leading, spacing: 1) {
                         GlanceNumber(text: "\(mac.level)%", color: mac.level <= 20 && !mac.charging ? .red : .white)
-                        Text(mac.charging ? "Charging" : "On battery").font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                        Text(mac.statusLine).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -937,7 +976,7 @@ struct BatteryFace: View {
                             TileBatteryRing(level: d.level, charging: d.charging)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(d.name).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9))
-                                Text(d.charging ? "\(d.level)% · Charging" : "\(d.level)%").font(.system(size: 10).monospacedDigit())
+                                Text(d.levelLine).font(.system(size: 10).monospacedDigit())
                                     .foregroundStyle(d.level <= 20 && !d.charging ? Color.red : .white.opacity(0.5))
                             }
                             .lineLimit(1)
@@ -959,7 +998,7 @@ struct SportsFace: View {
 
     var body: some View {
         if size == .small {
-            HomeSmallTile(action: .openTab(.sports), help: "Open Sports") { SportsSmall(game: games.first) }
+            HomeSmallTile(kind: .sports, help: "Open Sports") { SportsSmall(game: games.first) }
         } else {
             HomeTabCard(tab: .sports) {
                 HStack(spacing: 10) {
@@ -1038,7 +1077,7 @@ struct AskAIFace: View {
     var body: some View {
         let isAI = model.shortcut == .askAI || model.shortcut == .talk
         if size == .small {
-            HomeSmallTile(action: .shortcut, help: model.shortcut.menuTitle) {
+            HomeSmallTile(kind: .askAI, help: model.shortcut.menuTitle) {
                 HStack(spacing: 8) {
                     Image(systemName: model.isListening ? "stop.fill" : model.shortcut.symbol).font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(model.isListening ? Color.red : model.shortcut.tint)

@@ -177,6 +177,16 @@ enum HomeTileKind: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// The size a tile starts at when it's added from the palette: the size the tile's job needs (a song, an event, a
+    /// to-do with its box, an agent with Review, a slider with its level, a row of apps), or Small for a one-glance fact.
+    var defaultSize: HomeTileSize {
+        switch self {
+        case .nowPlaying, .nextEvent, .todos, .agents, .toggles, .volume, .brightness, .askAI: .medium
+        case .apps: .wide
+        case .weather, .timer, .battery, .sports: .small
+        }
+    }
+
     /// Hide the tile while it has nothing to show (no music, no events left today, no weather yet). People can turn
     /// this off per tile. A Small calendar always has something (today's date), and an idle timer offers one-tap starts
     /// and to-dos say "All done", so those show.
@@ -238,11 +248,20 @@ struct HomeTile: Equatable, Hashable, Sendable {
 
     /// The least height the tile needs. Bare controls are as tall as they measure (see `HomeTilesIslandTests`), so rows
     /// of them stay compact: 28 pt for sliders and Ask AI's field, 36 for a row of apps. Cards fill standard cells.
+    /// Tall Agents: its caption and up to 4 threads, each row 28 pt so its Review button is a full 28 pt target (the
+    /// lower row grows to fit; see `HomeGrid.rowHeights`).
+    static let tallAgentsRows = 4
+    static let tallAgentsCaption: CGFloat = 14
+    static var tallAgentsHeight: CGFloat {
+        2 * HomeGrid.cardPadding + tallAgentsCaption + CGFloat(tallAgentsRows) * HomeGrid.controlHeight
+    }
+
     var minHeight: CGFloat {
         switch kind {
         case .apps where size != .large: return HomeGrid.appRowHeight
         case .askAI where size != .small: return HomeGrid.controlHeight
         case .volume, .brightness: return HomeGrid.controlHeight
+        case .agents where size == .tallWide: return Self.tallAgentsHeight
         default: return HomeGrid.spanHeight(rows: size.rows, rowHeight: HomeGrid.cellHeight)
         }
     }
@@ -341,9 +360,10 @@ struct HomeLayout: Equatable, Sendable {
 
     // MARK: Editing (pure, for the Home builder; invalid requests leave the layout as it is)
 
-    /// Adds a tile at the end, at `size` or its smallest size. Nothing happens if it can't be added (already there).
+    /// Adds a tile at the end, at `size` or its default size. Nothing happens if it can't be added (already there).
     func adding(_ kind: HomeTileKind, size: HomeTileSize? = nil, toggle: HomeQuickToggle? = nil) -> HomeLayout {
-        let size = size.flatMap { kind.sizes.contains($0) ? $0 : nil } ?? kind.sizes[0]
+        // A single switch is a Small tile; everything else starts at its default size.
+        let size = size.flatMap { kind.sizes.contains($0) ? $0 : nil } ?? (toggle != nil && kind == .toggles ? .small : kind.defaultSize)
         return HomeLayout(tiles: tiles + [HomeTile(kind, size, toggle: toggle)])
     }
 

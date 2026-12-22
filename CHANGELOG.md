@@ -14,7 +14,12 @@
   To-dos says "All done" with a button to add one.
 - **A new standard Home.** With a Dynamic Island: Calendar, weather and the timer, then the switches beside Ask AI,
   the sliders and your apps. With a notch, now playing joins them on the left. Layouts you saved keep working; a tile
-  saved at a size it no longer has takes the nearest one.
+  saved at a size it no longer has takes the nearest one. A tile you add starts at the size its job needs (Medium for
+  now playing, Calendar and To-dos).
+- **Tiles keep up and are easy to hit.** Calendar counts down to your next event and shows Join 10 minutes before it
+  starts. A Large to-do tile shows two to-dos and Add a to-do, each a full row tall, so a click always checks off the
+  one you meant. A Tall agents tile shows four agents, and Review opens that agent in the Agents tab. The battery tile
+  says "Plugged in" when your Mac is full on power, and names your AirPods instead of calling them "On battery".
 
 ## 1.30.0: Labelled switches and bigger sliders on Home
 

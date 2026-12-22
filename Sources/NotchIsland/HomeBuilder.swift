@@ -131,7 +131,7 @@ struct HomeBuilderDraft: Equatable {
             guard let free = freeToggle() else { return nil }
             return HomeTile(.toggles, .small, toggle: free)
         }
-        let tile = HomeTile(kind, kind.sizes[0])
+        let tile = HomeTile(kind, kind.defaultSize)
         return present.contains(tile.identity) || layout.tiles.count >= HomeLayout.maxTiles ? nil : tile
     }
 

@@ -164,11 +164,15 @@ extension NotchViewModel {
         case .addTodo:
             open(.todo)
             if tab == .todo { todos.focusRequest &+= 1 }
-        case .review: open(.agents)
+        case .review(let id):
+            // Selects that thread (only one Notchy already lists) and opens the tab. Nothing is approved here.
+            guard isTabEnabled(.agents) else { return }
+            if agents.threads.contains(where: { $0.id == id }) { agents.pickThread(id) }
+            open(.agents)
         case .toggle(let t): t.run(toggles: toggles, volume: volume, vm: self)
         case .join(let url):
             guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
-            NSWorkspace.shared.open(url)
+            openHomeLink(url)
             collapse()
         case .askAI: runHomeShortcut(.askAI)
         case .talk: runHomeShortcut(.talk)

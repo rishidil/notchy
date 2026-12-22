@@ -16,7 +16,7 @@ enum HomeTileAction: Equatable {
     case completeTodo(UUID)
     /// The To-dos tab with its field focused.
     case addTodo
-    /// Opens the Agents tab, where the request card and its guards are. Home never approves anything itself.
+    /// Opens the Agents tab on that thread, where the request card and its guards are. Home never approves anything.
     case review(threadID: String)
     case toggle(HomeQuickToggle)
     /// A meeting link from the calendar (only http(s) links are ever opened).
@@ -81,12 +81,12 @@ extension HomeTileKind {
         case (.timer, .wide): "Adds more lengths, a focus timer and +1 min"
         case (.todos, .small): "How many to-dos are left"
         case (.todos, .medium): "Your top to-do, with a box to check it off"
-        case (.todos, .large): "Up to three to-dos and Add a to-do"
+        case (.todos, .large): "Two to-dos and Add a to-do"
         case (.todos, .wide): "Your top two to-dos side by side"
         case (.agents, .small): "How many agents need you or are working"
         case (.agents, .medium): "The top agent, with Review when it needs you"
         case (.agents, .wide): "Your top two agents"
-        case (.agents, .tallWide): "Up to three agents with their project"
+        case (.agents, .tallWide): "Up to four agents with their project"
         case (.toggles, .small): "One switch"
         case (.toggles, .medium): "Three switches"
         case (.toggles, .large): "Four switches"
@@ -114,12 +114,24 @@ extension HomeTileKind {
 
 // MARK: Shared pieces
 
-/// A Small tile: the whole card is one button that does `action`.
+/// A Small tile: the whole card is one button that does `action`. Tiles pass their kind, so the click is always the
+/// kind's `smallAction` (what `aSmallTileIsOneClick` checks); only the calendar's "Allow Calendar" card passes its own.
 struct HomeSmallTile<Content: View>: View {
     let action: HomeTileAction
     let help: String
     @ViewBuilder let content: () -> Content
     @Environment(\.homeTileAction) private var perform
+
+    init(kind: HomeTileKind, active: Bool = false, lastTimer: TimeInterval = 25 * 60, help: String,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.init(action: kind.smallAction(active: active, lastTimer: lastTimer), help: help, content: content)
+    }
+
+    init(action: HomeTileAction, help: String, @ViewBuilder content: @escaping () -> Content) {
+        self.action = action
+        self.help = help
+        self.content = content
+    }
 
     var body: some View {
         Button { perform(action) } label: {
@@ -127,10 +139,18 @@ struct HomeSmallTile<Content: View>: View {
         }
         .buttonStyle(PressableStyle())
         .help(help)
+        .preference(key: HomeSmallTileActionKey.self, value: [action])
     }
 }
 
-/// A card whose body opens a tab (its buttons still do their own thing).
+/// The click each Small tile drawn in a view does, so tests can check what's really on screen against `smallAction`.
+struct HomeSmallTileActionKey: PreferenceKey {
+    static let defaultValue: [HomeTileAction] = []
+    static func reduce(value: inout [HomeTileAction], nextValue: () -> [HomeTileAction]) { value += nextValue() }
+}
+
+/// A card whose body opens a tab (its buttons still do their own thing). For VoiceOver the card is a group that keeps
+/// its buttons (Join, Review, a to-do's box) reachable one by one, with an "Open <tab>" action for the body's click.
 struct HomeTabCard<Content: View>: View {
     let tab: NotchTab
     @ViewBuilder let content: () -> Content
@@ -140,8 +160,13 @@ struct HomeTabCard<Content: View>: View {
         HomeTileCard { content() }
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .onTapGesture { perform(.openTab(tab)) }
-            .accessibilityAddTraits(.isButton)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(tab.title)
+            .accessibilityAction(named: Self.openActionName(tab)) { perform(.openTab(tab)) }
     }
+
+    /// "Open Calendar": the body's click, named for VoiceOver.
+    static func openActionName(_ tab: NotchTab) -> String { "Open \(tab.title)" }
 }
 
 /// The one number a Small or Large tile may show at 20 pt (CLAUDE.md, "Text").
