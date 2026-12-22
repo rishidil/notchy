@@ -121,9 +121,10 @@ extension NotchViewModel {
     }
 
     /// Uses these apps on the apps tile, in order (Settings → Home's Save). The list is the app shelf's own, so the
-    /// tile, its + button and Settings → Connections → App shelf stay in step. Never saved in tests or the demo.
-    func setHomeApps(_ ids: [String]) {
-        shelf.setApps(ids, persist: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode))
+    /// tile, its + button and Settings → Connections → App shelf stay in step. Never saved in tests or the demo
+    /// (`AppShelf.persists`). Returns the apps the shelf kept (ones no longer installed are left out).
+    @discardableResult func setHomeApps(_ ids: [String]) -> [String] {
+        shelf.setApps(ids)
     }
 
     /// The demo's layouts: shown, never saved.

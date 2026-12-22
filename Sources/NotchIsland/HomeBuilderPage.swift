@@ -20,13 +20,17 @@ final class HomeBuilderStore: ObservableObject {
     func pageShown(_ shown: Bool) { isShown = shown }
 
     /// Save: hands the draft to Home through `saveLayout` (`NotchViewModel.setHomeLayout`, which validates and saves it)
-    /// and its apps to the app shelf through `saveApps` (`NotchViewModel.setHomeApps`), and the draft becomes what Home
-    /// shows. Only what changed is written: an apps-only Save leaves the layout alone, and the other way round.
-    func save(saveLayout: (HomeLayout?) -> Void, saveApps: ([String]) -> Void) {
-        guard var d = draft, d.canSave else { return }
+    /// and its apps to the app shelf through `saveApps` (`NotchViewModel.setHomeApps`, which returns the apps it kept),
+    /// and the draft becomes what Home shows. Only what changed is written: an apps-only Save leaves the layout alone,
+    /// and the other way round. `liveApps` is the shelf as it is right now: changes made there since the draft started
+    /// (the island's + button, Settings → Connections) are merged in first, so Save never undoes them.
+    func save(liveApps: [String], saveLayout: (HomeLayout?) -> Void, saveApps: ([String]) -> [String]) {
+        guard var d = draft else { return }
+        d.savedAppsChanged(liveApps)
+        guard d.canSave else { draft = d; return }
         if d.layoutChanged { saveLayout(d.layoutToSave) }
-        if let apps = d.appsToSave { saveApps(apps) }
-        d.markSaved()
+        let accepted = d.appsToSave.map(saveApps)
+        d.markSaved(acceptedApps: accepted)
         draft = d
     }
 }
@@ -46,13 +50,14 @@ struct HomeBuilderPage: View {
             // `now` changes only when a tile starts or stops having something to show (music starts, a timer ends).
             HomeBuilderEditor(store: store, gridWidth: vm.largeHomeGridWidth, scrollsAt: vm.largeHomeGridMaxHeight,
                               dynamicIsland: vm.hasDynamicIsland, now: vm.homeTilesNow,
+                              liveApps: { [vm] in isDemoMode ? nil : vm.shelf.apps.map(\.id) },
                               saveApps: { [vm] ids in vm.setHomeApps(ids) }) { [vm] layout in vm.setHomeLayout(layout) }
                 .equatable()
         }
         .onAppear(perform: start)
         .onDisappear { store.pageShown(false) }
         .onReceive(vm.shelf.$apps.map { $0.map(\.id) }.removeDuplicates()) { ids in
-            if !isDemoMode { store.draft?.savedAppsChanged(ids) }
+            if !isDemoMode && store.isShown { store.draft?.savedAppsChanged(ids) }
         }
         .onChange(of: vm.homeLayout) { _, new in store.draft?.savedLayoutChanged(new, dynamicIsland: vm.hasDynamicIsland) }
         .onChange(of: vm.hasDynamicIsland) { _, new in store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: new) }
@@ -63,6 +68,7 @@ struct HomeBuilderPage: View {
         store.pageShown(true)
         if store.draft != nil {
             store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            if !isDemoMode { store.draft?.savedAppsChanged(vm.shelf.apps.map(\.id)) } // changed while the page was away
             return
         }
         store.draft = demoEditing && isDemoMode
@@ -92,7 +98,9 @@ private struct HomeBuilderEditor: View, Equatable {
     let dynamicIsland: Bool
     /// Each kind of tile's state on the notch right now (`NotchViewModel.homeTilesNow`).
     let now: [HomeTileKind: HomeTileNow]
-    let saveApps: ([String]) -> Void
+    /// The app shelf's apps right now (nil in the demo, whose draft shows sample apps).
+    let liveApps: () -> [String]?
+    let saveApps: ([String]) -> [String]
     let saveLayout: (HomeLayout?) -> Void
     @State private var confirmingReset = false
 
@@ -120,7 +128,8 @@ private struct HomeBuilderEditor: View, Equatable {
 
     /// Hands the draft to Home (validated again there, and never saved in the demo); the island springs to it.
     private func save() {
-        withAnimation(NotchViewModel.spring) { store.save(saveLayout: saveLayout, saveApps: saveApps) }
+        let live = liveApps() ?? store.draft?.savedApps ?? []
+        withAnimation(NotchViewModel.spring) { store.save(liveApps: live, saveLayout: saveLayout, saveApps: saveApps) }
     }
 }
 

@@ -280,7 +280,7 @@ struct HomeShelfTests {
         #expect(d.apps == ["com.apple.Music"] && !d.hasChanges)
         d.removeApp("com.apple.Music")
         d.savedAppsChanged(["com.apple.Notes"])
-        #expect(d.apps.isEmpty && d.hasChanges)
+        #expect(d.apps == ["com.apple.Notes"] && !d.hasChanges, "removed here and there, and the outside add joins")
         // Never junk.
         #expect(HomeAppList.validated(["../../etc", "a b", "com.apple.Safari\n", String(repeating: "a", count: 300),
                                        "com.evil:app", "a\u{0}b"]).isEmpty)
@@ -378,7 +378,10 @@ struct HomeShelfTests {
         let store = HomeBuilderStore()
         store.draft = draft([HomeTile(.apps, .wide), HomeTile(.weather, .small)], apps: ["com.apple.Safari"])
         var layouts: [HomeLayout?] = [], appLists: [[String]] = []
-        func save() { store.save(saveLayout: { layouts.append($0) }, saveApps: { appLists.append($0) }) }
+        func save() {
+            store.save(liveApps: store.draft?.savedApps ?? [], saveLayout: { layouts.append($0) },
+                       saveApps: { appLists.append($0); return $0 })
+        }
 
         store.draft?.addApps(["com.apple.Notes"])
         save()
@@ -396,6 +399,68 @@ struct HomeShelfTests {
         #expect(layouts.count == 2 && appLists.last == ["com.apple.Notes"])
         save()
         #expect(layouts.count == 2 && appLists.count == 2, "nothing to save, nothing written")
+    }
+
+    /// Settings → Home's Save replaced the shelf with the draft: an app added with the island's + button (or removed
+    /// in Settings → Connections) after the draft started came back or vanished. Outside changes merge into the edits.
+    @Test func saveNeverUndoesAnAppAddedOrRemovedElsewhere() {
+        let a = "com.apple.Safari", b = "com.apple.Notes", c = "com.apple.mail", d = "com.apple.Music"
+        let store = HomeBuilderStore()
+        store.draft = draft([HomeTile(.apps, .wide)], apps: [a, b, c])
+        store.draft?.moveApp(c, before: a) // the person's edit: [c, a, b]
+        // While the page is open: the island adds d, Connections removes b.
+        store.draft?.savedAppsChanged([a, b, c, d])
+        store.draft?.savedAppsChanged([a, c, d])
+        #expect(store.draft?.apps == [c, a, d], "their add and removal are in, the person's order stays")
+        // While the page is away (no notification): the shelf drops a and puts d first. Save merges what the shelf
+        // holds now: a stays gone, the person's order wins.
+        var written: [[String]] = []
+        store.save(liveApps: [d, c], saveLayout: { _ in }, saveApps: { written.append($0); return $0 })
+        #expect(written == [[c, d]], "Save never brings back a or b")
+        #expect(store.draft?.hasChanges == false)
+        // A removal of the person's own stays removed even when the shelf changes; an app they re-added stays.
+        var e = draft([HomeTile(.apps, .wide)], apps: [a, b])
+        e.removeApp(a)
+        e.addApps([c])
+        e.savedAppsChanged([a, b, d])
+        #expect(e.apps == [b, c, d])
+        // When the outside change matches the edit, nothing is left to save.
+        var f = draft([HomeTile(.apps, .wide)], apps: [a, b])
+        f.addApps([d])
+        f.savedAppsChanged([a, b, d])
+        #expect(f.apps == [a, b, d] && !f.hasChanges)
+    }
+
+    /// With only the apps edited, moving Home to a display with a different default (a Dynamic Island Mac to an
+    /// external display) kept the old display's tiles, and Save then wrote them as a custom layout.
+    @Test func editingOnlyAppsStillLetsTheLayoutFollowTheDisplay() {
+        let store = HomeBuilderStore()
+        store.draft = HomeBuilderDraft(saved: nil, dynamicIsland: false, apps: ["com.apple.Safari"])
+        store.draft?.addApps(["com.apple.Notes"])
+        store.draft?.savedLayoutChanged(nil, dynamicIsland: true)
+        #expect(store.draft?.layout == .standard(dynamicIsland: true), "the untouched layout follows the new display")
+        #expect(store.draft?.apps == ["com.apple.Safari", "com.apple.Notes"], "the app edits stay")
+        var layouts: [HomeLayout?] = []
+        store.save(liveApps: ["com.apple.Safari"], saveLayout: { layouts.append($0) }, saveApps: { $0 })
+        #expect(layouts.isEmpty, "no layout written: the display's default stays the default")
+        // An edited layout still keeps its edits when the saved one changes.
+        var d = HomeBuilderDraft(saved: nil, dynamicIsland: false)
+        d.add(.weather)
+        let edited = d.layout
+        d.savedLayoutChanged(nil, dynamicIsland: true)
+        #expect(d.layout == edited && d.hasChanges)
+    }
+
+    /// Save marked the requested list as saved even when the shelf left an app out (uninstalled before Save): the page
+    /// showed an app Home didn't have, with Save switched off. The draft shows what the shelf kept.
+    @Test func saveShowsTheAppsTheShelfKeptNotTheOnesAskedFor() {
+        let store = HomeBuilderStore()
+        store.draft = draft([HomeTile(.apps, .wide)], apps: ["com.apple.Safari"])
+        store.draft?.addApps(["com.example.uninstalled"])
+        store.save(liveApps: ["com.apple.Safari"], saveLayout: { _ in },
+                   saveApps: { ids in ids.filter { $0 != "com.example.uninstalled" } })
+        #expect(store.draft?.apps == ["com.apple.Safari"] && store.draft?.savedApps == ["com.apple.Safari"])
+        #expect(store.draft?.hasChanges == false)
     }
 
     /// The preview hides tiles by the island's rule. The apps tile always shows on the island (its + button, even with
@@ -437,5 +502,21 @@ struct HomeShelfIslandTests {
         vm.setHomeApps(Array(ids.reversed()) + ["com.example.notInstalled"])
         #expect(vm.shelf.apps.map(\.id) == Array(ids.reversed()), "installed apps, in order")
         #expect(UserDefaults.standard.object(forKey: "shelfBundleIDs") as? [String] == before, "nothing written")
+    }
+
+    /// In the demo and tests only Settings → Home's Save skipped the disk: a later remove or reset on the same shelf
+    /// wrote the whole list, demo replacement included, into the person's settings.
+    @Test @MainActor func aShelfThatNeverSavesStaysOffDiskAfterLaterChanges() {
+        let before = UserDefaults.standard.object(forKey: "shelfBundleIDs") as? [String]
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        #expect(!vm.shelf.persists)
+        let ids = ["com.apple.Safari", "com.apple.finder", "com.apple.Notes"].filter { AppShelf.makeApp($0) != nil }
+        vm.setHomeApps(ids)
+        if let first = vm.shelf.apps.first { vm.shelf.remove(first) }
+        #expect(vm.shelf.apps.map(\.id) == Array(ids.dropFirst()))
+        vm.shelf.reset()
+        #expect(UserDefaults.standard.object(forKey: "shelfBundleIDs") as? [String] == before, "nothing written")
+        let accepted = vm.setHomeApps(["com.apple.finder", "com.example.notInstalled"])
+        #expect(accepted == vm.shelf.apps.map(\.id) && !accepted.contains("com.example.notInstalled"))
     }
 }

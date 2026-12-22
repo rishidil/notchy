@@ -390,6 +390,9 @@ final class AppShelf: ObservableObject {
     @Published private(set) var running: Set<String> = []
     private let key = "shelfBundleIDs"
     private var observers: [NSObjectProtocol] = []
+    /// Whether any change reaches disk. False in tests and the demo: every write (remove, add, reset, Settings → Home's
+    /// Save) then stays in memory, so a demo-only list can never leak into the person's settings through a later write.
+    let persists: Bool
 
     static let defaultIDs = [
         "com.apple.finder", "com.google.Chrome", "com.spotify.client", "com.tinyspeck.slackmacgap",
@@ -397,7 +400,8 @@ final class AppShelf: ObservableObject {
         "com.apple.Safari", "com.apple.Notes",
     ]
 
-    init() {
+    init(persists: Bool = true) {
+        self.persists = persists
         load()
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -417,6 +421,7 @@ final class AppShelf: ObservableObject {
     }
 
     private func save() {
+        guard persists else { return }
         UserDefaults.standard.set(apps.map(\.id), forKey: key)
     }
 
@@ -441,17 +446,20 @@ final class AppShelf: ObservableObject {
     }
 
     func reset() {
+        guard persists else { apps = Array(Self.defaultIDs.compactMap(Self.makeApp).prefix(7)); return }
         UserDefaults.standard.removeObject(forKey: key)
         load()
     }
 
-    /// Uses these apps, in this order (Settings → Home's Save). Apps that aren't installed are left out. `persist`
-    /// is false in tests and the demo, which never save.
-    func setApps(_ ids: [String], persist: Bool) {
+    /// Uses these apps, in this order (Settings → Home's Save). Apps that aren't installed are left out, so it hands
+    /// back the list the shelf actually kept, for the builder to show as saved. Saved only when `persists`.
+    @discardableResult func setApps(_ ids: [String]) -> [String] {
         let new = HomeAppList.validated(ids).compactMap { id in apps.first { $0.id == id } ?? Self.makeApp(id) }
-        guard new != apps else { return }
-        apps = new
-        if persist { save() }
+        if new != apps {
+            apps = new
+            save()
+        }
+        return apps.map(\.id)
     }
 
     /// The shelf holds `HomeAppList.maxApps` apps, as the apps tile and Settings → Home do.

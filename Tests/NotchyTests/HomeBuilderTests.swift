@@ -533,7 +533,7 @@ struct HomeBuilderSaveTests {
             #expect(!shown.contains { $0.tile.kind == .timer }, "the preview leaves it out, as the notch does: \(island)")
 
             // Save while the island is open: the notch springs to exactly what the preview showed.
-            store.save(saveLayout: vm.setHomeLayout, saveApps: vm.setHomeApps)
+            store.save(liveApps: vm.shelf.apps.map(\.id), saveLayout: vm.setHomeLayout, saveApps: vm.setHomeApps)
             #expect(store.draft?.hasChanges == false, "Saved")
             #expect(Self.island(vm) == shown, "the open island matches the preview: \(island)")
             #expect(HomeLayoutStore.load(from: defaults) == draft.layout, "the layout is saved")
@@ -547,7 +547,7 @@ struct HomeBuilderSaveTests {
             // Saved while the island is closed: the next open shows the new layout, not the last one it packed.
             vm.collapse()
             store.draft?.remove(HomeTile(.toggles, .medium).identity)
-            store.save(saveLayout: vm.setHomeLayout, saveApps: vm.setHomeApps)
+            store.save(liveApps: vm.shelf.apps.map(\.id), saveLayout: vm.setHomeLayout, saveApps: vm.setHomeApps)
             Self.openHome(vm)
             #expect(Self.island(vm) == Self.preview(store.draft!, vm), "reopened after a save: \(island)")
             #expect(!Self.island(vm).contains { $0.tile.kind == .toggles })

@@ -363,23 +363,29 @@ struct HomeBuilderDraft: Equatable {
     /// draft is the standard layout, so a later Notchy's better default still reaches people who never changed Home.
     var layoutToSave: HomeLayout? { layout == standard ? nil : layout }
 
-    /// After a successful save: the draft becomes what Home shows.
-    mutating func markSaved() {
+    /// After a successful save: the draft becomes what Home shows. `acceptedApps` is the list the app shelf actually
+    /// kept (it leaves out apps that are no longer installed), so the draft shows that, not what was asked for.
+    mutating func markSaved(acceptedApps: [String]? = nil) {
         saved = layout
+        if let acceptedApps { apps = HomeAppList.validated(acceptedApps) }
         savedApps = apps
     }
 
-    /// Home's layout changed somewhere else (another Settings window, a later feature). Without unsaved edits the draft
-    /// follows it; with edits, only the baseline moves, so the edits stay and "Unsaved changes" stays honest.
+    /// Home's layout changed somewhere else (another Settings window, a later feature). Without unsaved layout edits the
+    /// draft's layout follows it (unsaved app edits stay); with edits, only the baseline moves, so the edits stay and
+    /// "Unsaved changes" stays honest.
     /// `dynamicIsland` is the display Home is on now: when it changed (a Dynamic Island Mac moved to an external
     /// display, or the setting changed), the standard layout, Reset and Save follow the new display's default.
     mutating func savedLayoutChanged(_ new: HomeLayout?, dynamicIsland: Bool? = nil) {
         if let dynamicIsland { self.dynamicIsland = dynamicIsland }
         let current = new.flatMap { $0.isEmpty ? nil : $0 } ?? standard
         guard current != saved else { return }
-        let hadChanges = hasChanges
+        let hadLayoutEdits = layoutChanged
         saved = current
-        if !hadChanges { revert() }
+        if !hadLayoutEdits {
+            layout = current
+            if let s = selection, index(of: s) == nil { selection = nil }
+        }
     }
 }
 
@@ -535,14 +541,28 @@ extension HomeBuilderDraft {
     /// What to hand `AppShelf` on Save: the apps, or nil when they didn't change (so nothing is written).
     var appsToSave: [String]? { appsChanged ? apps : nil }
 
-    /// The apps changed somewhere else (the island's + button, Settings → Connections): like `savedLayoutChanged`,
-    /// an untouched list follows them, edits stay.
+    /// The apps changed somewhere else (the island's + button, Settings → Connections). An untouched list follows
+    /// them. An edited one takes them in too, so Save never undoes a change made elsewhere: apps removed there go
+    /// (unless added here since), apps added there join the end, and this page's own adds, removals and order stay.
     mutating func savedAppsChanged(_ ids: [String]) {
         let new = HomeAppList.validated(ids)
         guard new != savedApps else { return }
-        let hadChanges = appsChanged
+        apps = Self.mergedApps(base: savedApps, mine: apps, theirs: new)
         savedApps = new
-        if !hadChanges { apps = new }
+    }
+
+    /// A three-way merge of app lists: `mine` (this draft's edits on `base`) with `theirs` (the shelf's change of
+    /// `base`). Nothing is ever lost from `theirs` that `mine` didn't remove itself, and nothing `mine` removed comes back.
+    static func mergedApps(base: [String], mine: [String], theirs: [String]) -> [String] {
+        if mine == base { return theirs }
+        let baseSet = Set(base), theirSet = Set(theirs)
+        var list = mine.filter { !baseSet.contains($0) || theirSet.contains($0) } // their removals
+        var have = Set(list)
+        for id in theirs where !baseSet.contains(id) && !have.contains(id) {
+            list.append(id) // their adds, at the end (where the island's + button puts them)
+            have.insert(id)
+        }
+        return list
     }
 }
 
