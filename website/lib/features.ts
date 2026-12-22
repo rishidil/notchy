@@ -110,7 +110,7 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Know what's next, and what to wear.",
     description:
-      "Flip through days, weeks and months with a one-click Join for Meet, Zoom and Teams, plus hourly and daily forecasts for where you are or a city you choose. No account needed.",
+      "Flip through days, weeks and months from Google, Outlook or iCloud with a one-click Join for Meet, Zoom and Teams, plus hourly and daily forecasts for where you are or a city you choose.",
     note: "Pick a city in Settings → Features → Weather → Location → Choose a city.",
     clip: "calendar",
     alt: "Today's meetings with Join buttons, the calendar switching to week and month, then the weather tab with the hourly forecast.",
