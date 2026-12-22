@@ -145,7 +145,8 @@ struct HomeBuilderDraftTests {
         }
     }
 
-    /// Each kind is on Home once. Switches: the row first, then one Small tile per switch, then nothing more.
+    /// Each kind is on Home once. Switches: the row first (every switch), then a Small tile only for a switch the row
+    /// doesn't hold (each switch is in one place).
     @Test func thePaletteAddsEachTileOnce() {
         var d = HomeBuilderDraft(saved: HomeLayout(tiles: [HomeTile(.battery, .small)]), dynamicIsland: true)
         #expect(!d.canAdd(.battery), "already on Home")
@@ -156,12 +157,19 @@ struct HomeBuilderDraftTests {
         }
         d.add(.toggles)
         #expect(d.layout.tiles.last == HomeTile(.toggles, .medium), "the switches row first")
-        // Then a Small tile per switch: first the ones the row doesn't hold (it holds three at Medium), then the rest.
-        #expect(HomeTile(.toggles, .medium).shownToggles == [.keepAwake, .mute, .darkMode])
-        for t in [HomeQuickToggle.screenshot, .sleepDisplay, .keepAwake, .mute, .darkMode] {
+        #expect(d.layout.tiles.last?.shownToggles == [.keepAwake, .mute, .darkMode], "it holds three at Medium")
+        // Then a Small tile per switch: first the ones the row doesn't hold, then the ones it lets go.
+        for t in [HomeQuickToggle.screenshot, .sleepDisplay] {
             #expect(d.canAdd(.toggles))
             d.add(.toggles)
-            #expect(d.layout.tiles.last?.toggle == t)
+            #expect(d.layout.tiles.last?.toggle == t, "a switch the row doesn't hold")
+        }
+        #expect(!d.canAdd(.toggles), "the row holds the rest")
+        for t in [HomeQuickToggle.mute, .darkMode] {
+            d.removeSwitch(t)
+            #expect(d.canAdd(.toggles))
+            d.add(.toggles)
+            #expect(d.layout.tiles.last?.toggle == t, "the switch the row let go")
         }
         #expect(!d.canAdd(.toggles), "every switch is on Home")
         expectDrawable(d, "every tile")
@@ -169,18 +177,21 @@ struct HomeBuilderDraftTests {
 
     /// A Small switches tile can't become a second switches row, and only offers switches no other tile shows.
     @Test func switchesNeverClash() {
-        var d = HomeBuilderDraft(saved: HomeLayout(tiles: [HomeTile(.toggles, .medium), HomeTile(.toggles, .small, toggle: .mute)]),
+        var d = HomeBuilderDraft(saved: HomeLayout(tiles: [HomeTile(.toggles, .medium, switches: [.darkMode, .keepAwake]),
+                                                           HomeTile(.toggles, .small, toggle: .mute)]),
                                  dynamicIsland: false)
         let small = HomeTile(.toggles, .small, toggle: .mute).identity
         let choices = d.sizeChoices(small)
         #expect(choices.first { $0.size == .medium }?.enabled == false && choices.first { $0.size == .wide }?.enabled == false)
-        #expect(d.toggleChoices(small) == HomeQuickToggle.allCases, "no other Small switch yet")
+        #expect(d.toggleChoices(small) == [.mute, .screenshot, .sleepDisplay], "not the row's switches")
         d.selection = small
-        d.setToggle(small, .darkMode)
-        #expect(d.selectedTile?.toggle == .darkMode, "the selection follows the tile")
-        // The row becomes a Small tile with the first switch that's free.
+        d.setToggle(small, .screenshot)
+        #expect(d.selectedTile?.toggle == .screenshot, "the selection follows the tile")
+        d.setToggle(d.selection!, .darkMode)
+        #expect(d.selectedTile?.toggle == .screenshot, "a switch in the row can't be picked")
+        // The row becomes a Small tile with its first switch.
         d.resize(HomeTile(.toggles, .medium).identity, to: .small)
-        #expect(d.layout.tiles.compactMap(\.toggle) == [.keepAwake, .darkMode])
+        #expect(d.layout.tiles.compactMap(\.toggle) == [.darkMode, .screenshot])
         expectDrawable(d, "switches")
     }
 
@@ -474,5 +485,163 @@ struct HomeBuilderIslandTests {
         #expect(!SettingsWindowController.personMoved(shifted, shiftedTo: shifted))
         #expect(SettingsWindowController.personMoved(CGPoint(x: 100, y: 200), shiftedTo: shifted))
         #expect(SettingsWindowController.personMoved(CGPoint(x: 140, y: 300), shiftedTo: shifted))
+    }
+}
+
+/// Settings → Home's Save, end to end: the builder's store, the real view model, the saved settings and the layout the
+/// open island packs. The person's report: "when I press Save the changes don't reflect, or if they do it's messed up".
+/// The island did follow the saved layout, but the preview drew every tile with sample data, while the notch leaves out
+/// tiles with nothing to show (and packs the rest up), and a Weather, Agents or Sports tile with its tab off never got
+/// anything to show at all.
+@Suite("Home builder: Save reaches the notch", .serialized)
+struct HomeBuilderSaveTests {
+    /// A scratch settings store for one test, removed afterwards.
+    private static func scratchDefaults() -> (UserDefaults, String) {
+        let name = "notchy.tests.home-save.\(UUID().uuidString)"
+        return (UserDefaults(suiteName: name)!, name)
+    }
+
+    @MainActor private static func openHome(_ vm: NotchViewModel) {
+        if !vm.isExpanded { vm.expand(allowBrief: false) }
+        vm.tab = .home
+        IslandSweep.measure(vm)
+    }
+
+    /// What the island packs on Home right now (what `HomeGridView` draws).
+    @MainActor private static func island(_ vm: NotchViewModel) -> [HomeGridItem] {
+        vm.homeGridArrangement(vm.activeHomeLayout!).items
+    }
+
+    /// What Settings → Home's preview draws for `draft` on this Mac right now.
+    @MainActor private static func preview(_ draft: HomeBuilderDraft, _ vm: NotchViewModel) -> [HomeGridItem] {
+        draft.previewArrangement(vm.homeTilesNow, width: vm.largeHomeGridWidth).items
+    }
+
+    @Test @MainActor func theNotchShowsWhatThePreviewShowedAfterSave() {
+        for island in [true, false] {
+            let (defaults, name) = Self.scratchDefaults()
+            defer { UserDefaults().removePersistentDomain(forName: name) }
+            let vm = NotchViewModel(hasDynamicIsland: island, isolatedForTests: true, homeDefaults: defaults)
+            DemoData.apply(to: vm)
+            vm.timer.cancel() // no timer: the Timer tile has nothing to show
+            defer { vm.timer.cancel(); vm.collapse() }
+            Self.openHome(vm)
+
+            // The person's edits in Settings → Home (the screenshot's layout, plus a Timer tile).
+            let store = HomeBuilderStore()
+            store.draft = HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            store.draft?.add(.nowPlaying, at: 4)
+            store.draft?.add(.todos)
+            store.draft?.add(.timer, at: 1)
+            let draft = store.draft!
+            #expect(draft.hiddenTiles(vm.homeTilesNow).map(\.tile.kind) == [.timer], "the preview says the Timer tile is hidden")
+            #expect(draft.hiddenTiles(vm.homeTilesNow).first?.reason == "No timer is set")
+            let shown = Self.preview(draft, vm)
+            #expect(!shown.contains { $0.tile.kind == .timer }, "the preview leaves it out, as the notch does: \(island)")
+
+            // Save while the island is open: the notch springs to exactly what the preview showed.
+            store.save(liveApps: vm.shelf.apps.map(\.id), saveLayout: vm.setHomeLayout, saveApps: vm.setHomeApps)
+            #expect(store.draft?.hasChanges == false, "Saved")
+            #expect(Self.island(vm) == shown, "the open island matches the preview: \(island)")
+            #expect(HomeLayoutStore.load(from: defaults) == draft.layout, "the layout is saved")
+
+            // A timer starts: the tile shows on both, in the same place.
+            vm.timer.start(seconds: 300)
+            #expect(Self.island(vm).contains { $0.tile.kind == .timer })
+            #expect(Self.island(vm) == Self.preview(store.draft!, vm), "they still agree with the timer running: \(island)")
+            vm.timer.cancel()
+
+            // Saved while the island is closed: the next open shows the new layout, not the last one it packed.
+            vm.collapse()
+            store.draft?.remove(HomeTile(.toggles, .medium).identity)
+            store.save(liveApps: vm.shelf.apps.map(\.id), saveLayout: vm.setHomeLayout, saveApps: vm.setHomeApps)
+            Self.openHome(vm)
+            #expect(Self.island(vm) == Self.preview(store.draft!, vm), "reopened after a save: \(island)")
+            #expect(!Self.island(vm).contains { $0.tile.kind == .toggles })
+
+            // Notchy quits and starts again: the saved layout comes back.
+            let relaunched = NotchViewModel(hasDynamicIsland: island, isolatedForTests: true, homeDefaults: defaults)
+            DemoData.apply(to: relaunched)
+            relaunched.timer.cancel()
+            defer { relaunched.collapse() }
+            #expect(relaunched.homeLayout == store.draft?.layout)
+            Self.openHome(relaunched)
+            #expect(Self.island(relaunched) == Self.island(vm), "the same Home after a relaunch: \(island)")
+        }
+    }
+
+    /// A Weather, Agents or Sports tile on Home ran no service while its tab was off, so it never had anything to show
+    /// and stayed hidden: Save seemed to do nothing. Its service runs while the tile is on Home (at Large, where Home
+    /// shows tiles), and stops again when it's taken off. `applyFeatureState` starts and stops them by `featureServices`.
+    @Test @MainActor func aTileOnHomeGetsItsDataWithItsTabOff() {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        let off = FeatureServices(weather: .off, agents: .off, sports: .off)
+        vm.setDemoTabs([.home, .calendar]) // their tabs off (never saved)
+        for tab in [NotchTab.weather, .agents, .sports] { #expect(!vm.isTabEnabled(tab), "\(tab) is off by default") }
+        #expect(vm.featureServices == off)
+        vm.setHomeLayout(HomeLayout.standard(dynamicIsland: true).adding(.agents).adding(.sports).adding(.weather))
+        #expect(vm.featureServices == FeatureServices(weather: .whileHomeIsOpen, agents: .whileHomeIsOpen, sports: .whileHomeIsOpen))
+        vm.setDemoTabs([.home, .agents]) // its tab on: as it always ran
+        #expect(vm.featureServices.agents == .always)
+        vm.setDemoTabs([.home])
+        vm.demoSetSize(.medium) // Medium keeps its own Home: no tiles, so no services for them
+        #expect(vm.featureServices == off)
+        vm.demoSetSize(.large)
+        vm.setHomeLayout(nil)
+        #expect(vm.featureServices == off)
+    }
+
+    /// Idle means idle: a tile's service with its tab off kept polling (agents every 3 s, weather every 15 min) while
+    /// the island was closed, though tiles show only while Home is open. It keeps itself up to date only then.
+    @Test func aTileOnlyServiceDoesntPollWhileTheIslandIsClosed() {
+        #expect(NotchViewModel.serviceRun(tabOn: false, tileShown: true) == .whileHomeIsOpen)
+        #expect(NotchViewModel.serviceRun(tabOn: true, tileShown: true) == .always)
+        #expect(NotchViewModel.serviceRun(tabOn: true, tileShown: false) == .always)
+        #expect(NotchViewModel.serviceRun(tabOn: false, tileShown: false) == .off)
+        for tab in NotchTab.allCases {
+            for expanded in [false, true] {
+                let onScreen = NotchViewModel.homeTilesOnScreen(expanded: expanded, tab: tab, awake: true)
+                #expect(onScreen == (expanded && tab == .home))
+                #expect(!ServiceRun.off.polls(homeOnScreen: onScreen))
+                #expect(ServiceRun.always.polls(homeOnScreen: onScreen), "a tab's service polls as it always has")
+                #expect(ServiceRun.whileHomeIsOpen.polls(homeOnScreen: onScreen) == onScreen, "\(tab) expanded: \(expanded)")
+            }
+        }
+    }
+
+    /// A Weather tile on Home with the Weather tab off starts the weather service, which asks for Location, but
+    /// Settings → Permissions said Location wasn't needed and Allow All skipped it. Both follow the service's rule.
+    @Test @MainActor func aWeatherTileNeedsLocation() {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        vm.setDemoTabs([.home, .calendar])
+        #expect(!vm.isTabEnabled(.weather) && !Permissions.needsLocation(vm))
+        vm.setHomeLayout(HomeLayout.standard(dynamicIsland: true).adding(.weather))
+        #expect(Permissions.needsLocation(vm))
+        vm.setHomeLayout(nil)
+        vm.setDemoTabs([.home, .weather])
+        #expect(Permissions.needsLocation(vm))
+    }
+
+    /// With Location denied and no city picked, the Weather tile said "The weather hasn't loaded yet", which never
+    /// changes by itself. It says how to bring the weather back.
+    @Test func aWeatherTileWithoutLocationSaysHowToFixIt() {
+        let reason = NotchViewModel.weatherHiddenReason(.needsLocation)
+        #expect(reason.contains("Settings → Permissions") && reason.contains("Settings → Features → Weather"))
+        #expect(!NotchViewModel.weatherHiddenReason(.failed("x")).contains("hasn't loaded"))
+        #expect(NotchViewModel.weatherHiddenReason(.loading) == "The weather hasn't loaded yet")
+    }
+
+    /// Every tile kind says, in plain words, why it's hidden when it is (never an empty reason, never jargon).
+    @Test @MainActor func everyHiddenTileSaysWhy() {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        for kind in HomeTileKind.allCases {
+            for content in [HomeTileContent.empty, .unavailable] {
+                let reason = vm.homeTileHiddenReason(kind, content)
+                #expect(!reason.isEmpty && reason.count <= 60 && !reason.hasSuffix("."), "\(kind) \(content): \(reason)")
+            }
+        }
+        let now = vm.homeTilesNow
+        #expect(Set(now.keys) == Set(HomeTileKind.allCases))
+        #expect(now.values.allSatisfy { ($0.content == .content) == ($0.reason == nil) })
     }
 }

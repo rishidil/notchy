@@ -218,13 +218,16 @@ enum DemoData {
             vm.selectTab(.claude)
             vm.expand()
         case "home":
-            vm.demoSetHomeLayout(nil) // the standard layout (`home-custom` shows a custom one)
+            vm.demoSetHomeLayouts(.single(nil)) // one layout, the standard tiles (`home-custom` shows a custom one)
             vm.dropPreview = false
             vm.selectTab(.home)
             vm.expand()
         case "home-custom":
             // Home from a saved layout (`HomeLayout.demoSample`): tiles of every size on the grid, no brief. Not saved.
-            vm.demoSetHomeLayout(HomeLayout.demoSample)
+            // Three sample layouts with "Work" in use, so the Edit row shows the layout menu.
+            var layouts = HomeLayoutSet.demoSample
+            layouts.activate("demo-work")
+            vm.demoSetHomeLayouts(layouts)
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
@@ -252,7 +255,7 @@ enum DemoData {
             }
         case "home-default-tabs":
             // Home with only the default tabs on (so they fit beside a Dynamic Island), and no brief.
-            vm.demoSetHomeLayout(nil)
+            vm.demoSetHomeLayouts(.single(nil))
             vm.setDemoTabs(NotchTab.defaultTabs)
             vm.brief.dismiss()
             vm.dropPreview = false

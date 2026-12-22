@@ -42,7 +42,7 @@ volume/brightness, upcoming meetings and notification previews.
 | 🪄 **Drop actions** | Drag files onto the notch from any tab: ask AI, keep on shelf, AirDrop, compress, copy path or email |
 | 📥 **File shelf** | Hold dropped files, drag them out anywhere later, or AirDrop them |
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
-| 🧩 **Home builder** | Pick what Home shows in **Settings → Home** (or click **Edit** on Home): drag tiles like now playing, calendar, weather, timer, to-dos, agents, switches, volume, brightness, apps, Ask AI, battery and scores onto a true-size preview, choose each tile's size (Small, Medium, Large, Wide or Tall), reorder them (drag, or **Move Earlier** / **Move Later**) and click **Save**. **Revert** throws away unsaved changes and **Reset to Default** brings back the tiles Home came with. The preview uses sample data. Tiles with nothing to show hide on their own (turn that off per tile). Each size shows more (the builder says what each one adds), Small tiles are one click (play, start your last timer, flip a switch, open the tab), and tiles never show an empty card: Calendar hides on a free day or says you're free, an idle timer offers one-click starts and To-dos says "All done". Switches are labelled and show when they're on (Medium holds Keep Awake, Mute and Dark Mode; Wide holds all five), and volume and brightness are 28 pt fill sliders. Home tiles show at the Large notch size |
+| 🧩 **Home builder** | Pick what Home shows in **Settings → Home** (or click **Edit** on Home): drag tiles like now playing, calendar, weather, timer, to-dos, agents, switches, volume, brightness, apps, Ask AI, battery and scores onto a true-size preview, choose each tile's size (Small, Medium, Large, Wide or Tall), reorder them (drag, or **Move Earlier** / **Move Later**) and click **Save**. Click the switches row or the apps tile to choose what's in it and in what order; drop a switch tile on the switches row to put that switch in the row, or drag a switch out to give it a tile of its own. **Revert** throws away unsaved changes and **Reset to Default** brings back the tiles Home came with. The preview uses sample data and is laid out the way your notch shows Home right now: tiles with nothing to show hide on their own (turn that off per tile), and the preview lists them with the reason. Each size shows more (the builder says what each one adds), Small tiles are one click (play, start your last timer, flip a switch, open the tab), and tiles never show an empty card: Calendar hides on a free day or says you're free, an idle timer offers one-click starts and To-dos says "All done". Weather, agents and scores tiles work even with their tab off. Switches are labelled and show when they're on (a Medium switches row holds 3, Keep Awake, Mute and Dark Mode unless you pick others; Wide holds all five), and volume and brightness are 28 pt fill sliders. Home tiles show at the Large notch size (Settings → Home offers **Switch to Large**). Keep up to 8 named **layouts** (pick one at the top of **Settings → Home**: add, duplicate, rename, delete, **Use on Home**), switch from the layout name next to **Edit** on Home, let a Focus switch them (**System Settings → Focus →** a Focus **→ Add Filter → Notchy**), or use the **Set Notchy Home layout** action in Shortcuts. The apps tile's apps are the same in every layout |
 | 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
 | 📏 **Notch size** | Choose **Large** (the notch you know), **Medium** or **Small** in **Settings → Notch size**. Medium and Small are rebuilt to show only the essentials: icons, short numbers and a smaller open panel. For each, you tick which live activities appear in the closed notch and which tabs appear in the open panel |
@@ -351,6 +351,9 @@ Good to know:
   answers only open web and email addresses (never `file://`, `notchy://` or other apps).
 - **Secrets stay put.** The Claude API key and the T3 Code token live in the keychain. The token is limited to reading
   and operating threads, expires after 30 days, is only ever sent to T3 Code on this Mac, and can be revoked in Settings.
+- **Shortcuts and Focus can only switch layouts.** The **Set Notchy Home layout** action and the Focus filter pick one
+  of your own saved Home layouts by its id; anything else is refused. They can't add, change or delete a layout, and
+  no link or website can switch it.
 - **Updates are verified.** An update is installed only if it's signed with the same certificate as the running app.
 - **It gives your keyboard back.** The island takes typing only while it's open on a tab with a text field (AI,
   To-Do, Agents), and returns it to the app you were using as soon as it closes. Notchy comes to the front only for
@@ -413,7 +416,7 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | Voice | Microphone, Speech Recognition, and Accessibility for the hold-to-talk key | Settings → Permissions → Allow All |
 | AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
 | Calendar | Calendars | Prompted on first launch |
-| Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on |
+| Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on, or a Weather tile is on Home (also in **Settings → Permissions → Allow All**). Your approximate location goes to Open-Meteo for the forecast |
 | Bluetooth tab, or Devices connecting | Bluetooth | Asked when you press **Allow Bluetooth** in the Bluetooth tab, **Settings → Permissions**, or **Allow All** (needed when the Bluetooth tab is on, or Devices connecting is on at Medium or Small) |
 | Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |
@@ -513,7 +516,9 @@ asked for permissions one more time.
 | `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |
 | `HomeControls.swift` | Home's controls: labelled switches and 28 pt fill sliders, shared by the island and Settings → Home's preview |
 | `HomeTileKit.swift`, `HomeTileFaces.swift` | What each Home tile shows at each size: pure views fed by plain models, so the island and Settings → Home's preview draw the same tiles; their buttons send `HomeTileAction`s the view model checks and runs |
-| `HomeBuilder.swift`, `HomeBuilderPage.swift` | Settings → Home: the Home builder (a draft of the tile layout, saved on Save) and its true-size preview with sample data |
+| `HomeBuilder.swift`, `HomeBuilderPage.swift` | Settings → Home: the Home builder (a draft of the tile layout, saved on Save) and its true-size preview with sample data, laid out like the notch right now (hidden tiles listed with why) |
+| `HomeLayoutSet.swift`, `HomeLayoutPicker.swift`, `NotchViewModel+HomeLayouts.swift` | Several named Home layouts (saved, validated, the older single layout moved into "Everyday"), the picker above the builder and Home's layout menu |
+| `HomeLayoutIntents.swift` | The Shortcuts action and Focus filter that switch Home's layout; their metadata is made at build time by `scripts/appintents-metadata.sh` |
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
 | `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices: change notification, slow poll as backstop), media-key event tap |
 | `AppleHUDHandover.swift`, `NotchViewModel+HUDHandover.swift` | With Apple's island: moving aside for its volume and brightness HUD as soon as the change happens (short measurement burst, nothing between changes) |
@@ -579,8 +584,8 @@ blinking. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
   web search). Claude Code answers questions only (no files or web). Claude via T3 Code needs T3 Code running; its chats are saved as T3 Code threads. On-device and API
   chats are kept for the current chat only (nothing is saved after you quit).
 - **Privacy:** notification content, screen time and your files never leave your Mac, except what you choose to send
-  to Claude. Weather requests send only
-  approximate coordinates to Open-Meteo; lyrics lookups send the song title and artist to LRCLIB.
+  to Claude. The weather (the Weather tab, or a Weather tile on Home) sends your approximate location to Open-Meteo
+  to get the forecast, or the city you pick instead; lyrics lookups send the song title and artist to LRCLIB.
 - **Sports** asks ESPN's public scoreboard (`site.api.espn.com`) for the leagues of the teams you follow, and nothing else
   (no account, and nothing about you is sent). Notchy asks only for the schedule every few hours, once at each start
   time, and every 45 seconds or so while a team you follow is playing; it stops when the game ends and while your Mac
