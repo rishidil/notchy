@@ -160,6 +160,9 @@ final class NotchViewModel: ObservableObject {
     @Published var homeLayout: HomeLayout?
     /// The named layouts (see `HomeLayoutSet`); `homeLayout` is the one in use. Change them with `updateHomeLayouts`.
     @Published var homeLayouts = HomeLayoutSet.single(nil)
+    /// Where the Home layouts are saved and read back at launch: the person's settings, or nothing in tests and the
+    /// demo (tests that check saving pass their own).
+    let homeLayoutDefaults: UserDefaults?
     /// The last packed grid (see `homeGridArrangement`), so it's worked out again only when something changes.
     var homeGridCache: (key: HomeGridKey, value: HomeGridArrangement)?
     /// The open Home grid's height when a service last changed, to spring the island when tiles hide or show.
@@ -208,7 +211,7 @@ final class NotchViewModel: ObservableObject {
     let battery = BatteryMonitor()
     let calendar = CalendarService()
     let toggles = SystemToggles()
-    let shelf = AppShelf()
+    let shelf: AppShelf
     let volume = VolumeController()
     let brightness = BrightnessController()
     let timer = TimerService()
@@ -287,11 +290,15 @@ final class NotchViewModel: ObservableObject {
 
     /// `isolatedForTests` builds a model that reads none of the person's saved settings and starts nothing (no weather,
     /// location, Bluetooth, key tap or timers): a fixture for tests that only need the model's own logic.
-    init(hasDynamicIsland: Bool, isolatedForTests: Bool = false) {
+    /// `homeDefaults` is where the Home layout is saved (tests only; otherwise the person's settings, or nothing in tests
+    /// and the demo).
+    init(hasDynamicIsland: Bool, isolatedForTests: Bool = false, homeDefaults: UserDefaults? = nil) {
         // Set the display mode before any service decides whether to request Accessibility for media keys.
         self.hasDynamicIsland = hasDynamicIsland
         self.isolatedForTests = isolatedForTests
+        shelf = AppShelf(persists: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode))
         let defaults = UserDefaults.standard
+        homeLayoutDefaults = homeDefaults ?? (Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) ? defaults : nil)
         let savedOrder = isolatedForTests ? [] : (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
         tabOrder = savedOrder + NotchTab.allCases.filter { !savedOrder.contains($0) }
         if !isolatedForTests, let saved = defaults.stringArray(forKey: "enabledTabs") {
@@ -301,7 +308,7 @@ final class NotchViewModel: ObservableObject {
         }
         if isolatedForTests { minimal = MinimalConfig() }
         // The demo always starts from the standard layout (sample data only), whatever layout this Mac has saved.
-        homeLayouts = Self.initialHomeLayouts(isolatedForTests: isolatedForTests, demo: isDemoMode)
+        homeLayouts = homeLayoutDefaults.map { HomeLayoutsStore.load(from: $0) } ?? .single(nil)
         homeLayout = homeLayouts.active.layout
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
@@ -344,6 +351,12 @@ final class NotchViewModel: ObservableObject {
             guard !showing else { return }
             self?.agentThreadShown(self?.agents.selectedID, composerShowing: false)
         }.store(in: &bag)
+        // The display sleeps: a Home tile's service with its tab off stops checking (Home isn't on screen), and starts
+        // again on wake. (`$` publishes before the value changes: pass it on.)
+        if !isolatedForTests {
+            Efficiency.shared.$isAwake.dropFirst().removeDuplicates().receive(on: DispatchQueue.main)
+                .sink { [weak self] awake in self?.applyServiceRuns(awake: awake) }.store(in: &bag)
+        }
 
         // Look up lyrics when the track changes.
         Publishers.CombineLatest3(music.$title, music.$artist, music.$duration)
@@ -403,11 +416,13 @@ final class NotchViewModel: ObservableObject {
                 }
             }
         }
+        // Pop-ups and the sound belong to the Agents tab: an Agents tile on Home with the tab off only shows the count.
         agents.onFinished = { [weak self] t in
-            self?.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · \(t.title)", tint: .green), for: 5, tab: .agents)
+            guard let self, Self.announcesAgents(tabOn: self.isTabEnabled(.agents)) else { return }
+            self.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · \(t.title)", tint: .green), for: 5, tab: .agents)
         }
         agents.onNeedsInput = { [weak self] t in
-            guard let self else { return }
+            guard let self, Self.announcesAgents(tabOn: self.isTabEnabled(.agents)) else { return }
             self.agentNeedsYou(t)
         }
         sports.onScore = { [weak self] text in
@@ -583,12 +598,10 @@ final class NotchViewModel: ObservableObject {
     /// Starts only the services the user's tabs need, so nothing asks for permission or uses the network unless it's wanted.
     func applyFeatureState() {
         guard !isDemoMode else { return }
-        isTabEnabled(.weather) ? weather.start() : weather.stop()
+        applyServiceRuns()
         bluetooth.pollsBatteries = isTabEnabled(.bluetooth) // the tab's battery levels; connection pop-ups need no polling
         needsBluetooth ? bluetooth.start() : bluetooth.stop()
         isTabEnabled(.screenTime) ? screenTime.start() : screenTime.stop()
-        isTabEnabled(.agents) ? agents.start() : agents.stop()
-        isTabEnabled(.sports) ? sports.start() : sports.stop()
         lyrics.isEnabled = isTabEnabled(.lyrics) || lyricsInNotch
         notifications.historyEnabled = isTabEnabled(.notifications)
         updateSystemMonitor()
@@ -605,12 +618,24 @@ final class NotchViewModel: ObservableObject {
         if !isolatedForTests { agents.setVisible(agentsShown) }
     }
 
+    /// Starts and stops the services Home tiles and their tabs need (`featureServices`). A tile's service with its tab
+    /// off keeps itself up to date only while Home is on screen, so nothing polls while the island is closed.
+    func applyServiceRuns(awake: Bool = Efficiency.shared.isAwake) {
+        guard !isDemoMode, !isolatedForTests else { return }
+        let runs = featureServices
+        let onScreen = Self.homeTilesOnScreen(expanded: isExpanded, tab: tab, awake: awake)
+        if runs.weather == .off { if weather.isRunning { weather.stop() } } else { weather.start(polls: runs.weather.polls(homeOnScreen: onScreen)) }
+        if runs.agents == .off { if agents.isRunning { agents.stop() } } else { agents.start(polls: runs.agents.polls(homeOnScreen: onScreen)) }
+        if runs.sports == .off { if sports.isRunning { sports.stop() } } else { sports.start(polls: runs.sports.polls(homeOnScreen: onScreen)) }
+    }
+
     private func tabDidChange() {
         MotionProbe.log("tab \(tab.rawValue)")
         homeGridShown()
         updateSystemMonitor()
         updateAgentsShown()
         guard !isolatedForTests else { return }
+        applyServiceRuns()
         guard isExpanded else { return }
         agentThreadShown(agents.selectedID)
         if tab == .weather { weather.refreshIfStale() }
@@ -1480,6 +1505,7 @@ final class NotchViewModel: ObservableObject {
         withAnimation(Self.spring) { isExpanded = false }
         updateSystemMonitor()
         updateAgentsShown() // closed: the agents service slows its checks again (every close comes through here)
+        applyServiceRuns() // closed: a Home tile's service with its tab off stops checking
         releaseHeldBatteryReminder()
     }
 

@@ -9,6 +9,9 @@
 # Any mismatch (a renamed type, a changed title, a new action) stops the build with a message saying what to update.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Run on its own, it picks the same SDK as ./build.sh (a no-op when build.sh already exported SDKROOT).
+source scripts/live-activity.sh
+use_buildable_sdk
 
 APP="${1:?usage: scripts/appintents-metadata.sh <App.app>}"
 SOURCE="Sources/NotchIsland/HomeLayoutIntents.swift"
@@ -22,7 +25,7 @@ SOURCES=()
 while IFS= read -r file; do SOURCES+=("$file"); done < <(find Sources/NotchIsland -name '*.swift' | sort)
 grep -q 'SetFocusFilterIntent' "$SOURCE" || { echo "error: $SOURCE has no Focus filter." >&2; exit 1; }
 
-# Type-checks the module (nothing is compiled) with the same SDK as the app build (scripts/live-activity.sh picks it).
+# Type-checks the module (nothing is compiled) with the same SDK as the app build (use_buildable_sdk above).
 # The driver, not the bare frontend, so it finds the same compiler plugins as `swift build`.
 SDK=$(xcrun --sdk "${SDKROOT:-macosx}" --show-sdk-path)
 if ! xcrun swiftc -typecheck -wmo -parse-as-library -module-name NotchIsland \

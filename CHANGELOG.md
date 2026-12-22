@@ -11,8 +11,42 @@
   yourself in the meantime, yours stays.
 - **Use it in Shortcuts.** The new **Set Notchy Home layout** action switches Home from any shortcut, or from a Focus
   automation in the Shortcuts app.
+- **The apps tile is shared.** Every layout shows the same apps (the ones in **Settings → Connections → App shelf**),
+  so changing them in one layout changes them everywhere. Switches and the other tiles are per layout.
 - These can only switch between your own saved layouts. They can't add, change or delete one, and they need no new
   permissions.
+
+## 1.28.0: Pick what's on your switches and apps tiles
+
+- **Choose the switches in the switches row.** In **Settings → Home**, click the switches row to pick which of Dark
+  Mode, Keep Awake, Mute, Screenshot and Sleep Display it holds, and their order.
+- **Drop a switch on the row to put it in.** Dragging a single switch tile onto the switches row now adds that switch
+  to the row instead of swapping the two tiles. Drag a switch out of the row onto Home to give it a tile of its own.
+- **Each switch is in one place.** A switch on a tile of its own isn't also in the row. Picking it in the row's
+  **Add Switch** menu moves it into the row, and layouts saved by 1.27 that showed a switch twice now show it once.
+- **Choose the apps on the apps tile.** Click the apps tile to add apps, remove them or change their order (with the
+  buttons, or by dragging them in the list). They're the same apps as **Settings → Connections → App shelf**. Home
+  and the app shelf hold up to 40 apps; when you pick more than fit, Notchy says how many weren't added.
+- **Move the switches row by its handle.** Dragging a switch in the row takes that switch out, so drag the small
+  handle at the row's corner to move the whole row.
+- **Nothing changes until you click Save**, as with the rest of Home. Layouts saved by 1.27 load as they were.
+
+## 1.27.2: Home looks the way Settings → Home shows it
+
+- **The preview in Settings → Home now matches your notch.** It lays tiles out the way Home shows them right now:
+  tiles with nothing to show (like now playing with no music) step aside and the rest move up, just as on your notch.
+  Before, the preview showed every tile, so after Save your notch could look different from what you'd built.
+- **See which tiles are hidden, and why.** Hidden tiles are listed under the preview with the reason, like "Nothing is
+  playing" or "No timer is set". Click one to change it, for example to keep it on Home even when it's empty.
+- **Weather, agents and scores tiles fill in even with their tab off.** Adding one to Home now starts what it needs.
+  Before, it stayed hidden for good, so Save seemed to do nothing. With the tab off, the tile updates while Home is
+  open, so nothing runs in the background. A Weather tile also asks for Location (**Settings → Permissions → Allow
+  All** includes it), and if Location is off it tells you how to fix it. **Settings → Permissions → Location** now
+  says plainly that your rough location goes to Open-Meteo for the forecast, or pick a city instead.
+- **A tile alone stays quiet.** An agents tile with the Agents tab off shows the count but plays no sound and shows no
+  pop-ups, and nothing checks while your display sleeps. If you install T3 Code after adding the tile, it finds it.
+- **Using a Medium or Small notch?** Settings → Home says Home shows tiles only on the Large notch and offers
+  **Switch to Large**.
 
 ## 1.27.0: Build your own Home
 

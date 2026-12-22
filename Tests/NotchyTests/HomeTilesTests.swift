@@ -220,7 +220,8 @@ struct HomeTilesTests {
             HomeTile(.weather, .small, hidesWhenEmpty: false),
             HomeTile(.toggles, .small, toggle: .mute), // a second Mute is dropped: one tile per switch
             // An unknown switch ("selfDestruct") is dropped, not guessed.
-            HomeTile(.toggles, .wide), // only a Small tile holds a single switch; one row of all of them
+            // Only a Small tile holds a single switch; one row of the rest (Mute has its own tile: one place).
+            HomeTile(.toggles, .wide, switches: HomeQuickToggle.allCases.filter { $0 != .mute }),
             HomeTile(.apps, .wide),
         ])
         #expect(decode(#"{"version":1,"tiles":"lots"}"#) == nil)
@@ -252,11 +253,12 @@ struct HomeTilesTests {
         #expect(layout.moving(from: 0, to: 99).tiles.last == layout.tiles.first)
         #expect(layout.resizing(at: 1, to: .large) == layout, "weather can't be Large")
         #expect(layout.resizing(at: 1, to: .medium).tiles[1].size == .medium)
-        #expect(layout.resizing(at: 0, to: .wide).tiles[0] == HomeTile(.toggles, .wide), "a wide switches tile holds them all")
+        #expect(layout.resizing(at: 0, to: .wide).tiles[0] == HomeTile(.toggles, .wide, switches: HomeQuickToggle.allCases.filter { $0 != .mute }),
+                "a wide switches tile holds every switch without a tile of its own")
         // [Dark Mode, weather, now playing, Mute]: making both switches a row of all of them keeps only the first.
         #expect(layout.tiles[3] == HomeTile(.toggles, .small, toggle: .mute))
         let twoRows = layout.resizing(at: 0, to: .wide).resizing(at: 3, to: .wide)
-        #expect(twoRows.tiles.filter { $0.kind == .toggles } == [HomeTile(.toggles, .wide)], "a second row of every switch is dropped")
+        #expect(twoRows.tiles.filter { $0.kind == .toggles }.count == 1, "a second row is dropped")
         #expect(twoRows.tiles.count == 3)
         #expect(layout.removing(at: -1) == layout && layout.removing(at: 4) == layout)
         #expect(layout.removing(at: 0).tiles.count == 3)
@@ -485,9 +487,9 @@ struct HomeTilesIslandTests {
     @Test @MainActor func theDemoNeverSavesALayout() {
         let d = UserDefaults(suiteName: "HomeTilesIslandTests-\(UUID())")!
         HomeLayoutStore.save(.demoSample, to: d)
-        #expect(NotchViewModel.initialHomeLayout(isolatedForTests: false, demo: true, defaults: d) == nil)
-        #expect(NotchViewModel.initialHomeLayout(isolatedForTests: true, demo: false, defaults: d) == nil)
-        #expect(NotchViewModel.initialHomeLayout(isolatedForTests: false, demo: false, defaults: d) == .demoSample)
+        // Tests read no saved layout and save nowhere; with a place to save given, the saved layout comes back.
+        #expect(NotchViewModel(hasDynamicIsland: false, isolatedForTests: true).homeLayoutDefaults == nil)
+        #expect(NotchViewModel(hasDynamicIsland: false, isolatedForTests: true, homeDefaults: d).homeLayout == .demoSample)
         #expect(!NotchViewModel.savesHomeLayout(isolatedForTests: false, demo: true))
         #expect(!NotchViewModel.savesHomeLayout(isolatedForTests: true, demo: false))
         #expect(NotchViewModel.savesHomeLayout(isolatedForTests: false, demo: false))

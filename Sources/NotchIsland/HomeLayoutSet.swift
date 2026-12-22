@@ -253,13 +253,16 @@ struct HomeLayoutSet: Equatable, Sendable {
 ///
 /// Notchy 1.28 and earlier saved one layout under `HomeLayoutStore.key`. The first time this version reads, that
 /// layout becomes "Everyday" (the old key is left as it is). Every save also writes the layout in use to the old key,
-/// so going back to an older Notchy still shows the layout you were using.
+/// so going back to an older Notchy still shows the layout you were using, and a layout edited there comes back: when
+/// the old key no longer matches the layout in use, it's adopted into that layout.
 enum HomeLayoutsStore {
     static let key = "homeLayouts"
 
     static func load(from defaults: UserDefaults = .standard) -> HomeLayoutSet {
-        if let data = defaults.data(forKey: key), let set = HomeLayoutSet.decode(data) { return set }
-        return .single(HomeLayoutStore.load(from: defaults))
+        let single = HomeLayoutStore.load(from: defaults)
+        guard let data = defaults.data(forKey: key), var set = HomeLayoutSet.decode(data) else { return .single(single) }
+        if single != set.active.layout { set.setTiles(single, for: set.activeID) } // edited in an older Notchy
+        return set
     }
 
     static func save(_ set: HomeLayoutSet, to defaults: UserDefaults = .standard) {

@@ -10,10 +10,53 @@ extension HomeBuilderStore {
     /// The layout the builder edits: the one picked, or the one in use when none is (or the picked one is gone).
     func editedID(in set: HomeLayoutSet) -> String { set.layout(id: editingLayoutID)?.id ?? set.activeID }
 
-    /// Starts editing a layout: a fresh draft of its saved tiles.
-    func edit(_ id: String, in set: HomeLayoutSet, dynamicIsland: Bool) {
+    /// Starts editing a layout: a fresh draft of its saved tiles, with the app shelf's apps as they are now (`apps`).
+    func edit(_ id: String, in set: HomeLayoutSet, dynamicIsland: Bool, apps: [String]) {
         editingLayoutID = id
-        draft = HomeBuilderDraft(saved: set.layout(id: id)?.layout, dynamicIsland: dynamicIsland)
+        draft = HomeBuilderDraft(saved: set.layout(id: id)?.layout, dynamicIsland: dynamicIsland, apps: apps)
+    }
+
+    /// The page opens. A draft with unsaved changes stays on the layout it edits (so they're never lost); otherwise
+    /// the page edits the layout Home uses now, so Home's Edit button never opens a different layout than the one on
+    /// screen (one picked in the editor earlier, then switched away from on Home or by a Focus).
+    func pageOpened(in set: HomeLayoutSet) {
+        editingLayoutID = draft?.hasChanges == true ? editedID(in: set) : set.activeID
+    }
+
+    /// New Layout and Duplicate: the draft moves to the new layout `id`, whose saved tiles are the draft's own, so the
+    /// editor keeps showing what it showed (unsaved app changes stay unsaved) and the layout it came from keeps its saved
+    /// tiles.
+    func carryDraft(to id: String, in set: HomeLayoutSet, dynamicIsland: Bool, apps: [String]) {
+        guard draft != nil else { return edit(id, in: set, dynamicIsland: dynamicIsland, apps: apps) }
+        editingLayoutID = id
+        draft?.savedLayoutChanged(set.layout(id: id)?.layout, dynamicIsland: dynamicIsland)
+    }
+
+    /// The tiles New Layout and Duplicate copy: the editor's, unsaved changes included (nil: the standard tiles, also
+    /// when every tile was taken off).
+    var tilesToCopy: HomeLayout? { draft?.layout.isEmpty == false ? draft?.layoutToSave : nil }
+
+    /// New Layout: a layout named `name` holding the editor's tiles (unsaved changes included), then edits it. The
+    /// layout it came from keeps its saved tiles. Nil when the list is full.
+    @discardableResult func addLayout(named name: String, on vm: NotchViewModel) -> String? {
+        let tiles = tilesToCopy
+        guard let id = vm.updateHomeLayouts({ $0.add(name: name, layout: tiles) }) else { return nil }
+        carryDraft(to: id, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland, apps: vm.homeBuilderApps)
+        return id
+    }
+
+    /// Duplicate: a copy of the layout being edited ("Work copy", right after it) as the editor shows it, unsaved
+    /// changes included like New Layout, then edits the copy. The original keeps its saved tiles. Nil when full.
+    @discardableResult func duplicateEdited(on vm: NotchViewModel) -> String? {
+        let source = editedID(in: vm.homeLayouts)
+        let tiles = tilesToCopy
+        guard let id = vm.updateHomeLayouts({ set -> String? in
+            guard let id = set.duplicate(source) else { return nil }
+            set.setTiles(tiles, for: id)
+            return id
+        }) else { return nil }
+        carryDraft(to: id, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland, apps: vm.homeBuilderApps)
+        return id
     }
 }
 
@@ -34,6 +77,8 @@ struct HomeLayoutBar: View {
     private var editedID: String { store.editedID(in: all) }
     private var edited: SavedHomeLayout { all.layout(id: editedID) ?? all.active }
     private var hasUnsavedChanges: Bool { store.draft?.hasChanges ?? false }
+    /// The app shelf's apps now (apps are shared by every layout).
+    private var liveApps: [String] { vm.homeBuilderApps }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -55,7 +100,7 @@ struct HomeLayoutBar: View {
                 Spacer(minLength: 8)
                 actions
             }
-            Text("Switch layouts from Home's Edit button, or let a Focus switch them: System Settings → Focus → pick a Focus → Add Filter → Notchy.")
+            Text("Switch layouts from the layout name next to Edit on Home, or let a Focus switch them: System Settings → Focus → pick a Focus → Add Filter → Notchy. The apps tile's apps are the same in every layout.")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -67,7 +112,7 @@ struct HomeLayoutBar: View {
         .confirmationDialog("Discard your changes to \u{201C}\(edited.name)\u{201D}?",
                             isPresented: Binding(get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } })) {
             Button("Discard Changes", role: .destructive) {
-                if let id = pendingSwitch { store.edit(id, in: all, dynamicIsland: vm.hasDynamicIsland) }
+                if let id = pendingSwitch { store.edit(id, in: all, dynamicIsland: vm.hasDynamicIsland, apps: liveApps) }
                 pendingSwitch = nil
             }
             Button("Cancel", role: .cancel) { pendingSwitch = nil }
@@ -90,7 +135,7 @@ struct HomeLayoutBar: View {
         Menu {
             Button("New Layout\u{2026}") { naming = .new }
                 .disabled(!all.canAdd)
-            Button("Duplicate") { duplicateEdited() }
+            Button("Duplicate") { store.duplicateEdited(on: vm) }
                 .disabled(!all.canAdd)
             Button("Rename\u{2026}") { naming = .rename(edited.id) }
             Divider()
@@ -107,20 +152,14 @@ struct HomeLayoutBar: View {
     /// Picks a layout to edit; with unsaved changes, asks first.
     private func requestEdit(_ id: String) {
         guard id != editedID else { return }
-        if hasUnsavedChanges { pendingSwitch = id } else { store.edit(id, in: all, dynamicIsland: vm.hasDynamicIsland) }
-    }
-
-    private func duplicateEdited() {
-        let source = edited.id
-        guard let id = vm.updateHomeLayouts({ $0.duplicate(source) }) else { return }
-        store.edit(id, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland)
+        if hasUnsavedChanges { pendingSwitch = id } else { store.edit(id, in: all, dynamicIsland: vm.hasDynamicIsland, apps: liveApps) }
     }
 
     private func deleteEdited() {
         let id = edited.id
         let next = firstOther?.id
         withAnimation(NotchViewModel.spring) { _ = vm.updateHomeLayouts { $0.delete(id) } }
-        if let next { store.edit(next, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland) }
+        if let next { store.edit(next, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland, apps: liveApps) }
     }
 
     private func finishNaming(_ naming: HomeLayoutNaming, _ name: String?) {
@@ -128,11 +167,7 @@ struct HomeLayoutBar: View {
         guard let name else { return }
         switch naming {
         case .new:
-            // Starts from what the builder shows now, unsaved changes included; the layout it came from keeps its
-            // saved tiles.
-            let tiles = store.draft?.layout.isEmpty == false ? store.draft?.layoutToSave : nil
-            guard let id = vm.updateHomeLayouts({ $0.add(name: name, layout: tiles) }) else { return }
-            store.edit(id, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland)
+            store.addLayout(named: name, on: vm)
         case .rename(let id):
             vm.updateHomeLayouts { $0.rename(id, to: name) }
         }

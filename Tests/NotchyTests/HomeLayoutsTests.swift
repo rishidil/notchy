@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import NotchIsland
 
@@ -263,10 +265,170 @@ private struct LayoutsRandom: RandomNumberGenerator {
         let w = try #require(wAdded)
         let store = HomeBuilderStore()
         #expect(store.editedID(in: vm.homeLayouts) == HomeLayoutSet.firstID, "nothing picked: the layout in use")
-        store.edit(w, in: vm.homeLayouts, dynamicIsland: false)
+        store.edit(w, in: vm.homeLayouts, dynamicIsland: false, apps: [])
         #expect(store.editedID(in: vm.homeLayouts) == w && store.draft?.layout == work)
         vm.updateHomeLayouts { $0.delete(w) }
         #expect(store.editedID(in: vm.homeLayouts) == HomeLayoutSet.firstID, "the picked layout is gone: the one in use")
+    }
+}
+
+/// Review findings on layouts after merging the Home builder's tile services and switches/apps editing: each test is
+/// named for what went wrong.
+@Suite @MainActor struct HomeLayoutsReviewTests {
+    private let weather = HomeLayout(tiles: [HomeTile(.weather, .medium), HomeTile(.todos, .medium)])
+    private let plain = HomeLayout(tiles: [HomeTile(.todos, .medium), HomeTile(.timer, .small)])
+
+    private func defaults() -> UserDefaults { UserDefaults(suiteName: "HomeLayoutsReview-\(UUID())")! }
+
+    /// Switching to a layout with a Weather tile (Settings, the island's menu, Shortcuts or a Focus) didn't start the
+    /// weather service with the Weather tab off, because only the builder's Save went through `setHomeLayout`.
+    @Test func switchingToALayoutWithAWeatherTileStartsItsService() throws {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        vm.setDemoTabs([.home, .calendar]) // the Weather tab off (never saved)
+        vm.setHomeLayout(plain)
+        let wAdded = vm.updateHomeLayouts { $0.add(name: "Outside", layout: weather) }
+        let w = try #require(wAdded)
+        #expect(vm.featureServices.weather == .off)
+        for pick in ["Settings", "Focus"] {
+            if pick == "Focus" { #expect(vm.applyFocusHomeLayout(w)) } else { #expect(vm.selectHomeLayout(w)) }
+            #expect(vm.featureServices.weather != .off, "\(pick)")
+            if pick == "Focus" { vm.applyFocusHomeLayout(nil) } else { vm.selectHomeLayout(HomeLayoutSet.firstID) }
+            #expect(vm.featureServices.weather == .off, "\(pick): back to a layout without one")
+        }
+    }
+
+    /// Every switch saves where the view model's Home layouts are saved (never the person's settings in tests), as the
+    /// current tile format (the switches row's own switches, version 2), and reads back through the same validation.
+    @Test func switchingSavesThroughTheViewModelsDefaultsInTheCurrentFormat() throws {
+        let d = defaults()
+        let before = UserDefaults.standard.data(forKey: HomeLayoutsStore.key)
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true, homeDefaults: d)
+        let row = HomeLayout(tiles: [HomeTile(.toggles, .medium, switches: [.mute, .darkMode]), HomeTile(.todos, .medium)])
+        let wAdded = vm.updateHomeLayouts { $0.add(name: "Work", layout: row) }
+        let w = try #require(wAdded)
+        #expect(vm.selectHomeLayout(w))
+        #expect(UserDefaults.standard.data(forKey: HomeLayoutsStore.key) == before, "the person's settings untouched")
+
+        let saved = HomeLayoutsStore.load(from: d)
+        #expect(saved == vm.homeLayouts && saved.active.layout == row)
+        #expect(saved.active.layout?.tiles.first?.switches == [.mute, .darkMode], "the row keeps its switches, in order")
+        let tiles = try #require(row.encoded())
+        let json = try #require(try JSONSerialization.jsonObject(with: tiles) as? [String: Any])
+        #expect(json["version"] as? Int == HomeLayout.currentVersion && HomeLayout.currentVersion >= 2)
+        #expect(HomeLayoutStore.load(from: d) == row, "the old key holds the layout in use, for older versions")
+
+        // A relaunch reads the same layouts back.
+        let relaunched = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true, homeDefaults: d)
+        #expect(relaunched.homeLayouts == vm.homeLayouts && relaunched.homeLayout == row)
+    }
+
+    /// A layout saved with a switch both in the row and on its own tile (as 1.27 could) is read back with the switch in
+    /// one place, like a single saved layout.
+    @Test func savedLayoutsAreValidatedLikeASingleLayout() throws {
+        let twice = HomeLayout(tiles: [HomeTile(.toggles, .small, toggle: .mute), HomeTile(.toggles, .medium)])
+        let data = try #require(twice.encoded())
+        let raw = #"{"version":1,"active":"w","layouts":[{"id":"w","name":"Work","layout":"\#(data.base64EncodedString())"}]}"#
+        let set = try #require(HomeLayoutSet.decode(Data(raw.utf8)))
+        #expect(set.active.layout == HomeLayout.decode(data))
+        let row = try #require(set.active.layout?.tiles.first { $0.isSwitchesRow })
+        #expect(!row.switches.contains(.mute), "mute has its own tile, so it isn't in the row too")
+    }
+
+    /// Duplicate copied the saved layout and threw away the editor's unsaved changes without asking.
+    @Test func duplicateKeepsTheEditorsUnsavedChanges() throws {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        vm.setHomeLayout(plain)
+        let store = HomeBuilderStore()
+        store.edit(HomeLayoutSet.firstID, in: vm.homeLayouts, dynamicIsland: false, apps: ["com.apple.Safari"])
+        store.draft?.add(.battery)
+        store.draft?.addApps(["com.apple.mail"])
+        let edited = try #require(store.draft?.layout)
+        #expect(edited != plain)
+
+        let copy = try #require(store.duplicateEdited(on: vm))
+        #expect(vm.homeLayouts.layout(id: copy)?.layout == edited, "the copy holds what the editor showed")
+        #expect(vm.homeLayouts.layout(id: copy)?.name == "Everyday copy")
+        #expect(vm.homeLayouts.layout(id: HomeLayoutSet.firstID)?.layout == plain, "the original keeps its saved tiles")
+        #expect(store.editedID(in: vm.homeLayouts) == copy && store.draft?.layout == edited)
+        #expect(store.draft?.layoutChanged == false, "the copy's tiles are saved")
+        #expect(store.draft?.apps == ["com.apple.Safari", "com.apple.mail"] && store.draft?.appsChanged == true,
+                "unsaved app changes stay unsaved, not lost")
+
+        // New Layout does the same.
+        store.draft?.add(.volume)
+        let edited2 = try #require(store.draft?.layout)
+        let new = try #require(store.addLayout(named: "School", on: vm))
+        #expect(vm.homeLayouts.layout(id: new)?.layout == edited2 && store.editedID(in: vm.homeLayouts) == new)
+        #expect(vm.homeLayouts.layout(id: copy)?.layout == edited, "the copy keeps its saved tiles")
+    }
+
+    /// Home's Edit button could open Settings → Home on a layout picked there earlier, not the one Home showed.
+    @Test func theEditButtonOpensTheLayoutInUse() throws {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        let wAdded = vm.updateHomeLayouts { $0.add(name: "Work", layout: plain) }
+        let w = try #require(wAdded)
+        let store = HomeBuilderStore()
+        store.edit(w, in: vm.homeLayouts, dynamicIsland: false, apps: []) // picked in Settings, then closed
+        #expect(vm.homeLayouts.activeID == HomeLayoutSet.firstID)
+        store.pageOpened(in: vm.homeLayouts) // Edit on Home: no unsaved changes
+        #expect(store.editedID(in: vm.homeLayouts) == HomeLayoutSet.firstID, "the layout Home shows")
+
+        // With unsaved changes the page stays on the layout they belong to, so they're never lost.
+        store.edit(w, in: vm.homeLayouts, dynamicIsland: false, apps: [])
+        store.draft?.add(.battery)
+        store.pageOpened(in: vm.homeLayouts)
+        #expect(store.editedID(in: vm.homeLayouts) == w)
+    }
+
+    /// Save in Settings → Home acts on the layout being edited: its tiles (switches row included) go into that layout
+    /// only, and the apps go to the one shared app list.
+    @Test func saveActsOnTheLayoutBeingEdited() throws {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        let wAdded = vm.updateHomeLayouts { $0.add(name: "Work", layout: plain) }
+        let w = try #require(wAdded)
+        let store = HomeBuilderStore()
+        store.edit(w, in: vm.homeLayouts, dynamicIsland: false, apps: vm.homeBuilderApps)
+        store.draft?.add(.toggles)
+        store.draft?.removeSwitch(.mute)
+        let edited = try #require(store.draft?.layout)
+        store.save(liveApps: vm.homeBuilderApps,
+                   saveLayout: { vm.setHomeLayout($0, forLayout: store.editedID(in: vm.homeLayouts)) },
+                   saveApps: { vm.setHomeApps($0) })
+        #expect(vm.homeLayouts.layout(id: w)?.layout == edited)
+        #expect(vm.homeLayouts.layout(id: w)?.layout?.tiles.first { $0.isSwitchesRow }?.switches.contains(.mute) == false)
+        #expect(vm.homeLayout == nil && vm.homeLayouts.activeID == HomeLayoutSet.firstID, "Home (Everyday) unchanged")
+        #expect(store.draft?.hasChanges == false)
+    }
+
+    /// A layout edited in an older Notchy (after a downgrade) was lost on upgrading again: the list's saved copy won.
+    @Test func aLayoutEditedInAnOlderVersionIsKept() throws {
+        let d = defaults()
+        var set = HomeLayoutSet.single(plain)
+        let wAdded = set.add(name: "Work", layout: weather)
+        let w = try #require(wAdded)
+        set.activate(w)
+        HomeLayoutsStore.save(set, to: d)
+        #expect(HomeLayoutsStore.load(from: d) == set, "nothing changed elsewhere: read as saved")
+
+        let older = HomeLayout(tiles: [HomeTile(.battery, .small), HomeTile(.nextEvent, .wide)])
+        HomeLayoutStore.save(older, to: d) // the older Notchy saves its one layout
+        let loaded = HomeLayoutsStore.load(from: d)
+        #expect(loaded.activeID == w && loaded.active.layout == older, "adopted into the layout in use")
+        #expect(loaded.layout(id: HomeLayoutSet.firstID)?.layout == plain, "the others are untouched")
+
+        HomeLayoutStore.save(nil, to: d) // Reset to Default there
+        #expect(HomeLayoutsStore.load(from: d).active.layout == nil)
+    }
+
+    /// The island's layout menu ("Work ⌄") made the Edit row taller, so Home jumped when a second layout was added.
+    @Test func theLayoutMenuKeepsTheEditRowsHeight() {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        vm.demoSetHomeLayouts(HomeLayoutSet.demoSample)
+        #expect(vm.homeLayouts.layouts.count > 1)
+        let row = HomeEditRow().environmentObject(vm).frame(width: 300).fixedSize(horizontal: false, vertical: true)
+        #expect(NSHostingView(rootView: row).fittingSize.height == NotchViewModel.homeEditRowHeight)
+        let menu = HomeLayoutMenu().environmentObject(vm).fixedSize()
+        #expect(NSHostingView(rootView: menu).fittingSize.height <= NotchViewModel.homeEditRowHeight)
     }
 }
 

@@ -1045,7 +1045,7 @@ private struct PermissionsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Permissions",
-                       subtitle: "Set everything up once and no feature will stop to ask later. Everything stays on your Mac.")
+                       subtitle: Permissions.pageSubtitle)
             allowAllCard
             TimelineView(.periodic(from: .now, by: 2)) { _ in
                 VStack(spacing: 10) {
@@ -1061,10 +1061,10 @@ private struct PermissionsPage: View {
                         purpose: "Turns what you say into text, on your Mac", state: perm(Permissions.speech)) {
                         if Permissions.speech == .denied { open("Privacy_SpeechRecognition") } else { SFSpeechRecognizer.requestAuthorization { _ in } }
                     }
-                    row("Location", symbol: "location.fill", tint: .blue, needed: vm.isTabEnabled(.weather),
-                        purpose: "Local weather. Or pick a city in Features instead", state: locationState) {
+                    row("Location", symbol: "location.fill", tint: .blue, needed: Permissions.needsLocation(vm),
+                        purpose: Permissions.locationPurpose, state: locationState) {
                         if vm.weather.locationStatus == .notDetermined {
-                            vm.weather.start()
+                            vm.weather.start(polls: vm.featureServices.weather == .always)
                             vm.weather.requestLocation()
                         } else {
                             open("Privacy_LocationServices")
