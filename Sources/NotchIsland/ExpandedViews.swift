@@ -623,36 +623,64 @@ struct ToggleChip: View {
 struct AppShelfRow: View {
     @ObservedObject var shelf: AppShelf
     let width: CGFloat
+    /// Rows of apps (a Large apps tile on Home has two).
+    var rows: Int = 1
     @EnvironmentObject var vm: NotchViewModel
 
     /// Each app takes 30 pt, with 6 pt between them.
     static let slot: CGFloat = 36
 
-    /// How many apps show in `width`: all of them when they fit beside the add button, otherwise as many as fit beside
-    /// the "+N" menu and the add button.
-    static func shownCount(apps: Int, width: CGFloat) -> Int {
-        let slots = max(0, Int((width + 6) / slot))
+    /// How many apps show in `rows` rows `width` wide: all of them when they fit beside the add button, otherwise as
+    /// many as fit beside the "+N" menu and the add button.
+    static func shownCount(apps: Int, width: CGFloat, rows: Int = 1) -> Int {
+        let slots = max(0, Int((width + 6) / slot)) * max(1, rows)
         return apps + 1 <= slots ? apps : max(0, slots - 2)
     }
 
     var body: some View {
-        let shown = Self.shownCount(apps: shelf.apps.count, width: width)
-        HStack(alignment: .top, spacing: 6) {
-            ForEach(shelf.apps.prefix(shown)) { app in appButton(app) }
-            if shown < shelf.apps.count { more(Array(shelf.apps.dropFirst(shown))) }
-            Button {
-                vm.collapse()
-                shelf.addApps()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .bold))
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
-                    .padding(.bottom, 5)
+        let shown = Self.shownCount(apps: shelf.apps.count, width: width, rows: rows)
+        let perRow = max(1, Int((width + 6) / Self.slot))
+        // Every button in order (apps, "+N", add), cut into rows.
+        let items: [Item] = shelf.apps.prefix(shown).map { .app($0) } + (shown < shelf.apps.count ? [.more] : []) + [.add]
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(stride(from: 0, to: items.count, by: perRow)), id: \.self) { start in
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(items[start..<min(start + perRow, items.count)]) { item in
+                        switch item {
+                        case .app(let app): appButton(app)
+                        case .more: more(Array(shelf.apps.dropFirst(shown)))
+                        case .add: addButton
+                        }
+                    }
+                }
             }
-            .buttonStyle(PressableStyle())
-            .help("Add apps")
         }
+    }
+
+    private enum Item: Identifiable {
+        case app(AppShelf.ShelfApp), more, add
+        var id: String {
+            switch self {
+            case .app(let app): app.id
+            case .more: "more"
+            case .add: "add"
+            }
+        }
+    }
+
+    private var addButton: some View {
+        Button {
+            vm.collapse()
+            shelf.addApps()
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .bold))
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
+                .padding(.bottom, 5)
+        }
+        .buttonStyle(PressableStyle())
+        .help("Add apps")
     }
 
     private func appButton(_ app: AppShelf.ShelfApp) -> some View {

@@ -170,14 +170,14 @@ struct HomeTileServiceTests {
 
     // MARK: Settings → Home's preview height
 
-    /// With every tile hidden (only a Timer tile and no timer), the preview reserved two rows while the island shows one
-    /// "nothing to show" row. An empty draft keeps its bigger drop target.
+    /// With every tile hidden (only a Medium calendar on a free day), the preview reserved two rows while the island
+    /// shows one "nothing to show" row. An empty draft keeps its bigger drop target.
     @Test @MainActor func thePreviewIsAsTallAsTheIslandWhenEveryTileIsHidden() {
         let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         DemoData.apply(to: vm)
-        vm.timer.cancel()
-        defer { vm.timer.cancel(); vm.collapse() }
-        let onlyTimer = HomeLayout(tiles: [HomeTile(.timer, HomeTileKind.timer.sizes[0])])
+        vm.calendar.applyDemo([]) // a free day
+        defer { vm.collapse() }
+        let onlyTimer = HomeLayout(tiles: [HomeTile(.nextEvent, .medium)])
         vm.setHomeLayout(onlyTimer)
         vm.expand(allowBrief: false)
         vm.tab = .home
@@ -185,13 +185,13 @@ struct HomeTileServiceTests {
 
         let draft = HomeBuilderDraft(saved: onlyTimer, dynamicIsland: false)
         let arranged = draft.previewArrangement(vm.homeTilesNow, width: vm.largeHomeGridWidth)
-        #expect(arranged.items.isEmpty, "the Timer tile is hidden")
+        #expect(arranged.items.isEmpty, "the calendar tile is hidden")
         let island = vm.homeGridVisibleHeight(vm.homeGridArrangement(vm.activeHomeLayout!))
         #expect(draft.previewGridHeight(arrangedHeight: arranged.height) == island)
         #expect(island == HomeGrid.cellHeight)
 
         var empty = draft
-        empty.remove(HomeTile(.timer, HomeTileKind.timer.sizes[0]).identity)
+        empty.remove(HomeTile(.nextEvent, .medium).identity)
         #expect(empty.layout.isEmpty)
         #expect(empty.previewGridHeight(arrangedHeight: 0) == HomeGrid.cellHeight * 2, "an empty draft keeps its drop target")
     }

@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import SwiftUI
@@ -89,20 +90,27 @@ extension NotchViewModel {
         }
     }
 
-    /// Each kind of tile's state on the notch right now, for Settings → Home's preview: whether it has something to show
-    /// and, when it hides, why (in plain words).
-    var homeTilesNow: [HomeTileKind: HomeTileNow] {
-        Dictionary(uniqueKeysWithValues: HomeTileKind.allCases.map { kind in
-            let content = homeTileContent(HomeTile(kind, kind.sizes[0]))
-            return (kind, HomeTileNow(content: content, reason: content == .content ? nil : homeTileHiddenReason(kind, content)))
-        })
+    /// Every tile's state on the notch right now, by kind and size, for Settings → Home's preview: whether it has
+    /// something to show and, when it hides, why (in plain words). Worked out with the very check the island uses
+    /// (`homeTileContent`) for each size, since some depend on it (a Small calendar shows today's date on a free day, a
+    /// Medium one hides), so the preview shows exactly what the island does.
+    var homeTilesNow: HomeTilesNow {
+        var states: [HomeTilesNow.Key: HomeTileNow] = [:]
+        for kind in HomeTileKind.allCases {
+            for size in kind.sizes {
+                let content = homeTileContent(HomeTile(kind, size))
+                states[HomeTilesNow.Key(kind: kind, size: size)] =
+                    HomeTileNow(content: content, reason: content == .content ? nil : homeTileHiddenReason(kind, content))
+            }
+        }
+        return HomeTilesNow(states)
     }
 
     /// Why a tile with nothing to show hides, said so the person knows what brings it back.
     func homeTileHiddenReason(_ kind: HomeTileKind, _ content: HomeTileContent) -> String {
         switch kind {
         case .nowPlaying: return "Nothing is playing"
-        case .nextEvent: return "No event coming up"
+        case .nextEvent: return "No more events today"
         case .weather: return Self.weatherHiddenReason(weather.status)
         case .timer: return "No timer is set"
         case .todos: return "Every to-do is done"
@@ -112,7 +120,10 @@ extension NotchViewModel {
         case .askAI:
             if let tab = homeShortcut.tab, homeShortcut != .off { return "Turn on the \(tab.title) tab in Settings → Tabs" }
             return "Pick a shortcut button in Settings → Features → Home"
-        case .battery: return "This Mac has no battery"
+        case .battery:
+            // Unavailable only with no battery in this Mac and no connected device reporting one.
+            return isTabEnabled(.bluetooth) ? "This Mac has no battery and no device reports one"
+                : "No battery here. Turn on Bluetooth in Settings → Tabs"
         case .toggles, .volume, .brightness, .apps: return "Nothing to show right now"
         }
     }
@@ -132,8 +143,15 @@ extension NotchViewModel {
     /// The layout Home draws: the saved one or the standard one (today's Home), at Large only (Medium and Small keep
     /// their compact Home).
     var activeHomeLayout: HomeLayout? {
-        minimal.size.isMinimal ? nil : (homeLayout ?? .standard(dynamicIsland: hasDynamicIsland))
+        minimal.size.isMinimal ? nil : (homeLayout ?? homeStandardLayout)
     }
+
+    /// The standard layout on this Mac: for its notch or Dynamic Island, with weather only while the Weather tab is on.
+    var homeStandardLayout: HomeLayout { .standard(dynamicIsland: hasDynamicIsland, weather: homeStandardHasWeather) }
+
+    /// Whether the standard layout holds a Weather tile: only with the Weather tab on at Large, the size Home shows tiles
+    /// at (see `HomeLayout.standard`).
+    var homeStandardHasWeather: Bool { enabledTabs.contains(.weather) }
 
     /// The grid's width: the open island less its content padding.
     var homeGridWidth: CGFloat { expandedWidth - 2 * MinimalLayout.contentPadding(minimal.size).horizontal }
@@ -213,17 +231,65 @@ extension NotchViewModel {
     func homeTileContent(_ tile: HomeTile) -> HomeTileContent {
         switch tile.kind {
         case .nowPlaying: return music.hasTrack ? .content : .empty
-        case .nextEvent: return calendar.authorized && calendar.nextEvent == nil ? .empty : .content
+        case .nextEvent:
+            // Small always has today's date; without access the tile says how to allow it.
+            guard calendar.authorized, tile.size != .small else { return .content }
+            return CalendarGlance.today(calendar.agenda, now: Date()).isEmpty ? .empty : .content
         case .weather: return weather.current == nil ? .empty : .content
         case .timer: return timer.isActive ? .content : .empty
         case .todos: return todos.items.contains { !$0.done } ? .content : .empty
         case .agents: return agents.runningCount + agents.waitingThreads.count > 0 ? .content : .empty
         case .toggles, .volume, .brightness, .apps: return .content
         case .askAI: return homeShortcut.isAvailable(enabledTabs: Set(tabs)) ? .content : .unavailable
-        case .battery: return battery.hasBattery ? .content : .unavailable
+        case .battery:
+            return battery.hasBattery || bluetooth.devices.contains { $0.isConnected && $0.battery?.isEmpty == false } ? .content : .unavailable
         case .sports:
             if sports.followed.isEmpty { return .unavailable }
             return sports.liveGame != nil || !sports.todaysGames().isEmpty ? .content : .empty
+        }
+    }
+
+    /// Runs what a Home tile asks for (`HomeTileAction`). Tabs open only when they're on (a tab with no button would be
+    /// a dead end); Review only opens the Agents tab, where the request and its guards are; meeting links open only
+    /// when they're http(s).
+    func performHomeTileAction(_ action: HomeTileAction) {
+        func open(_ t: NotchTab) { if isTabEnabled(t) { withAnimation(Self.spring) { tab = t } } }
+        switch action {
+        case .openTab(let t): open(t)
+        case .playPause: music.hasTrack ? music.playPause() : (music.player ?? music.installedPlayers.first).map { music.launch($0) }
+        case .previousTrack: music.previous()
+        case .nextTrack: music.next()
+        case .openPlayer: music.openPlayer()
+        case .startTimer(let seconds): if !timer.isActive { timer.start(seconds: max(1, min(seconds, 24 * 3600))) }
+        case .pauseOrResumeTimer:
+            if timer.isRunning { timer.pause() } else if timer.isActive { timer.resume() }
+        case .stopTimer: timer.cancel()
+        case .addTimerMinute: if timer.isActive { timer.addMinute() }
+        case .startFocus: if HomeShortcut.startsNewFocus(timerActive: timer.isActive) { timer.startPomodoro() }
+        case .completeTodo(let id):
+            if let item = todos.items.first(where: { $0.id == id && !$0.done }) { withAnimation(Self.spring) { todos.toggle(item) } }
+        case .addTodo:
+            open(.todo)
+            if tab == .todo { todos.focusRequest &+= 1 }
+        case .review(let id):
+            // Selects that thread (only one Notchy already lists) and opens the tab. Nothing is approved here.
+            guard isTabEnabled(.agents) else { return }
+            if agents.threads.contains(where: { $0.id == id }) { agents.pickThread(id) }
+            open(.agents)
+        case .toggle(let t): t.run(toggles: toggles, volume: volume, vm: self)
+        case .join(let url):
+            guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+            openHomeLink(url)
+            collapse()
+        case .askAI: runHomeShortcut(.askAI)
+        case .talk: runHomeShortcut(.talk)
+        case .prefillAI(let text):
+            guard AskAIFace.suggestions.contains(text) else { return } // only Notchy's own suggestions
+            runHomeShortcut(.askAI)
+            assistant.prefill(fromLink: text)
+        case .shortcut: runHomeShortcut(homeShortcut)
+        case .allowCalendar:
+            if calendar.denied || !calendar.authorized { openSettings(page: .permissions) }
         }
     }
 

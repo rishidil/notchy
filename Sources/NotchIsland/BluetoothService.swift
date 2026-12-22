@@ -193,6 +193,8 @@ final class BluetoothService: NSObject, ObservableObject {
         announcer.cancelChecks()
         timer?.invalidate()
         timer = nil
+        // Off means no live readings: a Home battery tile must never keep showing the last AirPods level as current.
+        if !devices.isEmpty { devices = [] }
     }
 
     /// Call when the Bluetooth tab is shown, to pick up AirPods battery levels.

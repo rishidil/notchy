@@ -186,18 +186,21 @@ struct HomeShelfTests {
     }
 
     /// The switches list stops at what the row's size holds, and says so: Medium holds 3, so a full Medium row offers
-    /// nothing to add and points to taking one out or making it Wide.
+    /// nothing to add and points to taking one out or making it Large.
     @Test func theSwitchesListStopsAtTheRowsSize() {
         var d = draft([HomeTile(.toggles, .medium)])
         #expect(d.rowSwitches == [.keepAwake, .mute, .darkMode] && d.rowCapacity == 3 && d.rowIsFull)
         #expect(d.switchesToAdd.isEmpty)
-        #expect(d.rowCapacityNote == "Medium holds 3 switches. Take one out, or make it Wide, to add another.")
+        #expect(d.rowCapacityNote == "Medium holds 3 switches. Take one out, or make it Large, to add another.")
         d.addSwitch(.screenshot)
         #expect(d.rowSwitches == [.keepAwake, .mute, .darkMode], "a full row takes no more")
         d.removeSwitch(.mute)
         #expect(d.switchesToAdd == [.mute, .screenshot, .sleepDisplay] && d.rowCapacityNote == "Medium holds 3 switches.")
         d.addSwitch(.sleepDisplay)
         #expect(d.rowSwitches == [.keepAwake, .darkMode, .sleepDisplay])
+        d.resize(Self.row, to: .large)
+        #expect(d.rowCapacity == 4 && d.rowSwitches == [.keepAwake, .darkMode, .sleepDisplay, .mute], "grown: the next free switch")
+        #expect(d.rowCapacityNote == "Large holds 4 switches. Take one out, or make it Wide, to add another.")
         d.resize(Self.row, to: .wide)
         #expect(d.rowCapacity == 5 && d.rowSwitches.count == 5 && d.rowCapacityNote == "Wide holds 5 switches.")
         // Every size, every pick: never more than the size holds, and the tile shows exactly the row's list.
@@ -515,7 +518,7 @@ struct HomeShelfTests {
         #expect(layouts.isEmpty, "no layout written: the display's default stays the default")
         // An edited layout still keeps its edits when the saved one changes.
         var d = HomeBuilderDraft(saved: nil, dynamicIsland: false)
-        d.add(.weather)
+        d.add(.todos)
         let edited = d.layout
         d.savedLayoutChanged(nil, dynamicIsland: true)
         #expect(d.layout == edited && d.hasChanges)
@@ -538,7 +541,7 @@ struct HomeShelfTests {
     @Test func theAppsTileShowsInThePreviewEvenWithNoApps() {
         var d = draft([HomeTile(.apps, .wide), HomeTile(.weather, .small)], apps: ["com.apple.Safari"])
         d.removeApp("com.apple.Safari")
-        let now: [HomeTileKind: HomeTileNow] = [.weather: HomeTileNow(content: .empty, reason: "The weather hasn't loaded yet")]
+        let now = HomeTilesNow(kinds: [.weather: HomeTileNow(content: .empty, reason: "The weather hasn't loaded yet")])
         #expect(d.shownTiles(now).map(\.kind) == [.apps])
         #expect(d.hiddenTiles(now).map(\.tile.kind) == [.weather])
     }

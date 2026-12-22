@@ -11,9 +11,9 @@ extension HomeBuilderStore {
     func editedID(in set: HomeLayoutSet) -> String { set.layout(id: editingLayoutID)?.id ?? set.activeID }
 
     /// Starts editing a layout: a fresh draft of its saved tiles, with the app shelf's apps as they are now (`apps`).
-    func edit(_ id: String, in set: HomeLayoutSet, dynamicIsland: Bool, apps: [String]) {
+    func edit(_ id: String, in set: HomeLayoutSet, dynamicIsland: Bool, weather: Bool = true, apps: [String]) {
         editingLayoutID = id
-        draft = HomeBuilderDraft(saved: set.layout(id: id)?.layout, dynamicIsland: dynamicIsland, apps: apps)
+        draft = HomeBuilderDraft(saved: set.layout(id: id)?.layout, dynamicIsland: dynamicIsland, weather: weather, apps: apps)
     }
 
     /// The page opens. A draft with unsaved changes stays on the layout it edits (so they're never lost); otherwise
@@ -26,10 +26,10 @@ extension HomeBuilderStore {
     /// New Layout and Duplicate: the draft moves to the new layout `id`, whose saved tiles are the draft's own, so the
     /// editor keeps showing what it showed (unsaved app changes stay unsaved) and the layout it came from keeps its saved
     /// tiles.
-    func carryDraft(to id: String, in set: HomeLayoutSet, dynamicIsland: Bool, apps: [String]) {
-        guard draft != nil else { return edit(id, in: set, dynamicIsland: dynamicIsland, apps: apps) }
+    func carryDraft(to id: String, in set: HomeLayoutSet, dynamicIsland: Bool, weather: Bool = true, apps: [String]) {
+        guard draft != nil else { return edit(id, in: set, dynamicIsland: dynamicIsland, weather: weather, apps: apps) }
         editingLayoutID = id
-        draft?.savedLayoutChanged(set.layout(id: id)?.layout, dynamicIsland: dynamicIsland)
+        draft?.savedLayoutChanged(set.layout(id: id)?.layout, dynamicIsland: dynamicIsland, weather: weather)
     }
 
     /// The tiles New Layout and Duplicate copy: the editor's, unsaved changes included (nil: the standard tiles, also
@@ -41,7 +41,7 @@ extension HomeBuilderStore {
     @discardableResult func addLayout(named name: String, on vm: NotchViewModel) -> String? {
         let tiles = tilesToCopy
         guard let id = vm.updateHomeLayouts({ $0.add(name: name, layout: tiles) }) else { return nil }
-        carryDraft(to: id, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland, apps: vm.homeBuilderApps)
+        carryDraft(to: id, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather, apps: vm.homeBuilderApps)
         return id
     }
 
@@ -55,7 +55,7 @@ extension HomeBuilderStore {
             set.setTiles(tiles, for: id)
             return id
         }) else { return nil }
-        carryDraft(to: id, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland, apps: vm.homeBuilderApps)
+        carryDraft(to: id, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather, apps: vm.homeBuilderApps)
         return id
     }
 }
@@ -112,7 +112,7 @@ struct HomeLayoutBar: View {
         .confirmationDialog("Discard your changes to \u{201C}\(edited.name)\u{201D}?",
                             isPresented: Binding(get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } })) {
             Button("Discard Changes", role: .destructive) {
-                if let id = pendingSwitch { store.edit(id, in: all, dynamicIsland: vm.hasDynamicIsland, apps: liveApps) }
+                if let id = pendingSwitch { store.edit(id, in: all, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather, apps: liveApps) }
                 pendingSwitch = nil
             }
             Button("Cancel", role: .cancel) { pendingSwitch = nil }
@@ -152,14 +152,14 @@ struct HomeLayoutBar: View {
     /// Picks a layout to edit; with unsaved changes, asks first.
     private func requestEdit(_ id: String) {
         guard id != editedID else { return }
-        if hasUnsavedChanges { pendingSwitch = id } else { store.edit(id, in: all, dynamicIsland: vm.hasDynamicIsland, apps: liveApps) }
+        if hasUnsavedChanges { pendingSwitch = id } else { store.edit(id, in: all, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather, apps: liveApps) }
     }
 
     private func deleteEdited() {
         let id = edited.id
         let next = firstOther?.id
         withAnimation(NotchViewModel.spring) { _ = vm.updateHomeLayouts { $0.delete(id) } }
-        if let next { store.edit(next, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland, apps: liveApps) }
+        if let next { store.edit(next, in: vm.homeLayouts, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather, apps: liveApps) }
     }
 
     private func finishNaming(_ naming: HomeLayoutNaming, _ name: String?) {

@@ -136,6 +136,8 @@ enum HomeAppList {
 /// The builder's working copy of Home. All edits are pure value changes; `selection` follows the tile being edited.
 struct HomeBuilderDraft: Equatable {
     private(set) var dynamicIsland: Bool
+    /// The standard layout holds a Weather tile (the Weather tab is on; see `HomeLayout.standard`).
+    private(set) var weather: Bool
     /// What Home uses now: the saved layout, or the standard one when nothing is saved.
     private(set) var saved: HomeLayout
     /// The layout being edited.
@@ -148,9 +150,10 @@ struct HomeBuilderDraft: Equatable {
         didSet { if let s = selection, index(of: s) == nil { selection = nil } }
     }
 
-    init(saved: HomeLayout?, dynamicIsland: Bool, apps: [String] = []) {
+    init(saved: HomeLayout?, dynamicIsland: Bool, weather: Bool = true, apps: [String] = []) {
         self.dynamicIsland = dynamicIsland
-        let current = saved.flatMap { $0.isEmpty ? nil : $0 } ?? .standard(dynamicIsland: dynamicIsland)
+        self.weather = weather
+        let current = saved.flatMap { $0.isEmpty ? nil : $0 } ?? .standard(dynamicIsland: dynamicIsland, weather: weather)
         self.saved = current
         self.layout = current
         let list = HomeAppList.validated(apps)
@@ -158,7 +161,7 @@ struct HomeBuilderDraft: Equatable {
         self.apps = list
     }
 
-    var standard: HomeLayout { .standard(dynamicIsland: dynamicIsland) }
+    var standard: HomeLayout { .standard(dynamicIsland: dynamicIsland, weather: weather) }
 
     /// The draft differs from what Home shows now.
     var hasChanges: Bool { layoutChanged || appsChanged }
@@ -195,7 +198,7 @@ struct HomeBuilderDraft: Equatable {
             guard let free = freeToggle() else { return nil }
             return HomeTile(.toggles, .small, toggle: free)
         }
-        let tile = HomeTile(kind, kind.sizes[0])
+        let tile = HomeTile(kind, kind.defaultSize)
         return present.contains(tile.identity) || layout.tiles.count >= HomeLayout.maxTiles ? nil : tile
     }
 
@@ -303,8 +306,7 @@ struct HomeBuilderDraft: Equatable {
         // A Small switch becoming the row keeps its switch first, then the free ones.
         let fromSmall = old.toggle.map { t in [t] + free.filter { $0 != t } } ?? free
         let switches = old.isSwitchesRow ? old.switches + (grows ? free.filter { !old.switches.contains($0) } : []) : fromSmall
-        tiles[i] = HomeTile(old.kind, size, hidesWhenEmpty: old.hidesWhenEmpty, toggle: toggle,
-                            switches: old.kind == .toggles && size != .small ? switches : nil)
+        tiles[i] = old.resized(to: size, toggle: toggle, switches: old.kind == .toggles && size != .small ? switches : nil)
         let next = HomeLayout(tiles: tiles)
         return next.tiles.count == layout.tiles.count ? next : nil
     }
@@ -383,8 +385,9 @@ struct HomeBuilderDraft: Equatable {
     /// "Unsaved changes" stays honest.
     /// `dynamicIsland` is the display Home is on now: when it changed (a Dynamic Island Mac moved to an external
     /// display, or the setting changed), the standard layout, Reset and Save follow the new display's default.
-    mutating func savedLayoutChanged(_ new: HomeLayout?, dynamicIsland: Bool? = nil) {
+    mutating func savedLayoutChanged(_ new: HomeLayout?, dynamicIsland: Bool? = nil, weather: Bool? = nil) {
         if let dynamicIsland { self.dynamicIsland = dynamicIsland }
+        if let weather { self.weather = weather }
         let current = new.flatMap { $0.isEmpty ? nil : $0 } ?? standard
         guard current != saved else { return }
         let hadLayoutEdits = layoutChanged
@@ -610,15 +613,38 @@ struct HomeTileNow: Equatable {
     static let showing = HomeTileNow(content: .content, reason: nil)
 }
 
+/// Every tile's state on the notch right now, by kind and size (`NotchViewModel.homeTilesNow`): a plain value, so the
+/// preview re-packs only when one changes.
+struct HomeTilesNow: Equatable {
+    struct Key: Hashable {
+        let kind: HomeTileKind
+        let size: HomeTileSize
+    }
+
+    private(set) var states: [Key: HomeTileNow]
+
+    init(_ states: [Key: HomeTileNow] = [:]) { self.states = states }
+
+    /// The same state at every size of each kind given (the others show).
+    init(kinds: [HomeTileKind: HomeTileNow]) {
+        var states: [Key: HomeTileNow] = [:]
+        for (kind, now) in kinds { for size in kind.sizes { states[Key(kind: kind, size: size)] = now } }
+        self.states = states
+    }
+
+    /// The tile's state (a size nobody worked out shows, as the island would draw it).
+    subscript(_ tile: HomeTile) -> HomeTileNow { states[Key(kind: tile.kind, size: tile.size)] ?? .showing }
+}
+
 extension HomeBuilderDraft {
     /// The draft's tiles the notch would show right now, in order. The very filter the island uses
     /// (`HomeGrid.visibleTiles`), so the preview packs them the way Home does: hidden tiles step aside and the rest move up.
-    func shownTiles(_ now: [HomeTileKind: HomeTileNow]) -> [HomeTile] {
-        HomeGrid.visibleTiles(layout) { (now[$0.kind] ?? .showing).content }
+    func shownTiles(_ now: HomeTilesNow) -> [HomeTile] {
+        HomeGrid.visibleTiles(layout) { now[$0].content }
     }
 
     /// What the preview draws: the tiles the notch shows right now, packed `width` wide exactly as Home packs them.
-    func previewArrangement(_ now: [HomeTileKind: HomeTileNow], width: CGFloat) -> (items: [HomeGridItem], height: CGFloat) {
+    func previewArrangement(_ now: HomeTilesNow, width: CGFloat) -> (items: [HomeGridItem], height: CGFloat) {
         HomeGrid.arrange(shownTiles(now), width: width)
     }
 
@@ -630,9 +656,9 @@ extension HomeBuilderDraft {
     }
 
     /// The draft's tiles the notch leaves out right now, in order, each with why.
-    func hiddenTiles(_ now: [HomeTileKind: HomeTileNow]) -> [(tile: HomeTile, reason: String)] {
+    func hiddenTiles(_ now: HomeTilesNow) -> [(tile: HomeTile, reason: String)] {
         let shown = Set(shownTiles(now).map(\.identity))
         return layout.tiles.filter { !shown.contains($0.identity) }
-            .map { ($0, now[$0.kind]?.reason ?? "Nothing to show right now") }
+            .map { ($0, now[$0].reason ?? "Nothing to show right now") }
     }
 }

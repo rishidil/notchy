@@ -37,6 +37,16 @@ enum HomeTileSize: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// The supported size closest to this one in shape (columns, then rows), for a saved tile at a size its kind
+    /// doesn't offer (saved by a later Notchy, or a size that was dropped): it keeps its place, nearly its size.
+    func nearest(in sizes: [HomeTileSize]) -> HomeTileSize? {
+        if sizes.contains(self) { return self }
+        return sizes.min { a, b in
+            let da = abs(a.columns - columns) * 2 + abs(a.rows - rows), db = abs(b.columns - columns) * 2 + abs(b.rows - rows)
+            return da != db ? da < db : a.columns * a.rows > b.columns * b.rows
+        }
+    }
+
     /// How many switches a switches tile of this size holds: Small is one switch, Medium three, Large four (2 × 2),
     /// Wide all five.
     var switchCapacity: Int {
@@ -140,7 +150,7 @@ enum HomeTileKind: String, CaseIterable, Codable, Sendable {
     var title: String {
         switch self {
         case .nowPlaying: "Now playing"
-        case .nextEvent: "Next event"
+        case .nextEvent: "Calendar"
         case .weather: "Weather"
         case .timer: "Timer"
         case .todos: "To-dos"
@@ -173,29 +183,37 @@ enum HomeTileKind: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// The sizes this tile can be, smallest first. The first is what a new tile starts at.
+    /// The sizes this tile can be, smallest first. The first is what a new tile starts at. Each size does a different
+    /// job (Small one fact or one control, Medium the fact and one button, Large a short list, Wide Medium plus a strip,
+    /// Tall a longer list); a size is left out only where it can't do its job (one app isn't a launcher). Sizes are only
+    /// ever added: a saved tile at a size this version doesn't offer snaps to the nearest one (`HomeTileSize.nearest`).
     var sizes: [HomeTileSize] {
         switch self {
-        case .nowPlaying: [.medium, .large, .wide]
-        case .nextEvent: [.medium, .wide]
-        case .weather: [.small, .medium]
-        case .timer: [.small, .medium]
-        case .todos: [.medium, .large]
-        case .agents: [.medium, .wide, .tallWide]
-        case .toggles: [.small, .medium, .wide]
-        case .volume, .brightness: [.small, .medium, .wide]
-        case .apps: [.medium, .wide]
-        case .askAI: [.small, .medium]
-        case .battery: [.small, .medium]
-        case .sports: [.medium, .wide]
+        case .nowPlaying, .nextEvent, .weather, .todos, .toggles: [.small, .medium, .large, .wide]
+        case .timer, .volume, .brightness, .askAI, .battery, .sports: [.small, .medium, .wide]
+        case .agents: [.small, .medium, .wide, .tallWide]
+        case .apps: [.medium, .large, .wide]
         }
     }
 
-    /// Hide the tile while it has nothing to show (no music, no events, no timer). People can turn this off per tile.
-    var hidesWhenEmptyByDefault: Bool {
+    /// The size a tile starts at when it's added from the palette: the size the tile's job needs (a song, an event, a
+    /// to-do with its box, an agent with Review, a slider with its level, a row of apps), or Small for a one-glance fact.
+    var defaultSize: HomeTileSize {
         switch self {
-        case .nowPlaying, .nextEvent, .weather, .timer, .agents, .sports: true
-        case .todos, .toggles, .volume, .brightness, .apps, .askAI, .battery: false
+        case .nowPlaying, .nextEvent, .todos, .agents, .toggles, .volume, .brightness, .askAI: .medium
+        case .apps: .wide
+        case .weather, .timer, .battery, .sports: .small
+        }
+    }
+
+    /// Hide the tile while it has nothing to show (no music, no events left today, no weather yet). People can turn
+    /// this off per tile. A Small calendar always has something (today's date), and an idle timer offers one-tap starts
+    /// and to-dos say "All done", so those show.
+    func hidesWhenEmptyByDefault(size: HomeTileSize) -> Bool {
+        switch self {
+        case .nextEvent: size != .small
+        case .nowPlaying, .weather, .agents, .sports: true
+        case .timer, .todos, .toggles, .volume, .brightness, .apps, .askAI, .battery: false
         }
     }
 
@@ -218,7 +236,7 @@ struct HomeTile: Equatable, Hashable, Sendable {
          switches: [HomeQuickToggle]? = nil) {
         self.kind = kind
         self.size = size
-        self.hidesWhenEmpty = hidesWhenEmpty ?? kind.hidesWhenEmptyByDefault
+        self.hidesWhenEmpty = hidesWhenEmpty ?? kind.hidesWhenEmptyByDefault(size: size)
         self.toggle = kind == .toggles && size == .small ? (toggle ?? .keepAwake) : nil
         if kind == .toggles && size != .small {
             var seen: Set<HomeQuickToggle> = []
@@ -239,14 +257,22 @@ struct HomeTile: Equatable, Hashable, Sendable {
     /// the grid, so a tile hiding or showing slides its neighbours instead of turning one into another.
     var identity: String { toggle.map { "\(kind.rawValue).\($0.rawValue)" } ?? kind.rawValue }
 
-    /// Drawn without a card: the controls Home has always shown bare (switches, sliders, the shortcut, the app row and
-    /// the now playing card). The next event row brings its own card.
+    /// Drawn without a card: controls that bring their own shape (switches, sliders, the app row, Ask AI's field).
     var isBare: Bool {
         switch kind {
-        case .toggles, .volume, .brightness, .apps, .askAI: true
-        case .nowPlaying: size == .large
+        case .toggles, .volume, .brightness, .apps: true
+        case .askAI: size != .small
         default: false
         }
+    }
+
+    /// The tile at another size. "Hide when empty" follows the new size's default unless the person changed it (a Small
+    /// calendar shows on a free day; made Medium, it hides like a new Medium would).
+    /// A switches row keeps its switches (`switches`, when given, replaces them); it shows what the new size holds.
+    func resized(to size: HomeTileSize, toggle: HomeQuickToggle? = nil, switches: [HomeQuickToggle]? = nil) -> HomeTile {
+        let followsDefault = hidesWhenEmpty == kind.hidesWhenEmptyByDefault(size: self.size)
+        return HomeTile(kind, size, hidesWhenEmpty: followsDefault ? nil : hidesWhenEmpty, toggle: toggle ?? self.toggle,
+                        switches: switches ?? (isSwitchesRow ? self.switches : nil))
     }
 
     /// Volume and brightness: they share rows only with each other (see `HomeGrid.pack`).
@@ -259,15 +285,23 @@ struct HomeTile: Equatable, Hashable, Sendable {
         return toggle.map { [$0] } ?? Array(switches.prefix(size.switchCapacity))
     }
 
-    /// The least height the tile needs. Bare controls are as tall as they've always been on Home (measured; see
-    /// `HomeTilesIslandTests`), so rows of them stay compact. Cards fill standard cells.
+    /// The least height the tile needs. Bare controls are as tall as they measure (see `HomeTilesIslandTests`), so rows
+    /// of them stay compact: 28 pt for sliders and Ask AI's field, 36 for a row of apps. Cards fill standard cells.
+    /// Tall Agents keeps the standard Tall height (two card rows): its caption and up to 3 threads, each row a button
+    /// the tile's full width, as tall as fits there (28 pt when it does; just under, 27⅓ pt, with the card's padding at
+    /// its least).
+    static let tallAgentsRows = 3
+    static let tallAgentsCaption: CGFloat = 14
+    static var tallAgentsRowHeight: CGFloat {
+        let room = HomeGrid.spanHeight(rows: 2, rowHeight: HomeGrid.cellHeight) - 2 * HomeCardInset.minVertical - tallAgentsCaption
+        return min(HomeGrid.controlHeight, (room / CGFloat(tallAgentsRows) * 3).rounded(.down) / 3)
+    }
+
     var minHeight: CGFloat {
         switch kind {
-        case .nextEvent: return 44
-        case .apps: return 35
-        case .askAI: return 24
+        case .apps where size != .large: return HomeGrid.appRowHeight
+        case .askAI where size != .small: return HomeGrid.controlHeight
         case .volume, .brightness: return HomeGrid.controlHeight
-        case .nowPlaying where size == .large: return 101
         default: return HomeGrid.spanHeight(rows: size.rows, rowHeight: HomeGrid.cellHeight)
         }
     }
@@ -324,27 +358,21 @@ struct HomeLayout: Equatable, Sendable {
 
     // MARK: Defaults
 
-    /// Today's Home as tiles: what Home shows with nothing saved, and where the Home builder starts.
-    /// - With a Dynamic Island: one column, as before (next event; switches and the shortcut; volume and brightness;
-    ///   apps). Apple's island already shows what's playing, so music is left out. The same height, row for row.
-    /// - Otherwise: what's playing beside the next event and the apps, then the switches and the shortcut, then volume
-    ///   and brightness. Today's two uneven columns don't fit four equal ones in three rows (it would take 13 cells of
-    ///   12), so this is one row (about 35 pt) taller than the old Home.
-    static func standard(dynamicIsland: Bool) -> HomeLayout {
-        if dynamicIsland {
-            return HomeLayout(tiles: [
-                HomeTile(.nextEvent, .wide, hidesWhenEmpty: false),
-                HomeTile(.toggles, .medium), HomeTile(.askAI, .medium),
-                HomeTile(.volume, .medium), HomeTile(.brightness, .medium),
-                HomeTile(.apps, .wide),
-            ])
-        }
-        return HomeLayout(tiles: [
-            HomeTile(.nowPlaying, .large, hidesWhenEmpty: false), HomeTile(.nextEvent, .medium, hidesWhenEmpty: false),
-            HomeTile(.apps, .medium),
+    /// What Home shows with nothing saved, and where the Home builder starts. Tiles with nothing to show hide, so on a
+    /// free day the calendar packs out and the island gets a row shorter instead of showing an empty card.
+    /// - With a Dynamic Island (Apple's island already shows what's playing, so no music):
+    ///   `Calendar M | Weather S | Timer S` / `Switches M | Ask AI M` / `Volume M | Brightness M` / `Apps W`.
+    /// - With a notch: now playing (Large) beside the calendar, weather and timer, then the same rows.
+    /// Weather is in it only while the Weather tab is on (`weather`): a Weather tile runs the weather service and asks
+    /// for Location, which nobody who never edited Home or turned weather on should get.
+    static func standard(dynamicIsland: Bool, weather: Bool = true) -> HomeLayout {
+        let common = [
+            HomeTile(.nextEvent, .medium), HomeTile(.weather, .small), HomeTile(.timer, .small),
             HomeTile(.toggles, .medium), HomeTile(.askAI, .medium),
             HomeTile(.volume, .medium), HomeTile(.brightness, .medium),
-        ])
+            HomeTile(.apps, .wide),
+        ].filter { weather || $0.kind != .weather }
+        return HomeLayout(tiles: dynamicIsland ? common : [HomeTile(.nowPlaying, .large)] + common)
     }
 
     /// The custom layout `--demo` shows in the `home-custom` state: every size, sample data only.
@@ -353,8 +381,8 @@ struct HomeLayout: Equatable, Sendable {
         HomeTile(.nextEvent, .medium),
         HomeTile(.agents, .wide),
         HomeTile(.toggles, .small, toggle: .keepAwake), HomeTile(.toggles, .small, toggle: .mute),
-        HomeTile(.volume, .medium),
-        HomeTile(.todos, .medium), HomeTile(.askAI, .small),
+        HomeTile(.todos, .medium),
+        HomeTile(.volume, .medium), HomeTile(.brightness, .medium),
     ])
 
     /// Every tile at every size it supports, in pages that each fit Home without scrolling (`--demo` states
@@ -385,9 +413,10 @@ struct HomeLayout: Equatable, Sendable {
 
     // MARK: Editing (pure, for the Home builder; invalid requests leave the layout as it is)
 
-    /// Adds a tile at the end, at `size` or its smallest size. Nothing happens if it can't be added (already there).
+    /// Adds a tile at the end, at `size` or its default size. Nothing happens if it can't be added (already there).
     func adding(_ kind: HomeTileKind, size: HomeTileSize? = nil, toggle: HomeQuickToggle? = nil) -> HomeLayout {
-        let size = size.flatMap { kind.sizes.contains($0) ? $0 : nil } ?? kind.sizes[0]
+        // A single switch is a Small tile; everything else starts at its default size.
+        let size = size.flatMap { kind.sizes.contains($0) ? $0 : nil } ?? (toggle != nil && kind == .toggles ? .small : kind.defaultSize)
         return HomeLayout(tiles: tiles + [HomeTile(kind, size, toggle: toggle)])
     }
 
@@ -404,8 +433,7 @@ struct HomeLayout: Equatable, Sendable {
     func resizing(at index: Int, to size: HomeTileSize) -> HomeLayout {
         guard tiles.indices.contains(index), tiles[index].kind.sizes.contains(size) else { return self }
         var t = tiles
-        t[index] = HomeTile(t[index].kind, size, hidesWhenEmpty: t[index].hidesWhenEmpty, toggle: t[index].toggle,
-                            switches: t[index].isSwitchesRow ? t[index].switches : nil)
+        t[index] = t[index].resized(to: size)
         return HomeLayout(tiles: t)
     }
 
@@ -481,7 +509,8 @@ struct HomeLayout: Equatable, Sendable {
         // Every entry is read (the data is at most 64 KB); `maxTiles` applies after validation, to tiles that count.
         let tiles = raw.compactMap { t -> HomeTile? in
             guard let kind = t.kind.flatMap(HomeTileKind.init(rawValue:)),
-                  let size = t.size.flatMap(HomeTileSize.init(rawValue:)) else { return nil }
+                  let saved = t.size.flatMap(HomeTileSize.init(rawValue:)),
+                  let size = saved.nearest(in: kind.sizes) else { return nil }
             let toggle = t.toggle.flatMap(HomeQuickToggle.init(rawValue:))
             // A Small switches tile whose switch is missing or unknown (from a later Notchy) is dropped, not guessed.
             if kind == .toggles && size == .small && toggle == nil { return nil }
@@ -550,6 +579,8 @@ enum HomeGrid {
     static let cardPadding: CGFloat = 10
     /// Every control on a tile (pills, icon buttons, switch discs, sliders) is at least this tall and wide to click.
     static let controlHeight: CGFloat = 28
+    /// A row of apps: 32 pt icons and the running dot under them.
+    static let appRowHeight: CGFloat = 36
 
     static func spanHeight(rows: Int, rowHeight: CGFloat) -> CGFloat {
         CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * rowSpacing

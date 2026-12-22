@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.31.0: Home tiles that fit what you need
+
+- **Every tile comes in the sizes that make sense.** Most tiles now have Small, Medium, Large and Wide versions, and
+  each size shows a little more: a Small weather tile is the temperature with today's high and low, Medium adds the
+  next 4 hours, Large adds the next 3 days, Wide shows 6 hours with the chance of rain. In **Settings → Home**, each
+  size is named and says what it adds.
+- **Small tiles are one click.** A Small tile does its obvious thing when you click it: play or pause, start your last
+  timer, flip its switch, or open its tab.
+- **No more empty cards.** Next event is now called Calendar. On a free day it leaves Home (a Small calendar shows
+  today's date instead), or, if you keep it, says you're free and what's first tomorrow. Without calendar access it
+  offers **Allow Calendar**. An idle timer offers one-click starts (5, 15 or 25 minutes, and more when it's Wide), and
+  To-dos says "All done" with a button to add one.
+- **A new standard Home.** With a Dynamic Island: Calendar, weather and the timer, then the switches beside Ask AI,
+  the sliders and your apps. With a notch, now playing joins them on the left. Layouts you saved keep working; a tile
+  saved at a size it no longer has takes the nearest one, in every layout you keep. Weather is in it only while the
+  Weather tab is on, so nothing asks for your location unless you turned weather on or added the tile. A tile you add
+  starts at the size its job needs (Medium for now playing, Calendar and To-dos).
+- **The preview in Settings → Home matches your notch, size for size.** A Medium calendar on a free day is listed as
+  hidden ("No more events today") while a Small one stays. A hidden battery tile says why: no battery here and the
+  Bluetooth tab off, or no connected device reporting one.
+- **Tiles keep up and are easy to hit.** Calendar counts down to your next event and shows Join 10 minutes before it
+  starts. A Large to-do tile shows two to-dos and Add a to-do, each a full row tall, so a click always checks off the
+  one you meant. A Tall agents tile shows three agents; click a row to review that agent in the Agents tab. The battery tile
+  says "Plugged in" when your Mac is full on power, and names your AirPods instead of calling them "On battery".
+
 ## 1.30.0: Labelled switches and bigger sliders on Home
 
 - **Home's switches say what they do.** Keep Awake, Mute and Dark Mode are now labelled switches instead of plain

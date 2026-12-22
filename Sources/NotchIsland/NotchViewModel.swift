@@ -169,6 +169,9 @@ final class NotchViewModel: ObservableObject {
     var lastHomeGridHeight: CGFloat?
     /// The Settings page last asked for (`openSettings`), so tests can check where a button leads.
     private(set) var lastOpenedSettingsPage: SettingsPage?
+    /// Opens a link a Home tile asked for (Join), after `performHomeTileAction` checked it. Tests swap it to see what
+    /// would have opened.
+    var openHomeLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// The brief card's measured height on Home (0 until measured; see `briefSpace`).
     @Published var briefCardHeight: CGFloat = 0 // set through `setBriefCardHeight`
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true

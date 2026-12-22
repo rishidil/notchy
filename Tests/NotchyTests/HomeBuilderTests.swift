@@ -101,9 +101,9 @@ struct HomeBuilderDraftTests {
         var d = HomeBuilderDraft(saved: nil, dynamicIsland: true)
         #expect(d.layout == .standard(dynamicIsland: true) && !d.hasChanges && !d.canReset && !d.canSave)
         #expect(d.layoutToSave == nil, "the standard layout is saved as nothing, so a better default still arrives")
-        d.add(.weather)
+        d.add(.todos)
         #expect(d.hasChanges && d.canSave && d.canReset)
-        #expect(d.selectedTile?.kind == .weather, "a new tile is selected")
+        #expect(d.selectedTile?.kind == .todos, "a new tile is selected")
         d.revert()
         #expect(d.layout == .standard(dynamicIsland: true) && !d.hasChanges)
         #expect(d.selection == nil, "the reverted tile isn't selected any more")
@@ -263,7 +263,7 @@ struct HomeBuilderDraftTests {
     @Test func theDemoDraftIsValid() {
         for island in [true, false] {
             let d = HomeBuilderDraft.demoEditing(dynamicIsland: island)
-            #expect(d.hasChanges && d.canSave && d.selectedTile?.kind == .weather)
+            #expect(d.hasChanges && d.canSave && d.selectedTile?.kind == .todos)
             expectDrawable(d, "demo")
         }
     }
@@ -368,7 +368,7 @@ struct HomeBuilderIslandTests {
         defer { window.contentView = nil }
         host.layoutSubtreeIfNeeded()
         #expect(await waitUntil { store.draft != nil }, "the Home page starts a draft")
-        store.draft?.add(.weather)
+        store.draft?.add(.todos)
         let edited = store.draft
         #expect(edited?.hasChanges == true)
         #expect(await waitUntil { store.isShown })
@@ -466,7 +466,7 @@ struct HomeBuilderIslandTests {
         #expect(draft.layout == .standard(dynamicIsland: false))
         #expect(draft.layoutToSave == nil)
         // Unsaved edits stay through a display change.
-        draft.add(.weather)
+        draft.add(.todos)
         let edited = draft.layout
         draft.savedLayoutChanged(nil, dynamicIsland: true)
         #expect(draft.layout == edited && draft.hasChanges)
@@ -523,21 +523,20 @@ struct HomeBuilderSaveTests {
             defer { UserDefaults().removePersistentDomain(forName: name) }
             let vm = NotchViewModel(hasDynamicIsland: island, isolatedForTests: true, homeDefaults: defaults)
             DemoData.apply(to: vm)
-            vm.timer.cancel() // no timer: the Timer tile has nothing to show
+            vm.calendar.applyDemo([]) // a free day: a Medium calendar has nothing to show (a Small one still would)
             defer { vm.timer.cancel(); vm.collapse() }
             Self.openHome(vm)
 
-            // The person's edits in Settings → Home (the screenshot's layout, plus a Timer tile).
+            // The person's edits in Settings → Home (the standard layout, plus now playing and to-dos).
             let store = HomeBuilderStore()
-            store.draft = HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            store.draft = HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
             store.draft?.add(.nowPlaying, at: 4)
             store.draft?.add(.todos)
-            store.draft?.add(.timer, at: 1)
             let draft = store.draft!
-            #expect(draft.hiddenTiles(vm.homeTilesNow).map(\.tile.kind) == [.timer], "the preview says the Timer tile is hidden")
-            #expect(draft.hiddenTiles(vm.homeTilesNow).first?.reason == "No timer is set")
+            #expect(draft.hiddenTiles(vm.homeTilesNow).map(\.tile.kind) == [.nextEvent], "the preview says the calendar is hidden")
+            #expect(draft.hiddenTiles(vm.homeTilesNow).first?.reason == "No more events today")
             let shown = Self.preview(draft, vm)
-            #expect(!shown.contains { $0.tile.kind == .timer }, "the preview leaves it out, as the notch does: \(island)")
+            #expect(!shown.contains { $0.tile.kind == .nextEvent }, "the preview leaves it out, as the notch does: \(island)")
 
             // Save while the island is open: the notch springs to exactly what the preview showed.
             store.save(liveApps: vm.shelf.apps.map(\.id), saveLayout: vm.setHomeLayout, saveApps: vm.setHomeApps)
@@ -545,11 +544,13 @@ struct HomeBuilderSaveTests {
             #expect(Self.island(vm) == shown, "the open island matches the preview: \(island)")
             #expect(HomeLayoutStore.load(from: defaults) == draft.layout, "the layout is saved")
 
-            // A timer starts: the tile shows on both, in the same place.
-            vm.timer.start(seconds: 300)
-            #expect(Self.island(vm).contains { $0.tile.kind == .timer })
-            #expect(Self.island(vm) == Self.preview(store.draft!, vm), "they still agree with the timer running: \(island)")
-            vm.timer.cancel()
+            // An event is under way (today at any time of day): the calendar shows on both, in the same place.
+            let now = Date()
+            vm.calendar.applyDemo([.init(id: "on", title: "Review", start: now.addingTimeInterval(-60), end: now.addingTimeInterval(3600),
+                                         isAllDay: false, color: .systemBlue, location: nil, meetingURL: nil)])
+            #expect(Self.island(vm).contains { $0.tile.kind == .nextEvent })
+            #expect(Self.island(vm) == Self.preview(store.draft!, vm), "they still agree with an event coming up: \(island)")
+            vm.calendar.applyDemo([])
 
             // Saved while the island is closed: the next open shows the new layout, not the last one it packed.
             vm.collapse()
@@ -562,7 +563,7 @@ struct HomeBuilderSaveTests {
             // Notchy quits and starts again: the saved layout comes back.
             let relaunched = NotchViewModel(hasDynamicIsland: island, isolatedForTests: true, homeDefaults: defaults)
             DemoData.apply(to: relaunched)
-            relaunched.timer.cancel()
+            relaunched.calendar.applyDemo([])
             defer { relaunched.collapse() }
             #expect(relaunched.homeLayout == store.draft?.layout)
             Self.openHome(relaunched)
@@ -641,7 +642,8 @@ struct HomeBuilderSaveTests {
             }
         }
         let now = vm.homeTilesNow
-        #expect(Set(now.keys) == Set(HomeTileKind.allCases))
-        #expect(now.values.allSatisfy { ($0.content == .content) == ($0.reason == nil) })
+        #expect(Set(now.states.keys) == Set(HomeTileKind.allCases.flatMap { k in k.sizes.map { HomeTilesNow.Key(kind: k, size: $0) } }),
+                "every kind at every size it offers")
+        #expect(now.states.values.allSatisfy { ($0.content == .content) == ($0.reason == nil) })
     }
 }
