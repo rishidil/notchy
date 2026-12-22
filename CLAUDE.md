@@ -63,11 +63,15 @@ The island is the product. Keep it calm, black and glanceable.
   changes only how it's drawn, never keyboard focus (still `allowsKey`); Black and the black fallbacks keep AppKit's
   own answer. Use `.regular` glass: `.clear` lets text behind the island show through sharply.
 - **Text:** SF system font. Titles 12.5–13 pt semibold; body 11–12 pt; captions 9.5–10.5 pt. White at 0.9 (body),
-  0.6 (secondary), 0.5 (captions), 0.35 (hints). Never smaller than 9.5 pt.
+  0.6 (secondary), 0.5 (captions), 0.35 (hints). Never smaller than 9.5 pt. One exception: a Small or Large Home tile
+  may show one glance number (temperature, countdown, battery %, score) at 20 pt semibold with monospaced digits, the
+  way iOS widgets do. One per tile, never a word or sentence.
 - **Color means something:** each tab has one tint (`NotchTab.tint`); Claude is clay orange (`Color.claude`,
   #D97757); Apple's on-device model is cyan; green = running/done, orange = needs you, red = recording or error.
   Don't add decorative color.
-- **Controls:** reuse `PillButton`, `PressableStyle`, `EmptyTabMessage`. One primary action per card (tinted pill);
+- **Controls:** reuse `PillButton`, `PressableStyle`, `EmptyTabMessage`. Every control on a Home tile is at least
+  28 × 28 pt to click (`HomeGrid.controlHeight`); switches are labelled (`HomeSwitchButton`), sliders are 28 pt fill
+  sliders (`FillSlider`). One primary action per card (tinted pill);
   the rest are neutral pills.
 - **Motion:** springs (`NotchViewModel.spring`, response 0.42, damping 0.8). Symbol effects only for live states
   (recording, thinking). Nothing animates forever while idle except live activities that represent real work.

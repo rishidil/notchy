@@ -75,11 +75,16 @@ struct HomeShelfTests {
         #expect(r3)
         #expect(full.layout.tiles.map(\.identity) == ["weather", "toggles"])
         // A switch with its own tile isn't in the row too: dropped on the row, it joins at the end and its tile goes.
-        var dup = draft([HomeTile(.toggles, .medium), HomeTile(.toggles, .small, toggle: .mute)])
+        var dup = draft([HomeTile(.toggles, .wide), HomeTile(.toggles, .small, toggle: .mute)])
         #expect(!dup.rowSwitches.contains(.mute))
         let r4 = dup.drop(.tile(HomeTile(.toggles, .small, toggle: .mute).identity), at: 0)
         #expect(r4)
-        #expect(dup.layout.tiles.count == 1 && dup.rowSwitches.last == .mute && Set(dup.rowSwitches).count == 5)
+        #expect(dup.layout.tiles.count == 1 && dup.rowSwitches == [.keepAwake, .darkMode, .screenshot, .sleepDisplay, .mute])
+        // A row holding all its size fits takes no more: the dropped switch keeps its own tile.
+        var three = draft([HomeTile(.toggles, .medium), HomeTile(.toggles, .small, toggle: .screenshot)])
+        let r9 = three.dropInRow(.tile(HomeTile(.toggles, .small, toggle: .screenshot).identity), at: 0)
+        #expect(!r9)
+        #expect(three.rowSwitches == [.keepAwake, .mute, .darkMode] && three.layout.tiles.count == 2)
     }
 
     @Test func aSwitchDraggedOutOfTheRowGetsItsOwnSmallTile() {
@@ -116,7 +121,7 @@ struct HomeShelfTests {
 
     /// The inspector's buttons do everything dragging does, one step at a time.
     @Test func theRowsSwitchesAddMoveAndRemoveWithoutDragging() {
-        var d = draft([HomeTile(.toggles, .wide)])
+        var d = draft([HomeTile(.toggles, .wide, switches: HomeQuickToggle.allCases)])
         #expect(d.rowSwitches == HomeQuickToggle.allCases && d.switchesToAdd.isEmpty)
         d.removeSwitch(.screenshot)
         d.removeSwitch(.mute)
@@ -136,11 +141,73 @@ struct HomeShelfTests {
         #expect(d.rowSwitches == [.mute] && !d.canRemoveSwitch(.mute))
         d.removeSwitch(.mute)
         #expect(d.rowSwitches == [.mute], "the row keeps its last switch")
-        // Resizing the row keeps its switches.
+        // Resizing the row keeps its switches (shrinking doesn't put back the ones taken out).
         d.resize(Self.row, to: .medium)
         #expect(d.layout.tiles == [HomeTile(.toggles, .medium, switches: [.mute])])
+        // Growing fills the new places with switches shown nowhere else, in Home's order.
+        d.resize(Self.row, to: .wide)
+        #expect(d.rowSwitches == [.mute, .keepAwake, .darkMode, .screenshot, .sleepDisplay])
         d.revert()
         #expect(d.rowSwitches == HomeQuickToggle.allCases && !d.hasChanges)
+    }
+
+    /// Making a Small Screenshot (or Sleep Display) tile Medium gave Keep Awake, Mute and Dark Mode: the switch the
+    /// person had was gone. A Small switch growing into the row keeps its switch first, then fills in Home's order.
+    @Test func enlargingASmallSwitchKeepsItsSwitchFirst() {
+        for t in HomeQuickToggle.allCases {
+            for size in HomeTileKind.toggles.sizes where size != .small {
+                var d = draft([HomeTile(.toggles, .small, toggle: t)])
+                d.resize(HomeTile(.toggles, .small, toggle: t).identity, to: size)
+                #expect(d.rowSwitches.first == t, "\(t) → \(size): \(d.rowSwitches)")
+                #expect(d.rowSwitches.count == size.switchCapacity)
+            }
+        }
+    }
+
+    /// A saved row with more switches than its size shows lost the rest when it was read (and the next save wrote the
+    /// shorter list, in every layout). What's saved is kept whole and cut only when drawn, so making it bigger brings
+    /// back the person's own picks in their order.
+    @Test func switchesPastTheRowsSizeAreKeptNotDeleted() throws {
+        let own: [HomeQuickToggle] = [.keepAwake, .mute, .darkMode, .sleepDisplay, .screenshot]
+        let json = #"{"version":2,"tiles":[{"kind":"toggles","size":"medium","switches":["keepAwake","mute","darkMode","sleepDisplay","screenshot"]}]}"#
+        let layout = try #require(HomeLayout.decode(Data(json.utf8)))
+        #expect(layout.tiles[0].switches == own, "kept whole")
+        #expect(layout.tiles[0].shownToggles == [.keepAwake, .mute, .darkMode], "Medium shows three")
+        #expect(HomeLayout.decode(try #require(layout.encoded())) == layout, "and saved whole again")
+        var d = draft(layout.tiles)
+        #expect(d.layoutToSave?.tiles[0].switches == own, "opening the builder and saving keeps them")
+        d.moveSwitch(.mute, by: 1)
+        #expect(d.layout.tiles[0].switches == [.keepAwake, .darkMode, .mute, .sleepDisplay, .screenshot], "moving keeps the rest")
+        d.resize(Self.row, to: .wide)
+        #expect(d.rowSwitches == [.keepAwake, .darkMode, .mute, .sleepDisplay, .screenshot], "Wide: the person's own, in order")
+        d.resize(Self.row, to: .medium)
+        d.removeSwitch(.darkMode)
+        #expect(d.layout.tiles[0].switches == [.keepAwake, .mute], "taking one out: the row holds what the list shows")
+    }
+
+    /// The switches list stops at what the row's size holds, and says so: Medium holds 3, so a full Medium row offers
+    /// nothing to add and points to taking one out or making it Wide.
+    @Test func theSwitchesListStopsAtTheRowsSize() {
+        var d = draft([HomeTile(.toggles, .medium)])
+        #expect(d.rowSwitches == [.keepAwake, .mute, .darkMode] && d.rowCapacity == 3 && d.rowIsFull)
+        #expect(d.switchesToAdd.isEmpty)
+        #expect(d.rowCapacityNote == "Medium holds 3 switches. Take one out, or make it Wide, to add another.")
+        d.addSwitch(.screenshot)
+        #expect(d.rowSwitches == [.keepAwake, .mute, .darkMode], "a full row takes no more")
+        d.removeSwitch(.mute)
+        #expect(d.switchesToAdd == [.mute, .screenshot, .sleepDisplay] && d.rowCapacityNote == "Medium holds 3 switches.")
+        d.addSwitch(.sleepDisplay)
+        #expect(d.rowSwitches == [.keepAwake, .darkMode, .sleepDisplay])
+        d.resize(Self.row, to: .wide)
+        #expect(d.rowCapacity == 5 && d.rowSwitches.count == 5 && d.rowCapacityNote == "Wide holds 5 switches.")
+        // Every size, every pick: never more than the size holds, and the tile shows exactly the row's list.
+        for size in HomeTileKind.toggles.sizes where size != .small {
+            for n in 0...HomeQuickToggle.allCases.count {
+                let tile = HomeTile(.toggles, size, switches: Array(HomeQuickToggle.allCases.prefix(n)))
+                #expect(tile.switches == Array(HomeQuickToggle.allCases.prefix(n)), "kept whole")
+                #expect(tile.shownToggles == Array(tile.switches.prefix(size.switchCapacity)), "drawn up to what fits")
+            }
+        }
     }
 
     /// Every switch dragged out of the row onto every tile, and every Small switch dropped back on the row (and on
@@ -213,16 +280,19 @@ struct HomeShelfTests {
         #expect(HomeLayoutStore.load(from: d)?.tiles.first?.switches == [.sleepDisplay, .mute])
         // The standard layout's row holds every switch, so it still saves as nothing.
         let std = HomeBuilderDraft(saved: nil, dynamicIsland: true)
-        #expect(std.layoutToSave == nil && std.rowSwitches == HomeQuickToggle.allCases)
+        #expect(std.layoutToSave == nil && std.rowSwitches == [.keepAwake, .mute, .darkMode])
     }
 
-    /// Layouts saved by 1.27 (version 1, no `switches`) load as they looked: the row holds every switch.
-    @Test func version1LayoutsLoadWithEverySwitchInTheRow() {
+    /// Layouts saved by 1.27 (version 1, no `switches`) load with the row's first switches in Home's order (Keep Awake,
+    /// Mute, Dark Mode, …), as many as its size holds.
+    @Test func version1LayoutsLoadWithTheRowFilledInHomesOrder() {
         func decode(_ json: String) -> HomeLayout? { HomeLayout.decode(Data(json.utf8)) }
         let old = decode(#"{"version":1,"tiles":[{"kind":"toggles","size":"medium","hidesWhenEmpty":false},{"kind":"toggles","size":"small","toggle":"mute"},{"kind":"apps","size":"wide","hidesWhenEmpty":false}]}"#)
         // …except a switch with its own Small tile, which stays there only (a switch is in one place).
         #expect(old?.tiles.map(\.identity) == ["toggles", "toggles.mute", "apps"])
-        #expect(old?.tiles.first?.switches == HomeQuickToggle.allCases.filter { $0 != .mute })
+        // The row holds the rest in Home's order; Medium shows the first three.
+        #expect(old?.tiles.first?.switches == [.keepAwake, .darkMode, .screenshot, .sleepDisplay])
+        #expect(old?.tiles.first?.shownToggles == [.keepAwake, .darkMode, .screenshot])
         // Version 2: the switches listed, unknown ones (from a later Notchy) left out, each once.
         #expect(decode(#"{"version":2,"tiles":[{"kind":"toggles","size":"wide","switches":["mute","teleport","mute","darkMode"]}]}"#)?
             .tiles == [HomeTile(.toggles, .wide, switches: [.mute, .darkMode])])
@@ -300,7 +370,7 @@ struct HomeShelfTests {
         d.add(.toggles)
         #expect(d.layout.tiles.last?.toggle == .mute, "the first switch shown nowhere")
         #expect(d.rowSwitches == [.darkMode, .keepAwake])
-        var full = draft([HomeTile(.toggles, .medium)])
+        var full = draft([HomeTile(.toggles, .wide)])
         #expect(!full.canAdd(.toggles), "every switch is in the row already")
         full.add(.toggles)
         #expect(full.layout.tiles.count == 1)
@@ -308,7 +378,7 @@ struct HomeShelfTests {
         // The palette's Switches with Small tiles out and no row: the row holds the others.
         var r = draft([HomeTile(.toggles, .small, toggle: .mute), HomeTile(.weather, .small)])
         r.add(.toggles)
-        #expect(r.rowSwitches == HomeQuickToggle.allCases.filter { $0 != .mute })
+        #expect(r.rowSwitches == [.keepAwake, .darkMode, .screenshot], "as many as a Medium row holds")
 
         // The row's Add menu offers a switch on its own tile: it moves into the row and its tile goes.
         var m = draft([HomeTile(.toggles, .medium, switches: [.darkMode]), HomeTile(.toggles, .small, toggle: .mute)])
@@ -321,7 +391,7 @@ struct HomeShelfTests {
         // A Small switch becoming the row (no row yet): every switch except the ones on other Small tiles.
         var s = draft([HomeTile(.toggles, .small, toggle: .keepAwake), HomeTile(.toggles, .small, toggle: .mute)])
         s.resize(HomeTile(.toggles, .small, toggle: .keepAwake).identity, to: .medium)
-        #expect(s.layout.tiles.first?.switches == HomeQuickToggle.allCases.filter { $0 != .mute })
+        #expect(s.layout.tiles.first?.shownToggles == [.keepAwake, .darkMode, .screenshot])
         #expect(s.layout.tiles.last == HomeTile(.toggles, .small, toggle: .mute))
         // And back: the row becoming one switch keeps one shown nowhere else.
         s.resize(Self.row, to: .small)
@@ -480,15 +550,17 @@ struct HomeShelfIslandTests {
     @Test @MainActor func theIslandDrawsTheRowsOwnSwitches() {
         let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         DemoData.apply(to: vm)
-        func width<V: View>(_ view: V) -> CGFloat {
-            NSHostingView(rootView: view.environmentObject(vm).fixedSize()).fittingSize.width
-        }
-        let all = HomeTile(.toggles, .wide), two = HomeTile(.toggles, .wide, switches: [.mute, .darkMode])
-        let rowAll = width(TogglesRow(toggles: vm.toggles, volume: vm.volume))
-        let rowTwo = width(TogglesRow(toggles: vm.toggles, volume: vm.volume, switches: two.switches))
-        #expect(rowTwo < rowAll)
-        #expect(width(HomeTileView(tile: two)) == rowTwo, "the tile draws exactly its two switches")
-        #expect(width(HomeTileView(tile: all)) == rowAll)
+        let two = HomeTile(.toggles, .wide, switches: [.mute, .darkMode])
+        #expect(two.shownToggles == [.mute, .darkMode])
+        #expect(HomeTile(.toggles, .wide).shownToggles == HomeQuickToggle.homeOrder)
+        // Rendered: two segments, each half of the tile, with nothing drawn in the gap between them.
+        let image = try! #require(HomeRender.bitmap(HomeTileView(tile: two).environmentObject(vm), width: 640, height: HomeGrid.cellHeight))
+        let half = (640 - HomeSwitchMetrics.segmentSpacing) / 2
+        #expect(HomeRender.brightPixels(image, in: CGRect(x: 0, y: 0, width: half, height: HomeGrid.cellHeight)) > 20)
+        #expect(HomeRender.brightPixels(image, in: CGRect(x: half + HomeSwitchMetrics.segmentSpacing, y: 0, width: half, height: HomeGrid.cellHeight)) > 20)
+        #expect(HomeRender.brightPixels(image, in: CGRect(x: half + 1, y: 0, width: HomeSwitchMetrics.segmentSpacing - 2, height: HomeGrid.cellHeight)) == 0)
+        // Five picked on a Medium row: it holds the first three.
+        #expect(HomeTile(.toggles, .medium, switches: HomeQuickToggle.allCases).shownToggles == [.darkMode, .keepAwake, .mute])
         // And the saved layout reaches the island's grid with the row's switches intact.
         vm.setHomeLayout(HomeLayout(tiles: [two, HomeTile(.apps, .wide)]))
         #expect(vm.activeHomeLayout?.tiles.first?.switches == [.mute, .darkMode])

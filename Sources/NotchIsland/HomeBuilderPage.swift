@@ -464,7 +464,7 @@ private struct HomeBuilderGridTile: View {
     /// picture.
     @ViewBuilder private var content: some View {
         if tile.isSwitchesRow {
-            HomeBuilderRowTile(draft: $draft, switches: tile.switches) { draft.selection = tile.identity }
+            HomeBuilderRowTile(draft: $draft, tile: tile) { draft.selection = tile.identity }
                 .overlay(alignment: .topTrailing) { rowHandle }
         } else {
             HomeSampleTile(tile: tile, appCount: appCount).allowsHitTesting(false)
@@ -713,30 +713,34 @@ private struct HomeBuilderPaletteItem: View {
 /// target (a switch dropped on another takes its place in the row).
 private struct HomeBuilderRowTile: View {
     @Binding var draft: HomeBuilderDraft
-    let switches: [HomeQuickToggle]
+    let tile: HomeTile
     let select: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(Array(switches.enumerated()), id: \.element) { position, toggle in
-                HomeBuilderRowChip(draft: $draft, toggle: toggle, position: position, select: select)
-            }
+        // Drawn exactly like the island's switches tile (the same grid and switches), each switch its own drag.
+        let switches = tile.shownToggles
+        HomeSwitchGrid(faces: SampleToggles.faces(tile), size: tile.size) { face, style in
+            HomeBuilderRowChip(draft: $draft, face: face, style: style,
+                               position: switches.firstIndex(of: face.toggle) ?? switches.count, select: select)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 private struct HomeBuilderRowChip: View {
     @Binding var draft: HomeBuilderDraft
-    let toggle: HomeQuickToggle
+    let face: HomeSwitchFace
+    let style: HomeSwitchStyle
     let position: Int
     let select: () -> Void
     @State private var targeted = false
 
+    private var toggle: HomeQuickToggle { face.toggle }
+
     var body: some View {
-        SampleToggles.chip(toggle)
+        HomeSwitchButton(face: face, style: style) {}
             .allowsHitTesting(false)
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(targeted ? 0.6 : 0), lineWidth: 2))
             .contentShape(Rectangle())
             .onTapGesture(perform: select)
@@ -779,7 +783,7 @@ private struct HomeBuilderRowSwitches: View {
                 .fixedSize()
                 .controlSize(.small)
                 .disabled(draft.switchesToAdd.isEmpty)
-                .help("Put another switch in the row")
+                .help(draft.rowIsFull ? (draft.rowCapacityNote ?? "") : "Put another switch in the row")
             }
             ForEach(draft.rowSwitches) { t in
                 HomeBuilderListRow(symbol: SampleToggles.symbol(t), title: t.title,
@@ -795,6 +799,9 @@ private struct HomeBuilderRowSwitches: View {
                         }
                     }
                 }
+            }
+            if let note = draft.rowCapacityNote {
+                Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Text("Drag a switch out of the row on Home to give it a tile of its own. Drop a switch tile on the row to put it back in.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -938,9 +945,11 @@ struct HomeSampleTile: View {
                                 rows: Array(["Send the invoice", "Book a haircut", "Water the plants"].prefix(tile.size == .large ? 3 : 1)))
         case .agents: SampleList(symbol: "exclamationmark.bubble.fill", tint: .orange, caption: "1 needs you · 2 working",
                                  rows: Array(["Fix the checkout bug", "Write release notes", "Update the docs"].prefix(tile.size == .tallWide ? 3 : (tile.size == .wide ? 1 : 0))))
-        case .toggles: SampleToggles(toggle: tile.toggle, switches: tile.switches)
-        case .volume: MiniSlider(symbol: "speaker.wave.2.fill", value: 0.6) { _ in }.frame(maxHeight: .infinity)
-        case .brightness: MiniSlider(symbol: "sun.max.fill", value: 0.75) { _ in }.frame(maxHeight: .infinity)
+        case .toggles: SampleToggles(tile: tile)
+        case .volume: FillSlider(symbol: "speaker.wave.2.fill", value: 0.6, showsPercent: tile.size != .small, label: "Volume") { _ in }
+            .frame(maxHeight: .infinity)
+        case .brightness: FillSlider(symbol: "sun.max.fill", value: 0.75, showsPercent: tile.size != .small, label: "Brightness") { _ in }
+            .frame(maxHeight: .infinity)
         case .apps: SampleApps(count: appCount)
         case .askAI: SampleAskAI(size: tile.size)
         case .battery: SampleCard(symbol: "battery.75percent", tint: .white.opacity(0.8), caption: tile.size == .small ? nil : "On battery", value: "82%")
@@ -1070,32 +1079,23 @@ private struct SampleNextEvent: View {
     }
 }
 
+/// The switches with sample states: Keep Awake on, the rest off.
 private struct SampleToggles: View {
-    let toggle: HomeQuickToggle?
-    var switches: [HomeQuickToggle] = HomeQuickToggle.allCases
+    let tile: HomeTile
 
     var body: some View {
-        if let toggle {
-            Self.chip(toggle).frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            HStack(spacing: 8) { ForEach(switches) { Self.chip($0) } }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        HomeSwitchGrid(faces: Self.faces(tile), size: tile.size) { face, style in
+            HomeSwitchButton(face: face, style: style) {}
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    static func chip(_ t: HomeQuickToggle) -> some View {
-        ToggleChip(symbol: Self.symbol(t), label: t.title, isOn: t == .keepAwake) {}
-    }
+    /// The tile's switches with sample states.
+    static func faces(_ tile: HomeTile) -> [HomeSwitchFace] { tile.shownToggles.map(face) }
 
-    static func symbol(_ t: HomeQuickToggle) -> String {
-        switch t {
-        case .darkMode: "moon.fill"
-        case .keepAwake: "cup.and.saucer.fill"
-        case .mute: "speaker.wave.2.fill"
-        case .screenshot: "camera.viewfinder"
-        case .sleepDisplay: "lock.fill"
-        }
-    }
+    static func face(_ t: HomeQuickToggle) -> HomeSwitchFace { t.face(isOn: t == .keepAwake) }
+
+    static func symbol(_ t: HomeQuickToggle) -> String { t.face(isOn: false).symbol }
 }
 
 /// The app row with generic app shapes (never the person's own apps).

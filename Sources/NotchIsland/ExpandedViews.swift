@@ -247,7 +247,9 @@ struct HomeTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if vm.brief.isVisible {
-                BriefCard(brief: vm.brief).background { if vm.activeHomeLayout != nil { BriefHeightReader() } }
+                // One line while the whole card would push the grid into scrolling; only the whole card is measured.
+                let compact = vm.briefIsCompact
+                BriefCard(brief: vm.brief, compact: compact).background { if vm.activeHomeLayout != nil && !compact { BriefHeightReader() } }
             }
             if let layout = vm.activeHomeLayout {
                 VStack(alignment: .leading, spacing: NotchViewModel.homeEditRowGap) {
@@ -534,7 +536,7 @@ struct TogglesRow: View {
     }
 }
 
-/// One of Home's quick switches (the row, and a Small switches tile).
+/// One of Home's quick switches in the compact Home's row (Medium and Small notch sizes).
 struct QuickToggleChip: View {
     let toggle: HomeQuickToggle
     @ObservedObject var toggles: SystemToggles
@@ -542,33 +544,57 @@ struct QuickToggleChip: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        switch toggle {
-        case .darkMode:
-            ToggleChip(symbol: "moon.fill", label: "Dark Mode", isOn: toggles.darkMode) { toggles.toggleDarkMode() }
-        case .keepAwake:
-            ToggleChip(symbol: "cup.and.saucer.fill",
-                       label: toggles.usesAmphetamine ? "Keep Awake (Amphetamine) — right-click for durations" : "Keep Awake",
-                       isOn: toggles.keepAwake) { toggles.toggleKeepAwake() }
-                .contextMenu {
-                    Button("Keep Awake for 1 Hour") { toggles.startKeepAwake(minutes: 60) }
-                    Button("Keep Awake for 2 Hours") { toggles.startKeepAwake(minutes: 120) }
-                    Button("Keep Awake for 4 Hours") { toggles.startKeepAwake(minutes: 240) }
-                    Button("Keep Awake Indefinitely") { toggles.startKeepAwake(minutes: 0) }
-                    if toggles.keepAwake {
-                        Divider()
-                        Button("Stop Keeping Awake") { toggles.stopKeepAwake() }
-                    }
-                }
-        case .mute:
-            ToggleChip(symbol: volume.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", label: "Mute",
-                       isOn: volume.muted) { volume.toggleMute() }
+        let face = toggle.face(isOn: toggle.isOn(toggles: toggles, volume: volume))
+        let label = toggle == .keepAwake && toggles.usesAmphetamine ? "Keep Awake (Amphetamine) — right-click for durations" : toggle.title
+        ToggleChip(symbol: face.symbol, label: label, isOn: face.isOn) { toggle.run(toggles: toggles, volume: volume, vm: vm) }
+            .modifier(KeepAwakeMenu(toggle: toggle, toggles: toggles))
+    }
+}
+
+extension HomeQuickToggle {
+    /// Whether the switch is on right now (actions never are).
+    func isOn(toggles: SystemToggles, volume: VolumeController) -> Bool {
+        switch self {
+        case .darkMode: toggles.darkMode
+        case .keepAwake: toggles.keepAwake
+        case .mute: volume.muted
+        case .screenshot, .sleepDisplay: false
+        }
+    }
+
+    /// Flips the switch, or does the action.
+    func run(toggles: SystemToggles, volume: VolumeController, vm: NotchViewModel) {
+        switch self {
+        case .darkMode: toggles.toggleDarkMode()
+        case .keepAwake: toggles.toggleKeepAwake()
+        case .mute: volume.toggleMute()
         case .screenshot:
-            ToggleChip(symbol: "camera.viewfinder", label: "Screenshot", isOn: false) {
-                vm.collapse()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { toggles.screenshot() }
+            vm.collapse()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { toggles.screenshot() }
+        case .sleepDisplay: toggles.sleepDisplay()
+        }
+    }
+}
+
+/// Keep Awake's durations, on right-click (every other switch has no menu).
+struct KeepAwakeMenu: ViewModifier {
+    let toggle: HomeQuickToggle
+    @ObservedObject var toggles: SystemToggles
+
+    func body(content: Content) -> some View {
+        if toggle == .keepAwake {
+            content.contextMenu {
+                Button("Keep Awake for 1 Hour") { toggles.startKeepAwake(minutes: 60) }
+                Button("Keep Awake for 2 Hours") { toggles.startKeepAwake(minutes: 120) }
+                Button("Keep Awake for 4 Hours") { toggles.startKeepAwake(minutes: 240) }
+                Button("Keep Awake Indefinitely") { toggles.startKeepAwake(minutes: 0) }
+                if toggles.keepAwake {
+                    Divider()
+                    Button("Stop Keeping Awake") { toggles.stopKeepAwake() }
+                }
             }
-        case .sleepDisplay:
-            ToggleChip(symbol: "lock.fill", label: "Sleep Display", isOn: false) { toggles.sleepDisplay() }
+        } else {
+            content
         }
     }
 }

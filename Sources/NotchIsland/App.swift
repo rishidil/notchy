@@ -66,6 +66,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shots += [("settings-home", "settings-home"), ("settings-home-editing", "settings-home-editing")]
             // Last, because it changes which tabs are on: Home with only the default tabs (they fit beside a Dynamic Island).
             shots.append(("home-default-tabs", "home-default-tabs"))
+            // `--home-tiles`: only Home: every tile at every size (a page at a time), the standard and custom layouts, and
+            // Settings → Home.
+            if CommandLine.arguments.contains("--home-tiles") {
+                let pages = HomeLayout.demoGallery(width: vm.largeHomeGridWidth).indices.map { ("home-gallery-\($0)", "home-gallery-\($0)") }
+                shots = [("home", "warmup"), ("tab-home", "home")] + pages
+                    + [("home-custom", "home-custom"), ("settings-home", "settings-home"), ("settings-home-editing", "settings-home-editing")]
+            }
             // `--sizes`: only the Medium and Small notch (see `NotchSize`): closed activities and the open panel.
             if CommandLine.arguments.contains("--sizes") { shots = Self.sizeShots }
             // `--tab-styles` renders just the Tab buttons setting (Standard, then Large with six and with every tab).

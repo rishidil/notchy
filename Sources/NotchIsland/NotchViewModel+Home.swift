@@ -145,7 +145,21 @@ extension NotchViewModel {
     /// tallest) and the gap under it.
     var briefSpace: CGFloat {
         guard brief.isVisible else { return 0 }
-        return briefCardHeight > 0 ? min(briefCardHeight, BriefCard.maxHeight) + 10 : Self.briefReserve
+        return briefIsCompact ? BriefCard.compactHeight + 10 : briefFullSpace
+    }
+
+    /// What the whole brief card takes with its gap: its measured height (never more than its tallest), or its tallest
+    /// until it's been measured.
+    var briefFullSpace: CGFloat {
+        briefCardHeight > 0 ? min(briefCardHeight, BriefCard.maxHeight) + 10 : Self.briefReserve
+    }
+
+    /// Whether Home draws the brief as one line: while it shows above the tile grid and the whole card would leave the
+    /// grid too little room, so it would scroll (on a notch Mac, the standard layout under the whole card). One line
+    /// leaves room for every tile; the whole card is back once the grid fits under it, and dismissing it frees the room.
+    var briefIsCompact: Bool {
+        guard brief.isVisible, let layout = activeHomeLayout else { return false }
+        return homeGridArrangement(layout).height > homeContentMax - briefFullSpace
     }
 
     /// Home's tallest content (padding taken off): with a Dynamic Island its measured range's top, otherwise what the
@@ -230,6 +244,11 @@ extension NotchViewModel {
     /// "nothing to show" line when every tile is hidden.
     func homeGridVisibleHeight(_ arrangement: HomeGridArrangement) -> CGFloat {
         min(Self.homeGridContentHeight(arrangement.height), homeGridMaxHeight)
+    }
+
+    /// Whether the grid is taller than what shows, so it scrolls: then its bottom edge fades out, a cue that there's more.
+    func homeGridScrolls(_ arrangement: HomeGridArrangement) -> Bool {
+        !arrangement.items.isEmpty && arrangement.height > homeGridVisibleHeight(arrangement) + 0.5
     }
 
     /// Home's body height: the brief while it shows (measured; its tallest until then), the packed rows, the Edit row

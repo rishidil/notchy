@@ -233,6 +233,16 @@ enum DemoData {
             vm.dismissTransient()
             vm.tab = .home
             vm.expand()
+        case let s where s.hasPrefix("home-gallery-"):
+            // Every tile at every size, a page at a time (`HomeLayout.demoGallery`), sample data only. Not saved.
+            let pages = HomeLayout.demoGallery(width: vm.largeHomeGridWidth)
+            guard let n = Int(s.dropFirst("home-gallery-".count)), pages.indices.contains(n) else { break }
+            vm.demoSetHomeLayout(pages[n])
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
+            vm.tab = .home
+            vm.expand()
         case "settings-home", "settings-home-editing":
             // Settings → Home, the Home builder (with sample edits and a tile selected in `-editing`). Sample data only;
             // the builder never saves in the demo. Snapshots render it offscreen; `--show` opens the real window.

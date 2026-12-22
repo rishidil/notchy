@@ -157,7 +157,14 @@ struct HomeBuilderDraftTests {
         }
         d.add(.toggles)
         #expect(d.layout.tiles.last == HomeTile(.toggles, .medium), "the switches row first")
-        #expect(!d.canAdd(.toggles), "the row holds every switch")
+        #expect(d.layout.tiles.last?.shownToggles == [.keepAwake, .mute, .darkMode], "it holds three at Medium")
+        // Then a Small tile per switch: first the ones the row doesn't hold, then the ones it lets go.
+        for t in [HomeQuickToggle.screenshot, .sleepDisplay] {
+            #expect(d.canAdd(.toggles))
+            d.add(.toggles)
+            #expect(d.layout.tiles.last?.toggle == t, "a switch the row doesn't hold")
+        }
+        #expect(!d.canAdd(.toggles), "the row holds the rest")
         for t in [HomeQuickToggle.mute, .darkMode] {
             d.removeSwitch(t)
             #expect(d.canAdd(.toggles))

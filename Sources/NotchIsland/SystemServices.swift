@@ -261,21 +261,62 @@ final class CalendarService: ObservableObject {
 
 // MARK: - Quick toggles
 
+/// What Keep Awake runs on: Amphetamine (by AppleScript) when it's installed, otherwise a built-in power assertion.
+/// Injected so tests can drive both without touching the real Mac.
+struct KeepAwakeBackend {
+    var amphetamineInstalled: () -> Bool
+    var amphetamineRunning: () -> Bool
+    /// Runs an AppleScript; the completion gets its result as a Bool (nil when it failed), on the main queue.
+    var runScript: (String, ((Bool?) -> Void)?) -> Void
+    /// Creates the "prevent idle display sleep" assertion; nil when macOS refuses.
+    var createAssertion: () -> IOPMAssertionID?
+    var releaseAssertion: (IOPMAssertionID) -> Void
+
+    static let amphetamineID = "com.if.Amphetamine"
+
+    static let live = KeepAwakeBackend(
+        amphetamineInstalled: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: amphetamineID) != nil },
+        amphetamineRunning: { !NSRunningApplication.runningApplications(withBundleIdentifier: amphetamineID).isEmpty },
+        runScript: { source, done in
+            AppleScript.run(source) { d in done?(d?.booleanValue) }
+        },
+        createAssertion: {
+            var id: IOPMAssertionID = 0
+            let r = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+                                                IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                                "Notchy: Keep Awake" as CFString, &id)
+            return r == kIOReturnSuccess ? id : nil
+        },
+        releaseAssertion: { IOPMAssertionRelease($0) })
+}
+
 final class SystemToggles: ObservableObject {
     @Published private(set) var darkMode = false
-    @Published private(set) var keepAwake = false
-    private var assertionID: IOPMAssertionID = 0
+    @Published private(set) var keepAwake = false {
+        didSet { if !keepAwake { setKeepAwakeUntil(nil) } }
+    }
+    /// When a Keep Awake started for a duration ends (nil: indefinitely, Amphetamine's own default, or not on). Home's
+    /// Keep Awake switch shows the time left from it.
+    @Published private(set) var keepAwakeUntil: Date?
+    /// Fires once when a duration runs out (no timer otherwise).
+    private var keepAwakeEnd: Timer?
+    /// The built-in assertion Notchy holds, if any. Whatever holds it is released by Notchy, even if Amphetamine has been
+    /// installed since (Keep Awake follows the backend that started it, not the one that would start one now).
+    private(set) var assertionID: IOPMAssertionID?
+    /// Bumped by every start and stop, so an Amphetamine read-back that started before one can't undo it (a stale
+    /// "not active" would turn Keep Awake off and drop the new session's time left).
+    private var keepAwakeGeneration = 0
     private var observers: [NSObjectProtocol] = []
     private var keepAwakeTimer: Timer?
+    private let backend: KeepAwakeBackend
 
-    private static let amphetamineID = "com.if.Amphetamine"
+    private static let amphetamineID = KeepAwakeBackend.amphetamineID
     /// Keep Awake drives Amphetamine when it's installed, otherwise a built-in power assertion.
-    var usesAmphetamine: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.amphetamineID) != nil }
-    private var amphetamineRunning: Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: Self.amphetamineID).isEmpty
-    }
+    var usesAmphetamine: Bool { backend.amphetamineInstalled() }
+    private var amphetamineRunning: Bool { backend.amphetamineRunning() }
 
-    init() {
+    init(backend: KeepAwakeBackend = .live) {
+        self.backend = backend
         readDarkMode()
         observers.append(DistributedNotificationCenter.default().addObserver(
             forName: .init("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main
@@ -284,7 +325,7 @@ final class SystemToggles: ObservableObject {
             forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
         ) { [weak self] n in
             let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            if app?.bundleIdentifier == Self.amphetamineID { self?.keepAwake = false }
+            if app?.bundleIdentifier == Self.amphetamineID, self?.assertionID == nil { self?.keepAwake = false }
         })
         // Pick up sessions started/ended from Amphetamine's own menu.
         keepAwakeTimer = Timer.every(60) { [weak self] _ in
@@ -294,23 +335,54 @@ final class SystemToggles: ObservableObject {
     }
 
     func refreshKeepAwake() {
-        guard usesAmphetamine, amphetamineRunning else { return }
-        AppleScript.run("tell application id \"\(Self.amphetamineID)\" to session is active") { [weak self] d in
-            guard let self, let d else { return }
-            if self.keepAwake != d.booleanValue { self.keepAwake = d.booleanValue }
+        // Notchy's own assertion is the session while it's held: Amphetamine knows nothing about it.
+        guard assertionID == nil, usesAmphetamine, amphetamineRunning else { return }
+        let asked = keepAwakeGeneration
+        backend.runScript("tell application id \"\(Self.amphetamineID)\" to session is active") { [weak self] active in
+            guard let self, let active, asked == self.keepAwakeGeneration else { return } // a start or stop came since
+            if self.keepAwake != active { self.keepAwake = active }
         }
     }
 
     /// Starts a keep-awake session. `minutes == nil` uses Amphetamine's default duration; 0 means indefinitely.
-    func startKeepAwake(minutes: Int? = nil) {
-        guard usesAmphetamine else {
-            if !keepAwake { toggleBuiltInKeepAwake() }
+    /// A duration ends on its own (Amphetamine ends its session; the built-in one is released then).
+    func startKeepAwake(minutes: Int? = nil, now: Date = Date()) {
+        keepAwakeGeneration += 1
+        guard assertionID == nil, usesAmphetamine else {
+            if assertionID == nil { holdAssertion() }
+            if keepAwake { setKeepAwakeUntil(Self.keepAwakeEnd(minutes: minutes, now: now)) }
             return
         }
         keepAwake = true
-        AppleScript.run(Self.amphetamineStartScript(minutes: minutes)) { [weak self] _ in
+        setKeepAwakeUntil(Self.keepAwakeEnd(minutes: minutes, now: now))
+        backend.runScript(Self.amphetamineStartScript(minutes: minutes)) { [weak self] _ in
             self?.refreshKeepAwake()
         }
+    }
+
+    /// When a session of `minutes` started at `now` ends: nil for indefinitely (0) or Amphetamine's default (nil).
+    static func keepAwakeEnd(minutes: Int?, now: Date) -> Date? {
+        guard let minutes, minutes > 0 else { return nil }
+        return now.addingTimeInterval(TimeInterval(minutes) * 60)
+    }
+
+    private func setKeepAwakeUntil(_ until: Date?) {
+        keepAwakeEnd?.invalidate()
+        keepAwakeEnd = nil
+        if keepAwakeUntil != until { keepAwakeUntil = until }
+        guard let until else { return }
+        let timer = Timer(fire: until, interval: 0, repeats: false) { [weak self] _ in self?.keepAwakeDurationEnded() }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        keepAwakeEnd = timer
+    }
+
+    /// A duration ran out: the built-in assertion is released here (whichever backend would start one now);
+    /// Amphetamine ends its own session (read it back). Called by the session's one-shot timer.
+    func keepAwakeDurationEnded() {
+        keepAwakeEnd = nil
+        if keepAwakeUntil != nil { keepAwakeUntil = nil }
+        if assertionID != nil { releaseAssertion() } else if usesAmphetamine { refreshKeepAwake() }
     }
 
     /// The AppleScript that starts an Amphetamine session. Amphetamine's dictionary wants `duration:0, interval:0` for an
@@ -326,13 +398,12 @@ final class SystemToggles: ObservableObject {
     }
 
     func stopKeepAwake() {
-        guard usesAmphetamine else {
-            if keepAwake { toggleBuiltInKeepAwake() }
-            return
-        }
+        keepAwakeGeneration += 1
+        if assertionID != nil { return releaseAssertion() }
+        guard usesAmphetamine else { return }
         keepAwake = false
         guard amphetamineRunning else { return }
-        AppleScript.run("tell application id \"\(Self.amphetamineID)\" to end session") { [weak self] _ in
+        backend.runScript("tell application id \"\(Self.amphetamineID)\" to end session") { [weak self] _ in
             self?.refreshKeepAwake()
         }
     }
@@ -354,16 +425,15 @@ final class SystemToggles: ObservableObject {
         keepAwake ? stopKeepAwake() : startKeepAwake()
     }
 
-    private func toggleBuiltInKeepAwake() {
-        if keepAwake {
-            IOPMAssertionRelease(assertionID)
-            keepAwake = false
-        } else {
-            let r = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-                                                IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                "Notchy: Keep Awake" as CFString, &assertionID)
-            keepAwake = r == kIOReturnSuccess
-        }
+    private func holdAssertion() {
+        assertionID = backend.createAssertion()
+        keepAwake = assertionID != nil
+    }
+
+    private func releaseAssertion() {
+        if let id = assertionID { backend.releaseAssertion(id) }
+        assertionID = nil
+        keepAwake = false
     }
 
     func screenshot() {

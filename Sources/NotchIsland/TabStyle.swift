@@ -80,8 +80,9 @@ enum NotchSizing {
     static let baseCanvasHeight: CGFloat = 420
     /// What the panel keeps free under the tallest open island.
     static let shadowRoom: CGFloat = 48
-    /// The tallest content under the header: Home with the brief card at its tallest above the whole standard
-    /// layout (130 + 10 + 173 pt, and the content padding; checked in `HomeTilesIslandTests`).
+    /// The tallest content under the header: Home with the brief above the tile grid and the content padding. The brief
+    /// card at its tallest (130 + 10 pt) leaves the grid 176 pt; when the grid needs more, the brief shows as one line
+    /// (34 + 10 pt), which leaves room for the whole standard layout (checked in `HomeTilesIslandTests`).
     static let tallestBody: CGFloat = 340
     /// The top band is at least this tall with Large tabs: the 38 pt gear and tabs, plus 3 pt either side.
     static let largeBandHeight: CGFloat = NotchViewModel.islandButtonSize + 6

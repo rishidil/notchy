@@ -126,9 +126,9 @@ struct HomeTilesTests {
         #expect(HomeGrid.height(rows: [48, 48]) == 96 + HomeGrid.rowSpacing)
         // Rows of bare controls stay compact; a two-row tile grows its lower row only if it needs to.
         let compact = HomeGrid.pack([.large, .medium, .medium])
-        #expect(HomeGrid.rowHeights(compact, minHeights: [101, 44, 35]) == [44, 47])
+        #expect(HomeGrid.rowHeights(compact, minHeights: [101, 44, 35]) == [44, 101 - 44 - HomeGrid.rowSpacing])
         #expect(HomeGrid.rowHeights(compact, minHeights: [80, 44, 35]) == [44, 35])
-        #expect(HomeGrid.rowHeights(HomeGrid.pack([.large]), minHeights: [106]) == [0, 96])
+        #expect(HomeGrid.rowHeights(HomeGrid.pack([.large]), minHeights: [106]) == [0, 106 - HomeGrid.rowSpacing])
     }
 
     /// The default layouts are today's Home, tile for tile, in its reading order.
@@ -146,18 +146,17 @@ struct HomeTilesTests {
         }
     }
 
-    /// The standard layout is as tall as today's Home: with a Dynamic Island exactly (next event 44, switches 34,
-    /// sliders 18, apps 35, 10 pt between rows: 161 pt, measured on the old Home). On a notch Mac the old two uneven
-    /// columns (133 pt) can't be four equal ones in three rows, so it's one row taller, and no more.
-    @Test func theDefaultGridIsAsTallAsTodaysHome() {
+    /// The standard layout's rows, with the labelled switches (48 pt, a card row) and 28 pt sliders, 8 pt apart:
+    /// with a Dynamic Island the next event 44, the switches beside the shortcut 48, the sliders 28, the apps 35.
+    @Test func theDefaultGridRowsFitTheirControls() {
         for width in [432.0, 592.0, 692.0] as [CGFloat] {
-            #expect(HomeGrid.arrange(HomeLayout.standard(dynamicIsland: true).tiles, width: width).height == 161)
-            #expect(HomeGrid.arrange(HomeLayout.standard(dynamicIsland: false).tiles, width: width).height == 173)
+            #expect(abs(HomeGrid.arrange(HomeLayout.standard(dynamicIsland: true).tiles, width: width).height - (44 + 48 + 28 + 35 + 3 * 8)) < 0.01)
+            // Now playing (Large, 101) beside the next event (44) and the apps (35, grown to 49), then the switches row and the sliders.
+            #expect(abs(HomeGrid.arrange(HomeLayout.standard(dynamicIsland: false).tiles, width: width).height - (44 + 49 + 48 + 28 + 3 * 8)) < 0.01)
         }
-        // Row by row with a Dynamic Island: the next event, the switches beside the shortcut, the sliders, the apps.
         let island = HomeGrid.arrange(HomeLayout.standard(dynamicIsland: true).tiles, width: 592).items
-        #expect(island.map(\.frame.minY) == [0, 54, 54, 98, 98, 126])
-        #expect(island.map(\.frame.height) == [44, 34, 34, 18, 18, 35])
+        #expect(island.map(\.frame.minY) == [0, 52, 52, 108, 108, 144])
+        #expect(island.map(\.frame.height) == [44, 48, 48, 28, 28, 35])
     }
 
     @Test func everyTileDeclaresSizesItCanUse() {
@@ -221,7 +220,7 @@ struct HomeTilesTests {
             HomeTile(.toggles, .small, toggle: .mute), // a second Mute is dropped: one tile per switch
             // An unknown switch ("selfDestruct") is dropped, not guessed.
             // Only a Small tile holds a single switch; one row of the rest (Mute has its own tile: one place).
-            HomeTile(.toggles, .wide, switches: HomeQuickToggle.allCases.filter { $0 != .mute }),
+            HomeTile(.toggles, .wide, switches: HomeQuickToggle.homeOrder.filter { $0 != .mute }),
             HomeTile(.apps, .wide),
         ])
         #expect(decode(#"{"version":1,"tiles":"lots"}"#) == nil)
@@ -253,7 +252,7 @@ struct HomeTilesTests {
         #expect(layout.moving(from: 0, to: 99).tiles.last == layout.tiles.first)
         #expect(layout.resizing(at: 1, to: .large) == layout, "weather can't be Large")
         #expect(layout.resizing(at: 1, to: .medium).tiles[1].size == .medium)
-        #expect(layout.resizing(at: 0, to: .wide).tiles[0] == HomeTile(.toggles, .wide, switches: HomeQuickToggle.allCases.filter { $0 != .mute }),
+        #expect(layout.resizing(at: 0, to: .wide).tiles[0] == HomeTile(.toggles, .wide, switches: HomeQuickToggle.homeOrder.filter { $0 != .mute }),
                 "a wide switches tile holds every switch without a tile of its own")
         // [Dark Mode, weather, now playing, Mute]: making both switches a row of all of them keeps only the first.
         #expect(layout.tiles[3] == HomeTile(.toggles, .small, toggle: .mute))
@@ -282,7 +281,7 @@ struct HomeTilesTests {
         }
         #expect(shown.map(\.kind) == [.nextEvent, .volume])
         // The next event's row and volume's own row (sliders don't share a row with other tiles).
-        #expect(HomeGrid.arrange(shown, width: 600).height == 44 + HomeGrid.rowSpacing + 18, "the island shrinks to fit")
+        #expect(HomeGrid.arrange(shown, width: 600).height == 44 + HomeGrid.rowSpacing + HomeGrid.controlHeight, "the island shrinks to fit")
         // Identity is the kind (and the switch), so the tiles left keep theirs when others hide.
         #expect(HomeGrid.arrange(shown, width: 600).items.map(\.id) == ["nextEvent", "volume"])
     }
@@ -331,12 +330,14 @@ struct HomeTilesIslandTests {
     }
 
     /// Under the morning brief, the standard layout (and the demo's) shows in full, never scrolled, on every Large
-    /// screen kind: with the brief at its tallest (before it's measured) and at measured heights. The tallest layout
-    /// scrolls within Home's tallest instead of growing past it. The window holds the island at every spring step.
+    /// screen kind: with the brief at its tallest (before it's measured) and at measured heights. Where the whole brief
+    /// would push the grid into scrolling (a notch Mac's standard layout), the brief shows as one line instead, so every
+    /// tile still shows. The tallest layout scrolls within Home's tallest instead of growing past it, and its bottom edge
+    /// fades as a cue. The window holds the island at every spring step.
     @Test @MainActor func theStandardLayoutShowsInFullUnderTheBrief() {
-        // Home's tallest on a notch Mac has room for it: the brief at its tallest, the gap, the grid and the padding.
+        // Home's tallest on a notch Mac has room for the one-line brief, the gap, the whole standard grid and the padding.
         let notchGrid = HomeGrid.arrange(HomeLayout.standard(dynamicIsland: false).tiles, width: 592).height
-        #expect(NotchSizing.tallestBody >= NotchViewModel.briefReserve + notchGrid + NotchViewModel.expandedContentPadding)
+        #expect(NotchSizing.tallestBody >= BriefCard.compactHeight + 10 + notchGrid + NotchViewModel.expandedContentPadding)
         var failures: [SweepFailure] = []
         for config in IslandConfig.all where config.size == .large {
             let vm = IslandSweep.model(config)
@@ -352,9 +353,16 @@ struct HomeTilesIslandTests {
                     let arranged = vm.homeGridArrangement(vm.activeHomeLayout!)
                     let shown = vm.homeGridVisibleHeight(arranged)
                     let name = layout == nil ? "standard" : "\(layout!.tiles.count) tiles"
-                    if layout == nil {
+                    if layout != Self.largest {
                         #expect(arranged.height <= shown, "\(name) is cut off under the brief: \(config), brief \(briefHeight)")
+                        #expect(!vm.homeGridScrolls(arranged), "\(name) scrolls under the brief: \(config)")
+                    } else {
+                        #expect(vm.homeGridScrolls(arranged) == (arranged.height > shown), "a scrolled grid fades at the bottom")
                     }
+                    // The brief is one line exactly when the whole card would make the grid scroll.
+                    #expect(vm.briefIsCompact == (arranged.height > vm.homeContentMax - vm.briefFullSpace), "\(config)")
+                    #expect(vm.briefSpace == (vm.briefIsCompact ? BriefCard.compactHeight + 10 : vm.briefFullSpace))
+                    if layout == nil && config.dynamicIsland { #expect(!vm.briefIsCompact, "the whole brief fits above: \(config)") }
                     let pad = MinimalLayout.contentPadding(.large)
                     #expect(vm.homeGridBody == vm.briefSpace + shown + pad.top + pad.bottom)
                     #expect(vm.briefSpace + shown <= vm.homeContentMax, "\(config)")
@@ -415,8 +423,16 @@ struct HomeTilesIslandTests {
             NSHostingView(rootView: view.environmentObject(vm).frame(width: width).fixedSize(horizontal: false, vertical: true)).fittingSize.height
         }
         #expect(height(NextEventRow(calendar: vm.calendar)) == HomeTile(.nextEvent, .wide).minHeight)
-        #expect(height(TogglesRow(toggles: vm.toggles, volume: vm.volume)) == HomeTile(.toggles, .medium).minHeight)
-        #expect(height(MiniSlider(symbol: "sun.max.fill", value: 0.5) { _ in }) == HomeTile(.volume, .medium).minHeight)
+        // The one-line brief is as tall as Home leaves for it, even with a long summary.
+        #expect(height(BriefCard(brief: vm.brief, compact: true), width: 400) == BriefCard.compactHeight)
+        #expect(height(FillSlider(symbol: "sun.max.fill", value: 0.5, label: "Brightness") { _ in }) == HomeTile(.volume, .medium).minHeight)
+        for style in [HomeSwitchStyle.beside, .above] {
+            for t in HomeQuickToggle.allCases {
+                let button = HomeSwitchButton(face: t.face(isOn: true), style: style) {}.fixedSize()
+                #expect(height(button) <= HomeTile(.toggles, .medium).minHeight, "\(t) \(style)")
+                #expect(height(button) >= HomeGrid.controlHeight, "\(t) \(style) is big enough to click")
+            }
+        }
         #expect(height(AppShelfRow(shelf: vm.shelf, width: 400), width: 400) == HomeTile(.apps, .wide).minHeight)
         #expect(height(HomeShortcutButton()) <= HomeTile(.askAI, .medium).minHeight)
         #expect(height(NowPlayingCard(music: vm.music), width: 268) <= HomeTile(.nowPlaying, .large).minHeight)

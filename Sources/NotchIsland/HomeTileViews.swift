@@ -26,8 +26,23 @@ struct HomeGridView: View {
                 }
                 .frame(width: vm.homeGridWidth, height: arranged.height, alignment: .topLeading)
             }
-            .scrollDisabled(arranged.height <= shown)
+            .scrollDisabled(!vm.homeGridScrolls(arranged))
             .frame(height: shown)
+            .mask { HomeGridScrollFade(fades: vm.homeGridScrolls(arranged)) }
+        }
+    }
+}
+
+/// The grid's mask: while it scrolls, its bottom 16 pt fade out, so a cut-off row reads as "more below".
+struct HomeGridScrollFade: View {
+    static let height: CGFloat = 16
+    let fades: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+            LinearGradient(colors: [.black, .black.opacity(0.15)], startPoint: .top, endPoint: .bottom)
+                .frame(height: fades ? Self.height : 0)
         }
     }
 }
@@ -56,8 +71,8 @@ struct HomeTileView: View {
         case .todos: TodosTile(todos: vm.todos, size: tile.size)
         case .agents: AgentsTile(agents: vm.agents, size: tile.size)
         case .toggles: TogglesTile(toggles: vm.toggles, volume: vm.volume, tile: tile)
-        case .volume: VolumeTile(volume: vm.volume)
-        case .brightness: BrightnessTile(brightness: vm.brightness)
+        case .volume: VolumeTile(volume: vm.volume, size: tile.size)
+        case .brightness: BrightnessTile(brightness: vm.brightness, size: tile.size)
         case .apps: AppsTile(shelf: vm.shelf)
         case .askAI: HomeShortcutButton().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: tile.size == .small ? .center : .trailing)
         case .battery: BatteryTile(battery: vm.battery, size: tile.size)
@@ -68,7 +83,7 @@ struct HomeTileView: View {
 
 /// A tile's card: a white fill at 6% with continuous 12 pt corners, the content filling it.
 struct HomeTileCard<Content: View>: View {
-    var padding: CGFloat = 8
+    var padding: CGFloat = HomeGrid.cardPadding
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -272,37 +287,72 @@ private struct AgentsTile: View {
     }
 }
 
+/// The moments Keep Awake's "N min left" changes: each whole minute before it ends, counted back from the end.
+struct KeepAwakeCountdown: TimelineSchedule {
+    let until: Date
+
+    func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+        // The first change at or after `startDate` is a whole number of minutes before `until`.
+        let minutesLeft = max(0, (until.timeIntervalSince(startDate) / 60).rounded(.down))
+        var next = until.addingTimeInterval(-minutesLeft * 60)
+        var first = true
+        return AnyIterator {
+            defer { first = false }
+            if first { return startDate }
+            guard next <= until else { return nil }
+            let date = next
+            next = next.addingTimeInterval(60)
+            return date
+        }
+    }
+}
+
+/// The switches tile: the switches it holds (`HomeTile.shownToggles`), laid out for its size.
 private struct TogglesTile: View {
     @ObservedObject var toggles: SystemToggles
     @ObservedObject var volume: VolumeController
     let tile: HomeTile
+    @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        if let one = tile.toggle {
-            QuickToggleChip(toggle: one, toggles: toggles, volume: volume).frame(maxWidth: .infinity, maxHeight: .infinity)
+        // While Keep Awake runs for a duration, its state line counts the minutes down: redrawn each time the minute
+        // left changes (only while this tile is on screen, and only then). Otherwise nothing ticks.
+        if let until = toggles.keepAwakeUntil, tile.shownToggles.contains(.keepAwake) {
+            TimelineView(KeepAwakeCountdown(until: until)) { context in grid(now: context.date) }
         } else {
-            TogglesRow(toggles: toggles, volume: volume, switches: tile.switches).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            grid(now: Date())
         }
+    }
+
+    private func grid(now: Date) -> some View {
+        let left = HomeQuickToggle.keepAwakeTimeLeft(until: toggles.keepAwakeUntil, now: now)
+        let short = HomeQuickToggle.keepAwakeCountdown(until: toggles.keepAwakeUntil, now: now)
+        let faces = tile.shownToggles.map { $0.face(isOn: $0.isOn(toggles: toggles, volume: volume), timeLeft: left, countdown: short) }
+        return HomeSwitchGrid(faces: faces, size: tile.size) { face, style in
+            HomeSwitchButton(face: face, style: style) { face.toggle.run(toggles: toggles, volume: volume, vm: vm) }
+                .modifier(KeepAwakeMenu(toggle: face.toggle, toggles: toggles))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 private struct VolumeTile: View {
     @ObservedObject var volume: VolumeController
+    let size: HomeTileSize
 
     var body: some View {
-        MiniSlider(symbol: volume.muted || volume.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                   value: volume.muted ? 0 : Double(volume.volume)) { volume.setVolume(Float($0)) }
-            .help("Volume")
+        FillSlider(symbol: volume.muted || volume.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                   value: volume.muted ? 0 : Double(volume.volume), showsPercent: size != .small, label: "Volume") { volume.setVolume(Float($0)) }
             .frame(maxHeight: .infinity)
     }
 }
 
 private struct BrightnessTile: View {
     @ObservedObject var brightness: BrightnessController
+    let size: HomeTileSize
 
     var body: some View {
-        MiniSlider(symbol: "sun.max.fill", value: Double(brightness.level)) { brightness.set(Float($0)) }
-            .help("Brightness")
+        FillSlider(symbol: "sun.max.fill", value: Double(brightness.level), showsPercent: size != .small, label: "Brightness") { brightness.set(Float($0)) }
             .frame(maxHeight: .infinity)
     }
 }
