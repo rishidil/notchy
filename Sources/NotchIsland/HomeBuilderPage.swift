@@ -19,12 +19,18 @@ final class HomeBuilderStore: ObservableObject {
     private(set) var isShown = false
     func pageShown(_ shown: Bool) { isShown = shown }
 
-    /// Save: hands the draft to Home through `saveLayout` (`NotchViewModel.setHomeLayout`, which validates and saves it),
-    /// and the draft becomes what Home shows.
-    func save(_ saveLayout: (HomeLayout?) -> Void) {
-        guard var d = draft, d.canSave else { return }
-        saveLayout(d.layoutToSave)
-        d.markSaved()
+    /// Save: hands the draft to Home through `saveLayout` (`NotchViewModel.setHomeLayout`, which validates and saves it)
+    /// and its apps to the app shelf through `saveApps` (`NotchViewModel.setHomeApps`, which returns the apps it kept),
+    /// and the draft becomes what Home shows. Only what changed is written: an apps-only Save leaves the layout alone,
+    /// and the other way round. `liveApps` is the shelf as it is right now: changes made there since the draft started
+    /// (the island's + button, Settings → Connections) are merged in first, so Save never undoes them.
+    func save(liveApps: [String], saveLayout: (HomeLayout?) -> Void, saveApps: ([String]) -> [String]) {
+        guard var d = draft else { return }
+        d.savedAppsChanged(liveApps)
+        guard d.canSave else { draft = d; return }
+        if d.layoutChanged { saveLayout(d.layoutToSave) }
+        let accepted = d.appsToSave.map(saveApps)
+        d.markSaved(acceptedApps: accepted)
         draft = d
     }
 }
@@ -43,11 +49,16 @@ struct HomeBuilderPage: View {
             // Only plain values go in, so the view model's unrelated updates (music, timers…) don't re-pack the preview.
             // `now` changes only when a tile starts or stops having something to show (music starts, a timer ends).
             HomeBuilderEditor(store: store, gridWidth: vm.largeHomeGridWidth, scrollsAt: vm.largeHomeGridMaxHeight,
-                              dynamicIsland: vm.hasDynamicIsland, now: vm.homeTilesNow) { [vm] layout in vm.setHomeLayout(layout) }
+                              dynamicIsland: vm.hasDynamicIsland, now: vm.homeTilesNow,
+                              liveApps: { [vm] in isDemoMode ? nil : vm.shelf.apps.map(\.id) },
+                              saveApps: { [vm] ids in vm.setHomeApps(ids) }) { [vm] layout in vm.setHomeLayout(layout) }
                 .equatable()
         }
         .onAppear(perform: start)
         .onDisappear { store.pageShown(false) }
+        .onReceive(vm.shelf.$apps.map { $0.map(\.id) }.removeDuplicates()) { ids in
+            if !isDemoMode && store.isShown { store.draft?.savedAppsChanged(ids) }
+        }
         .onChange(of: vm.homeLayout) { _, new in store.draft?.savedLayoutChanged(new, dynamicIsland: vm.hasDynamicIsland) }
         .onChange(of: vm.hasDynamicIsland) { _, new in store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: new) }
     }
@@ -57,11 +68,13 @@ struct HomeBuilderPage: View {
         store.pageShown(true)
         if store.draft != nil {
             store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            if !isDemoMode { store.draft?.savedAppsChanged(vm.shelf.apps.map(\.id)) } // changed while the page was away
             return
         }
         store.draft = demoEditing && isDemoMode
             ? .demoEditing(dynamicIsland: vm.hasDynamicIsland)
-            : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland,
+                               apps: isDemoMode ? HomeBuilderDraft.demoApps : vm.shelf.apps.map(\.id))
     }
 
     /// The Settings window's width on this page: wide enough for the island at its real size beside the sidebar.
@@ -85,6 +98,9 @@ private struct HomeBuilderEditor: View, Equatable {
     let dynamicIsland: Bool
     /// Each kind of tile's state on the notch right now (`NotchViewModel.homeTilesNow`).
     let now: [HomeTileKind: HomeTileNow]
+    /// The app shelf's apps right now (nil in the demo, whose draft shows sample apps).
+    let liveApps: () -> [String]?
+    let saveApps: ([String]) -> [String]
     let saveLayout: (HomeLayout?) -> Void
     @State private var confirmingReset = false
 
@@ -112,21 +128,27 @@ private struct HomeBuilderEditor: View, Equatable {
 
     /// Hands the draft to Home (validated again there, and never saved in the demo); the island springs to it.
     private func save() {
-        withAnimation(NotchViewModel.spring) { store.save(saveLayout) }
+        let live = liveApps() ?? store.draft?.savedApps ?? []
+        withAnimation(NotchViewModel.spring) { store.save(liveApps: live, saveLayout: saveLayout, saveApps: saveApps) }
     }
 }
 
 extension HomeBuilderDraft {
-    /// The `settings-home-editing` demo state: a few edits on the standard layout (a tile added, one resized, one
-    /// moved) with the new weather tile selected. Sample data only, never saved.
+    /// The `settings-home-editing` demo state: a few edits on the standard layout (tiles added, one resized, a switch
+    /// taken out of the row) with the new weather tile selected. Sample data only, never saved.
     static func demoEditing(dynamicIsland: Bool) -> HomeBuilderDraft {
-        var d = HomeBuilderDraft(saved: nil, dynamicIsland: dynamicIsland)
+        var d = HomeBuilderDraft(saved: nil, dynamicIsland: dynamicIsland, apps: demoApps)
         d.add(.weather, at: 1)
         d.add(.timer, at: 2)
         d.resize(HomeTile(.nextEvent, .wide).identity, to: .medium)
+        d.removeSwitch(.screenshot)
         d.selection = HomeTile(.weather, .small).identity
         return d
     }
+
+    /// The demo's apps: apps every Mac has, never the person's own.
+    static let demoApps = ["com.apple.Safari", "com.apple.mail", "com.apple.MobileSMS", "com.apple.Music", "com.apple.Notes",
+                           "com.apple.finder", "com.apple.iCal"]
 }
 
 /// At Medium and Small, Home keeps its compact look: say where tiles show.
@@ -217,7 +239,8 @@ private struct HomeBuilderPreview: View {
                     HomeBuilderEmptyGrid(allHidden: !draft.layout.isEmpty).frame(width: gridWidth, height: gridHeight)
                 } else {
                     ForEach(arranged.items) { item in
-                        HomeBuilderGridTile(draft: $draft, tile: item.tile, index: draft.index(of: item.id) ?? draft.layout.tiles.count)
+                        HomeBuilderGridTile(draft: $draft, tile: item.tile, index: draft.index(of: item.id) ?? draft.layout.tiles.count,
+                                            appCount: draft.apps.count)
                             .frame(width: item.frame.width, height: item.frame.height)
                             .offset(x: item.frame.minX, y: item.frame.minY)
                     }
@@ -400,12 +423,12 @@ private struct HomeBuilderGridTile: View {
     @Binding var draft: HomeBuilderDraft
     let tile: HomeTile
     let index: Int
+    let appCount: Int
     @State private var targeted = false
 
     var body: some View {
         let selected = draft.selection == tile.identity
-        HomeSampleTile(tile: tile)
-            .allowsHitTesting(false)
+        content
             .padding(tile.isBare ? 2 : 0)
             .overlay(outline(selected: selected))
             .contentShape(Rectangle())
@@ -423,6 +446,33 @@ private struct HomeBuilderGridTile: View {
             .accessibilityAction(named: "Move earlier") { withAnimation(NotchViewModel.spring) { draft.move(tile.identity, by: -1) } }
             .accessibilityAction(named: "Move later") { withAnimation(NotchViewModel.spring) { draft.move(tile.identity, by: 1) } }
             .accessibilityAction(named: "Remove") { withAnimation(NotchViewModel.spring) { draft.remove(tile.identity) } }
+    }
+
+    /// The switches row's switches can each be dragged out (and others dropped between them); every other tile is a
+    /// picture.
+    @ViewBuilder private var content: some View {
+        if tile.isSwitchesRow {
+            HomeBuilderRowTile(draft: $draft, switches: tile.switches) { draft.selection = tile.identity }
+                .overlay(alignment: .topTrailing) { rowHandle }
+        } else {
+            HomeSampleTile(tile: tile, appCount: appCount).allowsHitTesting(false)
+        }
+    }
+
+    /// The switches row's chips drag single switches out, so the row as a whole moves by this handle (drawn over the
+    /// corner, so the preview keeps the island's layout).
+    private var rowHandle: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.white.opacity(0.6))
+            .frame(width: 18, height: 14)
+            .background(Capsule().fill(Color.black.opacity(0.8)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+            .offset(x: 4, y: -6)
+            .contentShape(Rectangle())
+            .onTapGesture { draft.selection = tile.identity }
+            .draggable(HomeBuilderDrag.tile(tile.identity).text) { dragPreview }
+            .help("Drag to move the switches row")
     }
 
     private func outline(selected: Bool) -> some View {
@@ -498,6 +548,8 @@ private struct HomeBuilderTileOptions: View {
                     Spacer(minLength: 0)
                 }
             }
+            if tile.isSwitchesRow { HomeBuilderRowSwitches(draft: $draft) }
+            if tile.kind == .apps { HomeBuilderAppsList(draft: $draft) }
             if let hiddenBecause {
                 Label("Hidden on your notch right now. \(hiddenBecause).",
                       systemImage: "eye.slash")
@@ -592,10 +644,16 @@ private struct HomeBuilderPalette: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(Color.accentColor.opacity(targeted ? 0.8 : 0), lineWidth: 2))
         .dropDestination(for: String.self) { items, _ in
-            guard case .tile(let identity)? = items.first.flatMap(HomeBuilderDrag.init(text:)),
-                  draft.index(of: identity) != nil else { return false }
-            withAnimation(NotchViewModel.spring) { draft.remove(identity) }
-            return true
+            switch items.first.flatMap(HomeBuilderDrag.init(text:)) {
+            case .tile(let identity)? where draft.index(of: identity) != nil:
+                withAnimation(NotchViewModel.spring) { draft.remove(identity) }
+                return true
+            case .rowSwitch(let toggle)? where draft.canRemoveSwitch(toggle):
+                withAnimation(NotchViewModel.spring) { draft.removeSwitch(toggle) }
+                return true
+            default:
+                return false
+            }
         } isTargeted: { targeted = $0 }
     }
 }
@@ -637,11 +695,225 @@ private struct HomeBuilderPaletteItem: View {
     }
 }
 
+// MARK: The switches row on the preview: drag a switch out, drop one in
+
+/// The switches row on the preview, each switch its own drag (out onto the grid: a Small tile of its own) and drop
+/// target (a switch dropped on another takes its place in the row).
+private struct HomeBuilderRowTile: View {
+    @Binding var draft: HomeBuilderDraft
+    let switches: [HomeQuickToggle]
+    let select: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(switches.enumerated()), id: \.element) { position, toggle in
+                HomeBuilderRowChip(draft: $draft, toggle: toggle, position: position, select: select)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+private struct HomeBuilderRowChip: View {
+    @Binding var draft: HomeBuilderDraft
+    let toggle: HomeQuickToggle
+    let position: Int
+    let select: () -> Void
+    @State private var targeted = false
+
+    var body: some View {
+        SampleToggles.chip(toggle)
+            .allowsHitTesting(false)
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Color.white.opacity(targeted ? 0.6 : 0), lineWidth: 2))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: select)
+            .draggable(HomeBuilderDrag.rowSwitch(toggle).text) {
+                Label(toggle.title, systemImage: SampleToggles.symbol(toggle))
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Capsule().fill(Color.black.opacity(0.85)))
+                    .foregroundStyle(.white)
+            }
+            .dropDestination(for: String.self) { items, _ in
+                guard let drag = items.first.flatMap(HomeBuilderDrag.init(text:)) else { return false }
+                return withAnimation(NotchViewModel.spring) { draft.dropInRow(drag, at: position) }
+            } isTargeted: { targeted = $0 }
+            .help(toggle.title)
+    }
+}
+
+// MARK: Inspector: the switches row's switches
+
+/// The switches the row holds, in order: move, remove, add. The same as dragging on the preview, without dragging.
+private struct HomeBuilderRowSwitches: View {
+    @Binding var draft: HomeBuilderDraft
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Switches").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Menu {
+                    ForEach(draft.switchesToAdd) { t in
+                        // A switch with its own Small tile moves into the row (a switch is in one place).
+                        Button(draft.hasOwnTile(t) ? "\(t.title) (from its own tile)" : t.title) {
+                            withAnimation(NotchViewModel.spring) { draft.addSwitch(t) }
+                        }
+                    }
+                } label: {
+                    Label("Add Switch", systemImage: "plus")
+                }
+                .fixedSize()
+                .controlSize(.small)
+                .disabled(draft.switchesToAdd.isEmpty)
+                .help("Put another switch in the row")
+            }
+            ForEach(draft.rowSwitches) { t in
+                HomeBuilderListRow(symbol: SampleToggles.symbol(t), title: t.title,
+                                   canMoveUp: draft.canMoveSwitch(t, by: -1), canMoveDown: draft.canMoveSwitch(t, by: 1),
+                                   canRemove: draft.canRemoveSwitch(t),
+                                   removeHelp: draft.canRemoveSwitch(t) ? "Take \(t.title) out of the row"
+                                       : "The row needs at least one switch. Remove the tile to take it off Home.") { action in
+                    withAnimation(NotchViewModel.spring) {
+                        switch action {
+                        case .up: draft.moveSwitch(t, by: -1)
+                        case .down: draft.moveSwitch(t, by: 1)
+                        case .remove: draft.removeSwitch(t)
+                        }
+                    }
+                }
+            }
+            Text("Drag a switch out of the row on Home to give it a tile of its own. Drop a switch tile on the row to put it back in.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+// MARK: Inspector: the apps tile's apps
+
+/// The apps on the apps tile, in order: move, remove, add, or drag to reorder. Saved with the layout.
+private struct HomeBuilderAppsList: View {
+    @Binding var draft: HomeBuilderDraft
+    @State private var info = AppInfoCache()
+    /// How many picked apps didn't fit last time (the list holds `HomeAppList.maxApps`).
+    @State private var skipped = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Apps").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Button {
+                    AppShelf.pickApps(title: "Add apps to Home") { [binding = $draft, $skipped] ids in
+                        withAnimation(NotchViewModel.spring) { $skipped.wrappedValue = binding.wrappedValue.addApps(ids) }
+                    }
+                } label: {
+                    Label("Add Apps…", systemImage: "plus")
+                }
+                .controlSize(.small)
+                .disabled(draft.apps.count >= HomeAppList.maxApps)
+                .help("Pick apps to show on the tile")
+            }
+            if draft.apps.isEmpty {
+                Text("No apps yet. Click Add Apps to pick some.").font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+            if skipped > 0 || draft.apps.count >= HomeAppList.maxApps {
+                let what = skipped == 1 ? "1 app wasn't added. " : skipped > 1 ? "\(skipped) apps weren't added. " : ""
+                Text("The tile holds up to \(HomeAppList.maxApps) apps. \(what)Remove some to make room.")
+                    .font(.system(size: 11.5)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(draft.apps, id: \.self) { id in
+                HomeBuilderAppRow(draft: $draft, id: id, app: info.app(id))
+            }
+            Text("Apps that don't fit on the tile go in its +N menu. The same apps show in Settings → Connections → App shelf.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct HomeBuilderAppRow: View {
+    @Binding var draft: HomeBuilderDraft
+    let id: String
+    let app: AppShelf.ShelfApp?
+    @State private var targeted = false
+
+    var body: some View {
+        let name = app?.name ?? id
+        HomeBuilderListRow(icon: app?.icon, symbol: "app.dashed", title: name, subtitle: app == nil ? "Not installed" : nil,
+                           canMoveUp: draft.canMoveApp(id, by: -1), canMoveDown: draft.canMoveApp(id, by: 1),
+                           canRemove: true, removeHelp: "Take \(name) off the tile") { action in
+            withAnimation(NotchViewModel.spring) {
+                switch action {
+                case .up: draft.moveApp(id, by: -1)
+                case .down: draft.moveApp(id, by: 1)
+                case .remove: draft.removeApp(id)
+                }
+            }
+        }
+        .overlay(alignment: .top) { Rectangle().fill(Color.accentColor).frame(height: 2).opacity(targeted ? 1 : 0) }
+        .draggable(HomeAppList.dragText(id)) { Label(name, systemImage: "app").padding(6) }
+        .dropDestination(for: String.self) { items, _ in
+            guard let moved = items.first.flatMap({ HomeAppList.dragged($0, in: draft.apps) }) else { return false }
+            withAnimation(NotchViewModel.spring) { draft.moveApp(moved, before: id) }
+            return true
+        } isTargeted: { targeted = $0 }
+    }
+}
+
+/// Installed apps' names and icons by bundle identifier, looked up once each while the list is on screen.
+private final class AppInfoCache {
+    private var known: [String: AppShelf.ShelfApp?] = [:]
+    func app(_ id: String) -> AppShelf.ShelfApp? {
+        if let hit = known[id] { return hit }
+        let found = AppShelf.makeApp(id)
+        known[id] = found
+        return found
+    }
+}
+
+/// One row of the inspector's lists (switches, apps): icon, name, and Move Up, Move Down and Remove buttons.
+private struct HomeBuilderListRow: View {
+    enum Action { case up, down, remove }
+    var icon: NSImage?
+    let symbol: String
+    let title: String
+    var subtitle: String?
+    let canMoveUp: Bool
+    let canMoveDown: Bool
+    let canRemove: Bool
+    let removeHelp: String
+    let act: (Action) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                if let icon { Image(nsImage: icon).resizable() } else { Image(systemName: symbol).foregroundStyle(.secondary) }
+            }
+            .frame(width: 18, height: 18)
+            Text(title).font(.system(size: 12)).lineLimit(1)
+            if let subtitle { Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary) }
+            Spacer(minLength: 8)
+            Button { act(.up) } label: { Image(systemName: "arrow.up") }
+                .disabled(!canMoveUp).help("Move \(title) earlier").accessibilityLabel("Move \(title) earlier")
+            Button { act(.down) } label: { Image(systemName: "arrow.down") }
+                .disabled(!canMoveDown).help("Move \(title) later").accessibilityLabel("Move \(title) later")
+            Button(role: .destructive) { act(.remove) } label: { Image(systemName: "minus.circle") }
+                .disabled(!canRemove).help(removeHelp).accessibilityLabel("Remove \(title)")
+        }
+        .controlSize(.small)
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+    }
+}
+
 // MARK: - Sample tiles (fixed sample data: the preview never shows anything personal)
 
 /// A tile drawn with sample data, at the same size and in the same style as on the island.
 struct HomeSampleTile: View {
     let tile: HomeTile
+    /// How many apps the apps tile shows (as generic shapes).
+    var appCount = 7
 
     var body: some View {
         switch tile.kind {
@@ -654,10 +926,10 @@ struct HomeSampleTile: View {
                                 rows: Array(["Send the invoice", "Book a haircut", "Water the plants"].prefix(tile.size == .large ? 3 : 1)))
         case .agents: SampleList(symbol: "exclamationmark.bubble.fill", tint: .orange, caption: "1 needs you · 2 working",
                                  rows: Array(["Fix the checkout bug", "Write release notes", "Update the docs"].prefix(tile.size == .tallWide ? 3 : (tile.size == .wide ? 1 : 0))))
-        case .toggles: SampleToggles(toggle: tile.toggle)
+        case .toggles: SampleToggles(toggle: tile.toggle, switches: tile.switches)
         case .volume: MiniSlider(symbol: "speaker.wave.2.fill", value: 0.6) { _ in }.frame(maxHeight: .infinity)
         case .brightness: MiniSlider(symbol: "sun.max.fill", value: 0.75) { _ in }.frame(maxHeight: .infinity)
-        case .apps: SampleApps()
+        case .apps: SampleApps(count: appCount)
         case .askAI: SampleAskAI(size: tile.size)
         case .battery: SampleCard(symbol: "battery.75percent", tint: .white.opacity(0.8), caption: tile.size == .small ? nil : "On battery", value: "82%")
         case .sports: SampleCard(symbol: "sportscourt.fill", tint: .green, caption: "Live · 3rd", value: "BOS 3 – 2 NYR")
@@ -788,17 +1060,18 @@ private struct SampleNextEvent: View {
 
 private struct SampleToggles: View {
     let toggle: HomeQuickToggle?
+    var switches: [HomeQuickToggle] = HomeQuickToggle.allCases
 
     var body: some View {
         if let toggle {
-            chip(toggle).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Self.chip(toggle).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            HStack(spacing: 8) { ForEach(HomeQuickToggle.allCases) { chip($0) } }
+            HStack(spacing: 8) { ForEach(switches) { Self.chip($0) } }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
 
-    private func chip(_ t: HomeQuickToggle) -> some View {
+    static func chip(_ t: HomeQuickToggle) -> some View {
         ToggleChip(symbol: Self.symbol(t), label: t.title, isOn: t == .keepAwake) {}
     }
 
@@ -816,15 +1089,22 @@ private struct SampleToggles: View {
 /// The app row with generic app shapes (never the person's own apps).
 private struct SampleApps: View {
     private static let symbols = ["safari.fill", "envelope.fill", "message.fill", "music.note", "note.text", "folder.fill", "calendar"]
+    /// How many apps the tile holds (shown as these shapes, in turn).
+    var count = 7
 
     var body: some View {
         GeometryReader { geo in
-            let shown = AppShelfRow.shownCount(apps: Self.symbols.count, width: geo.size.width)
+            let shown = AppShelfRow.shownCount(apps: count, width: geo.size.width)
             HStack(spacing: 6) {
-                ForEach(Self.symbols.prefix(shown), id: \.self) { s in
-                    Image(systemName: s).font(.system(size: 13))
+                ForEach(0..<shown, id: \.self) { n in
+                    Image(systemName: Self.symbols[n % Self.symbols.count]).font(.system(size: 13))
                         .frame(width: 30, height: 30)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.12)))
+                }
+                if shown < count {
+                    Text("+\(count - shown)").font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .frame(width: 30, height: 30)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
                 }
                 Image(systemName: "plus").font(.system(size: 12, weight: .bold))
                     .frame(width: 30, height: 30)
