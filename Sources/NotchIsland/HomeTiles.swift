@@ -83,8 +83,9 @@ enum HomeQuickToggle: String, CaseIterable, Identifiable, Codable, Sendable {
     static let homeOrder: [HomeQuickToggle] = [.keepAwake, .mute, .darkMode, .screenshot, .sleepDisplay]
 
     /// The switch's face on Home: its symbol, and the state line under its label. `isOn` is ignored for actions.
-    /// `timeLeft` is Keep Awake's state while a duration is running ("1 hr left"; see `keepAwakeTimeLeft`).
-    func face(isOn: Bool, timeLeft: String? = nil) -> HomeSwitchFace {
+    /// `timeLeft` is Keep Awake's state while a duration is running ("1 hr left"; see `keepAwakeTimeLeft`), and
+    /// `countdown` its short form for the label line of a switch drawn with its disc above ("45m"; `keepAwakeCountdown`).
+    func face(isOn: Bool, timeLeft: String? = nil, countdown: String? = nil) -> HomeSwitchFace {
         let on = isOn && !isAction
         let symbol: String = switch self {
         case .darkMode: "moon.fill"
@@ -99,7 +100,17 @@ enum HomeQuickToggle: String, CaseIterable, Identifiable, Codable, Sendable {
         case .keepAwake: on ? (timeLeft ?? "On") : "Off"
         default: on ? "On" : "Off"
         }
-        return HomeSwitchFace(toggle: self, symbol: symbol, state: state, isOn: on)
+        return HomeSwitchFace(toggle: self, symbol: symbol, state: state, isOn: on,
+                              countdown: self == .keepAwake && on ? countdown : nil)
+    }
+
+    /// The short time left a switch drawn with its disc above adds to its label ("Keep Awake 45m", "90m", "3h"), where
+    /// there's no state line: whole minutes up to 99, then whole hours, rounded up, so it always fits a Medium segment.
+    /// Nil when no duration is running.
+    static func keepAwakeCountdown(until: Date?, now: Date) -> String? {
+        guard let until, until > now else { return nil }
+        let minutes = Int((until.timeIntervalSince(now) / 60).rounded(.up))
+        return minutes < 100 ? "\(minutes)m" : "\(Int((Double(minutes) / 60).rounded(.up)))h"
     }
 
     /// Keep Awake's state line while a duration is running: the whole minutes left, rounded up ("45 min left",
@@ -122,7 +133,14 @@ struct HomeSwitchFace: Equatable, Sendable, Identifiable {
     let symbol: String
     let state: String
     let isOn: Bool
+    /// Keep Awake's short time left while a duration runs ("45m"), for the label line when the disc is drawn above.
+    var countdown: String? = nil
     var label: String { toggle.title }
+
+    /// The label line under a disc drawn above it: the label with the countdown when there is one ("Keep Awake 45m",
+    /// the time drawn green: running). Drawn only where it fits; otherwise the label alone (VoiceOver still reads the
+    /// time left, `state`).
+    var aboveLabelWithCountdown: String? { countdown.map { "\(label) \($0)" } }
 }
 
 /// What a tile shows. Raw values are what's saved, so never rename one.
@@ -208,8 +226,9 @@ struct HomeTile: Equatable, Hashable, Sendable {
     var hidesWhenEmpty: Bool
     /// The switch a Small switches tile shows (nil for every other tile).
     var toggle: HomeQuickToggle?
-    /// The switches the switches row holds, in order, each once and at most as many as its size fits
-    /// (`HomeTileSize.switchCapacity`; empty for every other tile). Nil when making a row means the first ones in
+    /// The switches the switches row holds, in order, each once (empty for every other tile). It may hold more than its
+    /// size shows: what's saved is kept whole, and the row shows the first ones that fit (`shownToggles`), so making it
+    /// bigger again brings back the person's own picks in their order. Nil when making a row means every switch in
     /// `HomeQuickToggle.homeOrder` (what a row showed before people could pick: Keep Awake, Mute and Dark Mode at Medium).
     var switches: [HomeQuickToggle]
 
@@ -221,7 +240,7 @@ struct HomeTile: Equatable, Hashable, Sendable {
         self.toggle = kind == .toggles && size == .small ? (toggle ?? .keepAwake) : nil
         if kind == .toggles && size != .small {
             var seen: Set<HomeQuickToggle> = []
-            self.switches = Array((switches ?? HomeQuickToggle.homeOrder).filter { seen.insert($0).inserted }.prefix(size.switchCapacity))
+            self.switches = (switches ?? HomeQuickToggle.homeOrder).filter { seen.insert($0).inserted }
         } else {
             self.switches = []
         }
@@ -249,7 +268,7 @@ struct HomeTile: Equatable, Hashable, Sendable {
 
     /// The tile at another size. "Hide when empty" follows the new size's default unless the person changed it (a Small
     /// calendar shows on a free day; made Medium, it hides like a new Medium would).
-    /// A switches row keeps its switches (`switches`, when given, replaces them), cut to what the new size holds.
+    /// A switches row keeps its switches (`switches`, when given, replaces them); it shows what the new size holds.
     func resized(to size: HomeTileSize, toggle: HomeQuickToggle? = nil, switches: [HomeQuickToggle]? = nil) -> HomeTile {
         let followsDefault = hidesWhenEmpty == kind.hidesWhenEmptyByDefault(size: self.size)
         return HomeTile(kind, size, hidesWhenEmpty: followsDefault ? nil : hidesWhenEmpty, toggle: toggle ?? self.toggle,
@@ -259,11 +278,11 @@ struct HomeTile: Equatable, Hashable, Sendable {
     /// Volume and brightness: they share rows only with each other (see `HomeGrid.pack`).
     var isSlider: Bool { kind == .volume || kind == .brightness }
 
-    /// The switches a switches tile shows, in order: a Small tile its one switch, the row the ones it holds (picked in
-    /// Settings → Home, cut to what its size fits). Empty for every other tile.
+    /// The switches a switches tile shows, in order: a Small tile its one switch, the row the first ones it holds that
+    /// its size fits (`HomeTileSize.switchCapacity`). Cut here, when drawn, never when saved. Empty for every other tile.
     var shownToggles: [HomeQuickToggle] {
         guard kind == .toggles else { return [] }
-        return toggle.map { [$0] } ?? switches
+        return toggle.map { [$0] } ?? Array(switches.prefix(size.switchCapacity))
     }
 
     /// The least height the tile needs. Bare controls are as tall as they measure (see `HomeTilesIslandTests`), so rows

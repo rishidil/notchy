@@ -207,9 +207,10 @@ struct HomeBuilderDraft: Equatable {
     /// The switches on Small tiles of their own.
     private var singleToggles: Set<HomeQuickToggle> { Set(layout.tiles.compactMap(\.toggle)) }
 
-    /// The switches shown somewhere other than the tile `except`: on Small tiles or in the switches row.
+    /// The switches shown somewhere other than the tile `except`: on Small tiles or in the switches row (the ones it
+    /// shows; any it keeps past its size are free to get a tile of their own, which takes them out of the row).
     private func usedToggles(except identity: String? = nil) -> Set<HomeQuickToggle> {
-        Set(layout.tiles.filter { $0.identity != identity }.flatMap { $0.switches + [$0.toggle].compactMap { $0 } })
+        Set(layout.tiles.filter { $0.identity != identity }.flatMap(\.shownToggles))
     }
 
     /// The first switch shown nowhere yet (other than on `except`): not on a Small tile, not in the row.
@@ -302,7 +303,9 @@ struct HomeBuilderDraft: Equatable {
         // order), and one shrinking keeps the first ones that fit.
         let free = HomeQuickToggle.homeOrder.filter { !used.contains($0) }
         let grows = size.switchCapacity > old.size.switchCapacity
-        let switches = old.isSwitchesRow ? old.switches + (grows ? free.filter { !old.switches.contains($0) } : []) : free
+        // A Small switch becoming the row keeps its switch first, then the free ones.
+        let fromSmall = old.toggle.map { t in [t] + free.filter { $0 != t } } ?? free
+        let switches = old.isSwitchesRow ? old.switches + (grows ? free.filter { !old.switches.contains($0) } : []) : fromSmall
         tiles[i] = old.resized(to: size, toggle: toggle, switches: old.kind == .toggles && size != .small ? switches : nil)
         let next = HomeLayout(tiles: tiles)
         return next.tiles.count == layout.tiles.count ? next : nil
@@ -401,7 +404,14 @@ struct HomeBuilderDraft: Equatable {
 extension HomeBuilderDraft {
     /// Where the switches row is, if it's on the grid (there's at most one).
     var rowIndex: Int? { layout.tiles.firstIndex(where: \.isSwitchesRow) }
-    var rowSwitches: [HomeQuickToggle] { rowIndex.map { layout.tiles[$0].switches } ?? [] }
+    /// The switches the row shows, in order (the ones it keeps past its size aren't listed; see `HomeTile.switches`).
+    var rowSwitches: [HomeQuickToggle] { rowIndex.map { layout.tiles[$0].shownToggles } ?? [] }
+
+    /// The ones the row keeps past its size (not shown), in order: kept when its switches move, dropped when the person
+    /// adds or takes one out (then the row holds what the list shows).
+    private var rowHiddenSwitches: [HomeQuickToggle] {
+        rowIndex.map { layout.tiles[$0].switches.filter { !rowSwitches.contains($0) } } ?? []
+    }
 
     /// How many switches the row holds at its size (Medium 3, Large 4, Wide 5).
     var rowCapacity: Int { rowIndex.map { layout.tiles[$0].size.switchCapacity } ?? 0 }
@@ -445,7 +455,10 @@ extension HomeBuilderDraft {
     mutating func addSwitch(_ toggle: HomeQuickToggle, at position: Int? = nil) {
         guard let row = rowIndex else { return }
         var list = rowSwitches.filter { $0 != toggle }
+        // A new switch needs room: a full row takes no more (moving one already in it always works).
+        guard rowSwitches.contains(toggle) || list.count < rowCapacity else { return }
         list.insert(toggle, at: min(max(0, position ?? list.count), list.count))
+        list += rowHiddenSwitches.filter { !list.contains($0) } // only ever when the row is full and this was a move
         let single = HomeTile(.toggles, .small, toggle: toggle).identity
         var tiles = layout.tiles
         let old = tiles[row]
@@ -470,7 +483,7 @@ extension HomeBuilderDraft {
         guard canMoveSwitch(toggle, by: step), let from = rowSwitches.firstIndex(of: toggle) else { return }
         var list = rowSwitches
         list.swapAt(from, from + step)
-        setRow(list)
+        setRow(list + rowHiddenSwitches)
     }
 
     func canMoveSwitch(_ toggle: HomeQuickToggle, by step: Int) -> Bool {
@@ -516,7 +529,7 @@ extension HomeBuilderDraft {
             tiles.remove(at: row)
         } else {
             let old = tiles[row]
-            tiles[row] = HomeTile(old.kind, old.size, hidesWhenEmpty: old.hidesWhenEmpty, switches: old.switches.filter { $0 != toggle })
+            tiles[row] = HomeTile(old.kind, old.size, hidesWhenEmpty: old.hidesWhenEmpty, switches: rowSwitches.filter { $0 != toggle })
         }
         let had = tiles.firstIndex { $0.identity == single.identity }
         if had == nil && tiles.count >= HomeLayout.maxTiles { return }

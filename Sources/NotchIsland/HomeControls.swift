@@ -42,6 +42,13 @@ enum HomeSwitchMetrics {
         max(smallDisc, textWidth(face.label, size: aboveLabelSize)) + 2 * 4
     }
 
+    /// Whether a switch drawn above, `width` wide, has room for its countdown on the label line ("Keep Awake 45m").
+    /// The same test `ViewThatFits` makes when it's drawn.
+    static func aboveShowsCountdown(_ face: HomeSwitchFace, width: CGFloat) -> Bool {
+        guard let text = face.aboveLabelWithCountdown else { return false }
+        return textWidth(text, size: aboveLabelSize) + 2 * 4 <= width
+    }
+
     /// The width each switch gets on a switches tile `width` wide.
     static func itemWidth(size: HomeTileSize, count: Int, width: CGFloat) -> CGFloat {
         switch size {
@@ -113,10 +120,21 @@ struct HomeSwitchButton: View {
         case .above:
             VStack(spacing: 3) {
                 HomeSwitchDisc(face: face, size: HomeSwitchMetrics.smallDisc)
-                Text(face.label).font(.system(size: HomeSwitchMetrics.aboveLabelSize)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+                // Keep Awake's countdown joins the label where it fits ("Keep Awake 45m"); never cut off.
+                ViewThatFits(in: .horizontal) {
+                    if let countdown = face.countdown {
+                        aboveLabel(Text(face.label) + Text(" " + countdown).foregroundColor(.green))
+                    }
+                    aboveLabel(Text(face.label))
+                }
             }
             .padding(.horizontal, 4)
         }
+    }
+
+    private func aboveLabel(_ text: Text) -> some View {
+        text.font(.system(size: HomeSwitchMetrics.aboveLabelSize)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+            .fixedSize()
     }
 
     private var help: String {
@@ -245,24 +263,69 @@ struct FillSlider: View {
     }
 }
 
+/// One scroll over a fill slider, read the way people mean it: a trackpad gesture is classified once, from its first
+/// few points of movement, as up-and-down (it sets the level, and nothing else scrolls with it, momentum included) or
+/// sideways (it's a tab swipe: the slider never moves and every event passes on). A wheel notch over the slider is
+/// up-and-down by nature. Pure, so a whole sequence can be tested.
+struct FillSliderGesture {
+    enum Axis: Equatable { case undecided, vertical, sideways }
+
+    /// Movement it takes to tell which way a gesture goes.
+    static let decideAfter: CGFloat = 4
+
+    private(set) var tracking = false
+    private(set) var axis: Axis = .undecided
+    private var moved: (x: CGFloat, y: CGFloat) = (0, 0)
+
+    struct Event {
+        var began = false
+        var isWheel = false
+        var momentum = false
+        var inside = false
+        var deltaX: CGFloat = 0
+        var deltaY: CGFloat = 0
+        var precise = true
+        var inverted = false
+    }
+
+    /// Reads one event: how much it changes the level, and whether the slider keeps it (so the Home grid under it
+    /// doesn't scroll too). Sideways movement is never kept.
+    mutating func feed(_ e: Event) -> (change: Double, consume: Bool) {
+        if e.isWheel {
+            guard e.inside, abs(e.deltaY) > abs(e.deltaX) else { return (0, false) }
+            return (FillSlider.scrollChange(deltaX: 0, deltaY: e.deltaY, precise: e.precise, inverted: e.inverted, momentum: false), true)
+        }
+        if e.began { tracking = e.inside; axis = .undecided; moved = (0, 0) }
+        guard tracking else { return (0, false) }
+        if axis == .undecided && !e.momentum {
+            moved.x += abs(e.deltaX); moved.y += abs(e.deltaY)
+            if max(moved.x, moved.y) >= Self.decideAfter { axis = moved.y > moved.x ? .vertical : .sideways }
+        }
+        guard axis == .vertical else { return (0, false) }
+        // The glide after the fingers lift belongs to the gesture: kept, but it doesn't move the level.
+        if e.momentum { return (0, true) }
+        return (FillSlider.scrollChange(deltaX: 0, deltaY: e.deltaY, precise: e.precise, inverted: e.inverted, momentum: false), true)
+    }
+}
+
 /// Scrolling over a fill slider sets its level. A local event monitor, installed only while the slider is on screen
-/// (like `SideScrollModel`): the island's panel is never key, so the monitor sees the scroll events first, and it always
-/// passes them on unchanged, so the panel's tab swipe still sees every one.
+/// (like `SideScrollModel`): the island's panel is never key, so the monitor sees the scroll events first. It keeps
+/// only the up-and-down scrolls it uses (`FillSliderGesture`), so the Home grid doesn't scroll along, and passes
+/// everything else on, so the panel's tab swipe still sees every sideways one.
 final class FillSliderScroll: ObservableObject {
     var value: Double = 0
     var onChange: ((Double) -> Void)?
     weak var probe: NSView?
     var isOnScreen = false { didSet { if isOnScreen != oldValue { update() } } }
     private var monitor: Any?
-    private var tracking = false // the current trackpad gesture started over the slider
+    private var gesture = FillSliderGesture()
 
     deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
 
     private func update() {
         if isOnScreen, monitor == nil {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                self?.handle(event)
-                return event
+                (self?.handle(event) ?? false) ? nil : event
             }
         } else if !isOnScreen, let m = monitor {
             NSEvent.removeMonitor(m)
@@ -270,21 +333,22 @@ final class FillSliderScroll: ObservableObject {
         }
     }
 
-    private func handle(_ event: NSEvent) {
-        guard let view = probe, let window = view.window, event.window === window else { return }
-        let inside = view.bounds.contains(view.convert(event.locationInWindow, from: nil))
-        let isWheel = event.phase.isEmpty && event.momentumPhase.isEmpty
-        if event.phase.contains(.began) || event.phase.contains(.mayBegin) { tracking = inside }
-        guard isWheel ? inside : tracking else { return }
-        let change = FillSlider.scrollChange(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
-                                             precise: event.hasPreciseScrollingDeltas,
-                                             inverted: event.isDirectionInvertedFromDevice,
-                                             momentum: !event.momentumPhase.isEmpty)
-        guard change != 0 else { return }
+    /// Returns whether the slider keeps the event (it's an up-and-down scroll over it).
+    private func handle(_ event: NSEvent) -> Bool {
+        guard let view = probe, let window = view.window, event.window === window else { return false }
+        let (change, consume) = gesture.feed(.init(
+            began: event.phase.contains(.began) || event.phase.contains(.mayBegin),
+            isWheel: event.phase.isEmpty && event.momentumPhase.isEmpty,
+            momentum: !event.momentumPhase.isEmpty,
+            inside: view.bounds.contains(view.convert(event.locationInWindow, from: nil)),
+            deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
+            precise: event.hasPreciseScrollingDeltas, inverted: event.isDirectionInvertedFromDevice))
         let new = min(1, max(0, value + change))
-        guard new != value else { return }
-        value = new
-        onChange?(new)
+        if change != 0, new != value {
+            value = new
+            onChange?(new)
+        }
+        return consume
     }
 }
 

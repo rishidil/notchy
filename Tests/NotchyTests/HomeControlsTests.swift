@@ -81,6 +81,67 @@ struct HomeControlsTests {
 
     /// Scrolling over a slider moves it: up raises it under either scroll direction setting, a wheel notch is a volume
     /// key's step, and sideways swipes (the tab swipe) and a trackpad's glide after lifting the fingers leave it alone.
+    /// A scroll's direction was read event by event: a sideways swipe with one stray up-and-down event, (30, 0),
+    /// (0, 10), (35, 0), moved the slider on the middle one while the same swipe switched tabs. A gesture is read once,
+    /// from its start, and a sideways one never moves the slider or is kept from the tab swipe.
+    @Test func aSidewaysSwipeOverASliderNeverMovesIt() {
+        typealias E = FillSliderGesture.Event
+        var g = FillSliderGesture()
+        var moved = 0.0, kept = 0
+        for (i, d) in [(30.0, 0.0), (0, 10), (35, 0), (0, 12)].enumerated() {
+            let r = g.feed(E(began: i == 0, inside: true, deltaX: d.0, deltaY: d.1))
+            moved += r.change; kept += r.consume ? 1 : 0
+        }
+        #expect(g.axis == .sideways && moved == 0 && kept == 0, "every event goes on to the tab swipe")
+        // Its glide after the fingers lift too.
+        #expect(g.feed(E(momentum: true, inside: true, deltaX: 20, deltaY: 6)) == (0, false))
+    }
+
+    /// The slider moved and the Home grid under it scrolled too, so the slider slid out from under the pointer. The
+    /// up-and-down scrolls it uses (and their glide) are kept from the grid; the ones it doesn't use pass on.
+    @Test func aSliderKeepsTheScrollsItUses() {
+        typealias E = FillSliderGesture.Event
+        var g = FillSliderGesture()
+        // The first points decide: up-and-down.
+        let first = g.feed(E(began: true, inside: true, deltaX: 1, deltaY: 2))
+        #expect(g.axis == .undecided && first == (0, false), "too little to tell yet: passed on")
+        let up = g.feed(E(inside: true, deltaX: 1, deltaY: 20))
+        #expect(g.axis == .vertical && up.change == 0.1 && up.consume)
+        // Later sideways wobble in the same gesture doesn't switch it, and stays the slider's.
+        #expect(g.feed(E(inside: false, deltaX: 30, deltaY: 0)) == (0, true))
+        #expect(g.feed(E(momentum: true, deltaY: 40)) == (0, true), "the glide is kept but doesn't move it")
+        // A gesture that starts off the slider is never its.
+        #expect(g.feed(E(began: true, inside: false, deltaY: 20)) == (0, false))
+        #expect(g.feed(E(inside: true, deltaY: 20)) == (0, false))
+        // A mouse wheel over it is up-and-down by nature; off it, or sideways, passes on.
+        #expect(g.feed(E(isWheel: true, inside: true, deltaY: 1, precise: false)) == (0.0625, true))
+        #expect(g.feed(E(isWheel: true, inside: false, deltaY: 1, precise: false)) == (0, false))
+        #expect(g.feed(E(isWheel: true, inside: true, deltaX: 3, deltaY: 1, precise: false)) == (0, false))
+    }
+
+    /// Keep Awake's countdown never showed on a Medium switches tile (its discs sit above the labels, with no state
+    /// line), so picking a duration on the standard Home showed no time left. The label line carries it where it fits.
+    @Test @MainActor func theMediumSwitchesShowKeepAwakesCountdown() {
+        let now = Date()
+        for minutes in [1, 45, 60, 99, 100, 90 * 60, 24 * 60] {
+            let until = now.addingTimeInterval(TimeInterval(minutes * 60))
+            let face = HomeQuickToggle.keepAwake.face(isOn: true, timeLeft: HomeQuickToggle.keepAwakeTimeLeft(until: until, now: now),
+                                                      countdown: HomeQuickToggle.keepAwakeCountdown(until: until, now: now))
+            #expect(face.aboveLabelWithCountdown?.hasPrefix("Keep Awake ") == true)
+            for width in Self.gridWidths {
+                let tile = (width - HomeGrid.columnSpacing) / 2 // a Medium tile on that grid
+                let item = HomeSwitchMetrics.itemWidth(size: .medium, count: 3, width: tile)
+                #expect(HomeSwitchMetrics.aboveShowsCountdown(face, width: item), "\(minutes) min at \(width): \(face.aboveLabelWithCountdown!)")
+            }
+        }
+        #expect(HomeQuickToggle.keepAwakeCountdown(until: now.addingTimeInterval(99 * 60), now: now) == "99m")
+        #expect(HomeQuickToggle.keepAwakeCountdown(until: now.addingTimeInterval(100 * 60), now: now) == "2h", "rounded up, like the state line")
+        #expect(HomeQuickToggle.keepAwake.face(isOn: false, countdown: "45m").countdown == nil, "off: no countdown")
+        #expect(HomeQuickToggle.mute.face(isOn: true, countdown: "45m").countdown == nil)
+        #expect(!HomeSwitchMetrics.aboveShowsCountdown(HomeQuickToggle.keepAwake.face(isOn: true, countdown: "99m"), width: 60),
+                "too narrow: the label alone (VoiceOver reads the time left)")
+    }
+
     @Test func scrollingOverASliderMovesIt() {
         // Traditional scrolling: up is a positive delta. Natural: the device reports it inverted.
         #expect(FillSlider.scrollChange(deltaX: 0, deltaY: 20, precise: true, inverted: false, momentum: false) == 0.1)
