@@ -27,7 +27,7 @@ volume/brightness, upcoming meetings and notification previews.
 | 🎵 **Now Playing** | Spotify & Apple Music: artwork, equalizer tinted to the album art, play/pause/skip, seekable progress |
 | 🔊 **Volume & brightness HUD** | Bars pop out of the notch. Optionally replaces the system HUD entirely (on Macs with a Dynamic Island, Apple's island shows these instead) |
 | 🔔 **Notification previews** | New notifications appear in the notch, once each, even if an app re-sends them (right-click to mute an app). Move past one into the notch to open it right away |
-| 📅 **Calendar** | Browse your **Day, Week or Month** with previous/next buttons and **Today**, tap a day to open it, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** |
+| 📅 **Calendar** | Browse your **Day, Week or Month** with previous/next buttons and **Today**, tap a day to open it, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** and **Microsoft Outlook** |
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
 | 🏟 **Sports** | Live scores for the teams you follow: NFL, NBA, MLB, NHL, WNBA, college football and basketball, soccer (Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League), Formula 1 and cricket. A one-line live activity while your team plays ("BOS 3 – 2 NYR · 2nd 12:41"), an optional pop-up when they score, and today's games in their own tab. Scores come from ESPN's public scoreboard, no account |
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
@@ -423,14 +423,18 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it |
 | Low Power Mode (from the battery reminder) | Your Mac password, asked each time you click the reminder to turn Low Power Mode on (not when it's already on). Not a permission, so it isn't in Allow All | Click the reminder; if you cancel, Notchy opens System Settings → Battery |
 
-### Connect Google Calendar
+### Connect Google or Outlook calendars
 
-Notchy reads calendars through macOS, so Google sync (including recurring events and Meet links) works by adding
-your Google account to the Mac:
+Notchy reads calendars through macOS, so Google and Microsoft sync (including recurring events and Meet or Teams
+links) works by adding your account to the Mac. There's no separate sign-in to Notchy:
 
-1. ⚙︎ → **Add Google / Other Calendar Account…** (or System Settings → Internet Accounts → Add Account → Google)
-2. Sign in and make sure **Calendars** is turned on
+1. **Settings → Connections → Calendar accounts** → **Connect Google…** or **Connect Microsoft…** (or ⚙︎ →
+   **Add Google, Outlook or Other Calendar Account…**). This opens System Settings → Internet Accounts.
+2. Add your Google, Outlook.com, Microsoft 365 or Exchange account, sign in and make sure **Calendars** is turned on
 3. Choose which calendars appear from the Calendar tab → **Calendars** menu
+
+Work or school Microsoft accounts are run by your organization; if signing in on the Mac is blocked, ask your IT team
+to allow the Mac Calendar app. iCloud and other accounts work the same way.
 
 In the Calendar tab, the arrows move a day, week or month at a time, **Today** brings you back, and **Day / Week / Month**
 switches the view (Notchy remembers your choice). In Week and Month, click a day to open it.

@@ -117,9 +117,9 @@ struct CalendarSidebar: View {
     private var footer: some View {
         HStack(spacing: 10) {
             calendarsMenu
-            if !calendar.hasGoogle {
+            if !calendar.hasGoogle && !calendar.hasMicrosoft {
                 Button { calendar.openInternetAccounts() } label: {
-                    Text("+ Add Google").font(.system(size: 10.5, weight: .medium))
+                    Text("+ Add account").font(.system(size: 10.5, weight: .medium))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.blue)
@@ -139,7 +139,7 @@ struct CalendarSidebar: View {
                 }
             }
             Divider()
-            Button("Add Google / Other Account…") { calendar.openInternetAccounts() }
+            Button("Add Google, Outlook or Other Account…") { calendar.openInternetAccounts() }
         } label: {
             Label("Calendars", systemImage: "line.3.horizontal.decrease.circle")
                 .font(.system(size: 10.5, weight: .medium))
