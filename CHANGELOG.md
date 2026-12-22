@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.32.1: Settings → Home no longer freezes Notchy
+
+- **Fixed: opening Settings → Home could freeze Notchy.** The page kept redrawing itself in a loop. Notchy used all of one
+  processor core, and clicks, menus and the island stopped responding until you quit it. This happened most while
+  something else in Notchy was updating, like an agent at work or music playing. The page now redraws only when your
+  layout or apps actually change.
+
 ## 1.32.0: Connect Outlook calendars
 
 - **Microsoft Outlook sits next to Google.** **Settings → Connections → Calendar accounts** now has a Microsoft

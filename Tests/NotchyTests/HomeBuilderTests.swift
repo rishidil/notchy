@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CoreGraphics
 import Foundation
 import SwiftUI
@@ -386,6 +387,64 @@ struct HomeBuilderIslandTests {
         again.layoutSubtreeIfNeeded()
         #expect(await waitUntil { again.layoutSubtreeIfNeeded(); return store.isShown })
         #expect(store.draft == edited)
+    }
+
+    /// The loop behind the Settings → Home freeze, at the store: a fresh shelf subscription replays the current apps, and
+    /// writing them into the draft, unchanged, published the store, which redrew the page, which subscribed again. The
+    /// store now publishes only real changes, however often the same apps arrive.
+    @Test @MainActor func theSameShelfAppsArrivingAgainDontRedrawThePage() {
+        let store = HomeBuilderStore()
+        store.draft = HomeBuilderDraft(saved: nil, dynamicIsland: true, weather: true, apps: ["com.apple.Safari", "com.apple.mail"])
+        store.pageShown(true)
+        defer { store.pageShown(false) }
+        let shelf = PassthroughSubject<[String], Never>()
+        store.watchShelf(shelf.eraseToAnyPublisher())
+        var changes = 0
+        let sub = store.objectWillChange.sink { changes += 1 }
+        defer { sub.cancel() }
+        for _ in 0..<50 { shelf.send(["com.apple.Safari", "com.apple.mail"]) }
+        store.updateDraft { _ in }
+        store.updateDraft { $0.savedLayoutChanged(nil, dynamicIsland: true, weather: true) }
+        #expect(changes == 0, "unchanged apps and layouts published \(changes) times")
+        shelf.send(["com.apple.Safari", "com.apple.mail", "com.apple.Notes"])
+        #expect(changes == 1, "a real change publishes once")
+        #expect(store.draft?.savedApps.contains("com.apple.Notes") == true)
+        store.pageShown(false)
+        shelf.send(["com.apple.Safari"])
+        #expect(changes == 1, "a closed page stops following the shelf")
+    }
+
+    /// Settings → Home froze the whole app (100% CPU, no clicks or menus): the page re-subscribed to the app shelf on
+    /// every redraw, the fresh subscription replayed the current apps, and writing them into the draft (even unchanged)
+    /// published the store, which redrew the page again, forever. An open page with nothing changing stays quiet.
+    @Test @MainActor func theHomePageSitsStillWhenNothingChanges() async {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        let store = HomeBuilderStore()
+        let host = NSHostingView(rootView: SettingsView(welcome: false, initialPage: .home, homeBuilder: store) {}.environmentObject(vm))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsView.width(for: .home, vm: vm), height: SettingsView.height),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        #expect(await waitUntil { host.layoutSubtreeIfNeeded(); return store.isShown && store.draft != nil })
+        await drainMainQueue(after: 0.2) // let the page settle
+        var changes = 0
+        let sub = store.objectWillChange.sink { changes += 1 }
+        defer { sub.cancel() }
+        for _ in 0..<20 {
+            host.layoutSubtreeIfNeeded()
+            await drainMainQueue(after: 0.02)
+        }
+        #expect(changes == 0, "the open Home page published \(changes) times with nothing changing")
+        // The same while the rest of Notchy keeps updating (an agent at work, music): those redraw Settings too.
+        changes = 0
+        for _ in 0..<20 {
+            vm.objectWillChange.send()
+            host.layoutSubtreeIfNeeded()
+            await drainMainQueue(after: 0.01)
+        }
+        #expect(changes == 0, "other updates set off \(changes) Home page updates")
     }
 
     /// The preview drew the whole layout at full height, though Home scrolls past `homeGridMaxHeight` (on a notch Mac,
