@@ -790,7 +790,7 @@ private struct ConnectionsContent: View {
                 Divider()
                 calendarAccountRow("Microsoft Outlook", connected: calendar.hasMicrosoft,
                                    connect: "Connect Microsoft…",
-                                   hint: "Add your Outlook.com, Microsoft 365 or Exchange account to your Mac. Work or school accounts may need your IT team to allow the Mac Calendar app")
+                                   hint: "In Internet Accounts, choose Microsoft Exchange and sign in with your Outlook, work or school email. Work or school accounts may need your IT team to allow it.")
                 Divider()
                 HStack {
                     Text("iCloud and others work the same way.").font(.system(size: 11)).foregroundStyle(.secondary)

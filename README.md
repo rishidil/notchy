@@ -430,7 +430,7 @@ links) works by adding your account to the Mac. There's no separate sign-in to N
 
 1. **Settings → Connections → Calendar accounts** → **Connect Google…** or **Connect Microsoft…** (or ⚙︎ →
    **Add Google, Outlook or Other Calendar Account…**). This opens System Settings → Internet Accounts.
-2. Add your Google, Outlook.com, Microsoft 365 or Exchange account, sign in and make sure **Calendars** is turned on
+2. Choose **Google**, or **Microsoft Exchange** for Outlook, Microsoft 365, work or school email, sign in and make sure **Calendars** is turned on
 3. Choose which calendars appear from the Calendar tab → **Calendars** menu
 
 Work or school Microsoft accounts are run by your organization; if signing in on the Mac is blocked, ask your IT team

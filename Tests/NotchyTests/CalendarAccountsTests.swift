@@ -26,7 +26,7 @@ struct CalendarAccountsTests {
         #expect(kind("someone@live.com") == .microsoft)
         #expect(kind("Microsoft 365") == .microsoft)
         #expect(kind("Office 365") == .microsoft)
-        #expect(kind("Exchange") == .microsoft)
+        #expect(kind("Exchange", exchange: true) == .microsoft)
     }
 
     @Test func anExchangeAccountCountsAsMicrosoftWhateverItsName() {
@@ -47,6 +47,18 @@ struct CalendarAccountsTests {
         #expect(kind("Subscribed Calendars") == .other)
         #expect(kind("") == .other)
         #expect(kind("Olive") == .other) // "live" alone isn't Microsoft
+    }
+
+    @Test func lookalikeNamesAndDomainsArentMicrosoftOrGoogle() {
+        #expect(kind("jane@olive.com") == .other)
+        #expect(kind("Book Exchange") == .other)
+        #expect(kind("j@exchangerate.com") == .other)
+        #expect(kind("j@xmsn.com") == .other)
+        #expect(kind("j@googleworks.co") == .other)
+    }
+
+    @Test func anExchangeAccountWinsOverAGoogleLookingName() {
+        #expect(kind("j@google-partner.com", exchange: true) == .microsoft)
     }
 
     @Test func connectedStateComesFromTheCalendarsAccountKind() {

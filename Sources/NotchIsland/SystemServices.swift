@@ -133,11 +133,14 @@ final class CalendarService: ObservableObject {
     /// address or "Google", "Outlook", "Exchange") and whether it is an Exchange account. Pure, so it's testable
     /// without EventKit. The name is untrusted text: it only picks a label, it never acts.
     static func accountKind(sourceTitle: String, isExchange: Bool) -> CalendarAccountKind {
+        if isExchange { return .microsoft } // what macOS says beats any name
         let s = sourceTitle.lowercased()
-        if s.contains("google") || s.contains("gmail") { return .google }
-        if isExchange { return .microsoft }
-        let microsoft = ["outlook", "exchange", "microsoft", "office 365", "office365", "hotmail", "live.com", "msn.com"]
-        if microsoft.contains(where: s.contains) { return .microsoft }
+        // Whole words and whole email domains only, so "Olive", "Book Exchange" or olive.com aren't Microsoft.
+        let words = Set(s.split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        let domain = s.split(separator: "@").dropFirst().last.map { $0.split(separator: ".").first.map(String.init) ?? "" } ?? ""
+        if words.contains("google") || words.contains("gmail") || ["gmail", "googlemail"].contains(domain) { return .google }
+        if ["outlook", "hotmail", "live", "msn"].contains(domain) { return .microsoft }
+        if !words.isDisjoint(with: ["outlook", "microsoft", "hotmail", "office365"]) || s.contains("office 365") { return .microsoft }
         return .other
     }
 

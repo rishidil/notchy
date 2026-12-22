@@ -1,10 +1,10 @@
 # Changelog
 
-## 1.33.0: Connect Outlook calendars
+## 1.32.0: Connect Outlook calendars
 
 - **Microsoft Outlook sits next to Google.** **Settings → Connections → Calendar accounts** now has a Microsoft
-  Outlook row: **Connect Microsoft…** opens your Mac's Internet Accounts, where you add an Outlook.com, Microsoft 365
-  or Exchange account, and the row shows Connected once its calendars appear. Work or school accounts may need your
+  Outlook row: **Connect Microsoft…** opens your Mac's Internet Accounts, where you choose Microsoft Exchange and sign in
+  with your Outlook, work or school email, and the row shows Connected once its calendars appear. Work or school accounts may need your
   IT team to allow the Mac Calendar app. There's no new sign-in or permission: Notchy reads them through macOS, as it
   does Google.
 - **The Calendar tab no longer only suggests Google.** It shows **+ Add account** until you have a Google or
