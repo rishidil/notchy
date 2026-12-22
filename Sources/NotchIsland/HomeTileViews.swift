@@ -326,7 +326,8 @@ private struct TogglesTile: View {
 
     private func grid(now: Date) -> some View {
         let left = HomeQuickToggle.keepAwakeTimeLeft(until: toggles.keepAwakeUntil, now: now)
-        let faces = tile.shownToggles.map { $0.face(isOn: $0.isOn(toggles: toggles, volume: volume), timeLeft: left) }
+        let short = HomeQuickToggle.keepAwakeCountdown(until: toggles.keepAwakeUntil, now: now)
+        let faces = tile.shownToggles.map { $0.face(isOn: $0.isOn(toggles: toggles, volume: volume), timeLeft: left, countdown: short) }
         return HomeSwitchGrid(faces: faces, size: tile.size) { face, style in
             HomeSwitchButton(face: face, style: style) { face.toggle.run(toggles: toggles, volume: volume, vm: vm) }
                 .modifier(KeepAwakeMenu(toggle: face.toggle, toggles: toggles))
