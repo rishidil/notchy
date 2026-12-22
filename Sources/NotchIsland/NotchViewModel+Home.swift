@@ -41,14 +41,11 @@ extension NotchViewModel {
     /// Whether a layout change is saved: never in tests or the demo.
     static func savesHomeLayout(isolatedForTests: Bool, demo: Bool) -> Bool { !isolatedForTests && !demo }
 
-    /// Uses a layout for Home (nil or empty: the standard one) and saves it. For the Home builder. Starts what a new
-    /// tile needs (weather, agents, sports) and stops what no tile or tab needs any more.
+    /// Uses a layout for Home (nil or empty: the standard one) and saves it into the layout in use (see
+    /// `setHomeLayout(_:forLayout:)` for the others). Starts what a new tile needs (weather, agents, sports) and stops
+    /// what no tile or tab needs any more.
     func setHomeLayout(_ layout: HomeLayout?) {
-        let new = layout.flatMap { $0.isEmpty ? nil : $0 }
-        guard new != homeLayout else { return }
-        if let defaults = homeLayoutDefaults { HomeLayoutStore.save(new, to: defaults) }
-        homeLayout = new
-        if !isolatedForTests { applyFeatureState() }
+        setHomeLayout(layout, forLayout: homeLayouts.activeID)
     }
 
     /// The kinds of tile on the Home that shows now (the Home tab on, at Large), so their services run.
@@ -127,9 +124,9 @@ extension NotchViewModel {
         shelf.setApps(ids)
     }
 
-    /// The demo's layouts: shown, never saved.
+    /// The demo's layout (one, in use): shown, never saved.
     func demoSetHomeLayout(_ layout: HomeLayout?) {
-        if layout != homeLayout { homeLayout = layout }
+        demoSetHomeLayouts(.single(layout))
     }
 
     /// The layout Home draws: the saved one or the standard one (today's Home), at Large only (Medium and Small keep

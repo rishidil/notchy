@@ -158,8 +158,10 @@ final class NotchViewModel: ObservableObject {
     /// Medium and Small keep their own compact Home.
     /// Change it with `setHomeLayout` (saves) or `demoSetHomeLayout` (the demo, never saved).
     @Published var homeLayout: HomeLayout?
-    /// Where the Home layout is saved and read back at launch: the person's settings, or nothing in tests and the demo
-    /// (tests that check saving pass their own).
+    /// The named layouts (see `HomeLayoutSet`); `homeLayout` is the one in use. Change them with `updateHomeLayouts`.
+    @Published var homeLayouts = HomeLayoutSet.single(nil)
+    /// Where the Home layouts are saved and read back at launch: the person's settings, or nothing in tests and the
+    /// demo (tests that check saving pass their own).
     let homeLayoutDefaults: UserDefaults?
     /// The last packed grid (see `homeGridArrangement`), so it's worked out again only when something changes.
     var homeGridCache: (key: HomeGridKey, value: HomeGridArrangement)?
@@ -306,7 +308,8 @@ final class NotchViewModel: ObservableObject {
         }
         if isolatedForTests { minimal = MinimalConfig() }
         // The demo always starts from the standard layout (sample data only), whatever layout this Mac has saved.
-        homeLayout = homeLayoutDefaults.flatMap { HomeLayoutStore.load(from: $0) }
+        homeLayouts = homeLayoutDefaults.map { HomeLayoutsStore.load(from: $0) } ?? .single(nil)
+        homeLayout = homeLayouts.active.layout
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
 

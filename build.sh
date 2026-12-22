@@ -26,6 +26,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/NotchIsland "$APP/Contents/MacOS/Notchy"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Lets Shortcuts and System Settings → Focus find "Set Notchy Home layout" and the Focus filter. Fails the build if
+# the metadata can't be made (see the script).
+scripts/appintents-metadata.sh "$APP"
 EXTENSION="$APP/Contents/PlugIns/NotchyLiveActivity.appex"
 if [ "$NATIVE" = true ]; then
   build_live_activity "$APP" "$EXTENSION"

@@ -462,7 +462,7 @@ struct FocusInvariantTests {
     /// never get typing (or typing would go to the app behind). Settings' own window is free to have fields.
     @Test func everyTextFieldInTheIslandIsOnATabThatTakesTheKeyboard() throws {
         let islandViews: [String: NotchTab] = ["TodoTab": .todo, "AgentsTab": .agents, "AssistantTab": .claude]
-        let settingsViews: Set<String> = ["SportsPicker"]
+        let settingsViews: Set<String> = ["SportsPicker", "HomeLayoutNameSheet"]
         let settingsFiles: Set<String> = ["SettingsView.swift", "DeveloperView.swift", "MinimalSettings.swift"]
         for (_, tab) in islandViews { #expect(FocusRules.textFieldTabs.contains(tab)) }
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

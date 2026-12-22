@@ -15,6 +15,8 @@ import SwiftUI
 /// Settings window (the window controller keeps one for as long as Notchy runs). Nothing in it runs on its own.
 final class HomeBuilderStore: ObservableObject {
     @Published var draft: HomeBuilderDraft?
+    /// The saved layout the draft edits (see `editedID(in:)`, HomeLayoutPicker.swift).
+    @Published var editingLayoutID: String?
     /// The Home page is on screen (tests wait on it).
     private(set) var isShown = false
     func pageShown(_ shown: Bool) { isShown = shown }
@@ -46,12 +48,16 @@ struct HomeBuilderPage: View {
             PageHeader(title: "Home",
                        subtitle: "Pick the tiles Home shows, their size and their order. Nothing changes on your notch until you click Save.")
             if vm.minimal.size.isMinimal { HomeBuilderSizeNote(size: vm.minimal.size) { [vm] in vm.setSize(.large) } }
+            HomeLayoutBar(store: store)
             // Only plain values go in, so the view model's unrelated updates (music, timers…) don't re-pack the preview.
             // `now` changes only when a tile starts or stops having something to show (music starts, a timer ends).
             HomeBuilderEditor(store: store, gridWidth: vm.largeHomeGridWidth, scrollsAt: vm.largeHomeGridMaxHeight,
                               dynamicIsland: vm.hasDynamicIsland, now: vm.homeTilesNow,
                               liveApps: { [vm] in isDemoMode ? nil : vm.shelf.apps.map(\.id) },
-                              saveApps: { [vm] ids in vm.setHomeApps(ids) }) { [vm] layout in vm.setHomeLayout(layout) }
+                              saveApps: { [vm] ids in vm.setHomeApps(ids) }) { [vm, store] layout in
+                // Saved into the layout being edited, which may not be the one in use (apps are shared by every layout).
+                vm.setHomeLayout(layout, forLayout: store.editedID(in: vm.homeLayouts))
+            }
                 .equatable()
         }
         .onAppear(perform: start)
@@ -59,22 +65,28 @@ struct HomeBuilderPage: View {
         .onReceive(vm.shelf.$apps.map { $0.map(\.id) }.removeDuplicates()) { ids in
             if !isDemoMode && store.isShown { store.draft?.savedAppsChanged(ids) }
         }
-        .onChange(of: vm.homeLayout) { _, new in store.draft?.savedLayoutChanged(new, dynamicIsland: vm.hasDynamicIsland) }
-        .onChange(of: vm.hasDynamicIsland) { _, new in store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: new) }
+        .onChange(of: vm.homeLayouts) { _, _ in store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: vm.hasDynamicIsland) }
+        .onChange(of: vm.hasDynamicIsland) { _, new in store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: new) }
     }
+
+    /// The saved tiles of the layout being edited (nil: the standard tiles).
+    private var editedTiles: HomeLayout? { vm.homeLayouts.layout(id: store.editedID(in: vm.homeLayouts))?.layout }
 
     /// Opens the kept draft (catching up with a layout saved since), or starts one from what Home shows now.
     private func start() {
         store.pageShown(true)
+        // The layout in use, unless unsaved changes keep the page on another. Then it stays on that one while it's open,
+        // even if a Focus switches the one in use.
+        store.pageOpened(in: vm.homeLayouts)
         if store.draft != nil {
-            store.draft?.savedLayoutChanged(vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: vm.hasDynamicIsland)
             if !isDemoMode { store.draft?.savedAppsChanged(vm.shelf.apps.map(\.id)) } // changed while the page was away
             return
         }
         store.draft = demoEditing && isDemoMode
             ? .demoEditing(dynamicIsland: vm.hasDynamicIsland)
-            : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland,
-                               apps: isDemoMode ? HomeBuilderDraft.demoApps : vm.shelf.apps.map(\.id))
+            : HomeBuilderDraft(saved: editedTiles, dynamicIsland: vm.hasDynamicIsland,
+                               apps: vm.homeBuilderApps)
     }
 
     /// The Settings window's width on this page: wide enough for the island at its real size beside the sidebar.
