@@ -6,12 +6,15 @@
   circles, and a filled disc means the switch is on. Screenshot and Sleep Display are actions, so they never look
   "on". A switches tile holds as many as its size fits: Medium 3, Wide all five (Keep Awake, Mute and Dark Mode come
   first). In **Settings → Home**, click the switches row to pick which ones; the list says how many its size holds.
-  A Medium row you saved with more than three now shows your first three; make it Wide to get them all back.
+  A Medium row you saved with more than three shows your first three; the rest are kept, so making it Wide brings
+  them back in your order. Making a single switch tile bigger keeps its switch first.
   Right-click Keep Awake for its durations, as before.
-- **Keep Awake shows the time left.** Pick a duration (right-click Keep Awake) and the switch counts down ("1 hr left").
-  Without Amphetamine, a duration now really ends on time; before, Notchy kept your Mac awake until you turned it off.
+- **Keep Awake shows the time left.** Pick a duration (right-click Keep Awake) and the switch counts down ("1 hr left";
+  "Keep Awake 45m" on a Medium tile). Without Amphetamine, a duration now really ends on time; before, Notchy kept your
+  Mac awake until you turned it off. That holds even if you install Amphetamine while a session runs.
 - **Volume and brightness are easier to grab.** The sliders are now 28 pt tall bars that fill as you drag, with the
-  level shown in Medium and Wide tiles. Click anywhere on one to jump there, or scroll up and down over it.
+  level shown in Medium and Wide tiles. Click anywhere on one to jump there, or scroll up and down over it (Home doesn't scroll along, and a sideways
+  swipe still switches tabs).
 - **Even spacing.** Home's tiles now sit 8 pt apart in both directions, and every button on a tile is at least 28 pt
   to click. Home is a little taller than before. When the whole morning brief would push tiles out of view, it shows
   as one line, so every tile still fits; dismiss it to free the room. If Home ever has more tiles than fit, the
