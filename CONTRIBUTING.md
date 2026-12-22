@@ -8,13 +8,14 @@ style, and the performance and security rules every change must follow. The
 ## Setup
 
 - Apple silicon Mac with macOS 26 and **Xcode 26** (the on-device AI engine needs the macOS 26 SDK). The app itself
-  runs on macOS 14+.
+  runs on macOS 14+. With only the Command Line Tools, the scripts fall back to the newest installed SDK whose
+  SwiftUI compiles without Xcode's macro plugins (the 27.3 SDK needs them) and print which one they used.
 - Node 22 for the website.
 
 ```bash
 git clone https://github.com/rishidil/notchy.git && cd notchy
 ./build.sh run            # build and launch from build/
-./scripts/test.sh         # unit tests (offline, a few seconds)
+./scripts/test.sh         # unit tests (offline, about 20–30 s)
 cd website && npm ci && npm run dev   # website at http://localhost:3000/notchy/
 ```
 
@@ -49,7 +50,11 @@ keeps permissions between builds. `--demo` launches with sample data and never s
 - **Design:** keep the existing look and copy style (short, plain, friendly). The website's dark theme and colors
   stay as they are.
 - **Tests:** add or update tests in `Tests/NotchyTests` (Swift Testing). Live tests against real services must be
-  opt-in via environment variables and clean up after themselves.
+  opt-in via environment variables and clean up after themselves. Every bug fix comes with a regression test named
+  for the symptom that fails before the fix (often a new case in `RegressionInvariantTests`).
+- **Motion check:** changes to the island's window, animation or keyboard focus also run `./scripts/motion-check.sh`
+  on a Mac with a notch or Dynamic Island (needs ffmpeg and Screen Recording permission) and attach its result to
+  the PR.
 - **Docs:** update the README, CHANGELOG and website docs when behavior changes.
 
 ## Google Tasks (optional)

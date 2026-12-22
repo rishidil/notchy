@@ -11,17 +11,32 @@ import SwiftUI
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
     private var window: NSWindow?
+    /// Settings → Home's draft: kept while the window is closed, so unsaved edits are still there when it opens again
+    /// (until Notchy quits).
+    let homeBuilder = HomeBuilderStore()
+    /// Where the window was before it moved left to fit Settings → Home on screen; it goes back there when it shrinks.
+    private var originBeforeShift: CGPoint?
+    /// The x the window was last moved to here (so a move by the person can be told apart from ours).
+    private var shiftedTo: CGPoint?
 
-    func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs) {
+    func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs, homeDemoEditing: Bool = false) {
+        if isDemoMode && page == .home {
+            // Each demo state shows its own draft, never one left over from the state before.
+            homeBuilder.draft = homeDemoEditing ? .demoEditing(dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
+                                                : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland,
+                                                                   weather: vm.homeStandardHasWeather)
+        }
         if let window {
             NotificationCenter.default.post(name: .showSettingsPage, object: page)
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            AppFocus.shared.showSettings(window) // Dock icon and a working menu bar while Settings is open
             return
         }
-        let root = SettingsView(welcome: welcome, initialPage: page) { [weak self] in self?.window?.close() }
+        let root = SettingsView(welcome: welcome, initialPage: page, homeDemoEditing: homeDemoEditing,
+                                homeBuilder: homeBuilder) { [weak self] in self?.window?.close() }
             .environmentObject(vm)
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
+        // The window follows the page's width (Settings → Home is wider, to show the island at its real size).
+        let width = SettingsView.width(for: page, vm: vm)
+        let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 580),
                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.title = "Notchy Settings"
@@ -29,28 +44,57 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
         w.contentViewController = NSHostingController(rootView: root)
-        w.setContentSize(NSSize(width: 780, height: 580))
+        w.setContentSize(NSSize(width: width, height: 580))
         w.center()
         w.delegate = self
         window = w
-        w.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        AppFocus.shared.showSettings(w)
     }
 
+    /// Settings → Home is wider than the other pages and the window grows to the right: keep it on its screen, and
+    /// put it back where it was when it shrinks again.
+    func windowDidResize(_ notification: Notification) {
+        guard let window, let visible = window.screen?.visibleFrame else { return }
+        let settled = SettingsView.settledFrame(window.frame, visible: visible, remembered: originBeforeShift)
+        originBeforeShift = settled.remembered
+        guard settled.frame.origin.x != window.frame.origin.x else { return }
+        let origin = NSPoint(x: settled.frame.origin.x, y: window.frame.origin.y)
+        shiftedTo = origin
+        window.setFrameOrigin(origin)
+    }
+
+    /// A move that isn't Notchy's own shift (any direction, even straight up or down) came from the person.
+    nonisolated static func personMoved(_ origin: CGPoint, shiftedTo: CGPoint?) -> Bool { origin != shiftedTo }
+
+    /// The person moved the window: that's where it stays, so forget where it was before a shift.
+    func windowDidMove(_ notification: Notification) {
+        guard let window, Self.personMoved(window.frame.origin, shiftedTo: shiftedTo) else { return }
+        originBeforeShift = nil
+        shiftedTo = nil
+    }
+
+    /// Closing Settings marks onboarding done, except in the demo (sample data, nothing saved).
+    nonisolated static func closingCompletesOnboarding(demo: Bool) -> Bool { !demo }
+
     func windowWillClose(_ notification: Notification) {
-        UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
+        originBeforeShift = nil
+        shiftedTo = nil
+        if Self.closingCompletesOnboarding(demo: isDemoMode) { UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding") }
         window = nil
+        AppFocus.shared.settingsDidClose() // back out of the Dock; the app you were using gets its menus and keyboard back
     }
 }
 
 // MARK: - Root
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case tabs, features, connections, permissions, developer, about
+    case tabs, home, size, features, connections, permissions, developer, about
     var id: String { rawValue }
     var title: String {
         switch self {
         case .tabs: "Tabs"
+        case .home: "Home"
+        case .size: "Notch size"
         case .features: "Features"
         case .connections: "Connections"
         case .permissions: "Permissions"
@@ -61,6 +105,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .tabs: "square.grid.2x2.fill"
+        case .home: "house.fill"
+        case .size: "rectangle.compress.vertical"
         case .features: "slider.horizontal.3"
         case .connections: "link"
         case .permissions: "lock.shield.fill"
@@ -76,14 +122,50 @@ extension Notification.Name {
 
 struct SettingsView: View {
     let welcome: Bool
+    /// `--demo` state `settings-home-editing`: Settings → Home opens with sample edits (never saved).
+    var homeDemoEditing = false
     let close: () -> Void
     @EnvironmentObject var vm: NotchViewModel
     @State private var page: SettingsPage
+    /// Settings → Home's draft, owned above the pages so switching pages keeps unsaved edits.
+    @StateObject private var homeBuilder: HomeBuilderStore
 
-    init(welcome: Bool, initialPage: SettingsPage = .tabs, close: @escaping () -> Void) {
+    init(welcome: Bool, initialPage: SettingsPage = .tabs, homeDemoEditing: Bool = false,
+         homeBuilder: HomeBuilderStore? = nil, close: @escaping () -> Void) {
         self.welcome = welcome
+        self.homeDemoEditing = homeDemoEditing
         self.close = close
         _page = State(initialValue: initialPage)
+        _homeBuilder = StateObject(wrappedValue: homeBuilder ?? HomeBuilderStore())
+    }
+
+    static let baseWidth: CGFloat = 780
+    static let height: CGFloat = 580
+    static let sidebarWidth: CGFloat = 200
+    static let pagePadding: CGFloat = 28
+
+    /// `frame` moved left as far as needed to end inside `visible` (never past its left edge).
+    static func keptOnScreen(_ frame: CGRect, visible: CGRect) -> CGRect {
+        var f = frame
+        if f.maxX > visible.maxX { f.origin.x = max(visible.minX, visible.maxX - f.width) }
+        return f
+    }
+
+    /// Where the window goes after its width changed, and the origin to remember. Growing past the screen's right edge
+    /// moves it left and remembers where it was (the first time); shrinking moves it back toward that spot, as far as
+    /// fits, and forgets it once it's there.
+    static func settledFrame(_ frame: CGRect, visible: CGRect, remembered: CGPoint?) -> (frame: CGRect, remembered: CGPoint?) {
+        if frame.maxX > visible.maxX { return (keptOnScreen(frame, visible: visible), remembered ?? frame.origin) }
+        guard let r = remembered else { return (frame, nil) }
+        var back = frame
+        back.origin.x = max(frame.origin.x, min(r.x, visible.maxX - frame.width))
+        return (back, back.origin.x >= r.x ? nil : r)
+    }
+
+    /// The window's width for a page: every page is 780 pt wide, except Home, which makes room for the island at its
+    /// real size.
+    static func width(for page: SettingsPage, vm: NotchViewModel) -> CGFloat {
+        page == .home ? HomeBuilderPage.windowWidth(gridWidth: vm.largeHomeGridWidth) : baseWidth
     }
 
     var body: some View {
@@ -96,6 +178,8 @@ struct SettingsView: View {
                         if welcome && page == .tabs { welcomeBanner }
                         switch page {
                         case .tabs: TabsPage()
+                        case .home: HomeBuilderPage(store: homeBuilder, demoEditing: homeDemoEditing)
+                        case .size: NotchSizePage()
                         case .features: FeaturesPage()
                         case .connections: ConnectionsPage()
                         case .permissions: PermissionsPage()
@@ -103,7 +187,7 @@ struct SettingsView: View {
                         case .about: AboutPage()
                         }
                     }
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, Self.pagePadding)
                     .padding(.top, 36)
                     .padding(.bottom, 24)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,7 +195,7 @@ struct SettingsView: View {
                 if welcome { footer }
             }
         }
-        .frame(width: 780, height: 580)
+        .frame(width: Self.width(for: page, vm: vm), height: Self.height)
         .background(Color(nsColor: .windowBackgroundColor))
         .onReceive(NotificationCenter.default.publisher(for: .showSettingsPage)) { n in
             if let p = n.object as? SettingsPage { page = p }
@@ -148,7 +232,7 @@ struct SettingsView: View {
         .padding(.horizontal, 12)
         .padding(.top, 44)
         .padding(.bottom, 16)
-        .frame(width: 200)
+        .frame(width: Self.sidebarWidth)
         .background(.ultraThinMaterial)
     }
 
@@ -157,7 +241,9 @@ struct SettingsView: View {
             NotchLogo(size: 44)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Welcome to Notchy").font(.system(size: 20, weight: .bold))
-                Text("Pick what your notch shows. Hover over the notch any time to open it. You can come back here from ⚙︎ → Settings.")
+                Text(vm.hasDynamicIsland
+                     ? "Push the pointer to the very top center of the screen to open Notchy, even during a Live Activity. You can come back here from ⚙︎ → Settings."
+                     : "Pick what your notch shows. Hover over the notch any time to open it. You can come back here from ⚙︎ → Settings.")
                     .font(.system(size: 12.5)).foregroundStyle(.secondary)
             }
         }
@@ -206,7 +292,10 @@ private struct TabsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Your tabs",
-                       subtitle: "Turn on the tabs you want in the expanded notch, and drag to change their order.")
+                       subtitle: vm.minimal.size.isMinimal
+                           ? "These are the tabs of the Large notch. Drag to change their order: Medium and Small follow it too."
+                           : "Turn on the tabs you want in the expanded notch, and drag to change their order.")
+            if vm.minimal.size.isMinimal { sizeNote }
             preview
             List {
                 ForEach(vm.tabOrder) { t in row(t) }
@@ -223,25 +312,41 @@ private struct TabsPage: View {
         }
     }
 
+    /// At Medium and Small the tab switches here don't change what's showing, so say where the ones that do are.
+    private var sizeNote: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "info.circle.fill").foregroundStyle(.secondary)
+            Text("You're using the \(vm.minimal.size.title) notch. Choose its tabs in Settings → Notch size.")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Button("Go to Notch size") {
+                NotificationCenter.default.post(name: .showSettingsPage, object: SettingsPage.size)
+            }
+            .controlSize(.small)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05)))
+    }
+
     /// Miniature of the expanded notch header.
     private var preview: some View {
         HStack(spacing: 4) {
-            ForEach(vm.tabs) { t in
+            ForEach(vm.largeNotchTabs) { t in
                 Image(systemName: t.symbol)
                     .font(.system(size: 11, weight: .semibold))
                     .frame(width: 28, height: 22)
-                    .background(Capsule().fill(t == vm.tabs.first ? Color.white.opacity(0.18) : .clear))
-                    .foregroundStyle(t == vm.tabs.first ? .white : .white.opacity(0.55))
+                    .background(Capsule().fill(t == vm.largeNotchTabs.first ? Color.white.opacity(0.18) : .clear))
+                    .foregroundStyle(t == vm.largeNotchTabs.first ? .white : .white.opacity(0.55))
             }
         }
         .padding(.horizontal, 14).frame(height: 38)
         .background(UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16).fill(.black))
         .frame(maxWidth: .infinity)
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: vm.tabs)
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: vm.largeNotchTabs)
     }
 
     private func row(_ t: NotchTab) -> some View {
-        let on = vm.isTabEnabled(t)
+        let on = vm.enabledTabs.contains(t)
         return HStack(spacing: 12) {
             Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
             Image(systemName: t.symbol)
@@ -255,10 +360,10 @@ private struct TabsPage: View {
                 Text(t.blurb).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Toggle("", isOn: Binding(get: { on }, set: { vm.setTab(t, enabled: $0) }))
+            Toggle("", isOn: Binding(get: { on }, set: { vm.setLargeTab(t, enabled: $0) }))
                 .toggleStyle(.switch)
                 .labelsHidden()
-                .disabled(on && vm.tabs.count == 1)
+                .disabled(on && vm.largeNotchTabs.count == 1)
         }
         .frame(height: 44)
     }
@@ -275,17 +380,29 @@ private struct FeaturesPage: View {
             PageHeader(title: "Features", subtitle: "Fine-tune how the island behaves.")
             Form {
                 Section("Notch") {
+                    if #available(macOS 27, *), vm.battery.hasBattery {
+                        Picker("Dynamic Island", selection: $vm.islandMode) {
+                            Text("Automatic").tag(DynamicIsland.Mode.auto)
+                            Text("On").tag(DynamicIsland.Mode.on)
+                            Text("Off").tag(DynamicIsland.Mode.off)
+                        }
+                    }
                     if vm.hasDynamicIsland {
-                        Text("Your Mac has a Dynamic Island. Notchy works around it: push the pointer to the top of the screen to open Notchy, and its live activities appear beside Apple's island.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                        Toggle(isOn: $vm.showIslandButton) {
+                            Text("Show Notchy in the menu bar")
+                            Text("Tap the laptop icon to open or close Notchy. You can also push the pointer to the very top center.")
+                        }
                     } else if vm.hasNotch {
                         Toggle("Show logo next to the notch when idle", isOn: Binding(get: { vm.showIdleBadge }, set: { vm.setShowIdleBadge($0) }))
                     } else {
                         Toggle("Always show a small Notchy logo to click", isOn: Binding(get: { vm.showIdleLogoNoNotch }, set: { vm.setShowIdleLogoNoNotch($0) }))
                         Toggle("Show music & timer in the menu bar", isOn: Binding(get: { vm.showMenuBarActivities }, set: { vm.setShowMenuBarActivities($0) }))
                     }
+                    IslandLookPicker()
+                    TabStylePicker()
                     Toggle("Show the current lyric under the notch", isOn: Binding(get: { vm.lyricsInNotch }, set: { vm.setLyricsInNotch($0) }))
-                    if vm.isTabEnabled(.agents) {
+                    // Beside Apple's Dynamic Island agents are always small (see `agentsKeptSmall`), so there's nothing to choose.
+                    if vm.isTabEnabled(.agents) && !vm.hasDynamicIsland {
                         Toggle(isOn: Binding(get: { vm.agentsCompact }, set: { vm.setAgentsCompact($0) })) {
                             Text("Keep agents small while they work")
                             Text("Agents at work show as a small dot beside the notch. When one needs you, the notch drops down for a moment.")
@@ -355,7 +472,7 @@ private struct FeaturesPage: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(minHeight: 1390 + CGFloat(weatherRows) * 38 + (vm.isTabEnabled(.home) ? 96 : 0) // (1390 includes the Sports section)
+            .frame(minHeight: 1430 + CGFloat(weatherRows) * 38 + (vm.isTabEnabled(.home) ? 96 : 0) // (1430 includes the Sports section and the tab buttons row)
                    + (BatteryReminderState.isSettingVisible(hasBattery: vm.battery.hasBattery) ? 96 : 0))
             .padding(.horizontal, -20)
         }
@@ -491,6 +608,48 @@ struct CitySearch {
     }
 }
 
+/// Settings → Features → Notch → Look.
+private struct IslandLookPicker: View {
+    @EnvironmentObject var vm: NotchViewModel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let available = IslandLook.glassAvailable
+        Picker(selection: Binding(get: { vm.islandLook }, set: { vm.setIslandLook($0) })) {
+            ForEach(IslandLook.allCases) { look in
+                Text(look.title).tag(look)
+            }
+        } label: {
+            Text("Look")
+            Text("Black matches the camera notch. Liquid Glass lets your wallpaper show through the open notch and pop-ups; the strip around the camera stays black.")
+        }
+        .disabled(!available)
+        if vm.islandLook == .glass || !available,
+           let note = IslandLook.unavailableNote(glassAvailable: available, reduceTransparency: reduceTransparency) {
+            Text(note).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Settings → Features → Notch → Tab buttons.
+private struct TabStylePicker: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        Picker(selection: Binding(get: { vm.tabStyle }, set: { vm.setTabStyle($0) })) {
+            ForEach(TabStyle.allCases) { style in
+                Text(style.title).tag(style)
+            }
+        } label: {
+            Text("Tab buttons")
+            Text("Automatic uses Large on a MacBook Pro with a Dynamic Island and Standard on other Macs. Large buttons are easier to see and click; slide across them and lift on the one you want.")
+        }
+        if let note = MinimalConfig.tabButtonsNote(size: vm.minimal.size, hasDynamicIsland: vm.hasDynamicIsland) {
+            Text(note).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// Settings → Features → Home → Shortcut button.
 private struct HomeShortcutPicker: View {
     @EnvironmentObject var vm: NotchViewModel
@@ -508,7 +667,7 @@ private struct HomeShortcutPicker: View {
         let s = vm.homeShortcut
         if s == .off { return "The Home tab won't show a shortcut button." }
         if let tab = s.tab, !vm.isTabEnabled(tab) {
-            return "Turn on the \(tab.title) tab in Settings → Tabs to see this button."
+            return MinimalConfig.turnOnTabHelp(tab: tab, size: vm.minimal.size)
         }
         return "A one-click button on the Home tab, next to the quick toggles."
     }
@@ -628,6 +787,7 @@ private struct ConnectionsContent: View {
                             Button("Disconnect") { agents.disconnectRemote() }.controlSize(.small)
                         }
                     }
+                    .onAppear { agents.refreshRemoteConnected() } // a Keychain read, done off the main thread
                 }
             }
 
@@ -894,7 +1054,7 @@ private struct PermissionsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Permissions",
-                       subtitle: "Set everything up once and no feature will stop to ask later. Everything stays on your Mac.")
+                       subtitle: Permissions.pageSubtitle)
             allowAllCard
             TimelineView(.periodic(from: .now, by: 2)) { _ in
                 VStack(spacing: 10) {
@@ -910,18 +1070,18 @@ private struct PermissionsPage: View {
                         purpose: "Turns what you say into text, on your Mac", state: perm(Permissions.speech)) {
                         if Permissions.speech == .denied { open("Privacy_SpeechRecognition") } else { SFSpeechRecognizer.requestAuthorization { _ in } }
                     }
-                    row("Location", symbol: "location.fill", tint: .blue, needed: vm.isTabEnabled(.weather),
-                        purpose: "Local weather. Or pick a city in Features instead", state: locationState) {
+                    row("Location", symbol: "location.fill", tint: .blue, needed: Permissions.needsLocation(vm),
+                        purpose: Permissions.locationPurpose, state: locationState) {
                         if vm.weather.locationStatus == .notDetermined {
-                            vm.weather.start()
+                            vm.weather.start(polls: vm.featureServices.weather == .always)
                             vm.weather.requestLocation()
                         } else {
                             open("Privacy_LocationServices")
                         }
                     }
-                    row("Bluetooth", symbol: "headphones", tint: .blue, needed: vm.isTabEnabled(.bluetooth),
-                        purpose: "Lists your devices and their battery levels", state: bluetoothState) {
-                        if CBManager.authorization == .notDetermined { vm.bluetooth.start() } else { open("Privacy_Bluetooth") }
+                    row("Bluetooth", symbol: "headphones", tint: .blue, needed: vm.needsBluetooth,
+                        purpose: "Lists your devices and their battery levels, and tells you when one connects", state: bluetoothState) {
+                        if CBManager.authorization == .notDetermined { vm.bluetooth.requestAccess() } else { open("Privacy_Bluetooth") }
                     }
                     row("Accessibility", symbol: "accessibility", tint: .purple, needed: vm.usesHUDReplacement || voiceOn,
                         purpose: "The hold-to-talk key, and replacing Apple's volume & brightness pop-up", state: AXIsProcessTrusted() ? .granted : .missing) {
@@ -975,7 +1135,7 @@ private struct PermissionsPage: View {
 
     private func requestAll() {
         requesting = true
-        NSApp.activate(ignoringOtherApps: true)
+        AppFocus.shared.activate()
         Permissions.requestAll(vm: vm) { requesting = false }
     }
 

@@ -39,6 +39,11 @@ final class VoiceService: ObservableObject {
 
     /// Called with the final transcript when the user lets go.
     var onTranscript: ((String) -> Void)?
+    /// Asked before listening starts. When there's nowhere for what you say to go (the AI tab is off at this notch
+    /// size), Notchy doesn't listen at all, rather than hear you and drop it.
+    var canListen: (() -> Bool)?
+    /// Called when the hotkey was held but `canListen` said no, so the person hears why instead of getting nothing.
+    var onBlocked: (() -> Void)?
     var isListening: Bool { state == .listening }
 
     /// How long the key must be held alone before listening starts (so ⌘-shortcuts never trigger it).
@@ -105,10 +110,16 @@ final class VoiceService: ObservableObject {
         keyIsDown = true
         holdWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            // Already listening (the mic or Home button started it): this hold doesn't take that recording over.
-            guard let self, self.keyIsDown, !self.isListening, Self.onlyHotkeyHeld(self.hotkey) else { return }
-            self.startedByHotkey = true
-            self.start()
+            guard let self else { return }
+            let decision = Self.holdDecision(keyIsDown: self.keyIsDown, isListening: self.isListening,
+                                             onlyHotkeyHeld: Self.onlyHotkeyHeld(self.hotkey), canListen: self.canListen?() ?? true)
+            switch decision {
+            case .ignore: break
+            case .blocked: self.onBlocked?()
+            case .start:
+                self.startedByHotkey = true
+                self.start()
+            }
         }
         holdWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdDelay, execute: work)
@@ -120,6 +131,20 @@ final class VoiceService: ObservableObject {
         if startedByHotkey && isListening { finish() }
         else if startedByHotkey { attempt &+= 1; startedByHotkey = false } // invalidate a start still waiting on permission
     }
+
+    enum HoldDecision: Equatable { case ignore, blocked, start }
+
+    /// What a finished hold means (it runs once per press). Already listening (the mic or Home button started it): the
+    /// hold doesn't take that recording over. Another key held: a shortcut, not a voice request. Nowhere for the words
+    /// to go (the AI tab is off at this size): `blocked`, so Notchy says so rather than doing nothing.
+    static func holdDecision(keyIsDown: Bool, isListening: Bool, onlyHotkeyHeld: Bool, canListen: Bool) -> HoldDecision {
+        guard keyIsDown, !isListening, onlyHotkeyHeld else { return .ignore }
+        return canListen ? .start : .blocked
+    }
+
+    /// The one check every way of listening goes through (the hotkey, the mic button): not when already listening, and
+    /// never when there's nowhere for the words to go. The microphone and speech permissions aren't touched before it passes.
+    static func mayStart(isListening: Bool, canListen: Bool) -> Bool { !isListening && canListen }
 
     /// True when no other key is held with the hotkey (checked once, when the hold delay ends).
     static func onlyHotkeyHeld(_ hotkey: Hotkey) -> Bool {
@@ -136,7 +161,7 @@ final class VoiceService: ObservableObject {
     /// Starts listening (hotkey, or the mic button in the AI tab). `stillWanted` is checked again after any permission
     /// prompt, so a press whose moment has passed (the island closed, the tab changed) doesn't start the mic later.
     func start(stillWanted: (() -> Bool)? = nil) {
-        guard state != .listening else { return }
+        guard Self.mayStart(isListening: isListening, canListen: canListen?() ?? true) else { return }
         transcript = ""
         attempt &+= 1
         let thisAttempt = attempt
@@ -144,6 +169,8 @@ final class VoiceService: ObservableObject {
             guard let self else { return }
             // The key was released (or listening cancelled) while a permission prompt was open: don't start the mic.
             guard thisAttempt == self.attempt, stillWanted?() ?? true else { return }
+            // The AI tab was turned off while the permission prompt was open: there's nowhere for the words to go.
+            guard self.canListen?() ?? true else { return }
             guard ok else {
                 self.permissionNote = note
                 self.state = .failed(note ?? "Voice needs microphone and speech recognition access.")

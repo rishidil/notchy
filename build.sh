@@ -7,7 +7,18 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-swift build -c release
+source scripts/live-activity.sh
+use_buildable_sdk
+NATIVE=false
+if supports_live_activities; then
+  NATIVE=true
+  # Swift Build can otherwise stamp the deployment target (14.0) as the linked SDK too.
+  swift build -c release -Xswiftc -DNOTCHY_ACTIVITYKIT -Xlinker -weak_framework -Xlinker ActivityKit \
+    -Xswiftc -Xclang-linker -Xswiftc "-isysroot$(xcrun --sdk "${SDKROOT:-macosx}" --show-sdk-path)"
+else
+  echo "Building with the local island layout (native Live Activities need the macOS 27.3 SDK)."
+  swift build -c release
+fi
 
 APP="build/Notchy.app"
 rm -rf "$APP"
@@ -22,6 +33,21 @@ if [ -n "${NOTCHY_GOOGLE_CLIENT_ID:-}" ]; then
     | /usr/libexec/PlistBuddy "$APP/Contents/Info.plist" >/dev/null
 fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Lets Shortcuts and System Settings → Focus find "Set Notchy Home layout" and the Focus filter. Fails the build if
+# the metadata can't be made (see the script).
+scripts/appintents-metadata.sh "$APP"
+EXTENSION="$APP/Contents/PlugIns/NotchyLiveActivity.appex"
+if [ "$NATIVE" = true ]; then
+  build_live_activity "$APP" "$EXTENSION"
+fi
+
+# Sign nested code first, using the same identity and signing mode as the containing app.
+sign_extension() {
+  if [ -d "$EXTENSION" ]; then
+    codesign --force --entitlements Resources/NotchyLiveActivity.entitlements "$@" "$EXTENSION"
+  fi
+}
+
 # Use a stable self-signed identity if present so macOS keeps permissions across rebuilds
 # (see README → "Keep permissions across rebuilds"); otherwise sign ad-hoc.
 DEVID=$(security find-identity -p codesigning -v 2>/dev/null | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"' || true)
@@ -32,15 +58,19 @@ if [ "${1:-}" = "release" ]; then
     echo "No 'Developer ID Application' certificate found. See README → Releasing." >&2
     exit 1
   fi
+  sign_extension --options runtime --timestamp --sign "$DEVID"
   codesign --force --options runtime --timestamp --entitlements Resources/Notchy.entitlements --sign "$DEVID" "$APP"
   echo "Signed with '$DEVID'"
 elif security find-identity -p codesigning 2>/dev/null | grep -q "$IDENTITY" \
+   && sign_extension --sign "$IDENTITY" \
    && codesign --force --sign "$IDENTITY" "$APP" 2>/dev/null; then
   echo "Signed with '$IDENTITY'"
 else
+  sign_extension --sign -
   codesign --force --sign - "$APP" >/dev/null
   echo "Signed ad-hoc"
 fi
+codesign --verify --deep --strict "$APP"
 echo "Built $APP"
 
 case "${1:-}" in

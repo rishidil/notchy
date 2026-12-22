@@ -78,21 +78,31 @@ enum Permissions {
         return states.allSatisfy { $0 == .granted } ? .granted : .missing
     }
 
+    /// Location is needed when the weather service runs: for the Weather tab, or for a Weather tile on Home with the
+    /// tab off (the same rule that starts it, `NotchViewModel.featureServices`).
+    static func needsLocation(_ vm: NotchViewModel) -> Bool { vm.featureServices.weather != .off }
+
+    /// Settings → Permissions' heading. It no longer says everything stays on the Mac: the weather sends a rough location.
+    static let pageSubtitle = "Set everything up once and no feature will stop to ask later."
+
+    /// What Location is for, and where it goes (the forecast comes from Open-Meteo, for the Weather tab or tile).
+    static let locationPurpose = "Weather where you are: your rough location goes to Open-Meteo for the forecast. Or pick a city in Settings → Features → Weather"
+
     // MARK: Requesting
 
     /// Asks for everything the user's features need, one prompt after another. Full Disk Access and Accessibility can
     /// only be turned on in System Settings, so those panes are opened (Accessibility shows Apple's own prompt).
     static func requestAll(vm: NotchViewModel, completion: @escaping () -> Void) {
         let needsVoice = vm.isTabEnabled(.claude) && vm.voice.hotkey != .off
-        let needsLocation = vm.isTabEnabled(.weather) && vm.weather.manualPlace == nil && vm.weather.locationStatus == .notDetermined
-        let needsBluetooth = vm.isTabEnabled(.bluetooth) && bluetooth == .missing
+        let needsLocation = needsLocation(vm) && vm.weather.manualPlace == nil && vm.weather.locationStatus == .notDetermined
+        let needsBluetooth = vm.needsBluetooth && bluetooth == .missing
 
         var steps: [(@escaping () -> Void) -> Void] = []
         if calendar == .missing { steps.append { done in EKEventStore().requestFullAccessToEvents { _, _ in DispatchQueue.main.async { vm.calendar.refresh(); done() } } } }
         if needsVoice && microphone == .missing { steps.append { done in AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async(execute: done) } } }
         if needsVoice && speech == .missing { steps.append { done in SFSpeechRecognizer.requestAuthorization { _ in DispatchQueue.main.async(execute: done) } } }
-        if needsLocation { steps.append { done in vm.weather.start(); vm.weather.requestLocation(); DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: done) } }
-        if needsBluetooth { steps.append { done in vm.bluetooth.start(); DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: done) } }
+        if needsLocation { steps.append { done in vm.weather.start(polls: vm.featureServices.weather == .always); vm.weather.requestLocation(); DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: done) } }
+        if needsBluetooth { steps.append { done in vm.bluetooth.requestAccess(then: done) } } // next prompt once answered
         // Apple Events: ask for each installed app (System Events is started if needed; others only if running).
         steps.append { done in
             DispatchQueue.global(qos: .userInitiated).async {

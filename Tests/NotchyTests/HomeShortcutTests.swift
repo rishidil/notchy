@@ -55,7 +55,8 @@ struct VoiceFinishTests {
         voice.applyDemo("What's on today")
         voice.finish()
         voice.finish()
-        try await Task.sleep(for: .milliseconds(600))
+        #expect(await waitUntil { !sent.isEmpty })
+        await drainMainQueue(after: 0.5) // a second delivery would have been due by now
         #expect(sent == ["What's on today"])
         #expect(!voice.isListening)
     }

@@ -93,8 +93,65 @@ enum DemoData {
     /// notchy://demo?state=… : puts the island into a specific state for a screenshot.
     static func showState(_ state: String, on vm: NotchViewModel, path: String? = nil) {
         guard isDemoMode else { return }
+        MotionLog.state(state)
+        apply(state: state, on: vm, path: path)
+    }
+
+    /// The demo states themselves. Only `showState` (demo mode) and the tests' sweep over every state call this.
+    static func apply(state: String, on vm: NotchViewModel, path: String? = nil) {
         vm.dropPreview = false
+        // size-<large|medium|small>-<any other state>: the same demo state at that size (not saved). With `all-` in front,
+        // every kind of live activity is on at that size, so pop-ups that are off by default can be shown too.
+        if state.hasPrefix("size-") {
+            let parts = state.dropFirst(5).split(separator: "-", maxSplits: 1).map(String.init)
+            guard let size = parts.first.flatMap(NotchSize.init(rawValue:)) else { return }
+            var rest = parts.count > 1 ? parts[1] : ""
+            let wantsAll = rest.hasPrefix("all-")
+            if wantsAll { rest.removeFirst(4) }
+            func configure() {
+                var config = MinimalConfig()
+                config.size = size
+                if wantsAll {
+                    // (Agents only for the agent states: turning them on adds the Agents tab, and agents outrank music and scores.)
+                    // Scores only for the score state, for the same reason (a live game outranks music).
+                    let agentState = rest.hasPrefix("agent") || rest.hasPrefix("approval")
+                    let scoreState = rest.hasPrefix("sports")
+                    for kind in NotchActivityKind.choices where (agentState || kind.requiredTab != .agents) && (scoreState || kind != .sports) {
+                        config.set(kind, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
+                    }
+                }
+                // A tab that's being shown is on at this size (To-Do, Notifications and Sports aren't there by default).
+                if rest.hasPrefix("tab-"), let t = NotchTab(rawValue: String(rest.dropFirst(4))) {
+                    config.setTab(t, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
+                }
+                vm.minimal = config
+                vm.demoSetSize(size)
+            }
+            vm.timer.cancel(); vm.voice.cancel(); vm.assistant.demoStopStreaming(); vm.agents.demoClearWaiting()
+            vm.dismissTransient(); vm.collapse()
+            if rest != "idle" {
+                vm.music.applyDemo(title: "Midnight Drive", artist: "Neon Coast", album: "Afterglow", duration: 214, position: 62, artwork: artwork())
+            }
+            configure()
+            // The state may change which tabs the sample data has on, so choose again with those.
+            if !rest.isEmpty { apply(state: rest, on: vm, path: path); configure() }
+            return
+        }
         switch state {
+        // Switch the look in place (nothing saved), to check that an open island follows it.
+        case "look-black": vm.setIslandLook(.black)
+        case "look-glass": vm.setIslandLook(.glass)
+        case "space-switch":
+            // scripts/motion-check.sh: a desktop switch. Apple's island reads as sliding (a different size every time) for
+            // a second, then steady again; Notchy must hold still throughout (`SpaceSwitchHold`).
+            guard vm.hasDynamicIsland, let real = vm.demoRealReader else { break }
+            var reading: CGFloat = 0
+            let bottom = vm.notchSize.height - 3
+            vm.demoReadIsland(from: {
+                reading += 1
+                return DynamicIsland.Measurement(width: 40 + 60 * reading.truncatingRemainder(dividingBy: 4), bottom: bottom)
+            }, real: real, for: 1.0)
+            vm.spaceDidChange()
         case "hud": vm.collapse(); vm.show(.hud(.volume), for: 60)
         case "brightness": vm.collapse(); vm.show(.hud(.brightness), for: 60)
         case "battery-low", "battery-critical":
@@ -102,6 +159,7 @@ enum DemoData {
             vm.collapse()
             vm.showBatteryReminder(.init(severity: low ? .low : .critical, level: low ? 20 : 10, lowPowerModeOn: false))
         case "notification": vm.collapse(); vm.show(.notification(messageItem), for: 60)
+        case "ai-off": vm.collapse(); vm.showAIOffNotice() // what holding the talk key says when the AI tab is off
         case "device":
             vm.collapse()
             if let d = vm.bluetooth.devices.first { vm.show(.device(d), for: 60) }
@@ -117,15 +175,15 @@ enum DemoData {
             vm.collapse()
             vm.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · Add rate limiting to /login", tint: .green), for: 60, tab: .agents)
         case "sports-live":
-            // A followed game is live (agents hidden: they'd take priority).
-            vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
+            // A followed game is live (agents and the AI hidden: they'd take priority).
+            vm.timer.cancel(); vm.dismissTransient(); vm.collapse(); vm.assistant.demoStopStreaming()
             vm.setDemoTabs(sportsTabs.filter { $0 != .agents })
         case "tab-sports":
             vm.setDemoTabs(sportsTabs)
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
-            vm.tab = .sports
+            vm.selectTab(.sports)
             vm.expand()
         case "idle":
             vm.timer.cancel()
@@ -143,8 +201,11 @@ enum DemoData {
         case "filedrop":
             let p = vm.dropTileFrames[.shelf].map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: 60, y: 60)
             vm.fileDragReleased(at: p)
+        // Apple's volume indicator, simulated: Apple's island grows, holds and shrinks back while Notchy hands over
+        // (see `NotchViewModel.demoAppleHUD`). Use after an open tab or a live activity.
+        case "apple-hud": vm.demoAppleHUD()
         case "hud-open":
-            vm.tab = .lyrics
+            vm.selectTab(.lyrics)
             vm.expand()
             vm.show(.hud(.volume), for: 60)
         case "drop": vm.demoDrop(hover: .airDrop)
@@ -154,18 +215,60 @@ enum DemoData {
         case "claude":
             vm.assistant.applyDemo(files: demoFiles().filter { $0.pathExtension == "png" })
             vm.dropPreview = false
-            vm.tab = .claude
+            vm.selectTab(.claude)
             vm.expand()
         case "home":
+            vm.demoSetHomeLayouts(.single(nil)) // one layout, the standard tiles (`home-custom` shows a custom one)
             vm.dropPreview = false
+            vm.selectTab(.home)
+            vm.expand()
+        case "home-custom":
+            // Home from a saved layout (`HomeLayout.demoSample`): tiles of every size on the grid, no brief. Not saved.
+            // Three sample layouts with "Work" in use, so the Edit row shows the layout menu.
+            var layouts = HomeLayoutSet.demoSample
+            layouts.activate("demo-work")
+            vm.demoSetHomeLayouts(layouts)
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
             vm.tab = .home
             vm.expand()
+        case let s where s.hasPrefix("home-gallery-"):
+            // Every tile at every size, a page at a time (`HomeLayout.demoGallery`), sample data only. Not saved.
+            let pages = HomeLayout.demoGallery(width: vm.largeHomeGridWidth)
+            guard let n = Int(s.dropFirst("home-gallery-".count)), pages.indices.contains(n) else { break }
+            vm.demoSetHomeLayout(pages[n])
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
+            vm.tab = .home
+            vm.expand()
+        case "settings-home", "settings-home-editing":
+            // Settings → Home, the Home builder (with sample edits and a tile selected in `-editing`). Sample data only;
+            // the builder never saves in the demo. Snapshots render it offscreen; `--show` opens the real window.
+            let editing = state == "settings-home-editing"
+            vm.collapse()
+            if rendersHidden {
+                MainActor.assumeIsolated { SettingsSnapshot.prepare(vm: vm, page: .home, homeDemoEditing: editing) }
+            } else if !vm.isolatedForTests {
+                SettingsWindowController.shared.show(vm: vm, welcome: false, page: .home, homeDemoEditing: editing)
+            }
         case "home-default-tabs":
             // Home with only the default tabs on (so they fit beside a Dynamic Island), and no brief.
+            vm.demoSetHomeLayouts(.single(nil))
             vm.setDemoTabs(NotchTab.defaultTabs)
             vm.brief.dismiss()
             vm.dropPreview = false
-            vm.tab = .home
+            vm.selectTab(.home)
+            vm.expand()
+        case "tabs-standard", "tabs-large", "tabs-large-all":
+            // The Tab buttons setting on a regular notch Mac: Standard, Large with the default tabs, Large with every tab on.
+            vm.setTabStyle(state == "tabs-standard" ? .standard : .large)
+            if state == "tabs-large-all" { vm.setDemoTabs(NotchTab.allCases) } else { vm.setDemoTabs(NotchTab.defaultTabs) } // all: the widest case
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
+            vm.selectTab(.home)
             vm.expand()
         case let s where s.hasPrefix("tab-") || s.hasPrefix("calendar-"):
             // tab-<name>: open that tab, with the full set of tabs and no brief card. calendar-week and calendar-month
@@ -179,7 +282,8 @@ enum DemoData {
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
-            vm.tab = t
+            if t == .claude { vm.assistant.demoQuick() } // one question with its answer, not what an earlier shot left
+            vm.selectTab(t)
             vm.expand()
         case "voice":
             vm.collapse()
@@ -188,27 +292,27 @@ enum DemoData {
             vm.voice.cancel()
             vm.assistant.demoAction()
             vm.dropPreview = false
-            vm.tab = .claude
+            vm.selectTab(.claude)
             vm.expand()
         case "brief":
             vm.brief.applyDemo()
             vm.dropPreview = false
-            vm.tab = .home
+            vm.selectTab(.home)
             vm.expand()
         case "ai-quick":
             vm.assistant.demoQuick()
             vm.dropPreview = false
-            vm.tab = .claude
+            vm.selectTab(.claude)
             vm.expand()
         case "claude-live":
             vm.collapse()
             vm.assistant.demoStreaming()
         case "claude-done":
             vm.collapse()
-            vm.show(.toast(symbol: "sparkle", text: "Claude · Q3 plan in one line: ship onboarding by Aug 15", tint: .claude), for: 60, tab: .claude)
+            vm.show(.toast(symbol: "sparkle", text: "Claude · Q3 plan in one line: ship onboarding by Aug 15", tint: .claude), for: 60, tab: .claude, kind: NotchViewModel.answerPopUpKind)
         case "approval", "question":
             vm.agents.applyDemoWaiting(question: state == "question")
-            vm.tab = .agents
+            vm.selectTab(.agents)
             vm.expand()
         case "approval-live", "approval-compact":
             vm.timer.cancel()
@@ -226,7 +330,7 @@ enum DemoData {
             vm.show(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 60, tab: .agents)
         case "pomodoro":
             vm.timer.startPomodoro()
-            vm.tab = .timer
+            vm.selectTab(.timer)
             vm.expand()
         case "timer-live":
             vm.dismissTransient()
@@ -235,7 +339,7 @@ enum DemoData {
         case "lyrics":
             vm.music.applyDemo(title: "Midnight Drive", artist: "Neon Coast", album: "Afterglow", duration: 214,
                                position: 69, artwork: nil)
-            vm.tab = .lyrics
+            vm.selectTab(.lyrics)
             vm.expand()
         default: break
         }
@@ -269,6 +373,18 @@ enum DemoData {
                        away: side("nyy", "NYY", "Yankees", "5"), home: side("bos", "BOS", "Red Sox", "3"), detail: "Final"),
         ]
         vm.sports.applyDemo(followed: followed, games: games)
+    }
+
+    /// Two sample games for Settings → Home's preview: one live, one later today (made-up scores).
+    static var sampleGames: [SportsGame] {
+        let side = { (id: String, abbr: String, name: String, score: String) in SportsGame.Side(teamID: id, abbreviation: abbr, name: name, score: score) }
+        let now = Date()
+        return [
+            SportsGame(id: "sample:1", leagueID: "hockey/nhl", state: .live, start: now.addingTimeInterval(-75 * 60),
+                       away: side("bos", "BOS", "Bruins", "3"), home: side("nyr", "NYR", "Rangers", "2"), detail: "2nd 12:41"),
+            SportsGame(id: "sample:2", leagueID: "basketball/nba", state: .upcoming, start: now.addingTimeInterval(3 * 3600),
+                       away: side("lal", "LAL", "Lakers", ""), home: side("gsw", "GSW", "Warriors", "")),
+        ]
     }
 
     private static func demoFiles() -> [URL] {

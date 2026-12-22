@@ -36,11 +36,19 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     q: "Does it work on a MacBook Pro with a Dynamic Island?",
     a: (
       <p>
-        Yes. On the MacBook Pro with a PROLED XDR display, Notchy works alongside Apple&apos;s Dynamic Island instead
-        of covering it. Push your cursor to the top center of the screen to open Notchy: its tabs sit beside
-        Apple&apos;s island, and Notchy&apos;s live activities (timers, agents, AI) appear on either side of it. When Apple&apos;s
-        island grows, Notchy slides down below it. Apple&apos;s island keeps showing music, volume and brightness, so you
-        never see them twice.
+        Yes. On a MacBook Pro with a PROLED XDR display, tap the laptop icon in the menu bar or push the pointer
+        to the very top center to open Notchy. Tap a tab or slide across adjacent icons and lift to choose one.
+        Want the same big tab buttons on another Mac? Choose <strong>Settings → Features → Notch → Tab
+        buttons → Large</strong>.
+        Live activities sit right beside Apple&apos;s island in one slim capsule: an icon and a dot, count or score,
+        with the details one hover away. Notchy moves below an expanded card, and moves aside as Apple’s island grows
+        to show the volume or brightness. On macOS 27.3 or later, builds with Live Activities can show
+        your timer, AI progress or agent counts inside Apple’s island. Open the activity to return to its tab.
+        If macOS needs Notchy in front, right-click Notchy and choose <strong>Show in Dynamic Island</strong>.
+        To hide the laptop icon, turn
+        off <strong>Settings → Features → Show Notchy in the menu bar</strong>. If Notchy misses your
+        display on macOS 27 or later, choose <strong>Settings →
+        Features → Dynamic Island → On</strong>. Choose <strong>Automatic</strong> to reset it.
       </p>
     ),
   },
@@ -102,8 +110,9 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: (
       <p>
         From version 1.3, Notchy checks for new versions once a day and shows a pop-up in the notch when one is
-        ready. Click it and Notchy updates itself in a few seconds, keeping your settings and permissions. It only
-        installs updates signed by the same developer certificate. You can also check in Settings → About. Early
+        ready. Click it and Notchy updates itself in a few seconds, keeping your settings, saved sign-ins and
+        permissions. Older copies left in Applications move to the Trash. It only installs updates signed by the
+        same developer certificate. You can also check in Settings → About. Early
         testers in Settings → Developer can also go back to an earlier version or try betas.
       </p>
     ),
@@ -114,7 +123,19 @@ const faqs: { q: string; a: React.ReactNode }[] = [
       <p>
         Swipe sideways with two fingers anywhere over the open island to switch tabs. Everything inside a tab scrolls
         up and down, so sideways swipes are always for switching tabs. On Bluetooth, scroll up and down to move through
-        your devices.
+        your devices. On a touchscreen Mac, tap a tab to switch, and swipe up on the island to close it (start outside any
+        list, since dragging a list scrolls it).
+      </p>
+    ),
+  },
+  {
+    q: "Can the notch use Liquid Glass instead of black?",
+    a: (
+      <p>
+        Yes, on macOS 26 Tahoe or later. Choose <b>Settings → Features → Notch → Look → Liquid Glass</b>. The open
+        notch and pop-ups let your wallpaper show through, and the strip around the camera stays black so the notch
+        still looks like one piece. Black is the default. If <b>Reduce transparency</b> is on in System Settings →
+        Accessibility → Display, the notch stays black.
       </p>
     ),
   },
@@ -123,7 +144,9 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: (
       <p>
         Right-click the island, or click the ⚙︎ in the expanded view and choose{" "}
-        <b>Settings</b>. Turn on <b>Launch at Login</b> there so it starts with your Mac.
+        <b>Settings</b>. Turn on <b>Launch at Login</b> there so it starts with your Mac. While Settings is open,
+        Notchy appears in the Dock with its own menus (<b>Notchy → Quit Notchy</b> quits it); when you close Settings,
+        your menu bar and keyboard go straight back to the app you were using.
       </p>
     ),
   },

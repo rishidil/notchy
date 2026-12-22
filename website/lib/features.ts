@@ -76,7 +76,7 @@ export const FEATURES: Feature[] = [
     category: "ai",
     tagline: "Answer your coding agents without switching apps.",
     description:
-      "See your T3 Code agents at work. When one needs you, the notch turns orange: approve its command or answer its question right there.",
+      "See your T3 Code agents at work, helpers included. When one needs you, the notch turns orange: approve its command or answer its question right there.",
     note: "Needs T3 Code. Turn it on in Settings → Tabs → Agents (T3 Code).",
     clip: "agents",
     alt: "An agent asks for approval in the notch; it's opened and approved, and the agents keep working.",
@@ -89,9 +89,9 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Everything you reach for, one hover away.",
     description:
-      "Music controls, volume and brightness, your next meeting, quick toggles like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more.",
+      "Music controls, volume and brightness sliders, your next meeting, labelled switches like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more. Click Edit on Home to pick its tiles, their size and their order.",
     clip: "home",
-    note: "Choose what the shortcut button does in Settings → Features → Home → Shortcut button. On a MacBook Pro with a Dynamic Island, music stays in Apple's island, so Home leaves it out.",
+    note: "Build your own Home in Settings → Home: drag in tiles like weather, timer, to-dos, agents or battery, choose Small, Medium, Large, Wide or Tall (each size shows a little more), pick which switches and apps go in their rows, then click Save. Small tiles are one click, and tiles with nothing to show leave Home instead of showing an empty card. Keep a few layouts, like Work and School: add them with Layouts at the top of Settings → Home, and let a Focus switch them in System Settings → Focus → Add Filter → Notchy, or use the Set Notchy Home layout action in Shortcuts. The preview shows Home the way your notch will, and lists tiles that are hidden right now because they have nothing to show. Want less? Choose a Medium or Small notch in Settings → Notch size, then tick the live activities and tabs you want. Choose a shortcut in Settings → Features → Home → Shortcut button. On PROLED MacBooks, music stays in Apple’s Dynamic Island. In Settings → Features, use Show Notchy in the menu bar to hide the laptop icon or Dynamic Island → Automatic to reset detection (macOS 27 or later). For bigger, easier-to-click tabs on any Mac, choose Large in Settings → Features → Notch → Tab buttons (Large notch).",
     alt: "Hovering the notch opens Home: music controls, the next meeting, quick toggles and apps.",
   },
   {
@@ -100,7 +100,7 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Now playing, even when it's closed.",
     description:
-      "Album art and a live equalizer sit beside the notch while music plays. Open it for time-synced lyrics from Spotify or Apple Music.",
+      "Album art and a live equalizer sit beside the notch while music plays. Open it for time-synced lyrics from Spotify or Apple Music. (On Macs with Apple’s Dynamic Island, Notchy leaves out the album art and equalizer, and Apple’s island shows the music.)",
     clip: "music",
     alt: "The music live activity opens to Home, then to lyrics scrolling with the song.",
   },
@@ -121,6 +121,7 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Focus, with the clock in plain sight.",
     description: "Start a timer or a Pomodoro focus session. Close the notch and it keeps counting down beside it.",
+    note: "On PROLED MacBooks with macOS 27.3 or later, builds with Live Activities can count down inside Apple’s Dynamic Island. Notchy hides its own copy while it’s there, and shows it again if you dismiss it. Open the activity to return to Timer.",
     clip: "timer",
     alt: "A focus session counting down; the notch closes and the time stays visible beside it.",
   },
@@ -164,6 +165,7 @@ export const FEATURES: Feature[] = [
     tagline: "Your devices and their batteries.",
     description:
       "See when your AirPods connect, check every device's battery, and connect or disconnect in a click.",
+    note: "The first time, press Allow Bluetooth in the Bluetooth tab (or Allow All in Settings → Permissions).",
     clip: "bluetooth",
     alt: "AirPods connect with a pop-up, then the Bluetooth tab shows each device's battery.",
   },
@@ -173,7 +175,7 @@ export const FEATURES: Feature[] = [
     category: "mac",
     tagline: "Your Mac's vitals, and a volume bar that fits.",
     description:
-      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them, and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
+      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them (on Macs with Apple’s Dynamic Island, Apple’s island shows those), and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
     clip: "system",
     note: "Battery reminders are on by default; switch them off in Settings → Features → Battery reminders.",
     alt: "Volume and brightness bars pop out of the notch, a low-battery reminder offers Low Power Mode, then the system tab shows CPU, memory, network and disk.",

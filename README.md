@@ -31,40 +31,114 @@ volume/brightness, upcoming meetings and notification previews.
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
 | 🏟 **Sports** | Live scores for the teams you follow: NFL, NBA, MLB, NHL, WNBA, college football and basketball, soccer (Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League), Formula 1 and cricket. A one-line live activity while your team plays ("BOS 3 – 2 NYR · 2nd 12:41"), an optional pop-up when they score, and today's games in their own tab. Scores come from ESPN's public scoreboard, no account |
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
-| ✅ **To-Do** | A quick task list in the notch. Flag a to-do as High, Medium or Low and the important ones rise to the top. Optionally in sync with **Google Tasks** |
+| ✅ **To-Do** | A quick task list in the notch. Tap the flag on a to-do (or in the add field, before you press Return) to mark it Low, Medium or High, and the important ones rise to the top. Optionally in sync with **Google Tasks** |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
-| 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect |
+| 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect (once per device every ten minutes, so an iPhone that drops and rejoins doesn't pop up again and again). The first time, press **Allow Bluetooth** in the tab |
 | 📊 **System monitor** | CPU, memory, network and disk with live graphs |
 | ⏳ **Screen Time** | Today's usage and top apps, tracked privately on your Mac |
 | 🔔 **Notification history** | Recent notifications in their own tab |
 | ⬆️ **Automatic updates** | Notchy checks for new versions and updates itself in a few seconds |
-| 👆 **Swipe between tabs** | Swipe sideways with two fingers anywhere over the open island to switch tabs. Everything inside a tab scrolls up and down. On Bluetooth, scroll up and down to move through your devices |
+| 👆 **Swipe between tabs** | Swipe sideways with two fingers anywhere over the open island to switch tabs. Everything inside a tab scrolls up and down. On Bluetooth, scroll up and down to move through your devices. On a touchscreen Mac, tap a tab to switch and swipe up on the island to close it |
 | 🪄 **Drop actions** | Drag files onto the notch from any tab: ask AI, keep on shelf, AirDrop, compress, copy path or email |
 | 📥 **File shelf** | Hold dropped files, drag them out anywhere later, or AirDrop them |
 | ⚡ **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
+| 🧩 **Home builder** | Pick what Home shows in **Settings → Home** (or click **Edit** on Home): drag tiles like now playing, calendar, weather, timer, to-dos, agents, switches, volume, brightness, apps, Ask AI, battery and scores onto a true-size preview, choose each tile's size (Small, Medium, Large, Wide or Tall), reorder them (drag, or **Move Earlier** / **Move Later**) and click **Save**. Click the switches row or the apps tile to choose what's in it and in what order; drop a switch tile on the switches row to put that switch in the row, or drag a switch out to give it a tile of its own. **Revert** throws away unsaved changes and **Reset to Default** brings back the tiles Home came with. The preview uses sample data and is laid out the way your notch shows Home right now: tiles with nothing to show hide on their own (turn that off per tile), and the preview lists them with the reason. Each size shows more (the builder says what each one adds), Small tiles are one click (play, start your last timer, flip a switch, open the tab), and tiles never show an empty card: Calendar hides on a free day or says you're free, an idle timer offers one-click starts and To-dos says "All done". Weather, agents and scores tiles work even with their tab off. Switches are labelled and show when they're on (a Medium switches row holds 3, Keep Awake, Mute and Dark Mode unless you pick others; Wide holds all five), and volume and brightness are 28 pt fill sliders. Home tiles show at the Large notch size (Settings → Home offers **Switch to Large**). Keep up to 8 named **layouts** (pick one at the top of **Settings → Home**: add, duplicate, rename, delete, **Use on Home**), switch from the layout name next to **Edit** on Home, let a Focus switch them (**System Settings → Focus →** a Focus **→ Add Filter → Notchy**), or use the **Set Notchy Home layout** action in Shortcuts. The apps tile's apps are the same in every layout |
 | 👉 **Shortcut button** | One button on Home, next to the quick toggles, that does what you choose in **Settings → Features → Home → Shortcut button**: ask AI (the default), talk to AI, start a focus timer, add a to-do or show today's brief |
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
+| 📏 **Notch size** | Choose **Large** (the notch you know), **Medium** or **Small** in **Settings → Notch size**. Medium and Small are rebuilt to show only the essentials: icons, short numbers and a smaller open panel. For each, you tick which live activities appear in the closed notch and which tabs appear in the open panel |
+| 🫧 **Look** | **Black** (the default) or **Liquid Glass** in **Settings → Features → Notch → Look** (macOS 26 or later). Glass lets your wallpaper show through the open notch and pop-ups; the strip around the camera stays black |
 | 🔋 **Battery** | Charging animation when you plug in, battery level in the header. When you're not plugged in, a reminder pops up at 20% and again at 10%; click it to turn on Low Power Mode (on Macs with a battery, turn the reminders off in **Settings → Features → Battery reminders**) |
 
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
-order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**.
+order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**. While Settings is
+open, Notchy shows in the Dock and the menu bar with its own menus, so copy, paste and ⌘W work as usual. Close it and
+Notchy leaves the Dock and hands the menu bar and keyboard back to the app you were using.
+
+**Liquid Glass look:** prefer glass to black? Choose **Settings → Features → Notch → Look → Liquid Glass** (macOS 26
+Tahoe or later). The open notch and pop-ups (and, on Macs without Apple's Dynamic Island, the volume and
+brightness display) let your wallpaper show through, while the strip around the camera stays black so the notch still
+looks like one piece. The closed notch stays plain black. Black is the default. If **Reduce
+transparency** is on in **System Settings → Accessibility → Display**, the notch stays black.
+
+**Bigger tab buttons:** find the tabs hard to see or click? Choose **Settings → Features → Notch → Tab buttons → Large**.
+The buttons get bigger, and you can slide across them and lift on the one you want. **Automatic** (the default) uses
+Large on a Mac with a Dynamic Island and Standard on every other Mac. If many tabs are on, Large buttons that don't
+all fit beside the notch get a row of their own. (The Large notch only: Medium and Small keep their own smaller buttons
+unless a Dynamic Island is in use.)
+
+#### Notch size: Large, Medium, Small
+
+**Settings → Notch size** has three sizes. **Large** is the notch Notchy has always had and keeps using your tabs from
+**Settings → Tabs**. **Medium** and **Small** are rebuilt for people who want less, and each has its own choices:
+
+| | Closed notch | Open panel |
+| --- | --- | --- |
+| **Large** | Icons plus a line of text under the notch (with a Dynamic Island: an icon and a number in one slim capsule beside Apple's island; see below) | Every tab you turned on |
+| **Medium** | A slim icon and a short number or word beside the notch; one slim line underneath only for notifications, pop-ups, scores and what you're saying (with a Dynamic Island, the score sits beside Apple's island instead) | Narrower and denser; the tabs you pick, plus a compact Home and Timer |
+| **Small** | Barely wider than the notch: icons, dots and numbers only (a ring for the timer, a dot when an agent works or needs you). Notification previews are just their icon; a short text pop-up (like “Path copied”) or “Timer finished” gets a slim line of text under the notch | A small single column with only the tabs you pick: Home, AI, Calendar, Timer, To-Do, Agents, Notifications, Sports. On a MacBook with a Dynamic Island, Medium and Small panels apply too, below Apple's island |
+
+Under **Show in Medium** and **Show in Small**, tick the live activities you want in the closed notch (timer, an
+agent needs you, agents working or done, AI answering, a meeting about to start, music, live scores, notifications,
+battery and charging, devices connecting, volume and brightness, updates and notices) and the tabs you want in the
+open panel, in the order you set in **Settings → Tabs**. Small starts with the timer, agents that need you, the AI
+answering, meetings, music and updates; Medium adds agents at work, notifications and battery. Medium and Small follow Large for the AI tab (on if Large has it on, off if you turned it off there) until you
+change that size's own tabs; after that, the size keeps its own AI choice, so turn AI off there too. Turn it
+off at a size and hold-to-talk stops there too (Settings says so next to the switch), and a link or a question that needs
+the AI tells you it's off instead of doing nothing. Hold-to-talk always shows, since it's you talking to Notchy, and
+short confirmations of things you just did ("Path copied", "Compressing…", "Low Power Mode is on") always show too.
+Activities that need a tab (agents, scores) turn that tab on for you. While Medium or Small is on, **Settings → Tabs**
+says so and points you to **Notch size**. While **Replace Apple's volume & brightness pop-up** is on, volume
+and brightness always show, so you never lose that feedback. On a MacBook with Apple's Dynamic Island, the sizes follow
+the same rule as Large: Apple's island keeps music, volume and brightness, and AirPods or Beats connecting, so those
+have no switch (Settings says so) and never show twice. Other devices still pop up in Notchy, and **Devices connecting**
+controls them. Switching size animates, and your choices are saved.
 
 ### MacBook Pro with a Dynamic Island
 
-On the MacBook Pro with a PROLED XDR display, Notchy works alongside Apple's Dynamic Island:
+Notchy automatically recognizes the [14-inch and 16-inch MacBook Pro with PROLED XDR](https://support.apple.com/en-us/108052).
+It stays on the built-in screen even if another monitor has focus. Close the lid and Notchy uses the regular
+external display layout. The top row of the open island is as tall as the menu bar (45 points on the 14-inch MacBook Pro with
+M5 Pro and macOS 27), so the tab title, battery and gear line up with it at every **Settings → Notch size** and
+display scaling.
 
-- Push the pointer to the top center of the screen to open Notchy. Its tabs sit on either side of Apple's island,
-  and it's only as wide and as tall as it needs to be (Home is a single column, without a second Now Playing).
-- When Apple's island grows (an open Now Playing, a call), Notchy's tabs and content slide down to start just below
-  it, and move back up when it shrinks.
-- Notchy's live activities (timers, agents, AI, pop-ups) appear on either side of Apple's island and make room
-  when it grows (for example while music plays).
-- Apple's island keeps showing music, volume and brightness, so Notchy doesn't show them a second time.
+- **With a finger**, tap the laptop icon in the menu bar to open or close Notchy. To hide that button, turn off
+  **Settings → Features → Show Notchy in the menu bar**.
+- **With a pointer**, push to the very top center of the screen, even during a Live Activity.
+  You can also use the top edge on either side of the island. Click the activity itself to use Apple’s controls.
+- **To switch tabs**, tap an icon or slide across adjacent icons and lift on the one you want. Lift outside the
+  row to cancel. The buttons stay in place when you switch tabs. These large buttons are the **Automatic** choice
+  for **Settings → Features → Notch → Tab buttons**; you can use them on any Mac, or pick **Standard** here.
+- Tabs share a rounded black panel with the compact island. If they need more room, they get their own row
+  with a preview of the tab name as you slide. When Notchy detects a larger card, like Now Playing,
+  the whole panel moves below it, including pop-ups, scores and their buttons.
+- Live activities fit the island: agents at work, the AI answering and live scores sit right beside Apple's island
+  in one black capsule exactly as tall as Apple's pill, an icon on the left and a dot, count or score (like "3–2") on
+  the right, with no second line (at the Large and Medium sizes). Hover or click to see the details. Only notifications, pop-ups, "Timer finished", what you're
+  saying and the lyric you asked for get a slim line of text under it.
+- On macOS 27.3 or later, builds with Live Activities can show a timer, AI progress or agent counts inside
+  Apple’s island. Open the activity to go to the matching tab. Only one status appears at a time, with timers
+  first. No prompts, answers or thread titles appear in it. Apple decides which apps share the island. While one
+  is showing there, Notchy hides its own copy; anything else that needs you (an agent, while your timer is in
+  Apple’s island) still shows beside it, as do scores, your next meeting and lyrics.
+- If macOS needs Notchy in front, right-click Notchy and choose **Show in Dynamic Island**. If Live Activities
+  are unavailable or dismissed, Notchy keeps its usual status beside the island. macOS doesn’t say whether an
+  accepted activity is really showing. If macOS stops responding, Notchy shows the item itself, so both may
+  briefly show.
+- Apple handles what macOS shows itself: music, volume and brightness, and AirPods or Beats headphones connecting.
+  Notchy hides its own pop-ups for those. Other devices (keyboards, mice, speakers and so on) and call banners
+  still get Notchy’s pop-up. Home keeps your other controls in one column.
+- When you change the volume or brightness, Notchy moves aside as Apple’s island grows to show it, and slides back
+  as soon as it shrinks, even with Notchy open. It moves the moment the change happens, to the size Apple showed
+  last time, so it's out of the way as the indicator appears. If you’ve already allowed Accessibility (for hold-to-talk, say), Notchy reacts to the key itself, even at
+  full volume or brightness. Notchy never asks for Accessibility just for this.
 
-If a newer Mac with a Dynamic Island isn't recognized yet, run
-`defaults write dev.notchisland.app dynamicIsland -string on` and restart Notchy (`-string off` turns it off again).
-**Copy Diagnostics** (right-click the island) includes the positions and sizes of the windows at the top of the
-screen (no app names or titles), which helps us support new models.
+If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running
+macOS 27 or later. Choose **Automatic** to reset it. Changes take effect immediately on the built-in screen.
+
+When macOS draws the island inside the menu bar, Notchy checks where it accepts clicks without clicking
+anything or recording your screen. If macOS doesn’t report the area, Notchy estimates its size.
+If something overlaps, right-click Notchy and choose **Copy Diagnostics**. The Dynamic Island lines include
+the detection method, display number and window sizes and positions, without window titles or contents.
 
 ## Download (no Terminal needed)
 
@@ -81,21 +155,32 @@ Works on any Mac with Apple silicon (M1 or newer) running macOS 14 Sonoma or lat
    Accessibility for the talk key), so no feature stops to ask later. Updating from an older version? Notchy shows a
    *"finish setup"* pop-up once that opens the same page.
 
-That's it. The island now lives in your notch. Hover over it to open it (no notch? push the cursor to the top center
-of the screen). You only do step 4 once.
+To open Notchy, hover over the notch. On a PROLED MacBook Pro or another display without a notch, push the
+pointer to the very top center of the screen. It closes when the pointer moves away. On a touchscreen Mac, tap the
+island to open it and swipe up on it to close it (start the swipe outside any list, since dragging a list scrolls it).
+It also closes by itself a few seconds after you stop touching it, or when you tap somewhere else, but not while
+you're typing in it. If you opened it with the laptop button in the menu bar, it stays open until you tap that button
+again or tap somewhere else. You only do step 4 once.
 
-To quit or change settings, right-click the island or use the ⚙︎ in the expanded view.
+To quit or change settings, right-click the island or use the ⚙︎ in the expanded view. With Settings open, you can
+also choose **Notchy → Quit Notchy** in the menu bar or press ⌘Q.
 Turn on **Launch at Login** there so it starts with your Mac.
 
 ## Build from source
 
 Requires an Apple Silicon Mac with macOS 14+ and the Xcode Command Line Tools (`xcode-select --install`).
+With only the Command Line Tools, the macOS 27.3 SDK can't compile SwiftUI's `@State` (its macro plugin comes with
+Xcode), so `./build.sh` and `./scripts/test.sh` use the newest installed SDK that can and say so. Builds made that way
+use Notchy's own island layout instead of Apple's Live Activities.
 
 ```bash
 git clone https://github.com/rishidil/notchy.git
 cd notchy
 ./build.sh install     # builds, copies to /Applications and launches
 ```
+
+With the macOS 27.3 SDK or newer, `./build.sh` embeds and signs the WidgetKit extension. The app still runs on
+macOS 14 and later. Earlier SDKs build the local layout only. Plain `swift build` builds the executable alone.
 
 Other commands: `./build.sh` (just build into `build/`), `./build.sh run` (build + relaunch from `build/`) and `./build.sh dmg` (make the installer disk image).
 
@@ -224,7 +309,9 @@ Notchy can show your [T3 Code](https://t3.codes) agents in the notch.
 What you get:
 
 - **Agents tab:** every thread across your projects, sorted by *Waiting for you*, *Working*, *Done*
-  (not yet reviewed), then the rest. Click one to see its latest replies and send a message; a busy agent gets it as its
+  (not yet reviewed), then the rest. Helpers an agent starts (sub-agents) show under the same project, marked
+  *sub-agent*, and count like any other agent. They pop up only when they need you, not when they finish, and you
+  approve or answer them in the notch; to tell one something else, reply to the agent that started it. Click one to see its latest replies and send a message; a busy agent gets it as its
   next turn. **+ New** starts an agent in any project. **Open in T3** jumps to the project in the desktop app.
 - **Approve and answer in the notch:** when an agent asks to run a command or change files, its request appears with
   **Approve**, **Approve for Session** and **Decline**. When it asks you a question, pick an option (or type your own
@@ -233,7 +320,8 @@ What you get:
   so the notch doesn't drop down. When an agent needs you, the notch drops down for a moment (*"T3 has a question for
   you · Migrate the users table"*), then the dot turns orange. Click it to open that thread with its request ready to
   answer. Prefer the full line under the notch (*"Fix the login bug · Working · 3m"*)? Turn off
-  **Settings → Features → Keep agents small while they work**.
+  **Settings → Features → Keep agents small while they work**. (On a MacBook Pro with a Dynamic Island, agents always
+  stay small beside Apple's island, so that setting isn't shown there.)
 - **Pop-ups** when an agent finishes, needs an approval or has a question. Click one to open that thread.
 
 Good to know:
@@ -266,7 +354,14 @@ Good to know:
 - **Google sign-in is locked down.** It uses the browser, PKCE and a one-time listener on your Mac only; the sign-in is
   kept in the keychain. To-dos that came from Google count as outside content, so after the AI reads them its actions
   need your confirmation.
+- **Shortcuts and Focus can only switch layouts.** The **Set Notchy Home layout** action and the Focus filter pick one
+  of your own saved Home layouts by its id; anything else is refused. They can't add, change or delete a layout, and
+  no link or website can switch it.
 - **Updates are verified.** An update is installed only if it's signed with the same certificate as the running app.
+- **It gives your keyboard back.** The island takes typing only while it's open on a tab with a text field (AI,
+  To-Do, Agents), and returns it to the app you were using as soon as it closes. Notchy comes to the front only for
+  something of its own: Settings, a file picker, AirDrop, or briefly for **Show in Island**. When that's done, it hands
+  the menu bar and keyboard back.
 
 Found a security problem? Please open an issue on GitHub.
 
@@ -286,6 +381,12 @@ Notchy is built to stay out of the way: about 1–3% CPU with music playing on a
 From version 1.3, Notchy updates itself. It checks GitHub once a day (turn this off in **Settings → About**), shows
 *"Notchy 1.x is available"* in the notch, and updates in a few seconds when you click it, keeping your settings and
 permissions. Before installing, it verifies the download is signed with the same certificate as the app you're running.
+
+**What carries over:** your settings, your saved Claude API key and T3 Code sign-in (in the Keychain), and the
+permissions you gave (Accessibility, Calendar and so on). Every version is signed with the same certificate, which is
+how macOS knows the new version is the same app. **Old copies are cleaned up:** after an update, any older Notchy left
+directly in Applications (such as "Notchy 2.app") moves to the Trash, and a pop-up tells you. Drag it out of the Trash
+to undo. Backups in a subfolder, and copies elsewhere, are never touched.
 
 > Coming from 1.2.1 or earlier? Download 1.3 once from the website; after that, updates are automatic.
 
@@ -318,8 +419,8 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | Voice | Microphone, Speech Recognition, and Accessibility for the hold-to-talk key | Settings → Permissions → Allow All |
 | AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
 | Calendar | Calendars | Prompted on first launch |
-| Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on |
-| Bluetooth tab | Bluetooth | Prompted when the Bluetooth tab is on |
+| Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on, or a Weather tile is on Home (also in **Settings → Permissions → Allow All**). Your approximate location goes to Open-Meteo for the forecast |
+| Bluetooth tab, or Devices connecting | Bluetooth | Asked when you press **Allow Bluetooth** in the Bluetooth tab, **Settings → Permissions**, or **Allow All** (needed when the Bluetooth tab is on, or Devices connecting is on at Medium or Small) |
 | Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |
 | Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it |
@@ -435,11 +536,19 @@ asked for permissions one more time.
 | `NotchWindowController.swift` | Transparent panel over the notch, notch geometry, mouse pass-through, file-drag detection |
 | `NotchViewModel.swift` | Expanded/collapsed state, live-activity priority, tabs, sizes, media-key handling |
 | `NotchViews.swift` | Notch shape, collapsed live activities, settings menu, shared components |
+| `MinimalNotch.swift` | Notch size (Large, Medium, Small): what shows at each size and the layout numbers (pure, tested) |
+| `MinimalClosedViews.swift`, `MinimalOpenViews.swift`, `MinimalSettings.swift`, `NotchViewModel+Minimal.swift` | Medium and Small: the closed notch, the compact open panel, the size picker and checklists in Settings |
 | `ExpandedViews.swift` | Expanded tabs: Home, Timer, Shelf |
 | `CalendarViews.swift`, `CalendarRange.swift`, `CalendarNavigation.swift` | Calendar tab: Day / Week / Month views, date math, loading and caching the visible range |
 | `HomeShortcut.swift` | The Home tab's shortcut button and the actions it can run |
+| `HomeControls.swift` | Home's controls: labelled switches and 28 pt fill sliders, shared by the island and Settings → Home's preview |
+| `HomeTileKit.swift`, `HomeTileFaces.swift` | What each Home tile shows at each size: pure views fed by plain models, so the island and Settings → Home's preview draw the same tiles; their buttons send `HomeTileAction`s the view model checks and runs |
+| `HomeBuilder.swift`, `HomeBuilderPage.swift` | Settings → Home: the Home builder (a draft of the tile layout, saved on Save) and its true-size preview with sample data, laid out like the notch right now (hidden tiles listed with why) |
+| `HomeLayoutSet.swift`, `HomeLayoutPicker.swift`, `NotchViewModel+HomeLayouts.swift` | Several named Home layouts (saved, validated, the older single layout moved into "Everyday"), the picker above the builder and Home's layout menu |
+| `HomeLayoutIntents.swift` | The Shortcuts action and Focus filter that switch Home's layout; their metadata is made at build time by `scripts/appintents-metadata.sh` |
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
-| `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices), media-key event tap |
+| `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices: change notification, slow poll as backstop), media-key event tap |
+| `AppleHUDHandover.swift`, `NotchViewModel+HUDHandover.swift` | With Apple's island: moving aside for its volume and brightness HUD as soon as the change happens (short measurement burst, nothing between changes) |
 | `NotificationWatcher.swift` | Reads new entries from Notification Center's local database (read-only) |
 | `SystemServices.swift` | Battery (IOKit), Calendar (EventKit), quick toggles, app shelf |
 | `BatteryReminders.swift` | Low-battery reminder rules (pure, tested) and turning on Low Power Mode |
@@ -448,6 +557,7 @@ asked for permissions one more time.
 | `SportsModels.swift`, `SportsService.swift`, `SportsTab.swift` | Live scores: ESPN parsing and scheduling (pure, tested), the service that fetches only when a followed game matters, the tab and the team picker |
 | `WeatherService.swift`, `LyricsService.swift`, `BluetoothService.swift`, `SystemMonitor.swift`, `ScreenTimeTracker.swift`, `TodoStore.swift` | The services behind those tabs |
 | `SettingsView.swift` | Settings / first-launch window |
+| `AppFocus.swift` | Menu bar and keyboard focus: a regular app with a Dock icon and menu bar only while Settings is open; hands activation and typing back to the app you were using |
 | `AssistantService.swift`, `AssistantTab.swift` | The AI tab: conversation, engine choice, attachments, live activity |
 | `ChatEngines.swift` | The AI engines (on-device, Claude via T3 Code, Claude API) and the router that picks one |
 | `ClaudeCodeEngine.swift` | The Claude Code engine: finds the user's `claude`, runs it with no tools, reads its stream |
@@ -458,6 +568,7 @@ asked for permissions one more time.
 | `T3Remote.swift` | Answers T3 Code approvals/questions over T3 Code's local server API with a scoped token |
 | `Keychain.swift` | Stores the Claude API key and the T3 Code token |
 | `UpdateService.swift` | In-app updates from GitHub Releases, with signature verification; version list, rollback and betas |
+| `OldCopies.swift` | After an update, moves older Notchy copies in Applications to the Trash (once per version) |
 | `DeveloperMode.swift`, `DeveloperView.swift` | Settings → Developer: members password check, Versions, Leave |
 | `Efficiency.swift` | Low-power timers, CPU self-monitoring / efficiency mode, anonymous diagnostics |
 | `DemoData.swift` | Sample data for screenshots (`--demo`; nothing saved) |
@@ -469,18 +580,21 @@ Automation: `notchy://ask?q=…`, `notchy://open?tab=claude`, `notchy://timer?mi
 ### Tests
 
 ```bash
-./scripts/test.sh                                              # unit tests (offline, ~1s)
+./scripts/test.sh                                              # unit tests (offline, about 20–30 s)
 NOTCHY_LIVE_ONDEVICE=1 ./scripts/test.sh                       # + Apple's on-device model
 NOTCHY_LIVE_T3_CHAT=1 ./scripts/test.sh                        # + a real chat through T3 Code (your Claude plan)
 NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh   # + real Claude API calls (a few cents)
 NOTCHY_LIVE_T3=1 ./scripts/test.sh                             # + a round trip to the running T3 Code server
 NOTCHY_LIVE_CLAUDE_CLI=1 ./scripts/test.sh                     # + your real `claude` app (a few tokens of your plan)
+./scripts/motion-check.sh                                      # on-screen motion check (needs ffmpeg + Screen Recording)
 ```
 
 The suite covers request building, the streaming parser (text, thinking, web search, citations, paused turns,
 refusals and fallbacks), attachments, credentials, engine routing, the on-device prompt, the API conversation against
 a mocked server, the Claude Code engine against a fake `claude` command, the T3 Code chat engine end to end against a fake `t3` command and database, and T3 Code's
-request/response format. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
+request/response format. A regression net sweeps every screen, tab, notch size and look through every step of the
+island's animation; `scripts/motion-check.sh` records the demo around the island and flags the island dropping, jumping or
+blinking. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
 
 ### Limitations
 
@@ -497,8 +611,8 @@ request/response format. More in the [developer docs](https://rishidil.github.io
   web search). Claude Code answers questions only (no files or web). Claude via T3 Code needs T3 Code running; its chats are saved as T3 Code threads. On-device and API
   chats are kept for the current chat only (nothing is saved after you quit).
 - **Privacy:** notification content, screen time and your files never leave your Mac, except what you choose to send
-  to Claude. Weather requests send only
-  approximate coordinates to Open-Meteo; lyrics lookups send the song title and artist to LRCLIB. If you connect
+  to Claude. The weather (the Weather tab, or a Weather tile on Home) sends your approximate location to Open-Meteo
+  to get the forecast, or the city you pick instead; lyrics lookups send the song title and artist to LRCLIB. If you connect
   Google Tasks, your to-dos' titles, done state, due dates and notes are synced with your own Google account
   (nothing else, and never priorities); Disconnect removes it.
 - **Sports** asks ESPN's public scoreboard (`site.api.espn.com`) for the leagues of the teams you follow, and nothing else

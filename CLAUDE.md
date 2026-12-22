@@ -33,6 +33,7 @@ a Next.js website on GitHub Pages.
 | `Sources/NotchIsland/VoiceService.swift`, `BriefService.swift`, `Permissions.swift` | Hold-to-talk, daily brief, one-step permissions |
 | `Sources/NotchIsland/AgentsService.swift`, `T3Remote.swift` | T3 Code agents and answering their approvals |
 | `Tests/NotchyTests/` | Swift Testing suites (`./scripts/test.sh`) |
+| `scripts/motion-check.sh`, `scripts/motion-analyze.py` | On-screen motion check: records the demo journey and flags drops, jumps and blinks (see "Tests") |
 | `website/` | Next.js static site (landing page + `/docs` developer docs) |
 | `server/feedback-worker/` | Developer mode feedback server: Cloudflare Worker + D1 (free plan), files reports in a private repo |
 | `website/lib/features.ts` | Every feature on the landing page (copy + clip), shown by `components/site/showcase.tsx` |
@@ -47,12 +48,30 @@ The island is the product. Keep it calm, black and glanceable.
 
 - **Shape & surface:** pure black island; expanded panels use white fills at 4–12% opacity for cards and controls,
   continuous corner radii of 8–16 pt. No new background colors, gradients or shadows inside the island.
+- **Liquid Glass (optional look):** **Settings → Features → Notch → Look** offers Black (the default) or Liquid Glass.
+  Glass is Apple's own `glassEffect`, tinted dark (`IslandLook.glassTint`) so the same white text opacities and
+  4–12% card fills read over light and dark wallpapers. All of it lives in `IslandSurface` (`IslandLook.swift`); views
+  never draw their own glass or check the look. The strip around the camera (`cameraBandHeight`) stays black and fades
+  into the glass, because the physical notch is black and a glass bar with a black hole in it looks broken. With
+  Apple's Dynamic Island the strip is the whole top band (`bandHeight`), so Apple's pill and the header sit on black.
+  A closed island (notch, idle logo, Dynamic Island pill) is drawn plain black with no glass layer on every Mac, so
+  idle costs the same as Black (`IslandLook.drawsGlass`); glass crossfades in only while the island is open or taller
+  than the strip. Only the crossfade is animated, and the Black look draws exactly the plain black fill it always did. Glass falls back to black on macOS 14/15 and when Reduce
+  transparency is on. Nothing in it animates on its own. The panel is usually not key (it takes the keyboard only for
+  tabs with a text field), and AppKit draws glass in a window that isn't key subdued (flat gray frost, no rim or
+  lensing), so while glass is drawn `NotchPanel` reports an active appearance (`IslandLook.keepsWindowActive`). That
+  changes only how it's drawn, never keyboard focus (still `allowsKey`); Black and the black fallbacks keep AppKit's
+  own answer. Use `.regular` glass: `.clear` lets text behind the island show through sharply.
 - **Text:** SF system font. Titles 12.5–13 pt semibold; body 11–12 pt; captions 9.5–10.5 pt. White at 0.9 (body),
-  0.6 (secondary), 0.5 (captions), 0.35 (hints). Never smaller than 9.5 pt.
+  0.6 (secondary), 0.5 (captions), 0.35 (hints). Never smaller than 9.5 pt. One exception: a Small or Large Home tile
+  may show one glance number (temperature, countdown, battery %, score) at 20 pt semibold with monospaced digits, the
+  way iOS widgets do. One per tile, never a word or sentence.
 - **Color means something:** each tab has one tint (`NotchTab.tint`); Claude is clay orange (`Color.claude`,
   #D97757); Apple's on-device model is cyan; green = running/done, orange = needs you, red = recording or error.
   Don't add decorative color.
-- **Controls:** reuse `PillButton`, `PressableStyle`, `EmptyTabMessage`. One primary action per card (tinted pill);
+- **Controls:** reuse `PillButton`, `PressableStyle`, `EmptyTabMessage`. Every control on a Home tile is at least
+  28 × 28 pt to click (`HomeGrid.controlHeight`); switches are labelled (`HomeSwitchButton`), sliders are 28 pt fill
+  sliders (`FillSlider`). One primary action per card (tinted pill);
   the rest are neutral pills.
 - **Motion:** springs (`NotchViewModel.spring`, response 0.42, damping 0.8). Symbol effects only for live states
   (recording, thinking). Nothing animates forever while idle except live activities that represent real work.
@@ -61,7 +80,10 @@ The island is the product. Keep it calm, black and glanceable.
 - **Pop-ups (toasts):** one short line, under ~45 characters, with a symbol and tint. Clicking does the obvious thing.
 - **Keyboard focus:** the panel only takes focus for tabs with a text field; it stays open while someone is typing.
 - **Screenshots and clips:** never show personal data. Use `--demo` (sample data, nothing saved);
-  `--demo --snapshots <folder> --transparent` renders the frames the website clips are made from.
+  `--demo --snapshots <folder> --transparent` renders the frames the website clips are made from. Offscreen snapshots
+  can't capture Liquid Glass (the window server draws it), so check glass on screen with
+  `--demo --glass --show <state>[,<state>…]` (each demo state for five seconds, sample data, nothing saved;
+  `look-black` and `look-glass` switch the look in place).
 
 ## Design: the website
 
@@ -130,8 +152,25 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 
 ## Tests
 
-- `./scripts/test.sh`: all unit tests, offline, a few seconds. Must pass before every PR.
+- `./scripts/test.sh`: all unit tests, offline, about 20–30 s. Must pass before every PR.
 - Add tests next to the feature (`Tests/NotchyTests/*Tests.swift`). Suites that share static state are `.serialized`.
+- **Every bug fix ships with a regression test named for the symptom** (`theIslandStaysPinnedToTheScreenTop`, not
+  `testFix42`) that fails before the fix and passes after it. Prefer a property-style check that sweeps every state
+  over one example: `RegressionInvariantTests` sweeps every demo state, tab, size, look and screen through every
+  120 Hz step of the island's spring (the window holds the island, never more than it, top edge pinned), keyboard
+  focus across every tab, idle timers, one-line live activities, the volume hand-over and desktop switches. A bug in
+  one of those classes gets a case there. An invariant that fails on `main` is a real bug: file it and mark that test
+  `.disabled("tracked: <bug>")` until it's fixed.
+- **Window, motion or focus changes also run `./scripts/motion-check.sh`** on a Mac with a notch or Dynamic Island
+  and attach its result (the PASS/FAIL lines and the contact sheet) to the PR. It plays the demo journey on screen,
+  records only an 840 × 560 pt strip around the island over a gray backdrop (deleted after the check unless
+  `--keep`), and flags the island's top edge leaving the screen's top, jumps faster than its animation (the spring, or a tab switch's ease), blank frames and
+  a settled island in the wrong place. It needs Screen Recording permission for the app you run it from and an
+  unlocked screen. `--self-test` checks the detector itself without recording, but still shows a demo Notchy on
+  screen for about a minute. CI can't run it (no notch).
+- Tests never sleep for a fixed time or depend on how fast the machine is: CI runners are slow and can freeze for
+  seconds. Wait on the condition (`waitUntil`, `waitUntilIdle`, `drainMainQueue` in `Waiting.swift`), inject the
+  clock, or make fakes hold each step until the test releases it (`FakeT3.release`), so no intermediate state can be skipped.
 - Live tests are opt-in and must clean up (tokens, keychain items, threads):
   `NOTCHY_LIVE_ONDEVICE=1`, `NOTCHY_LIVE_T3_CHAT=1`, `NOTCHY_LIVE_T3=1`, `NOTCHY_LIVE_CLAUDE=1` (+ API key),
   `NOTCHY_LIVE_CLAUDE_CLI=1` (your real `claude`), `NOTCHY_LIVE_SPORTS=1` (reads ESPN's real scoreboards; no account).

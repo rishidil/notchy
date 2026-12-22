@@ -113,7 +113,7 @@ final class Efficiency: ObservableObject {
         Efficiency mode: \(mode.rawValue), active: \(isActive), auto-tripped: \(autoTripped), Low Power Mode: \(ProcessInfo.processInfo.isLowPowerModeEnabled)
         Tabs on: \(vm.tabs.map(\.rawValue).joined(separator: ", "))
         HUD replacement: \(vm.replaceSystemHUD) (in use: \(vm.usesHUDReplacement), key tap active: \(vm.keyTapActive))
-        \(DynamicIsland.diagnostics(screen: NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main))
+        \(DynamicIsland.diagnostics())
         Island gap: \(Int(vm.islandGap)) pt, notch \(Int(vm.notchSize.width))×\(Int(vm.notchSize.height))
         Notification previews: \(vm.notifications.enabled) (access: \(vm.notifications.hasAccess))
         Lyrics under notch: \(vm.lyricsInNotch), drop actions: \(vm.dropActionsEnabled)
@@ -140,6 +140,7 @@ extension Timer {
         }
         t.tolerance = interval * 0.2
         RunLoop.main.add(t, forMode: .common)
+        RepeatingTimers.track(t)
         return t
     }
 }

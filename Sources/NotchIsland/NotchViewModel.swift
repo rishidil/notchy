@@ -4,7 +4,7 @@ import os
 import ServiceManagement
 import SwiftUI
 
-enum HUDKind: Equatable { case volume, brightness }
+enum HUDKind: Hashable { case volume, brightness }
 
 /// Short-lived things that pop out of the notch.
 enum Transient: Equatable {
@@ -34,18 +34,41 @@ enum LiveActivity: Equatable {
     case sports(SportsLine)
 }
 
-/// The live-score line: "BOS 3 – 2 NYR · 2nd 12:41", the sport's symbol, and how many other followed games are live.
+/// The live-score line: "BOS 3 – 2 NYR · 2nd 12:41", the sport's symbol, how many other followed games are live, and
+/// the score alone ("3–2") for the one-line activity beside Apple's Dynamic Island.
 struct SportsLine: Equatable {
     var symbol: String
     var text: String
     var others = 0
+    var score: String?
+
+    /// The score's size beside Apple's island: the same as the other numbers there (Large 11.5 pt, Medium 10.5 pt).
+    static func compactFont(medium: Bool) -> CGFloat { medium ? 10.5 : 11.5 }
+    /// A three-figure score ("102–98") shrinks to fit the side slot, but never below 9.5 pt.
+    static func compactMinimumScale(medium: Bool) -> CGFloat { 9.5 / compactFont(medium: medium) }
+    /// Clear room on each side of the score, where the capsule's round end curves in.
+    static let compactMargin: CGFloat = 2
+
+    /// Whether the score fits a side slot `slot` points wide once shrunk to 9.5 pt. If not (a three-figure score
+    /// beside a short band), it's left out cleanly, never cut off with "…"; the teams and score are one hover away.
+    static func scoreFits(_ score: String, slot: CGFloat, medium: Bool) -> Bool {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: compactFont(medium: medium), weight: .semibold)
+        let width = (score as NSString).size(withAttributes: [.font: font]).width
+        return width * compactMinimumScale(medium: medium) <= slot - 2 * compactMargin
+    }
 }
 
 final class NotchViewModel: ObservableObject {
     @Published private(set) var isExpanded = false
     @Published var notchSize = CGSize(width: 185, height: 32)
     @Published var tab: NotchTab = .home { didSet { if tab != oldValue { tabDidChange() } } }
-    @Published private(set) var transient: Transient?
+    @Published private(set) var transient: Transient? {
+        didSet {
+            // What a click does belongs to the pop-up showing: once it's gone, a click on the island mustn't still
+            // switch to its tab or run its action (it used to open Agents after any agent pop-up had come and gone).
+            if transient == nil { tabForTransient = nil; actionForTransient = nil; kindForTransient = nil; agentTargetForTransient = nil; offeredLinkQuestion = nil }
+        }
+    }
     /// Direction of the latest volume/brightness change (drives the sweep direction) and a counter bumped on every change.
     @Published private(set) var hudUp = true
     @Published private(set) var hudPulse = 0
@@ -57,28 +80,100 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var replaceSystemHUD = UserDefaults.standard.bool(forKey: "replaceSystemHUD")
     /// What the Home tab's shortcut button does (Settings → Features → Home).
     @Published private(set) var homeShortcut = HomeShortcut.load()
+    /// How big the tab buttons are (Settings → Features → Notch → Tab buttons).
+    @Published private(set) var tabStyle = isDemoMode ? TabStyle.automatic : TabStyle.load()
+    /// What the island is made of: Black (default) or Liquid Glass (Settings → Features → Notch → Look).
+    @Published private(set) var islandLook = IslandLook.load()
     @Published private(set) var showIdleBadge = UserDefaults.standard.object(forKey: "showIdleBadge") as? Bool ?? true
     /// False on Macs/displays without a camera notch: the island then hides until it has something to show.
     @Published var hasNotch = true
     /// True on MacBook Pros with Apple's own Dynamic Island (PROLED XDR) when Notchy is on the built-in screen.
     /// Notchy then builds around Apple's island (see `DynamicIsland`).
-    @Published var hasDynamicIsland = DynamicIsland.isPresent() {
+    @Published var hasDynamicIsland: Bool {
         didSet {
             guard hasDynamicIsland != oldValue else { return }
             // Apple's island shows volume and brightness itself; intercepting the keys would only show them twice.
             if hasDynamicIsland { stopKeyTap() } else if replaceSystemHUD { enableKeyTap() }
-            updateIsland()
+            updateMediaKeyMonitor()
+            // Whatever Apple's island owns (volume, a connected device, a call) isn't shown here as well.
+            if let transient, !Self.admits(transient, hasDynamicIsland: hasDynamicIsland, native: native) { dismissTransient() }
         }
     }
+    @Published var islandMode = DynamicIsland.Mode.load() {
+        didSet {
+            guard islandMode != oldValue, !isDemoMode else { return }
+            UserDefaults.standard.set(islandMode.rawValue, forKey: "dynamicIsland")
+            onDisplayModeChange?()
+        }
+    }
+    var onDisplayModeChange: (() -> Void)?
+    @Published var showIslandButton = UserDefaults.standard.object(forKey: "showIslandButton") as? Bool ?? true {
+        didSet {
+            guard showIslandButton != oldValue, !isDemoMode else { return }
+            UserDefaults.standard.set(showIslandButton, forKey: "showIslandButton")
+            onDisplayModeChange?()
+        }
+    }
+    private(set) var openedFromMenuBar = false
+    /// The Live Activity macOS is showing for Notchy, and the one being handed over right now (see `IslandOwnership.Native`).
+    @Published private(set) var nativeDestination: IslandStatus.Destination?
+    @Published private(set) var nativePending: IslandStatus.Destination?
+    var native: IslandOwnership.Native { .init(live: nativeDestination, pending: nativePending) }
+
+    /// Called by the Live Activity session. Both change with the same spring as everything else at the island, so a
+    /// hand-over slides instead of snapping.
+    func setNative(live: IslandStatus.Destination?) {
+        guard live != nativeDestination else { return }
+        withAnimation(Self.spring) { nativeDestination = live }
+    }
+
+    func setNativePending(_ pending: IslandStatus.Destination?) {
+        guard pending != nativePending else { return }
+        withAnimation(Self.spring) { nativePending = pending }
+    }
+    @Published var showInIsland: (() -> Void)?
     /// The gap Notchy leaves for Apple's island (its current width plus a margin).
     @Published private(set) var islandGap: CGFloat = 0
-    /// Where Apple's island ends, measured down from the top of the screen. Below the top band, Notchy's tabs and
-    /// content slide down to start under it (see `islandSlide`).
+    /// Where Apple's island ends, measured down from the top of the screen.
     @Published private(set) var islandBottom: CGFloat = 0
+    /// Where Apple's resting pill starts, measured down from the top of the screen (nil until macOS lets it be probed).
+    @Published private(set) var islandTop: CGFloat?
     /// Reads the current width and bottom edge of Apple's island (set by the window controller; nil if not found).
-    var measureIsland: (() -> DynamicIsland.Measurement?)?
+    var measureIsland: (() -> DynamicIsland.Measurement?)? {
+        didSet { islandTracker = DynamicIsland.Tracker(); measureIslandChanges &+= 1 }
+    }
+    /// Counts replacements of `measureIsland`, so a temporary reading (`demoAppleHUD`) can tell whether it's still in place.
+    private(set) var measureIslandChanges = 0
+    /// Demo only (`demoReadIsland`): the real reading while a scripted one is in place, and when the script went in.
+    var demoHUDOriginal: (() -> DynamicIsland.Measurement?)?
+    var demoHUDInstalled = -1
+    var islandTracker = DynamicIsland.Tracker()
+    /// Handing the center over to Apple's island for volume and brightness (see `AppleHUDHandover`).
+    var hudHandover = AppleHUDHandover()
+    var handoverTimer: Timer?
+    var mediaKeyMonitors: [Any] = []
     /// Home's natural content height with a Dynamic Island (measured by the view), so the open island fits it exactly.
     @Published private(set) var homeContentHeight: CGFloat = 0
+    /// The saved Home layout (see `HomeLayout`); nil is the standard layout (today's Home). Only Large uses it:
+    /// Medium and Small keep their own compact Home.
+    /// Change it with `setHomeLayout` (saves) or `demoSetHomeLayout` (the demo, never saved).
+    @Published var homeLayout: HomeLayout?
+    /// The named layouts (see `HomeLayoutSet`); `homeLayout` is the one in use. Change them with `updateHomeLayouts`.
+    @Published var homeLayouts = HomeLayoutSet.single(nil)
+    /// Where the Home layouts are saved and read back at launch: the person's settings, or nothing in tests and the
+    /// demo (tests that check saving pass their own).
+    let homeLayoutDefaults: UserDefaults?
+    /// The last packed grid (see `homeGridArrangement`), so it's worked out again only when something changes.
+    var homeGridCache: (key: HomeGridKey, value: HomeGridArrangement)?
+    /// The open Home grid's height when a service last changed, to spring the island when tiles hide or show.
+    var lastHomeGridHeight: CGFloat?
+    /// The Settings page last asked for (`openSettings`), so tests can check where a button leads.
+    private(set) var lastOpenedSettingsPage: SettingsPage?
+    /// Opens a link a Home tile asked for (Join), after `performHomeTileAction` checked it. Tests swap it to see what
+    /// would have opened.
+    var openHomeLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// The brief card's measured height on Home (0 until measured; see `briefSpace`).
+    @Published var briefCardHeight: CGFloat = 0 // set through `setBriefCardHeight`
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
     /// Macs without a notch: keep a tiny Notchy logo at the top of the screen to click (off by default, to save space).
     @Published private(set) var showIdleLogoNoNotch = UserDefaults.standard.bool(forKey: "showIdleLogoNoNotch")
@@ -95,19 +190,31 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var dropActionsEnabled = UserDefaults.standard.object(forKey: "dropActions") as? Bool ?? true
     /// Pop-ups at 20% and 10% battery (on by default; the setting only shows on Macs with a battery).
     @Published private(set) var batteryRemindersEnabled = UserDefaults.standard.object(forKey: "batteryReminders") as? Bool ?? true
-    private var batteryReminder = BatteryReminderState()
+    private var batteryReminder = BatteryReminderPolicy()
+    private var powerPopup = PowerPopupPolicy()
     private var lowPowerRequestPending = false
     /// A reminder that came due while the island was open (the open island has no pop-ups); shown when it closes.
     private var pendingBatteryReminder: BatteryReminderState.Reminder?
+    /// Copies moved to the Trash after an update, held until the island is closed and free so the pop-up is seen.
+    private var pendingCleanupNotice: Int?
+    /// The "AI tab is off" notice asked for while the panel was open (the open panel draws no pop-ups): shown once it closes.
+    private var pendingAIOffNotice = false
+    /// Threads that needed you while the panel was open (it draws no pop-ups): their pop-ups are shown once the panel
+    /// closes, one after another, for each that still needs you. The sound already played when it asked.
+    private var heldNeedsYou = HeldNeedsYouThreads()
+    /// The thread the current "needs you" pop-up is about: clicking the pop-up opens it.
+    private var agentTargetForTransient: String?
     /// All tabs in the user's order, and which of them are switched on.
     @Published private(set) var tabOrder: [NotchTab]
     @Published private(set) var enabledTabs: Set<NotchTab>
+    /// Which size the notch is (Large, Medium or Small) and what Medium and Small show. See `MinimalConfig`.
+    @Published var minimal = isDemoMode ? MinimalConfig() : MinimalConfig.load()
 
     let music = MusicController()
     let battery = BatteryMonitor()
     let calendar = CalendarService()
     let toggles = SystemToggles()
-    let shelf = AppShelf()
+    let shelf: AppShelf
     let volume = VolumeController()
     let brightness = BrightnessController()
     let timer = TimerService()
@@ -122,14 +229,25 @@ final class NotchViewModel: ObservableObject {
     let screenTime = ScreenTimeTracker()
     let agents = AgentsService()
     let sports = SportsService()
-    private(set) lazy var assistant = AssistantService(agents: agents)
+    private(set) lazy var assistant: AssistantService = {
+        guard isolatedForTests else { return AssistantService(agents: agents) }
+        // Tests start nothing: no looking for `claude`, no T3 Code or Keychain checks behind other suites' backs.
+        let service = AssistantService(agents: agents, detectClaudeCode: { _ in .notInstalled }, checksAvailability: false)
+        service.overrideAvailability([])
+        return service
+    }()
     let updater = UpdateService()
     let brief = BriefService()
     let voice = VoiceService()
     /// Something to do when the user clicks the current pop-up (e.g. open the update screen).
     private var actionForTransient: (() -> Void)?
+    /// The Ask link's question the current pop-up offers. The pop-up's click action holds the only other copy, so
+    /// opening the island by hovering (which dismisses the pop-up) puts it back on hold instead of losing it.
+    private var offeredLinkQuestion: String?
     /// Tab to open when the user clicks the current pop-up (e.g. an agent finished).
     private var tabForTransient: NotchTab?
+    /// The kind a pop-up was raised as, so a change of size can tell whether it is still allowed.
+    private var kindForTransient: NotchActivityKind?
     private let keyTap = MediaKeyTap()
 
     static let spring = Animation.spring(response: 0.42, dampingFraction: 0.8)
@@ -141,6 +259,27 @@ final class NotchViewModel: ObservableObject {
     private var transientWork: DispatchWorkItem?
     private var trustTimer: Timer?
     private var isHovering = false
+    /// A touch ended the pointer's say over hovering; the next pointer sample sets hovering afresh (see `setHovering`).
+    private var hoverNeedsResync = false
+    /// Touchscreen Macs: the current touch session, the swipe-up being tracked, and the close after you stop touching.
+    private(set) var touch = TouchPresence()
+    private var touchSwipe = TouchSwipe()
+    private var touchIdleWork: DispatchWorkItem?
+    /// How long the island stays open after the last touch (seconds). A finger can't "leave" the island, so this
+    /// stands in for the pointer leaving; long enough to read what you opened.
+    var touchCloseDelay: TimeInterval = 5
+    /// Runs the close after the last touch. Tests replace it with a manual clock, so they never depend on wall time.
+    var scheduleTouchWork: (TimeInterval, DispatchWorkItem) -> Void = { delay, work in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+    /// Where the pointer is, whether the primary button is down, and whether the pointer is over the island. The
+    /// window controller fills in `onIsland`; tests replace all three so they never read this Mac's real mouse.
+    struct PointerInput {
+        var location: () -> CGPoint = { NSEvent.mouseLocation }
+        var buttonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+        var onIsland: () -> Bool = { false }
+    }
+    var pointerInput = PointerInput()
     private var menuOpen = false
     /// A text field in the island has focus (Claude or Agents composer): stay open until the user clicks elsewhere.
     var composerActive = false
@@ -149,16 +288,33 @@ final class NotchViewModel: ObservableObject {
     /// Frames of the drop-action tiles, in the island's coordinate space.
     var dropTileFrames: [DropAction: CGRect] = [:]
 
-    init() {
+    /// A test fixture (see `init`): opening the island or switching tabs refreshes no services (calendar, music,
+    /// weather, T3 Code, Bluetooth), so tests can sweep every tab without touching the Mac they run on.
+    let isolatedForTests: Bool
+
+    /// `isolatedForTests` builds a model that reads none of the person's saved settings and starts nothing (no weather,
+    /// location, Bluetooth, key tap or timers): a fixture for tests that only need the model's own logic.
+    /// `homeDefaults` is where the Home layout is saved (tests only; otherwise the person's settings, or nothing in tests
+    /// and the demo).
+    init(hasDynamicIsland: Bool, isolatedForTests: Bool = false, homeDefaults: UserDefaults? = nil) {
+        // Set the display mode before any service decides whether to request Accessibility for media keys.
+        self.hasDynamicIsland = hasDynamicIsland
+        self.isolatedForTests = isolatedForTests
         google = GoogleTasksSync(todos: todos)
+        shelf = AppShelf(persists: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode))
         let defaults = UserDefaults.standard
-        let savedOrder = (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
+        homeLayoutDefaults = homeDefaults ?? (Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) ? defaults : nil)
+        let savedOrder = isolatedForTests ? [] : (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
         tabOrder = savedOrder + NotchTab.allCases.filter { !savedOrder.contains($0) }
-        if let saved = defaults.stringArray(forKey: "enabledTabs") {
+        if !isolatedForTests, let saved = defaults.stringArray(forKey: "enabledTabs") {
             enabledTabs = Set(saved.compactMap(NotchTab.init(rawValue:)))
         } else {
             enabledTabs = Set(NotchTab.defaultTabs)
         }
+        if isolatedForTests { minimal = MinimalConfig() }
+        // The demo always starts from the standard layout (sample data only), whatever layout this Mac has saved.
+        homeLayouts = homeLayoutDefaults.map { HomeLayoutsStore.load(from: $0) } ?? .single(nil)
+        homeLayout = homeLayouts.active.layout
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
 
@@ -189,8 +345,23 @@ final class NotchViewModel: ObservableObject {
         ]
         Publishers.MergeMany(services)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .sink { [weak self] _ in self?.servicesChanged() }
             .store(in: &bag)
+        // A thread the person answers, or sees on the open Agents tab, needs no held pop-up (the thread list may not have
+        // refreshed yet, and would still say it needs them).
+        agents.onUserResponded = { [weak self] id, others in self?.heldNeedsYou.answered(id, othersStillPending: others) }
+        agents.$selectedID.dropFirst().sink { [weak self] id in self?.agentThreadShown(id) }.store(in: &bag)
+        // The composer closing uncovers the selected thread's detail (`$` publishes before the value changes: pass it on).
+        agents.$showsComposer.dropFirst().sink { [weak self] showing in
+            guard !showing else { return }
+            self?.agentThreadShown(self?.agents.selectedID, composerShowing: false)
+        }.store(in: &bag)
+        // The display sleeps: a Home tile's service with its tab off stops checking (Home isn't on screen), and starts
+        // again on wake. (`$` publishes before the value changes: pass it on.)
+        if !isolatedForTests {
+            Efficiency.shared.$isAwake.dropFirst().removeDuplicates().receive(on: DispatchQueue.main)
+                .sink { [weak self] awake in self?.applyServiceRuns(awake: awake) }.store(in: &bag)
+        }
 
         // Look up lyrics when the track changes.
         Publishers.CombineLatest3(music.$title, music.$artist, music.$duration)
@@ -201,60 +372,94 @@ final class NotchViewModel: ObservableObject {
             }
             .store(in: &bag)
 
-        battery.onPowerSourceChange = { [weak self] in self?.show(.battery, for: 3) }
+        battery.onPowerSourceChange = { [weak self] in
+            // A loose cable flaps; the open pop-up shows the live state, so one per burst is enough.
+            guard let self else { return }
+            // Combine only into a charger pop-up that is still on screen (the volume HUD may have replaced it).
+            var open = false
+            if case .battery = self.transient { open = true }
+            guard self.powerPopup.shouldShow(onAC: self.battery.onAC, popUpOpen: open) else { return }
+            self.show(.battery, for: 3)
+        }
         // Event-driven (IOKit power notifications): nothing runs between battery changes.
         battery.onReading = { [weak self] in self?.checkBatteryReminder() }
-        checkBatteryReminder() // opening Notchy below 20% reminds once
-        volume.onChange = { [weak self] in self?.showHUD(.volume) }
+        if !isolatedForTests { checkBatteryReminder() } // opening Notchy below 20% reminds once
+        volume.onChange = { [weak self] in
+            guard let self else { return }
+            self.appleHUDChanged(.volume, key: false)
+            self.showHUD(.volume)
+        }
         // With our key tap active, key presses show the HUD directly; poll-detected changes are things like
         // auto-brightness drift, which shouldn't keep popping the HUD.
         brightness.onChange = { [weak self] in
             guard let self, !self.keyTapActive else { return }
+            self.appleHUDChanged(.brightness, key: false)
             self.showHUD(.brightness)
         }
         timer.onFinish = { [weak self] in self?.show(.timerDone, for: 10) }
         timer.onPhaseChange = { [weak self] phase in
             let text = phase == .focus ? "Break's over — time to focus" : "Nice work! Take a \(phase == .longBreak ? "long " : "")break"
-            self?.show(.toast(symbol: phase.symbol, text: text, tint: phase.color), for: 4)
+            self?.show(.toast(symbol: phase.symbol, text: text, tint: phase.color), for: 4, kind: .timer)
         }
         notifications.onNotification = { [weak self] item in self?.show(.notification(item), for: 5) }
-        bluetooth.onConnect = { [weak self] device in self?.show(.device(device), for: 3.5) }
+        bluetooth.onConnect = { [weak self] device in
+            // Only counts as announced if it's on screen: the open island has no room for this pop-up, and Apple's
+            // island shows AirPods and Beats connections itself.
+            guard let self, Self.showsDevicePopup(device, isExpanded: self.isExpanded, hasDynamicIsland: self.hasDynamicIsland,
+                                                  native: self.native) else { return false }
+            return self.show(.device(device), for: 3.5)
+        }
         updater.onUpdateAvailable = { [weak self] release in
             self?.show(.toast(symbol: "arrow.down.circle.fill", text: "Notchy \(release.version) is available · Click to update", tint: .blue),
-                       for: 10, action: { [weak self] in self?.openSettings(page: .about) })
+                       for: 10, kind: .updates, action: { [weak self] in self?.openSettings(page: .about) })
         }
+        // After an update: older copies of Notchy in Applications go to the Trash (once per version, see OldCopies).
+        if !isolatedForTests {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                OldCopies.cleanUpOnce { [weak self] moved in
+                    if moved > 0 { self?.showCleanupNotice(moved) }
+                }
+            }
+        }
+        // Pop-ups and the sound belong to the Agents tab: an Agents tile on Home with the tab off only shows the count.
         agents.onFinished = { [weak self] t in
-            self?.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · \(t.title)", tint: .green), for: 5, tab: .agents)
+            guard let self, Self.announcesAgents(tabOn: self.isTabEnabled(.agents)) else { return }
+            self.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · \(t.title)", tint: .green), for: 5, tab: .agents)
         }
         agents.onNeedsInput = { [weak self] t in
-            guard let self else { return }
-            self.agents.selectedID = t.id // so clicking the pop-up opens the thread that needs you
-            let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
-            self.show(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents)
-            NSSound(named: "Tink")?.play()
+            guard let self, Self.announcesAgents(tabOn: self.isTabEnabled(.agents)) else { return }
+            self.agentNeedsYou(t)
         }
         sports.onScore = { [weak self] text in
-            guard let self, self.isTabEnabled(.sports), !(self.isExpanded && self.tab == .sports) else { return }
+            // False when it isn't shown, so that score isn't counted as announced.
+            guard let self, self.isTabEnabled(.sports), Self.canShowScorePopup(isExpanded: self.isExpanded) else { return false }
             self.show(.toast(symbol: "sportscourt.fill", text: text, tint: NotchTab.sports.tint), for: 5, tab: .sports)
+            return true
         }
+        voice.canListen = { [weak self] in self?.isTabEnabled(.claude) ?? true }
+        voice.onBlocked = { [weak self] in self?.showAIOffNotice() }
         voice.onTranscript = { [weak self] text in
-            guard let self, self.isTabEnabled(.claude) else { return }
+            guard let self else { return }
+            // The AI tab was turned off while you spoke: say so, instead of dropping what you said.
+            guard self.isTabEnabled(.claude) else { self.showAIOffNotice(); return }
             if self.assistant.isStreaming {
                 // Still answering: keep the question instead of dropping it.
                 self.assistant.keepSpoken(text)
-                self.show(.toast(symbol: "mic.fill", text: "Your question is waiting in the AI tab", tint: .claude), for: 4, tab: .claude)
+                self.show(.toast(symbol: "mic.fill", text: "Your question is waiting in the AI tab", tint: .claude), for: 4, tab: .claude, kind: .feedback)
             } else {
                 self.assistant.send(text)
             }
         }
         assistant.onAnswer = { [weak self] firstLine in
             guard let self, !(self.isExpanded && self.tab == .claude) else { return }
-            self.show(.toast(symbol: "sparkle", text: "\(self.assistant.activeEngine == .onDevice ? "AI" : "Claude") · \(firstLine.isEmpty ? "Answer ready" : firstLine)", tint: .claude), for: 6, tab: .claude)
+            self.show(Self.answerToast(onDevice: self.assistant.activeEngine == .onDevice, firstLine: firstLine), for: 6, tab: .claude,
+                      kind: Self.answerPopUpKind)
         }
         keyTap.handler = { [weak self] key, fine, isDown, isRepeat in
             self?.handleMediaKey(key, fine: fine, isDown: isDown, isRepeat: isRepeat) ?? false
         }
-        if usesHUDReplacement { enableKeyTap() }
+        if usesHUDReplacement, !isolatedForTests { enableKeyTap() }
+        if !isolatedForTests { updateMediaKeyMonitor() }
 
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
@@ -268,11 +473,13 @@ final class NotchViewModel: ObservableObject {
         })
 
         MainActor.assumeIsolated {
-            google.resume()
+            // Starts the sync timer and wake observer only if signed in (never in a test fixture).
+            if !isolatedForTests { google.resume() }
             assistant.actions.services = ActionCenter.Services(
                 timer: timer, todos: todos, calendar: calendar, toggles: toggles, weather: weather,
                 brief: { [weak self] in self.map { BriefService.text(BriefService.build($0.briefInputs())) } ?? "" })
         }
+        if isolatedForTests { return }
         if isDemoMode { DemoData.apply(to: self) } else { applyFeatureState(); announceClaudeIfNew() }
     }
 
@@ -285,7 +492,7 @@ final class NotchViewModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
             // One stop for the new permissions (microphone, speech), so voice never has to ask mid-use.
             self?.show(.toast(symbol: "wand.and.stars", text: "New: the AI acts for you, and you can talk to it · Click to finish setup", tint: .claude),
-                       for: 12, action: { [weak self] in self?.openSettings(page: .permissions) })
+                       for: 12, kind: .updates, action: { [weak self] in self?.openSettings(page: .permissions) })
         }
     }
 
@@ -318,7 +525,7 @@ final class NotchViewModel: ObservableObject {
         }
         d.set(true, forKey: "announcedClaude")
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            self?.show(.toast(symbol: "sparkle", text: "New: AI in your notch, with Claude · Click to set it up", tint: .claude), for: 10,
+            self?.show(.toast(symbol: "sparkle", text: "New: AI in your notch, with Claude · Click to set it up", tint: .claude), for: 10, kind: .updates,
                        action: { [weak self] in self?.openSettings(page: .connections) })
         }
     }
@@ -326,14 +533,36 @@ final class NotchViewModel: ObservableObject {
     // MARK: Tabs & features
 
     /// The tabs shown in the header, in order.
-    var tabs: [NotchTab] { tabOrder.filter { enabledTabs.contains($0) } }
+    /// (At Medium and Small, the tabs picked for that size, in the order chosen in Settings → Tabs; see `MinimalConfig`.)
+    var tabs: [NotchTab] { minimal.size.isMinimal ? minimal.tabs(for: minimal.size, largeTabs: Set(largeNotchTabs), order: tabOrder) : largeNotchTabs }
 
-    func isTabEnabled(_ t: NotchTab) -> Bool { enabledTabs.contains(t) }
+    /// The tabs of the Large notch, in the user's order.
+    var largeNotchTabs: [NotchTab] { tabOrder.filter { enabledTabs.contains($0) } }
 
+    func isTabEnabled(_ t: NotchTab) -> Bool { minimal.size.isMinimal ? tabs.contains(t) : enabledTabs.contains(t) }
+
+    /// Turns a tab on or off for the size that's showing.
     func setTab(_ t: NotchTab, enabled: Bool) {
-        if enabled { enabledTabs.insert(t) } else if enabledTabs.count > 1 { enabledTabs.remove(t) }
-        saveTabs()
-        if !enabledTabs.contains(tab) { tab = tabs.first ?? .home }
+        if minimal.size.isMinimal {
+            setMinimalTab(t, on: enabled, for: minimal.size)
+        } else {
+            setLargeTab(t, enabled: enabled)
+        }
+    }
+
+    /// Turns a tab on or off for the Large notch (Settings → Tabs).
+    func setLargeTab(_ t: NotchTab, enabled: Bool) {
+        let wasOn = enabledTabs.contains(t)
+        applyingSettingsChange {
+            if enabled { enabledTabs.insert(t) } else if enabledTabs.count > 1 { enabledTabs.remove(t) }
+            saveTabs()
+            // Agents and Sports feed activities at Medium and Small too: keep them there so those never silently stop.
+            if enabled, !wasOn, MinimalConfig.tabsActivitiesNeed.contains(t) {
+                minimal.largeTabTurnedOn(t)
+                saveMinimal()
+            }
+            if !tabs.contains(tab) { tab = tabs.first ?? .home }
+        }
         applyFeatureState()
     }
 
@@ -354,10 +583,12 @@ final class NotchViewModel: ObservableObject {
     }
 
     func resetTabs() {
-        tabOrder = NotchTab.allCases
-        enabledTabs = Set(NotchTab.defaultTabs)
-        saveTabs()
-        tab = tabs.first ?? .home
+        applyingSettingsChange {
+            tabOrder = NotchTab.allCases
+            enabledTabs = Set(NotchTab.defaultTabs)
+            saveTabs()
+            tab = tabs.first ?? .home
+        }
         applyFeatureState()
     }
 
@@ -367,23 +598,53 @@ final class NotchViewModel: ObservableObject {
         UserDefaults.standard.set(enabledTabs.map(\.rawValue), forKey: "enabledTabs")
     }
 
+    /// The Bluetooth service runs for its tab, and at Medium and Small also for "Devices connecting" (which has no tab
+    /// there). Apple's island still owns AirPods and Beats: that is decided when a pop-up is about to show.
+    var needsBluetooth: Bool { isTabEnabled(.bluetooth) || (minimal.size.isMinimal && allowsActivity(.devices)) }
+
     /// Starts only the services the user's tabs need, so nothing asks for permission or uses the network unless it's wanted.
     func applyFeatureState() {
         guard !isDemoMode else { return }
-        isTabEnabled(.weather) ? weather.start() : weather.stop()
-        isTabEnabled(.bluetooth) ? bluetooth.start() : bluetooth.stop()
+        applyServiceRuns()
+        bluetooth.pollsBatteries = isTabEnabled(.bluetooth) // the tab's battery levels; connection pop-ups need no polling
+        needsBluetooth ? bluetooth.start() : bluetooth.stop()
         isTabEnabled(.screenTime) ? screenTime.start() : screenTime.stop()
-        isTabEnabled(.agents) ? agents.start() : agents.stop()
-        isTabEnabled(.sports) ? sports.start() : sports.stop()
         lyrics.isEnabled = isTabEnabled(.lyrics) || lyricsInNotch
         notifications.historyEnabled = isTabEnabled(.notifications)
         updateSystemMonitor()
     }
 
+    /// The Agents tab is on screen: the agents service checks T3 Code more often and loads the open chat's messages.
+    static func agentsTabShown(expanded: Bool, tab: NotchTab) -> Bool { expanded && tab == .agents }
+
+    /// What the agents service was last told (tests read it; isolated models don't tell the service).
+    private(set) var agentsShown = false
+
+    private func updateAgentsShown() {
+        agentsShown = Self.agentsTabShown(expanded: isExpanded, tab: tab)
+        if !isolatedForTests { agents.setVisible(agentsShown) }
+    }
+
+    /// Starts and stops the services Home tiles and their tabs need (`featureServices`). A tile's service with its tab
+    /// off keeps itself up to date only while Home is on screen, so nothing polls while the island is closed.
+    func applyServiceRuns(awake: Bool = Efficiency.shared.isAwake) {
+        guard !isDemoMode, !isolatedForTests else { return }
+        let runs = featureServices
+        let onScreen = Self.homeTilesOnScreen(expanded: isExpanded, tab: tab, awake: awake)
+        if runs.weather == .off { if weather.isRunning { weather.stop() } } else { weather.start(polls: runs.weather.polls(homeOnScreen: onScreen)) }
+        if runs.agents == .off { if agents.isRunning { agents.stop() } } else { agents.start(polls: runs.agents.polls(homeOnScreen: onScreen)) }
+        if runs.sports == .off { if sports.isRunning { sports.stop() } } else { sports.start(polls: runs.sports.polls(homeOnScreen: onScreen)) }
+    }
+
     private func tabDidChange() {
+        MotionProbe.log("tab \(tab.rawValue)")
+        homeGridShown()
         updateSystemMonitor()
-        agents.setVisible(isExpanded && tab == .agents)
+        updateAgentsShown()
+        guard !isolatedForTests else { return }
+        applyServiceRuns()
         guard isExpanded else { return }
+        agentThreadShown(agents.selectedID)
         if tab == .weather { weather.refreshIfStale() }
         if tab == .sports { sports.refreshIfStale() }
         if tab == .claude { assistant.refreshAvailability() }
@@ -448,26 +709,77 @@ final class NotchViewModel: ObservableObject {
     /// Shows a held reminder once there's room for it, if it still holds (Low Power Mode may have been turned on, or
     /// the Mac plugged in, meanwhile).
     private func releaseHeldBatteryReminder() {
-        guard pendingBatteryReminder != nil else { return }
+        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice || !heldNeedsYou.isEmpty
+                || assistant.heldLinkQuestion != nil else { return }
         // On the next turn of the run loop, so whatever closed the island or the pop-up can finish first (a drop
         // that shows its own "Copied" pop-up, say); the reminder only shows if there's still room for it.
         DispatchQueue.main.async { [weak self] in self?.showHeldBatteryReminderIfRoom() }
     }
 
     private func showHeldBatteryReminderIfRoom() {
-        guard let reminder = pendingBatteryReminder, !isExpanded, transient == nil else { return }
-        pendingBatteryReminder = nil
-        if !battery.onAC, batteryRemindersEnabled {
-            showBatteryReminder(.init(severity: reminder.severity, level: battery.level, lowPowerModeOn: LowPowerMode.isOn))
+        guard !isExpanded, transient == nil else { return }
+        while let id = heldNeedsYou.takeFirst() {
+            // Only if it still needs you: an answered request has nothing left to announce. An alert this size hides
+            // leaves nothing on screen to release the next notice, so the next one is tried right away.
+            if isTabEnabled(.agents), let t = agents.threads.first(where: { $0.id == id }), t.needsAttention,
+               Self.agentAlertEndsDrain(showNeedsYouToast(t)) {
+                return // the other held notices follow when this pop-up goes
+            }
         }
+        if assistant.heldLinkQuestion != nil {
+            // The panel is closed: offer the question. With the AI tab switched off meanwhile it is dropped, not used.
+            let question = assistant.takeHeldLinkQuestion()
+            if isTabEnabled(.claude), let question {
+                if present(.toast(symbol: "link", text: Self.askLinkNoticeText, tint: .claude), for: 8, kind: .feedback,
+                           action: { [weak self] in self?.openAITab(prefill: question) }) == .shown {
+                    offeredLinkQuestion = question
+                    return
+                }
+            }
+        }
+        if pendingAIOffNotice {
+            pendingAIOffNotice = false
+            if !isTabEnabled(.claude) { showAIOffNotice(); return } // the other held notices follow when it goes
+        }
+        guard let reminder = pendingBatteryReminder else {
+            if let moved = pendingCleanupNotice { showCleanupNotice(moved) }
+            return
+        }
+        pendingBatteryReminder = nil
+        var shown = false
+        if !battery.onAC, batteryRemindersEnabled {
+            shown = showBatteryReminderOutcome(.init(severity: reminder.severity, level: battery.level, lowPowerModeOn: LowPowerMode.isOn)) == .shown
+        }
+        // A reminder that didn't appear leaves no pop-up whose dismissal would release the next one: do it now.
+        if !shown, let moved = pendingCleanupNotice { showCleanupNotice(moved) }
+    }
+
+    /// "Moved an older Notchy to the Trash", shown once the island is closed and no other pop-up is up. Clicking it
+    /// opens the Trash, where the copy can be dragged back out.
+    private func showCleanupNotice(_ moved: Int) {
+        guard !isExpanded, transient == nil else { pendingCleanupNotice = moved; return }
+        pendingCleanupNotice = nil
+        let text = moved == 1 ? "Moved an older Notchy to the Trash" : "Moved \(moved) older Notchys to the Trash"
+        show(.toast(symbol: "trash.fill", text: text, tint: .blue), for: 6, kind: .updates, action: {
+            NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash", isDirectory: true))
+        })
     }
 
     /// The pop-up (also used by demo mode). Clicking it turns on Low Power Mode; if that's already on, a click
     /// just dismisses it.
     func showBatteryReminder(_ r: BatteryReminderState.Reminder) {
+        showBatteryReminderOutcome(r)
+    }
+
+    /// Shows the reminder and says what happened. Its quiet period starts only when it's really on screen: one that
+    /// this size hides, or Apple's island shows, mustn't silence the next real one.
+    @discardableResult
+    private func showBatteryReminderOutcome(_ r: BatteryReminderState.Reminder) -> PopUpOutcome {
         pendingBatteryReminder = nil // this one is newer than anything held
-        show(.toast(symbol: r.symbol, text: r.text, tint: r.tint), for: 10,
-             action: r.offersLowPowerMode ? { [weak self] in self?.turnOnLowPowerMode() } : {})
+        let outcome = present(.toast(symbol: r.symbol, text: r.text, tint: r.tint), for: 10, kind: .battery,
+                              action: r.offersLowPowerMode ? { [weak self] in self?.turnOnLowPowerMode() } : {})
+        if outcome == .shown && !isDemoMode { batteryReminder.displayed(r) }
+        return outcome
     }
 
     /// Asks macOS for permission (the standard password prompt) and turns on Low Power Mode. If that doesn't work
@@ -479,10 +791,10 @@ final class NotchViewModel: ObservableObject {
         LowPowerMode.enable { [weak self] ok in
             self?.lowPowerRequestPending = false
             if ok {
-                self?.show(.toast(symbol: "battery.50percent", text: "Low Power Mode is on", tint: .green), for: 3)
+                self?.show(.toast(symbol: "battery.50percent", text: "Low Power Mode is on", tint: .green), for: 3, kind: .feedback)
             } else {
                 LowPowerMode.openBatterySettings()
-                self?.show(.toast(symbol: "gearshape.fill", text: "Switch on Low Power Mode in Battery settings", tint: .white), for: 5)
+                self?.show(.toast(symbol: "gearshape.fill", text: "Switch on Low Power Mode in Battery settings", tint: .white), for: 5, kind: .feedback)
             }
         }
     }
@@ -494,39 +806,116 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Activity & geometry
 
+    /// Whether Notchy shows this itself right now, or leaves it to Apple's island (IslandOwnership).
+    func shows(_ item: IslandOwnership.Item) -> Bool {
+        IslandOwnership.shows(item, hasDynamicIsland: hasDynamicIsland, native: native)
+    }
+
+    static func admits(_ t: Transient, hasDynamicIsland: Bool, native: IslandOwnership.Native) -> Bool {
+        IslandOwnership.admits(t, hasDynamicIsland: hasDynamicIsland, native: native)
+    }
+
+    /// Everything `activity` reads, so what shows can be tested without a running notch.
+    struct ActivityInputs {
+        var transient: Transient?
+        var batteryLevel = 100
+        var batteryOnAC = false
+        var listening = false
+        var hasNotch = true
+        var showMenuBarActivities = true
+        var hasDynamicIsland = false
+        var native = IslandOwnership.Native()
+        var timerActive = false
+        var agentsWaiting = 0
+        var agentsRunning = 0
+        var claudeWorking = false
+        var sports: SportsLine?
+        var musicPlaying = false
+        var lyricsInNotch = false
+        var lyricSynced = false
+        var eventMinutes: Int?
+        /// The notch's size and what Medium and Small show. Applied after Apple's island takes its share.
+        var minimal = MinimalConfig()
+        var hudReplacesSystem = false
+        var largeTabs: Set<NotchTab>? = nil
+        /// What the pop-up was raised for (see `NotchActivityKind.of`): a size that leaves that kind out drops it.
+        var transientTab: NotchTab?
+        var transientKind: NotchActivityKind?
+    }
+
     var activity: LiveActivity {
-        switch transient {
-        case .notification(let n): return .notification(n)
-        case .hud(let kind): return .hud(kind)
-        case .battery: return .battery(level: battery.level, onAC: battery.onAC)
-        case .timerDone: return .timerDone
-        case .device(let d): return .device(d)
-        case .toast(let s, let t, let c): return .toast(symbol: s, text: t, tint: c)
-        case nil: break
-        }
-        // Talking to the notch beats everything else that's ongoing.
-        if voice.isListening { return .listening }
-        // Without a notch, persistent activities sit in the menu bar; the user can turn that off.
-        if !hasNotch && !showMenuBarActivities { return .none }
-        if timer.isActive { return .timer }
-        var state = OngoingState()
+        var i = ActivityInputs(transient: transient, batteryLevel: battery.level, batteryOnAC: battery.onAC,
+                               listening: voice.isListening, hasNotch: hasNotch, showMenuBarActivities: showMenuBarActivities,
+                               hasDynamicIsland: hasDynamicIsland, native: native)
+        i.timerActive = timer.isActive
+        i.minimal = minimal
+        i.hudReplacesSystem = usesHUDReplacement
+        i.largeTabs = Set(largeNotchTabs)
+        i.transientTab = tabForTransient
+        i.transientKind = kindForTransient
         if isTabEnabled(.agents) {
-            state.agentsWaiting = agents.attentionCount
-            state.agentsRunning = agents.runningCount
+            i.agentsWaiting = agents.attentionCount
+            i.agentsRunning = agents.runningCount
         }
         // Claude working on an answer you're not looking at.
-        state.claudeWorking = assistant.isStreaming && !(isExpanded && tab == .claude)
+        i.claudeWorking = assistant.isStreaming && !(isExpanded && tab == .claude)
         if isTabEnabled(.sports), let live = sports.liveGame, let league = sports.league(of: live.game) {
-            state.sports = SportsLine(symbol: league.symbol, text: live.game.liveLine, others: live.others)
+            i.sports = SportsLine(symbol: league.symbol, text: live.game.liveLine, others: live.others, score: live.game.compactScore)
         }
-        state.music = Self.showsMusicActivity(playing: music.isPlaying && music.hasTrack, dynamicIsland: hasDynamicIsland,
-                                              lyricsInNotch: lyricsInNotch, lyricSynced: lyrics.state == .synced)
-        if let e = calendar.nextEvent { state.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
-        return Self.ongoingActivity(state)
+        i.musicPlaying = music.isPlaying && music.hasTrack
+        i.lyricsInNotch = lyricsInNotch
+        i.lyricSynced = lyrics.state == .synced
+        if let e = calendar.nextEvent { i.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
+        return Self.activity(i)
+    }
+
+    /// What the collapsed island shows, in two layers. First Apple's island takes its share (IslandOwnership): a Live
+    /// Activity hides Notchy's copy while macOS has it or is being handed it, and a rejected or dismissed one falls back
+    /// to Notchy. Then, at Medium and Small, whatever the user left out of that size is dropped (`MinimalConfig.visible`)
+    /// and the next activity in line takes its place. So nothing Apple's island shows ever appears here, at any size,
+    /// and a size can only hide things, never bring back what Apple's island owns.
+    static func activity(_ i: ActivityInputs) -> LiveActivity {
+        func shows(_ item: IslandOwnership.Item) -> Bool {
+            IslandOwnership.shows(item, hasDynamicIsland: i.hasDynamicIsland, native: i.native)
+        }
+        if let t = i.transient, admits(t, hasDynamicIsland: i.hasDynamicIsland, native: i.native),
+           i.minimal.allows(NotchActivityKind.of(t, tab: i.transientTab, explicit: i.transientKind), hudReplacesSystem: i.hudReplacesSystem,
+                            largeTabs: i.largeTabs, hasDynamicIsland: i.hasDynamicIsland) {
+            switch t {
+            case .notification(let n): return .notification(n)
+            case .hud(let kind): return .hud(kind)
+            case .battery: return .battery(level: i.batteryLevel, onAC: i.batteryOnAC)
+            case .timerDone: return .timerDone
+            case .device(let d): return .device(d)
+            case .toast(let s, let t, let c): return .toast(symbol: s, text: t, tint: c)
+            }
+        }
+        // Talking to the notch beats everything else that's ongoing.
+        if i.listening && shows(.voice) { return .listening }
+        // Without a notch, persistent activities sit in the menu bar; the user can turn that off.
+        if !i.hasNotch && !i.showMenuBarActivities { return .none }
+        var state = OngoingState()
+        state.timer = i.timerActive && shows(.timer)
+        if shows(.agentsNeedYou) { state.agentsWaiting = i.agentsWaiting }
+        if shows(.agentsRunning) { state.agentsRunning = i.agentsRunning }
+        state.claudeWorking = i.claudeWorking && shows(.aiWorking)
+        if shows(.sports) { state.sports = i.sports }
+        state.music = showsMusicActivity(playing: i.musicPlaying, dynamicIsland: i.hasDynamicIsland,
+                                         lyricsInNotch: i.lyricsInNotch, lyricSynced: i.lyricSynced)
+        if shows(.meetingSoon) { state.eventMinutes = i.eventMinutes }
+        if i.minimal.size.isMinimal {
+            state = i.minimal.visible(state, hudReplacesSystem: i.hudReplacesSystem, largeTabs: i.largeTabs,
+                                      hasDynamicIsland: i.hasDynamicIsland)
+            // With Apple's island, music here is only the lyric line, and Small has no row to draw it in: leave it
+            // out so the next activity (a meeting about to start) isn't pushed aside by an empty extension.
+            if i.minimal.size == .small && !shows(.music) { state.music = false }
+        }
+        return ongoingActivity(state)
     }
 
     /// What's going on beyond pop-ups, voice and the timer.
     struct OngoingState {
+        var timer = false
         var agentsWaiting = 0
         var agentsRunning = 0
         var claudeWorking = false
@@ -542,6 +931,7 @@ final class NotchViewModel: ObservableObject {
     /// a game that's happening now is time-sensitive and what you chose to follow, while a song is background and
     /// Now Playing is on Home anyway. It stays one line tall.
     static func ongoingActivity(_ s: OngoingState) -> LiveActivity {
+        if s.timer { return .timer }
         // Agents working in the background are a live activity (like T3 Code's on iOS), ahead of music.
         if s.agentsWaiting > 0 { return .agents(running: s.agentsRunning, waiting: s.agentsWaiting) }
         if s.claudeWorking { return .claude }
@@ -559,59 +949,158 @@ final class NotchViewModel: ObservableObject {
     /// shows to put the current lyric under it (without Notchy's own artwork and equalizer).
     static func showsMusicActivity(playing: Bool, dynamicIsland: Bool, lyricsInNotch: Bool, lyricSynced: Bool) -> Bool {
         guard playing else { return false }
-        return !dynamicIsland || (lyricsInNotch && lyricSynced)
+        if IslandOwnership.shows(.music, hasDynamicIsland: dynamicIsland) { return true }
+        return IslandOwnership.shows(.lyricLine, hasDynamicIsland: dynamicIsland) && lyricsInNotch && lyricSynced
     }
 
     /// The Claude tab is taller, so answers have room to breathe.
     var expandedSize: CGSize {
         if hasDynamicIsland { return islandExpandedSize }
         // The brief card's chips wrap onto up to two lines (then scroll), so Home makes room for both.
-        let extra: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && brief.isVisible ? 290 : 162)))
-        return CGSize(width: expandedWidth, height: notchSize.height + extra)
+        var body: CGFloat = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : (tab == .home && brief.isVisible ? 290 : 162)))
+        if let grid = homeGridBody { body = grid } // Home: as tall as its packed rows
+        if minimal.size.isMinimal {
+            // Medium and Small have their own heights, and (when the tabs have a row of their own) their own tab row.
+            let extra = MinimalLayout.bodyExtra(minimal.size, tab: tab, briefVisible: brief.isVisible, dropActions: showsDropActions,
+                                                homeShortcutRow: mediumHomeShortcutOnItsOwnRow)
+            return CGSize(width: expandedWidth, height: notchSize.height + extra + (tabRowBelow ? MinimalLayout.tabRowHeight : 0))
+        }
+        // Large tabs are taller than the notch's top band: the header grows, and the tabs may get a row of their own.
+        return CGSize(width: expandedWidth, height: NotchSizing.height(headerHeight: headerHeight, tabsInOwnRow: tabsInOwnRow, body: body))
     }
 
     /// With a Dynamic Island the open island hugs its content: Home is exactly as tall as it is, and everything slides
     /// down while Apple's island hangs below the top band. The other tabs keep their heights and scroll.
     private var islandExpandedSize: CGSize {
         let body: CGFloat
-        if tab == .home && !showsDropActions {
-            body = (homeContentHeight > 0 ? homeContentHeight : (brief.isVisible ? 340 : 220)) + Self.expandedContentPadding
+        if let grid = homeGridBody {
+            body = grid // Home's tiles: as tall as their packed rows (and the brief, when it shows)
+        } else if tab == .home && !showsDropActions {
+            let pad = MinimalLayout.contentPadding(minimal.size)
+            body = (homeContentHeight > 0 ? homeContentHeight : (brief.isVisible ? 340 : 220)) + pad.top + pad.bottom
+        } else if minimal.size.isMinimal {
+            body = MinimalLayout.bodyExtra(minimal.size, tab: tab, briefVisible: false, dropActions: showsDropActions)
         } else {
             body = showsDropActions ? 162 : (tab == .claude ? 252 : (tab == .calendar ? 190 : 162)) // a six-week month needs the extra
         }
-        let row = tabsBesideIsland ? 0 : Self.islandTabRowHeight
+        let row = tabsInOwnRow ? Self.islandTabRowHeight : 0
         // Never taller than the window it's drawn in (leaving room for the shadow); the tab's content scrolls instead.
-        let height = min(notchSize.height + islandSlide + row + body, Self.islandCanvasHeight - 24)
+        let height = min(bandHeight + row + body, Self.islandCanvasHeight - panelOffsetY - 24)
         return CGSize(width: expandedWidth, height: height)
     }
 
-    /// The panel's height with a Dynamic Island: room for Apple's tallest island (about 320 pt), the tab row and the
-    /// tallest Home.
+    /// The most the island may take with a Dynamic Island: room for Apple's tallest island (about 320 pt), the tab row and
+    /// the tallest Home. The window itself is only as big as what's drawn (see `islandWindowFrame`).
     static let islandCanvasHeight: CGFloat = 900
+    static let canvasWidth: CGFloat = 780
+    /// The full canvas: fixed with a Dynamic Island (used for hidden renders). Without one it's 370 pt, unless large
+    /// tabs get a row of their own.
+    var canvasHeight: CGFloat {
+        hasDynamicIsland ? Self.islandCanvasHeight : NotchSizing.canvasHeight(headerHeight: headerHeight, tabsInOwnRow: tabsInOwnRow)
+    }
+
+    /// With a Dynamic Island the window covers only the island that's drawn, centered at the top of the screen, so the
+    /// transparent canvas around it never takes clicks or touches meant for other apps. (WindowServer doesn't reliably
+    /// pass clicks through transparent pixels of a SwiftUI window.) SwiftUI draws the island at the top center, so a
+    /// window that keeps its top edge and its center keeps the island in place. The width is even so the center
+    /// stays on a whole point.
+    static func islandWindowFrame(screen: CGRect, body: CGSize, offsetY: CGFloat) -> CGRect {
+        let width = min(2 * ceil(body.width / 2) + 2, 2 * ceil(canvasWidth / 2))
+        let height = min(ceil(offsetY + body.height) + 2, islandCanvasHeight, screen.height)
+        return CGRect(x: screen.midX - width / 2, y: screen.maxY - height, width: width, height: height)
+    }
+
+    /// The window frame for the island's current state (see `islandWindowFrame(screen:body:offsetY:)`).
+    func islandWindowFrame(screenFrame: CGRect) -> CGRect {
+        Self.islandWindowFrame(screen: screenFrame, body: shapeSize, offsetY: panelOffsetY)
+    }
+
+    /// While the island animates between sizes the window covers both, then settles on the new one. Growing adds room
+    /// for the spring's overshoot (`spring` at damping 0.8 overshoots by about 1.5% of the change; this allows 3%), so
+    /// the island's edges are never clipped mid-bounce; the delayed shrink then takes the window back to `target`.
+    /// The room is never past `screen`, so a window can't reach onto a display beside or below it.
+    static func islandWindowFrame(during current: CGRect, to target: CGRect, screen: CGRect) -> CGRect {
+        guard !current.isEmpty, !target.isEmpty else { return target }
+        let covering = current.union(target)
+        let growWidth = max(0, target.width - current.width), growHeight = max(0, target.height - current.height)
+        let maxWidth = max(covering.width, min(2 * ceil(canvasWidth / 2), 2 * floor(screen.width / 2)))
+        let maxHeight = max(covering.height, min(islandCanvasHeight, covering.maxY - screen.minY))
+        let width = min(covering.width + 2 * ceil(growWidth * overshootAllowance / 2), maxWidth)
+        let height = min(covering.height + ceil(growHeight * overshootAllowance), maxHeight)
+        // Same top edge and center as the island, so nothing moves.
+        return CGRect(x: covering.midX - width / 2, y: covering.maxY - height, width: width, height: height)
+    }
+
+    /// How much of a size change the window adds while growing, for the spring's overshoot.
+    static let overshootAllowance: CGFloat = 0.03
+
+    /// One step of keeping the Dynamic Island window as small as the island (`NotchWindowController.fitIslandWindow`):
+    /// the frame to set right away (nil: leave the window as it is) and whether to shrink to `target` once the island
+    /// has settled. Nil when the target hasn't changed. Pure, so every animation step can be tested.
+    struct IslandWindowStep: Equatable {
+        var setNow: CGRect?
+        var shrinkLater: Bool
+    }
+
+    static func islandWindowStep(current: CGRect, lastTarget: CGRect, target: CGRect, screen: CGRect) -> IslandWindowStep? {
+        guard target != lastTarget else { return nil }
+        let covering = islandWindowFrame(during: current, to: target, screen: screen)
+        return IslandWindowStep(setNow: covering != current ? covering : nil, shrinkLater: covering != target)
+    }
+
+    /// Switching desktops or full-screen apps: macOS slides the menu bar (and Apple's island with it) and may hide or
+    /// show the menu bar, so for a moment Apple's island measures off-center, missing or mid-animation. Notchy keeps its
+    /// last steady layout through that instead of copying every passing size (see `SpaceSwitchHold`).
+    var spaceHold = SpaceSwitchHold()
+    var spaceHoldTimer: Timer?
 
     /// The padding the open island puts around a tab's content (top 10, bottom 14).
     static let expandedContentPadding: CGFloat = 24
 
     /// Publishes Home's measured height. Only changes over 0.5 pt count, and it's kept within a sane range.
     func setHomeContentHeight(_ measured: CGFloat) {
-        guard let h = IslandLayout.homeHeight(measured: measured, current: homeContentHeight > 0 ? homeContentHeight : nil) else { return }
+        guard let h = IslandLayout.homeHeight(measured: measured, current: homeContentHeight > 0 ? homeContentHeight : nil,
+                                              minimum: minimal.size.isMinimal ? 90 : IslandLayout.homeHeightRange.lowerBound) else { return }
         withAnimation(Self.spring) { homeContentHeight = h }
     }
 
-    /// How far the tabs and content slide down so they start under Apple's island (0 when it's in the top band).
-    var islandSlide: CGFloat {
-        hasDynamicIsland ? DynamicIsland.contentInset(islandBottom: islandBottom, bandHeight: notchSize.height) : 0
+    var panelOffsetY: CGFloat {
+        hasDynamicIsland ? DynamicIsland.panelOffset(islandBottom: islandBottom, bandHeight: notchSize.height) : 0
+    }
+    var isFloating: Bool { panelOffsetY > 0 }
+    /// A compact pill may extend slightly below the camera band. Keep even the next row clear of it.
+    var bandHeight: CGFloat {
+        guard hasDynamicIsland else { return notchSize.height }
+        return max(Self.islandButtonSize + 6, notchSize.height, isFloating ? 0 : islandBottom)
     }
 
     /// With a Dynamic Island: the tabs sit in the top band beside Apple's island (like the notch layout) when they fit
     /// there at its current width, and Apple's island hasn't grown below the band. Otherwise they get their own row.
     var tabsBesideIsland: Bool {
-        hasDynamicIsland && islandSlide == 0
-            && IslandLayout.tabsFitBeside(tabCount: tabs.count, slot: headerTabWidth + 2, gap: centerGap, maxWidth: Self.maxExpandedWidth)
+        hasDynamicIsland && !isFloating
+            && IslandLayout.tabsFitBeside(tabCount: tabs.count, slot: headerTabWidth + 2, gap: centerGap, maxWidth: IslandLayout.besideLimit(minimal.size))
+    }
+
+    /// Whether the open island shows the big tab buttons (Settings → Features → Notch → Tab buttons): on by default with
+    /// a Dynamic Island, off otherwise (Medium and Small without an island have their own, smaller tab buttons). Only the tab bar follows this; the island's shape and position follow
+    /// `hasDynamicIsland`.
+    var largeTabs: Bool { !(minimal.size.isMinimal && !hasDynamicIsland) && tabStyle.isLarge(dynamicIsland: hasDynamicIsland) }
+
+    /// Do the tabs get a row of their own, under the top band? With a Dynamic Island: when they don't fit beside Apple's
+    /// island (or it has grown below the band). Otherwise: only large tabs that don't all fit beside the notch.
+    var tabsInOwnRow: Bool {
+        if hasDynamicIsland { return !(tabsBesideIsland || isFloating) }
+        return NotchSizing.tabsInOwnRow(largeTabs: largeTabs, tabCount: tabs.count, notchWidth: notchSize.width)
+    }
+
+    /// The height of the header when the tabs sit in the top band (large tabs need more than the notch's own height).
+    var headerHeight: CGFloat {
+        NotchSizing.headerHeight(hasDynamicIsland: hasDynamicIsland, largeTabs: largeTabs, bandHeight: bandHeight)
     }
 
     /// With a Dynamic Island the tabs sit in their own row under Apple's island, so they're never covered by it.
-    static let islandTabRowHeight: CGFloat = 30
+    static let islandTabRowHeight: CGFloat = 40
+    static let islandButtonSize: CGFloat = 38
     /// The space in the middle of the top band that Notchy keeps clear: the notch, or Apple's island.
     var centerGap: CGFloat { Self.centerGap(islandGap: islandGap, notchWidth: notchSize.width, dynamicIsland: hasDynamicIsland) }
 
@@ -628,22 +1117,32 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Header layout (tabs either side of the notch, battery + ⚙︎ always visible on the right)
 
-    var headerTabWidth: CGFloat { tabs.count > 9 ? 25 : (tabs.count > 7 ? 27 : 30) }
+    var headerTabWidth: CGFloat {
+        if minimal.size.isMinimal && !hasDynamicIsland { return MinimalLayout.headerTabWidth(minimal.size, tabCount: tabs.count) }
+        return NotchSizing.buttonWidth(largeTabs: largeTabs, tabCount: tabs.count)
+    }
     /// Space reserved on the right of the header for the battery readout and the gear.
     static let headerTrailingReserve: CGFloat = 96
+    /// The same, at the size that's showing (Medium and Small show only the battery icon).
+    var headerReserve: CGFloat { MinimalLayout.headerTrailingReserve(minimal.size) }
+    /// Medium with many tabs, and Small, put the tabs in a row of their own under the notch.
+    var tabRowBelow: Bool { !hasDynamicIsland && minimal.size.isMinimal && !MinimalLayout.tabsBesideNotch(minimal.size, tabCount: tabs.count, notchWidth: notchSize.width) }
+    /// Medium Home shows the shortcut button on a row under the switches (there is no room beside them), so it is taller.
+    var mediumHomeShortcutOnItsOwnRow: Bool {
+        let content = expandedWidth - 2 * MinimalLayout.contentPadding(.medium).horizontal
+        return minimal.size == .medium && homeShortcut.isAvailable(enabledTabs: Set(tabs))
+            && !MinimalLayout.homeShortcutFitsBeside(contentWidth: content)
+    }
     /// The island grows a little wider when many tabs are on, instead of hiding the battery.
     var expandedWidth: CGFloat {
-        let slot = headerTabWidth + 2
-        let side = ceil((CGFloat(tabs.count) * slot + Self.headerTrailingReserve) / 2) + slot // room for both groups
         if hasDynamicIsland {
-            // As narrow as the tabs, Apple's island and the content allow (Home is one column and needs the least).
-            return IslandLayout.width(contentMin: tab == .home && !showsDropActions ? IslandLayout.minWidth : IslandLayout.contentMinWidth,
-                                      tabCount: tabs.count, slot: slot, gap: centerGap, tabsBeside: tabsBesideIsland,
-                                      maxWidth: Self.maxExpandedWidth)
+            return IslandLayout.panelWidth(tabs: tabs, gap: centerGap, floating: isFloating, dropActions: showsDropActions,
+                                           size: minimal.size, slot: headerTabWidth + 2)
         }
-        return min(Self.maxExpandedWidth, max(640, notchSize.width + 2 * (side + 34)))
+        if minimal.size.isMinimal { return MinimalLayout.panelWidth(minimal.size, tabCount: tabs.count, notchWidth: notchSize.width) }
+        return NotchSizing.width(largeTabs: largeTabs, tabCount: tabs.count, notchWidth: notchSize.width)
     }
-    var sideWidth: CGFloat { notchSize.height + 14 }
+    var sideWidth: CGFloat { MinimalLayout.sideWidth(minimal.size, notchHeight: notchSize.height, dynamicIsland: hasDynamicIsland) }
 
     /// Small always-visible box to the left of the notch, so there's something to aim for when idle.
     var idleBadgeWidth: CGFloat { notchSize.height + 8 }
@@ -660,8 +1159,19 @@ final class NotchViewModel: ObservableObject {
     var bodyOffsetX: CGFloat { showsIdleBadge ? -idleBadgeWidth / 2 : 0 }
 
     var collapsedSize: CGSize {
-        let n = notchSize
-        let wide = centerGap + 2 * sideWidth
+        let size = activitySize
+        guard isFloating else { return size }
+        // With no camera between the two sides, put the activity on one line. Button rows keep their height.
+        return CGSize(width: size.width, height: max(bandHeight, size.height - bandHeight))
+    }
+
+    private var activitySize: CGSize {
+        let n = CGSize(width: notchSize.width, height: bandHeight)
+        let wide = (isFloating ? 8 : centerGap) + 2 * sideWidth
+        if minimal.size.isMinimal && activity != .none {
+            return MinimalLayout.collapsedSize(minimal.size, activity: activity, notch: n, centerGap: isFloating ? 8 : centerGap,
+                                               showsLyric: showsLyricLine, dynamicIsland: hasDynamicIsland)
+        }
         switch activity {
         case .none:
             if hasDynamicIsland { return n }
@@ -673,18 +1183,45 @@ final class NotchViewModel: ObservableObject {
         case .toast(_, let text, _): return CGSize(width: max(wide, text.count > 44 ? 480 : 360), height: n.height + 34)
         case .device: return CGSize(width: max(wide, 300), height: n.height + 30)
         case .music where showsLyricLine: return CGSize(width: max(wide, 380), height: n.height + 26)
-        case .agents: return Self.agentsCollapsedSize(compact: agentsCompact, notch: n, wide: wide)
-        case .claude: return CGSize(width: max(wide, 400), height: n.height + 26)
-        case .sports: return CGSize(width: max(wide, 360), height: n.height + 26)
+        case .agents: return Self.agentsCollapsedSize(compact: !showsLineBelow, notch: n, wide: wide)
+        case .claude where showsLineBelow: return CGSize(width: max(wide, 400), height: n.height + 26)
+        case .sports where showsLineBelow: return CGSize(width: max(wide, 360), height: n.height + 26)
         case .listening: return CGSize(width: max(wide, 420), height: n.height + 26)
         default: return CGSize(width: wide, height: n.height)
         }
     }
 
+    /// Whether a steady activity (agents at work, the AI answering, a live score) adds a line of words under the notch
+    /// at Large. With Apple's Dynamic Island they never do: an icon and a dot, count or score sit right beside Apple's
+    /// pill in one black capsule as tall as it, like Apple's own Live Activities, with the details one hover away. Other
+    /// Macs keep the line (agents only with "Keep agents small" off). Pop-ups, notifications, "Timer finished", a
+    /// device, voice and the lyric aren't decided here: they always size their own slim line in `activitySize`.
+    static func largeLineBelow(_ activity: LiveActivity, dynamicIsland: Bool, agentsCompact: Bool) -> Bool {
+        switch activity {
+        case .agents: return !agentsCompact && !dynamicIsland
+        case .claude, .sports: return !dynamicIsland
+        default: return false
+        }
+    }
+
+    /// A steady activity at Large shows its line under the notch right now (see `largeLineBelow`).
+    var showsLineBelow: Bool {
+        Self.largeLineBelow(activity, dynamicIsland: hasDynamicIsland, agentsCompact: agentsCompact)
+    }
+
+    /// Agents show as an icon and a dot beside the notch, not a line under it: with "Keep agents small" (the default),
+    /// and always beside Apple's Dynamic Island.
+    var agentsKeptSmall: Bool { agentsCompact || hasDynamicIsland }
+
     /// The agents live activity. Compact (the default): a dot beside the notch at its normal height (green while
     /// working, orange when one needs you; the needs-you moment itself is a pop-up). Otherwise a line under the notch.
     static func agentsCollapsedSize(compact: Bool, notch: CGSize, wide: CGFloat) -> CGSize {
         compact ? CGSize(width: wide, height: notch.height) : CGSize(width: max(wide, 340), height: notch.height + 26)
+    }
+
+    /// The tab a click on the island opens: the showing pop-up's tab, and nothing once no pop-up is showing.
+    static func tabForTap(transientShowing: Bool, tabForTransient: NotchTab?) -> NotchTab? {
+        transientShowing ? tabForTransient : nil
     }
 
     /// Opening the island while an agent needs you (and the notch shows only a dot, or its pop-up) goes straight to
@@ -698,16 +1235,32 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    /// Switches to the Agents tab with a thread that needs you selected.
-    private func showWaitingAgent() {
+    /// Switches to the Agents tab with a thread that needs you selected. `preferring` is the thread a pop-up was about.
+    /// An open panel keeps its selection (see `selectsWaitingThread`).
+    private func showWaitingAgent(preferring target: String? = nil) {
         guard isTabEnabled(.agents), let first = agents.waitingThreads.first else { return }
-        if agents.selected?.needsAttention != true { agents.selectedID = first.id }
+        let named = agents.waitingThreads.first { $0.id == target }
+        let pick = named ?? first
+        if Self.selectsWaitingThread(isExpanded: isExpanded, composerFocused: composerActive,
+                                     selectedNeedsAttention: agents.selected?.needsAttention == true,
+                                     namedByPopUp: named != nil) {
+            agents.pickThread(pick.id)
+        }
         tab = .agents
     }
 
+    /// The background continues under the native pill. Controls and drop targets stay outside this area.
+    var systemClearance: CGSize {
+        guard hasDynamicIsland else { return .zero }
+        return CGSize(width: isFloating ? Self.canvasWidth : centerGap, height: max(notchSize.height, islandBottom))
+    }
+
     var bodySize: CGSize { isExpanded ? expandedSize : collapsedSize }
-    var topRadius: CGFloat { isExpanded ? 14 : 6 }
-    var bottomRadius: CGFloat { isExpanded ? 26 : (collapsedSize.height > notchSize.height ? 20 : 10) }
+    var topRadius: CGFloat { hasDynamicIsland ? 0 : (isExpanded ? 14 : 6) }
+    var bottomRadius: CGFloat {
+        if hasDynamicIsland { return isExpanded ? 22 : min(20, collapsedSize.height / 2) }
+        return isExpanded ? 26 : (collapsedSize.height > notchSize.height ? 20 : 10)
+    }
     var shapeSize: CGSize { CGSize(width: bodySize.width + 2 * topRadius, height: bodySize.height) }
 
     /// Notifications and "timer done" have their own buttons, and a toast with an action (update, battery) is clicked
@@ -727,6 +1280,11 @@ final class NotchViewModel: ObservableObject {
             // Hidden: a strip along the top edge, so pushing the cursor to the top center opens the island.
             return CGRect(x: screenFrame.midX - 140, y: screenFrame.maxY - 3, width: 280, height: 7)
         }
+        if hasDynamicIsland {
+            let body = bodySize
+            return CGRect(x: screenFrame.midX - body.width / 2, y: screenFrame.maxY - panelOffsetY - body.height,
+                          width: body.width, height: body.height + 1)
+        }
         let s = shapeSize
         let w = s.width + (isExpanded ? 0 : 24)
         let h = s.height + (isExpanded ? 10 : 8)
@@ -740,7 +1298,12 @@ final class NotchViewModel: ObservableObject {
     func setHovering(_ hovering: Bool, overNotch: Bool = false) {
         let wasOverNotch = isOverNotch
         isOverNotch = hovering && overNotch
-        if hovering != isHovering {
+        if hoverNeedsResync {
+            // The pointer moved after a touch: from now on it decides again, wherever it is.
+            hoverNeedsResync = false
+            isHovering = hovering
+            scheduleHover(hovering)
+        } else if hovering != isHovering {
             isHovering = hovering
             scheduleHover(hovering)
         } else if isOverNotch && !wasOverNotch && hovering {
@@ -757,21 +1320,32 @@ final class NotchViewModel: ObservableObject {
         point.y >= screenFrame.maxY - notchHeight
     }
 
+    /// The question to put back on hold when hovering opens the island over the link pop-up (nothing if none was offered
+    /// or the AI tab has been switched off meanwhile).
+    static func linkQuestionToRestore(offered: String?, aiOn: Bool) -> String? {
+        aiOn ? offered : nil
+    }
+
     static func hoverOpens(transientIsInteractive: Bool, overNotch: Bool) -> Bool {
         !transientIsInteractive || overNotch
     }
 
     private func scheduleHover(_ hovering: Bool) {
         hoverWork?.cancel()
+        guard !openedFromMenuBar else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             if hovering {
                 guard Self.hoverOpens(transientIsInteractive: self.transientIsInteractive, overNotch: self.isOverNotch) else { return }
                 // A held battery reminder stays held: the island is opening, so it's for when it closes again.
+                // Read which thread the pop-up is about before dismissing it clears that.
+                let target = self.agentTargetForTransient
+                let offered = self.offeredLinkQuestion
                 if self.transientIsInteractive { self.dismissTransient(releasingHeldReminder: false) }
-                self.expand(jumpToWaitingAgent: true)
-            } else if self.menuOpen || NSEvent.pressedMouseButtons & 1 != 0 || self.dropPreview
-                        || (self.composerActive && self.panelIsKey) {
+                // A link's question the pop-up was offering waits again (it fills the AI tab if it is opened empty).
+                if let q = Self.linkQuestionToRestore(offered: offered, aiOn: self.isTabEnabled(.claude)) { self.assistant.holdLinkQuestion(q) }
+                self.expand(jumpToWaitingAgent: true, preferredThread: target)
+            } else if self.keptOpenForNow {
                 self.scheduleHover(false) // a menu is open or a drag is in progress: check again shortly
             } else {
                 self.collapse()
@@ -779,8 +1353,95 @@ final class NotchViewModel: ObservableObject {
         }
         hoverWork = work
         // When hidden on a notch-less screen, wait a bit longer so quick trips to the menu bar don't open it.
-        let delay = hovering ? (isHiddenIdle ? 0.3 : 0.12) : 0.3
+        let delay = hovering && (!isHiddenIdle || hasDynamicIsland) ? 0.12 : 0.3
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Something that keeps the island open for now, whatever the pointer does: a menu, a press or drag in progress,
+    /// a file being dropped, or typing in one of its text fields.
+    private var keptOpenForNow: Bool {
+        menuOpen || pointerInput.buttonDown() || dropPreview || (composerActive && panelIsKey)
+    }
+
+    // MARK: Touch
+
+    /// One step of a finger on the island's window (see `TouchInput`). `onIsland`: it landed on the island itself.
+    func handleTouch(_ sample: TouchInput.Sample, onIsland: Bool, pointer: CGPoint? = nil) {
+        switch sample.phase {
+        case .began:
+            touch.began(at: sample.location, time: sample.time)
+            touchIdleWork?.cancel()
+            hoverWork?.cancel()
+            isHovering = false
+            isOverNotch = false
+            touchSwipe.began(at: sample.location, time: sample.time,
+                             eligible: TouchSwipe.canStart(expanded: isExpanded, onIsland: onIsland,
+                                                           inScrollingContent: sample.inScrollingContent))
+        case .moved:
+            touch.moved(to: sample.location, time: sample.time)
+            if touchSwipe.moved(to: sample.location, time: sample.time) { swipedUp() }
+        case .ended, .cancelled:
+            if sample.phase == .ended, touchSwipe.ended(at: sample.location, time: sample.time) { swipedUp() }
+            touchSwipe.cancel()
+            // Parked where the pointer is now and where the finger lifted: macOS may move the pointer there afterwards.
+            touch.ended(pointer: pointer ?? pointerInput.location(), lift: sample.location)
+            scheduleTouchIdleClose()
+        }
+    }
+
+    /// A finger whose lift never arrived (a menu or a window change swallowed it): nothing has been heard from it for
+    /// a while and no button is down, so treat it as lifted. Without this the pointer would stay "parked" forever and
+    /// hovering, the timed close and later touches would all stop working. True when it ended one (the window
+    /// controller then forgets the finger too). Called with the pointer samples, so it adds no timer of its own.
+    @discardableResult
+    func endStuckTouch(now: TimeInterval) -> Bool {
+        guard touch.looksStuck(now: now, buttonDown: pointerInput.buttonDown()) else { return false }
+        touchSwipe.cancel()
+        touch.ended(pointer: pointerInput.location(), lift: touch.lastLocation)
+        scheduleTouchIdleClose()
+        return true
+    }
+
+    /// Swiped up with a finger: close, like Apple's Dynamic Island on iPhone.
+    private func swipedUp() {
+        touchIdleWork?.cancel()
+        collapse()
+    }
+
+    /// The pointer sample at `point` is left over from a touch and isn't hovering (see `TouchPresence`). When it has
+    /// moved, the touch session is over and the next `setHovering` decides afresh.
+    func pointerParkedByTouch(at point: CGPoint) -> Bool {
+        guard touch.isActive else { return false }
+        if touch.holds(point) { return true }
+        touchIdleWork?.cancel()
+        hoverNeedsResync = true
+        return false
+    }
+
+    /// A press in another app (a tap elsewhere) while you're using the island by touch closes it, like tapping away
+    /// from it on iPhone. (With a mouse, the pointer leaving already closed it.)
+    func pressedElsewhere() {
+        guard touch.isActive, !touch.fingerDown else { return }
+        touchIdleWork?.cancel()
+        collapse()
+    }
+
+    private var touchClosePending: Bool { touchIdleWork.map { !$0.isCancelled } ?? false }
+
+    private func scheduleTouchIdleClose(after delay: TimeInterval? = nil) {
+        touchIdleWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.touchIdleWork = nil // it has run: no close is pending any more
+            switch Self.touchIdleStep(touchActive: self.touch.isActive, fingerDown: self.touch.fingerDown,
+                                      openedFromMenuBar: self.openedFromMenuBar, keptOpen: self.keptOpenForNow) {
+            case .close: self.collapse()
+            case .wait: self.scheduleTouchIdleClose(after: 1) // typing or a menu: check again in a moment
+            case .nothing: break
+            }
+        }
+        touchIdleWork = work
+        scheduleTouchWork(delay ?? touchCloseDelay, work)
     }
 
     /// `jumpToWaitingAgent`: opened by hovering, so show a waiting agent's request (compact mode). Opens that pick a
@@ -788,17 +1449,22 @@ final class NotchViewModel: ObservableObject {
     /// Counts opens, so delayed work from an earlier open (like the daily brief) can't act on a later one.
     private(set) var openCount = 0
 
-    func expand(jumpToWaitingAgent: Bool = false) {
+    func expand(jumpToWaitingAgent: Bool = false, allowBrief: Bool = true, preferredThread: String? = nil) {
         guard !isExpanded else { return }
-        let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity,
+        let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsKeptSmall || minimal.size.isMinimal, activity: activity,
                                   transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount)
-        if jumped { showWaitingAgent() }
+        if jumped { showWaitingAgent(preferring: preferredThread) }
         openCount += 1
         let thisOpen = openCount // callbacks below belong to this open only
         updateIsland()
         withAnimation(Self.spring) { isExpanded = true }
+        homeGridShown()
+        // Tell the agents service right away (not only in the delayed refresh below, which a later open can cancel),
+        // so the Agents tab never shows with its checks slowed down.
+        updateAgentsShown()
+        agentThreadShown(agents.selectedID)
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        guard !isDemoMode else { return }
+        guard !isDemoMode, !isolatedForTests else { return }
         // Refresh once the open animation has finished, so the work (and the redraws it causes) can't make it stutter.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self, self.isExpanded, self.openCount == thisOpen else { return }
@@ -808,10 +1474,11 @@ final class NotchViewModel: ObservableObject {
             self.tabDidChange()
             // First open of the day: the daily brief (after calendar and weather have had a moment to refresh).
             // (Not when this open went to an agent's request: the brief waits for the next open.)
-            if !jumped && self.brief.shouldShowAutomatically() && self.isTabEnabled(.home) && !self.showsDropActions {
+            if allowBrief && !jumped && self.brief.shouldShowAutomatically() && self.isTabEnabled(.home) && !self.showsDropActions {
                 self.weather.refreshIfStale()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                    guard let self, self.isExpanded, self.openCount == thisOpen else { return }
+                    // Home may have been switched off meanwhile (another size picked in Settings).
+                    guard let self, self.isExpanded, self.openCount == thisOpen, self.isTabEnabled(.home) else { return }
                     withAnimation(Self.spring) {
                         self.tab = .home
                         self.brief.show(self.briefInputs())
@@ -827,10 +1494,25 @@ final class NotchViewModel: ObservableObject {
         if !isHovering { scheduleHover(false) }
     }
 
+    /// A finger has no hover position. Keep the panel open until a second tap or a click elsewhere.
+    func toggleFromMenuBar() {
+        hoverWork?.cancel()
+        if isExpanded {
+            collapse()
+        } else {
+            openedFromMenuBar = true
+            expand()
+        }
+    }
+
     func collapse() {
+        openedFromMenuBar = false
+        touchIdleWork?.cancel() // a close that was waiting belongs to this opening, not the next one
         guard isExpanded else { return }
         withAnimation(Self.spring) { isExpanded = false }
         updateSystemMonitor()
+        updateAgentsShown() // closed: the agents service slows its checks again (every close comes through here)
+        applyServiceRuns() // closed: a Home tile's service with its tab off stops checking
         releaseHeldBatteryReminder()
     }
 
@@ -850,11 +1532,26 @@ final class NotchViewModel: ObservableObject {
             }
             var toRequest = false
             if transient == nil, !isExpanded,
-               Self.opensAgentsOnOpen(compact: agentsCompact, activity: activity, transientTab: nil, attention: agents.attentionCount) {
+               Self.opensAgentsOnOpen(compact: agentsKeptSmall || minimal.size.isMinimal, activity: activity, transientTab: nil, attention: agents.attentionCount) {
                 toRequest = true // the orange "needs you" dot opens the request (and keeps it on screen)
-            } else if let t = tabForTransient, isTabEnabled(t) {
+            } else if let t = Self.tabForTap(transientShowing: transient != nil, tabForTransient: tabForTransient),
+                      isTabEnabled(t) {
+                // A "needs you" pop-up opens the thread it is about, even if the selection was left alone while typing.
+                if t == .agents,
+                   let id = Self.popUpTargetSelection(target: agentTargetForTransient, threadIDs: agents.threads.map(\.id)) {
+                    agents.pickThread(id)
+                }
                 tab = t
                 dismissTransient()
+            }
+            // Opened with the pointer somewhere else: that was a finger (a mouse would be hovering the island). Close it
+            // after a while like any touch, even if macOS didn't mark the touch as one.
+            // (A mouse click on the island before the next hover sample is still a mouse: the pointer is on the island.)
+            // Armed again for every opening, unless a finger is down or a touch already set this opening's close.
+            if !isHovering, !touch.fingerDown, !touchClosePending, !isExpanded, !isDemoMode, !pointerInput.onIsland() {
+                let pointer = pointerInput.location()
+                touch.ended(pointer: pointer, lift: pointer)
+                scheduleTouchIdleClose()
             }
             expand(jumpToWaitingAgent: toRequest)
         }
@@ -862,19 +1559,271 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Transients
 
-    func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, action: (() -> Void)? = nil) {
-        if case .hud = t, hasDynamicIsland { return } // Apple's island shows volume and brightness
+    /// Something asked for the AI (a `notchy://ask` link, a spoken question) while the AI tab is off. Say so and where
+    /// to turn it on, never nothing.
+    /// `fromLink` is a `notchy://ask` link (any website can send one): it waits rather than replace any pop-up that is
+    /// showing (an update, an agent that needs you, a notification, a finished timer, "Path copied"). One flag holds it;
+    /// it shows once the notch is free.
+    func showAIOffNotice(fromLink: Bool = false) {
+        // The open panel draws no pop-ups, so the notice would expire unseen: hold it until the notch closes.
+        guard !Self.aiOffNoticeWaits(isExpanded: isExpanded, fromLink: fromLink, popUpShowing: transient != nil,
+                                     actionablePopUpShowing: showingClickableToast && !showingAIOffNotice) else {
+            pendingAIOffNotice = true
+            return
+        }
+        pendingAIOffNotice = false
+        // Where the click goes is decided when it happens, for the size that is on then.
+        show(.toast(symbol: "sparkle", text: Self.aiOffNoticeText, tint: .claude), for: 6, kind: .feedback,
+             action: { [weak self] in self?.openAIOffSettings() })
+    }
+
+    /// The notice is held while the panel is open, and (when a link asked) while any pop-up is showing, clickable or
+    /// not: a website never takes the place of a real notice. Holding the talk key (your own action) shows it at once,
+    /// but never over a pop-up you can click to act on (an agent that needs you, an update): that one stays, and the
+    /// notice shows when it is gone. Why waiting, not re-offering: the held notice then goes out through the one path every
+    /// other held notice uses, and the pop-up is never shown twice.
+    static func aiOffNoticeWaits(isExpanded: Bool, fromLink: Bool, popUpShowing: Bool, actionablePopUpShowing: Bool = false) -> Bool {
+        isExpanded || (fromLink && popUpShowing) || actionablePopUpShowing
+    }
+
+    /// The AI-off notice itself is on screen (asking again just shows it again).
+    private var showingAIOffNotice: Bool {
+        if case .toast(_, let text, _) = transient { return text == Self.aiOffNoticeText }
+        return false
+    }
+
+    /// What clicking the notice does: the settings page for the size that is on now, or nothing once AI is back on.
+    static func aiOffNoticeClick(aiOn: Bool, minimal: Bool) -> SettingsPage? {
+        aiOn ? nil : aiOffSettingsPage(minimal: minimal)
+    }
+
+    private func openAIOffSettings() {
+        guard let page = Self.aiOffNoticeClick(aiOn: isTabEnabled(.claude), minimal: minimal.size.isMinimal) else { return }
+        openSettings(page: page)
+    }
+
+    /// The notice's words. A constant on purpose: nothing a link or a voice recording said ever goes into it.
+    static let aiOffNoticeText = "The AI tab is off · Click to turn it on"
+
+    static func aiOffSettingsPage(minimal: Bool) -> SettingsPage { minimal ? .size : .tabs }
+
+    /// What a `notchy://ask` link does. `open` carries the only text that may reach the composer (to be reviewed, never
+    /// sent); `showNotice` carries nothing: with the AI tab off the link's text is never read, and the tab isn't opened.
+    enum AskLinkAction: Equatable {
+        case open(prefill: String?)
+        case showNotice
+    }
+
+    /// Decides what `notchy://ask?q=…` does, from the link and whether the AI tab is on. Any website can open this link,
+    /// so with the AI tab off the answer is the notice and the question is never looked at.
+    static func askLinkAction(for url: URL, aiOn: Bool) -> AskLinkAction {
+        guard aiOn else { return .showNotice }
+        let question = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value
+        return .open(prefill: question?.isEmpty == false ? question : nil)
+    }
+
+    /// The pop-up that shows an AI answer when the AI tab isn't open. It answers a question you just asked (spoken, typed,
+    /// or from a dropped file), so it's `feedback`: it shows at every size, even if "AI is answering" is switched off.
+    static let answerPopUpKind: NotchActivityKind = .feedback
+
+    static func answerToast(onDevice: Bool, firstLine: String) -> Transient {
+        .toast(symbol: "sparkle", text: "\(onDevice ? "AI" : "Claude") · \(firstLine.isEmpty ? "Answer ready" : firstLine)", tint: .claude)
+    }
+
+    /// What becomes of a pop-up, in two layers: Apple's island takes its share first (IslandOwnership), then, at Medium
+    /// and Small, the size's choices (a kind the user left out there isn't shown). A size can only hide things; it never
+    /// turns on something Apple's island owns, because the ownership check comes first.
+    enum PopUpOutcome: Equatable {
+        case shown
+        /// Apple's island shows it instead.
+        case ownedByAppleIsland
+        /// The person turned this kind off at this size.
+        case hiddenBySize
+    }
+
+    static func popUpOutcome(_ t: Transient, tab: NotchTab? = nil, kind: NotchActivityKind? = nil, hasDynamicIsland: Bool,
+                             native: IslandOwnership.Native, minimal: MinimalConfig, hudReplacesSystem: Bool = false,
+                             largeTabs: Set<NotchTab>? = nil) -> PopUpOutcome {
+        guard admits(t, hasDynamicIsland: hasDynamicIsland, native: native) else { return .ownedByAppleIsland }
+        guard minimal.allows(NotchActivityKind.of(t, tab: tab, explicit: kind), hudReplacesSystem: hudReplacesSystem,
+                             largeTabs: largeTabs, hasDynamicIsland: hasDynamicIsland) else { return .hiddenBySize }
+        return .shown
+    }
+
+    /// Whether a pop-up counts as *handled*, which is what lets a device or a score count as announced:
+    /// - shown: yes, it went on screen.
+    /// - hidden by the size: yes. The person turned that kind off, so it isn't retried: a score or device that kept
+    ///   coming back would be announced again and again for something they chose not to see.
+    /// - Apple's island owns it: no. Apple's island shows it, so Notchy never announced anything.
+    static func countsAsHandled(_ outcome: PopUpOutcome) -> Bool { outcome != .ownedByAppleIsland }
+
+    /// Puts a pop-up on screen unless Apple's island shows it or this size leaves it out. Returns whether it counts
+    /// as handled (see `countsAsHandled`).
+    @discardableResult
+    func show(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, kind: NotchActivityKind? = nil, action: (() -> Void)? = nil) -> Bool {
+        Self.countsAsHandled(present(t, for: seconds, tab: tab, kind: kind, action: action))
+    }
+
+    /// Same as `show`, but says what happened, for the few callers that must know whether it really appeared.
+    @discardableResult
+    func present(_ t: Transient, for seconds: Double, tab: NotchTab? = nil, kind: NotchActivityKind? = nil,
+                 action: (() -> Void)? = nil) -> PopUpOutcome {
+        let outcome = Self.popUpOutcome(t, tab: tab, kind: kind, hasDynamicIsland: hasDynamicIsland, native: native,
+                                        minimal: minimal, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs))
+        guard outcome == .shown else { return outcome }
         Self.log.info("show transient: \(String(describing: t), privacy: .private)")
         tabForTransient = tab
+        kindForTransient = kind
         actionForTransient = action
+        agentTargetForTransient = nil
+        offeredLinkQuestion = nil
         withAnimation(Self.spring) { transient = t }
         scheduleTransientDismiss(after: seconds)
+        return outcome
     }
+
+    /// What happens when a T3 Code thread starts needing you.
+    enum NeedsYouAlert: Equatable {
+        /// This size hides the pop-up, or Apple's island owns it: no pop-up, no sound.
+        case none
+        /// The closed notch shows the pop-up now, with the sound.
+        case showNow
+        /// The open panel draws no pop-ups: the sound plays now (the cue), the pop-up is held until the panel closes.
+        case holdUntilClosed
+    }
+
+    static func needsYouAlert(_ outcome: PopUpOutcome, isExpanded: Bool) -> NeedsYouAlert {
+        guard outcome == .shown else { return .none }
+        return isExpanded ? .holdUntilClosed : .showNow
+    }
+
+    static func needsYouPlaysSound(_ alert: NeedsYouAlert) -> Bool { alert != .none }
+
+    /// Which thread clicking a "needs you" pop-up selects: the one it is about, if it is still in the list.
+    static func popUpTargetSelection(target: String?, threadIDs: [String]) -> String? {
+        target.flatMap { threadIDs.contains($0) ? $0 : nil }
+    }
+
+    /// What a `notchy://ask` link does with its question: open the AI tab now (panel closed), or keep it until the panel is
+    /// closed (open panel: nothing on screen changes).
+    enum AskLinkDelivery: Equatable { case openAITab, holdUntilClosed }
+
+    static func askLinkDelivery(isExpanded: Bool) -> AskLinkDelivery { isExpanded ? .holdUntilClosed : .openAITab }
+
+    /// The pop-up that offers a held link question. Constant words on purpose: the question itself is never shown here.
+    static let askLinkNoticeText = "A link has a question for you"
+
+    /// Opens the panel on the AI tab with a link's question in the composer (to be read and sent by the person, never
+    /// sent by this). Only called with the panel closed, or from the pop-up the person clicked.
+    private func openAITab(prefill: String?) {
+        guard isTabEnabled(.claude) else { showAIOffNotice(); return }
+        tab = .claude
+        expand(allowBrief: false)
+        if let question = prefill { assistant.prefill(fromLink: question) } else { assistant.focusRequest &+= 1 }
+    }
+
+    /// A `notchy://` link may change tabs only while the panel is closed: an open panel's content never moves under the
+    /// pointer because of something a website opened.
+    static func urlMayChangeTab(isExpanded: Bool) -> Bool { !isExpanded }
+
+    /// Whether a thread that needs you may take over the Agents selection right away. Never while the panel is open (the
+    /// card under the pointer must not change into another thread's request: a click would approve what wasn't seen),
+    /// nor while the composer has keyboard focus, nor away from a thread that itself needs you. The pop-up (held until the
+    /// panel closes) still opens that thread when clicked.
+    /// Opening the closed notch onto a pop-up's own thread (`namedByPopUp`: still waiting) is the person choosing it, so it
+    /// is opened even when another thread also needs you.
+    /// A thread still being started keeps the selection too (`startPending`): a background alert must not move it, or the
+    /// new thread could no longer take the selection when T3 Code finishes. The alert stays available (its pop-up).
+    static func selectsWaitingThread(isExpanded: Bool, composerFocused: Bool, selectedNeedsAttention: Bool,
+                                     namedByPopUp: Bool = false, startPending: Bool = false) -> Bool {
+        if namedByPopUp { return !isExpanded }
+        return !isExpanded && !composerFocused && !selectedNeedsAttention && !startPending
+    }
+
+    /// Drops that thread's held pop-up when it was just answered or is showing on the open Agents tab. Others stay held.
+    func agentThreadHandled(_ id: String?) {
+        heldNeedsYou.handled(id)
+    }
+
+    /// The Agents tab is open on `id`: the person can see that thread, so nothing is left to announce for it.
+    private func agentThreadShown(_ id: String?, composerShowing: Bool? = nil) {
+        // A new thread still starting brings its composer back when the tab is rebuilt, so it covers the detail even
+        // before the (just-rebuilt) tab has said so.
+        let covered = Self.composerCoversDetail(showing: composerShowing ?? agents.showsComposer,
+                                                startPending: agents.startingProjectID != nil)
+        guard Self.threadDetailVisible(isExpanded: isExpanded, tab: tab, composerShowing: covered,
+                                       selectedID: id, thread: id) else { return }
+        agentThreadHandled(id)
+    }
+
+    /// Whether a new-thread composer covers the selected thread's detail: it is open, or a start is still pending (the
+    /// Agents tab shows it again as soon as it is rebuilt).
+    static func composerCoversDetail(showing: Bool, startPending: Bool) -> Bool { showing || startPending }
+
+    /// Whether the person can see this thread's own detail: the panel is open on the Agents tab with that thread selected,
+    /// and no new-thread composer covers it.
+    static func threadDetailVisible(isExpanded: Bool, tab: NotchTab, composerShowing: Bool, selectedID: String?, thread: String?) -> Bool {
+        isExpanded && tab == .agents && !composerShowing && thread != nil && selectedID == thread
+    }
+
+    private func agentNeedsYou(_ t: AgentsService.AgentThread) {
+        if Self.selectsWaitingThread(isExpanded: isExpanded, composerFocused: composerActive,
+                                     selectedNeedsAttention: agents.selected?.needsAttention == true,
+                                     startPending: agents.startingProjectID != nil) {
+            agents.selectWaiting(t.id) // the notch did this, not the person: it is not a pick
+        }
+        let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
+        let popUp = Transient.toast(symbol: toast.symbol, text: toast.text, tint: .orange)
+        let outcome = Self.popUpOutcome(popUp, tab: .agents, hasDynamicIsland: hasDynamicIsland, native: native, minimal: minimal,
+                                        hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs))
+        let alert = Self.needsYouAlert(outcome, isExpanded: isExpanded)
+        if Self.needsYouPlaysSound(alert) { NSSound(named: "Tink")?.play() }
+        switch alert {
+        case .none: break
+        case .holdUntilClosed:
+            // Its detail is on screen (not covered by a new-thread composer): nothing to hold for this thread. Other threads' holds stay.
+            if Self.threadDetailVisible(isExpanded: isExpanded, tab: tab,
+                                        composerShowing: Self.composerCoversDetail(showing: agents.showsComposer,
+                                                                                   startPending: agents.startingProjectID != nil),
+                                        selectedID: agents.selectedID, thread: t.id) {
+                heldNeedsYou.handled(t.id)
+            } else {
+                heldNeedsYou.hold(t.id)
+            }
+        case .showNow: showNeedsYouToast(t)
+        }
+    }
+
+    /// Releasing held notices stops after an agent alert only when it really went on screen (its dismissal releases the
+    /// next one). One this size hides leaves nothing to do that, so the drain goes on to the next held notice.
+    static func agentAlertEndsDrain(_ outcome: PopUpOutcome) -> Bool { outcome == .shown }
+
+    /// Shows the pop-up for a thread that needs you, and says whether it really appeared (this size may hide it).
+    @discardableResult
+    private func showNeedsYouToast(_ t: AgentsService.AgentThread) -> PopUpOutcome {
+        let toast = Self.needsInputToast(question: t.isWaitingOnQuestion, title: t.title)
+        let outcome = present(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 8, tab: .agents)
+        if outcome == .shown { agentTargetForTransient = t.id }
+        return outcome
+    }
+
+    /// The device pop-up only exists on the closed island.
+    static func canShowDevicePopup(isExpanded: Bool) -> Bool { !isExpanded }
+
+    /// Whether a connection pop-up for this device would really be shown, which is what lets it count as announced.
+    static func showsDevicePopup(_ device: BluetoothService.Device, isExpanded: Bool, hasDynamicIsland: Bool,
+                                 native: IslandOwnership.Native) -> Bool {
+        canShowDevicePopup(isExpanded: isExpanded) && admits(.device(device), hasDynamicIsland: hasDynamicIsland, native: native)
+    }
+
+    /// Score pop-ups need the closed island too: no tab shows a toast while open, so one "accepted" then would
+    /// expire unseen and be recorded as announced.
+    static func canShowScorePopup(isExpanded: Bool) -> Bool { !isExpanded }
 
     /// Volume/brightness feedback: brief pop-up when closed; when open, the level line lingers a little longer.
     func showHUD(_ kind: HUDKind, up: Bool? = nil) {
         // Apple's Dynamic Island shows volume and brightness; showing them here too would double up.
-        guard !hasDynamicIsland else { return }
+        guard shows(kind == .volume ? .volumeHUD : .brightnessHUD) else { return }
         let level = hudLevel(kind)
         if let up {
             hudUp = up
@@ -887,6 +1836,33 @@ final class NotchViewModel: ObservableObject {
         hudPulse &+= 1
         show(.hud(kind), for: isExpanded ? 2.5 : 1.6)
     }
+
+    /// After a change of size or choices: a pop-up still on screen that the new settings wouldn't show is dismissed (and
+    /// can no longer be clicked). Pop-ups the new settings allow, like feedback, stay.
+    func dropTransientIfNotAllowed() {
+        guard let t = transient else { return }
+        let outcome = Self.popUpOutcome(t, tab: tabForTransient, kind: kindForTransient, hasDynamicIsland: hasDynamicIsland, native: native,
+                                        minimal: minimal, hudReplacesSystem: usesHUDReplacement, largeTabs: Set(largeNotchTabs))
+        if outcome != .shown { dismissTransient() }
+    }
+
+    /// Runs a change to the size, the tabs or the choices, then tidies up what it can leave behind: a recording that
+    /// has nowhere to go once the AI tab is off, and a pop-up the new settings don't show.
+    func applyingSettingsChange(_ change: () -> Void) {
+        let aiWas = isTabEnabled(.claude)
+        change()
+        if Self.aiJustTurnedOff(was: aiWas, now: isTabEnabled(.claude)) {
+            voice.cancel() // also drops a start still waiting on permission
+            // A link's question waits for the AI tab; with it off, the question is dropped, never kept for later.
+            _ = assistant.takeHeldLinkQuestion()
+            assistant.linkDraft = nil // a question the (set-up) AI tab never took must not fill the composer after setup
+            if offeredLinkQuestion != nil { offeredLinkQuestion = nil; dismissTransient() }
+        }
+        dropTransientIfNotAllowed()
+    }
+
+    /// AI went from on to off at the size that is showing (switching between sizes that both have it on is not that).
+    static func aiJustTurnedOff(was: Bool, now: Bool) -> Bool { was && !now }
 
     func dismissTransient(releasingHeldReminder: Bool = true) {
         transientWork?.cancel()
@@ -997,7 +1973,33 @@ final class NotchViewModel: ObservableObject {
         return true
     }
 
+    /// Whether a drop's destination is still there once its files have loaded: a size change meanwhile may have turned the
+    /// AI or the Shelf off, and nothing is attached to (or opens) a tab the person can't see.
+    static func dropDestinationAvailable(_ action: DropAction, aiOn: Bool, shelfOn: Bool) -> Bool {
+        switch action {
+        case .askClaude: aiOn
+        case .shelf: shelfOn
+        default: true
+        }
+    }
+
+    /// What a drop that was accepted but can't be completed says: which destination is off, and that nothing was done.
+    /// Nil when the destination is there.
+    static func droppedFilesNotice(_ action: DropAction, aiOn: Bool, shelfOn: Bool) -> String? {
+        guard !dropDestinationAvailable(action, aiOn: aiOn, shelfOn: shelfOn) else { return nil }
+        switch action {
+        case .askClaude: return "Ask AI is off at this size. Files not sent."
+        case .shelf: return "Shelf is off at this size. Files not added."
+        default: return nil
+        }
+    }
+
     private func run(_ action: DropAction, on urls: [URL]) {
+        if let notice = Self.droppedFilesNotice(action, aiOn: isTabEnabled(.claude), shelfOn: isTabEnabled(.shelf)) {
+            // The drop was accepted before its files loaded; a size change since then took its destination away.
+            show(.toast(symbol: "tray.and.arrow.down.fill", text: notice, tint: .orange), for: 3, kind: .feedback)
+            return
+        }
         switch action {
         case .askClaude:
             assistant.attach(urls)
@@ -1007,20 +2009,18 @@ final class NotchViewModel: ObservableObject {
             files.add(urls)
             tab = .shelf
         case .airDrop:
-            NSApp.activate(ignoringOtherApps: true)
-            NSSharingService(named: .sendViaAirDrop)?.perform(withItems: urls)
+            AppFocus.shared.share(.sendViaAirDrop, items: urls)
         case .compress:
             FileShelf.compress(urls)
             collapse()
-            show(.toast(symbol: "doc.zipper", text: "Compressing \(urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) items")…", tint: .orange), for: 2.5)
+            show(.toast(symbol: "doc.zipper", text: "Compressing \(urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) items")…", tint: .orange), for: 2.5, kind: .feedback)
         case .copyPath:
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(urls.map(\.path).joined(separator: "\n"), forType: .string)
             collapse()
-            show(.toast(symbol: "doc.on.doc.fill", text: urls.count == 1 ? "Path copied" : "\(urls.count) paths copied", tint: .mint), for: 2)
+            show(.toast(symbol: "doc.on.doc.fill", text: urls.count == 1 ? "Path copied" : "\(urls.count) paths copied", tint: .mint), for: 2, kind: .feedback)
         case .mail:
-            NSApp.activate(ignoringOtherApps: true)
-            NSSharingService(named: .composeEmail)?.perform(withItems: urls)
+            NSSharingService(named: .composeEmail)?.perform(withItems: urls) // opens Mail, which comes forward itself
         }
     }
 
@@ -1051,6 +2051,7 @@ final class NotchViewModel: ObservableObject {
         replaceSystemHUD = on
         UserDefaults.standard.set(on, forKey: "replaceSystemHUD")
         if usesHUDReplacement { enableKeyTap() } else { stopKeyTap() }
+        dropTransientIfNotAllowed() // a volume pop-up on screen that the size only shows while replacing Apple's goes with it
     }
 
     /// Notchy draws volume and brightness itself only where Apple's Dynamic Island doesn't.
@@ -1063,25 +2064,81 @@ final class NotchViewModel: ObservableObject {
         keyTapActive = false
     }
 
-    /// Re-reads Apple's island (its width and where it ends). Called when Notchy opens, every ~0.4 s while it stays open
-    /// (so it can slide under a growing island and back), and when something changes what Apple's island shows (music
-    /// starting or stopping, a pop-up). Never on a timer while idle. Only real changes are published.
+    /// Whether the regular measurement reads Apple's island now: not while the display sleeps (nothing to lay out), not
+    /// during a volume or brightness hand-over (its burst is measuring), and not while switching desktops (the last
+    /// steady layout holds; see `SpaceSwitchHold`).
+    static func measuresIsland(awake: Bool, handingOver: Bool, switchingSpaces: Bool) -> Bool {
+        awake && !handingOver && !switchingSpaces
+    }
+
+    /// Re-read the system card on demand. Suppress redraws when nothing moves.
     func updateIsland() {
         guard hasDynamicIsland else {
             if islandGap != 0 { islandGap = 0 }
             if islandBottom != 0 { islandBottom = 0 }
             return
         }
-        let measured = measureIsland?()
+        guard Self.measuresIsland(awake: Efficiency.shared.isAwake, handingOver: hudHandover.isActive,
+                                  switchingSpaces: spaceHold.isActive) else { return }
+        let measured = islandTracker.sample(measureIsland?())
+        hudHandover.noteSteady(measured, at: ProcessInfo.processInfo.systemUptime)
+        applyIsland(measured, animation: Self.spring)
+    }
+
+    /// Lays Notchy out around Apple's island as measured (nil: not found, so the usual estimate).
+    func applyIsland(_ measured: DynamicIsland.Measurement?, animation: Animation) {
         let gap = DynamicIsland.reservedWidth(cutout: notchSize.width, measured: measured?.width,
                                               musicPlaying: music.isPlaying && music.hasTrack)
         // Whole points: Apple's island animates, and sub-point wobble isn't worth a redraw.
         let bottom = (measured?.bottom ?? notchSize.height).rounded()
-        guard gap != islandGap || bottom != islandBottom else { return }
-        withAnimation(Self.spring) {
+        // Apple's pill doesn't move its top edge, so a reading without one (a hand-over burst) keeps the last one read.
+        // No reading at all clears it: the bottom edge falls back too, and a capsule from the old top to the bottom of
+        // the band would hang below Apple's pill.
+        let top: CGFloat? = measured.map { $0.top.map { $0.rounded() } ?? islandTop } ?? nil
+        guard gap != islandGap || bottom != islandBottom || top != islandTop else { return }
+        withAnimation(animation) {
             islandGap = gap
             islandBottom = bottom
+            islandTop = top
         }
+    }
+
+    /// How far the one-line capsule beside Apple's island sits inside the top band, above and below. It matches Apple's
+    /// pill: the same top and bottom edges, so the two read as one island of the same height, with fully round ends.
+    /// The edges are probed on whole points while Apple draws its pill on half points (8.5 to 39.5 pt on the MacBook
+    /// Pro, read as 9 to 40), so the capsule starts half a point higher: black on black, it always covers Apple's pill
+    /// and never shows a sliver of it above. Until Apple's pill has been measured (and in demo renders) it keeps a 3 pt
+    /// inset at both edges.
+    static func capsuleInsets(band: CGFloat, islandTop: CGFloat?, islandBottom: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
+        let fallback: (top: CGFloat, bottom: CGFloat) = (3, 3)
+        guard let islandTop, islandTop >= 0, islandBottom < band else { return fallback }
+        let top = max(0, islandTop - 0.5), bottom = band - islandBottom
+        // Anything but a pill-sized reading (a card growing, a half-read frame) keeps the fallback.
+        guard band - top - bottom >= minCapsuleHeight else { return fallback }
+        return (top, bottom)
+    }
+
+    /// Apple's resting pill is about 31 pt tall; a reading much shorter than this isn't the pill.
+    static let minCapsuleHeight: CGFloat = 24
+
+    /// How far the island's shape sits inside its frame, above and below. Beside Apple's island: the capsule's insets
+    /// while it's one line, 3 pt at the top while it's taller (open, or a line underneath). Nothing elsewhere.
+    static func shapeInsets(dynamicIsland: Bool, floating: Bool, compact: Bool,
+                            capsule: (top: CGFloat, bottom: CGFloat)) -> (top: CGFloat, bottom: CGFloat) {
+        guard dynamicIsland, !floating else { return (0, 0) }
+        return compact ? capsule : (3, 0)
+    }
+
+    /// The one-line capsule's insets in the top band right now (see `capsuleInsets(band:islandTop:islandBottom:)`).
+    var capsuleInsets: (top: CGFloat, bottom: CGFloat) {
+        guard hasDynamicIsland, !isFloating else { return (0, 0) }
+        return Self.capsuleInsets(band: bandHeight, islandTop: islandTop, islandBottom: islandBottom)
+    }
+
+    /// Moves the icon and number beside Apple's island to the middle of the capsule (it needn't be centered in the band).
+    var capsuleContentOffset: CGFloat {
+        let insets = capsuleInsets
+        return (insets.top - insets.bottom) / 2
     }
 
     /// Starts intercepting volume/brightness keys. Needs Accessibility permission: if it's missing,
@@ -1128,6 +2185,25 @@ final class NotchViewModel: ObservableObject {
         withAnimation(Self.spring) { homeShortcut = s }
     }
 
+    func setTabStyle(_ style: TabStyle) {
+        if !isDemoMode { UserDefaults.standard.set(style.rawValue, forKey: TabStyle.defaultsKey) }
+        withAnimation(Self.spring) { tabStyle = style }
+    }
+
+    func setIslandLook(_ look: IslandLook) {
+        guard look != islandLook else { return }
+        if !isDemoMode { UserDefaults.standard.set(look.rawValue, forKey: IslandLook.defaultsKey) }
+        withAnimation(Self.spring) { islandLook = look }
+    }
+
+    /// Tests: switch the look without saving it.
+    func demoSetIslandLook(_ look: IslandLook) { islandLook = look }
+
+    /// Height of the black strip at the top that Liquid Glass keeps (see `IslandLook.cameraBand`).
+    var cameraBandHeight: CGFloat {
+        IslandLook.cameraBand(hasNotch: hasNotch, hasDynamicIsland: hasDynamicIsland, floating: isFloating, bandHeight: bandHeight)
+    }
+
     func setShowIdleBadge(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: "showIdleBadge")
         withAnimation(Self.spring) { showIdleBadge = on }
@@ -1148,6 +2224,8 @@ final class NotchViewModel: ObservableObject {
 
     func openSettings(welcome: Bool = false, page: SettingsPage = .tabs) {
         collapse()
+        lastOpenedSettingsPage = page
+        guard !isolatedForTests else { return } // tests check where a button leads without opening a window
         SettingsWindowController.shared.show(vm: self, welcome: welcome, page: page)
     }
 
@@ -1164,9 +2242,20 @@ final class NotchViewModel: ObservableObject {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func q(_ name: String) -> String? { items.first { $0.name == name }?.value }
         switch url.host {
+        case "activity":
+            guard let destination = IslandStatus.destination(for: url),
+                  let target = NotchTab(rawValue: destination.rawValue), isTabEnabled(target) else { return }
+            guard Self.urlMayChangeTab(isExpanded: isExpanded) else { openCount += 1; return } // open panel: leave it alone
+            dropPreview = false
+            hoverWork?.cancel()
+            openedFromMenuBar = true
+            tab = target
+            if target == .agents { showWaitingAgent() } // keeps the open panel's thread: see `selectsWaitingThread`
+            expand(allowBrief: false)
         case "open":
             dropPreview = false
-            if let t = q("tab").flatMap(NotchTab.init(rawValue:)) { tab = t }
+            // Only a tab this size offers; otherwise the open panel keeps the tab it has.
+            if Self.urlMayChangeTab(isExpanded: isExpanded), let t = q("tab").flatMap(NotchTab.init(rawValue:)), isTabEnabled(t) { tab = t }
             expand()
         case "collapse":
             dropPreview = false
@@ -1182,10 +2271,16 @@ final class NotchViewModel: ObservableObject {
         case "ask":
             // notchy://ask?q=… opens the AI tab with the question filled in. It never sends by itself: any website can
             // open a notchy:// link, so a person has to read the text and press Send (see AssistantService.prefill).
-            guard isTabEnabled(.claude) else { return }
-            tab = .claude
-            expand()
-            if let question = q("q"), !question.isEmpty { assistant.prefill(fromLink: question) } else { assistant.focusRequest &+= 1 }
+            // With the AI tab off it only shows the notice: the link's text is never used.
+            guard case .open(let prefill) = Self.askLinkAction(for: url, aiOn: isTabEnabled(.claude)) else { showAIOffNotice(fromLink: true); return }
+            switch Self.askLinkDelivery(isExpanded: isExpanded) {
+            case .holdUntilClosed:
+                // An open panel never moves, takes focus or changes a draft because of a link. The question waits (it is
+                // placed if the person opens the AI tab themselves, or offered in a pop-up once the panel closes).
+                if let question = prefill { assistant.holdLinkQuestion(question) }
+            case .openAITab:
+                openAITab(prefill: prefill)
+            }
         case "demo":
             DemoData.showState(q("state") ?? "", on: self, path: q("path"))
         default:

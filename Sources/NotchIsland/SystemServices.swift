@@ -29,6 +29,12 @@ final class BatteryMonitor: ObservableObject {
         }
     }
 
+    /// The power-source callback holds this object unretained: take it off the run loop before the object goes, so a late
+    /// reading never reaches freed memory (it happens when a model is created and dropped, as tests do).
+    deinit {
+        if let source { CFRunLoopSourceInvalidate(source) }
+    }
+
     private func update(initial: Bool) {
         guard let infoRef = IOPSCopyPowerSourcesInfo() else { return }
         let info = infoRef.takeRetainedValue()
@@ -237,11 +243,15 @@ final class CalendarService: ObservableObject {
 
     /// Finds a Meet / Zoom / Teams link in the event's URL, location or notes.
     static func meetingURL(_ e: EKEvent) -> URL? {
-        let texts = [e.url?.absoluteString, e.location, e.notes].compactMap { $0 }
+        meetingURL(in: [e.url?.absoluteString, e.location, e.notes].compactMap { $0 })
+    }
+
+    static func meetingURL(in texts: [String]) -> URL? {
         for text in texts {
             let matches = linkDetector?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
             for m in matches {
-                guard let url = m.url, let host = url.host?.lowercased() else { continue }
+                // Invite text is untrusted: only an https link to a known meeting service is ever opened.
+                guard let url = m.url, url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { continue }
                 if meetingHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return url }
             }
         }
@@ -251,21 +261,62 @@ final class CalendarService: ObservableObject {
 
 // MARK: - Quick toggles
 
+/// What Keep Awake runs on: Amphetamine (by AppleScript) when it's installed, otherwise a built-in power assertion.
+/// Injected so tests can drive both without touching the real Mac.
+struct KeepAwakeBackend {
+    var amphetamineInstalled: () -> Bool
+    var amphetamineRunning: () -> Bool
+    /// Runs an AppleScript; the completion gets its result as a Bool (nil when it failed), on the main queue.
+    var runScript: (String, ((Bool?) -> Void)?) -> Void
+    /// Creates the "prevent idle display sleep" assertion; nil when macOS refuses.
+    var createAssertion: () -> IOPMAssertionID?
+    var releaseAssertion: (IOPMAssertionID) -> Void
+
+    static let amphetamineID = "com.if.Amphetamine"
+
+    static let live = KeepAwakeBackend(
+        amphetamineInstalled: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: amphetamineID) != nil },
+        amphetamineRunning: { !NSRunningApplication.runningApplications(withBundleIdentifier: amphetamineID).isEmpty },
+        runScript: { source, done in
+            AppleScript.run(source) { d in done?(d?.booleanValue) }
+        },
+        createAssertion: {
+            var id: IOPMAssertionID = 0
+            let r = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+                                                IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                                "Notchy: Keep Awake" as CFString, &id)
+            return r == kIOReturnSuccess ? id : nil
+        },
+        releaseAssertion: { IOPMAssertionRelease($0) })
+}
+
 final class SystemToggles: ObservableObject {
     @Published private(set) var darkMode = false
-    @Published private(set) var keepAwake = false
-    private var assertionID: IOPMAssertionID = 0
+    @Published private(set) var keepAwake = false {
+        didSet { if !keepAwake { setKeepAwakeUntil(nil) } }
+    }
+    /// When a Keep Awake started for a duration ends (nil: indefinitely, Amphetamine's own default, or not on). Home's
+    /// Keep Awake switch shows the time left from it.
+    @Published private(set) var keepAwakeUntil: Date?
+    /// Fires once when a duration runs out (no timer otherwise).
+    private var keepAwakeEnd: Timer?
+    /// The built-in assertion Notchy holds, if any. Whatever holds it is released by Notchy, even if Amphetamine has been
+    /// installed since (Keep Awake follows the backend that started it, not the one that would start one now).
+    private(set) var assertionID: IOPMAssertionID?
+    /// Bumped by every start and stop, so an Amphetamine read-back that started before one can't undo it (a stale
+    /// "not active" would turn Keep Awake off and drop the new session's time left).
+    private var keepAwakeGeneration = 0
     private var observers: [NSObjectProtocol] = []
     private var keepAwakeTimer: Timer?
+    private let backend: KeepAwakeBackend
 
-    private static let amphetamineID = "com.if.Amphetamine"
+    private static let amphetamineID = KeepAwakeBackend.amphetamineID
     /// Keep Awake drives Amphetamine when it's installed, otherwise a built-in power assertion.
-    var usesAmphetamine: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.amphetamineID) != nil }
-    private var amphetamineRunning: Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: Self.amphetamineID).isEmpty
-    }
+    var usesAmphetamine: Bool { backend.amphetamineInstalled() }
+    private var amphetamineRunning: Bool { backend.amphetamineRunning() }
 
-    init() {
+    init(backend: KeepAwakeBackend = .live) {
+        self.backend = backend
         readDarkMode()
         observers.append(DistributedNotificationCenter.default().addObserver(
             forName: .init("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main
@@ -274,7 +325,7 @@ final class SystemToggles: ObservableObject {
             forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
         ) { [weak self] n in
             let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            if app?.bundleIdentifier == Self.amphetamineID { self?.keepAwake = false }
+            if app?.bundleIdentifier == Self.amphetamineID, self?.assertionID == nil { self?.keepAwake = false }
         })
         // Pick up sessions started/ended from Amphetamine's own menu.
         keepAwakeTimer = Timer.every(60) { [weak self] _ in
@@ -284,23 +335,54 @@ final class SystemToggles: ObservableObject {
     }
 
     func refreshKeepAwake() {
-        guard usesAmphetamine, amphetamineRunning else { return }
-        AppleScript.run("tell application id \"\(Self.amphetamineID)\" to session is active") { [weak self] d in
-            guard let self, let d else { return }
-            if self.keepAwake != d.booleanValue { self.keepAwake = d.booleanValue }
+        // Notchy's own assertion is the session while it's held: Amphetamine knows nothing about it.
+        guard assertionID == nil, usesAmphetamine, amphetamineRunning else { return }
+        let asked = keepAwakeGeneration
+        backend.runScript("tell application id \"\(Self.amphetamineID)\" to session is active") { [weak self] active in
+            guard let self, let active, asked == self.keepAwakeGeneration else { return } // a start or stop came since
+            if self.keepAwake != active { self.keepAwake = active }
         }
     }
 
     /// Starts a keep-awake session. `minutes == nil` uses Amphetamine's default duration; 0 means indefinitely.
-    func startKeepAwake(minutes: Int? = nil) {
-        guard usesAmphetamine else {
-            if !keepAwake { toggleBuiltInKeepAwake() }
+    /// A duration ends on its own (Amphetamine ends its session; the built-in one is released then).
+    func startKeepAwake(minutes: Int? = nil, now: Date = Date()) {
+        keepAwakeGeneration += 1
+        guard assertionID == nil, usesAmphetamine else {
+            if assertionID == nil { holdAssertion() }
+            if keepAwake { setKeepAwakeUntil(Self.keepAwakeEnd(minutes: minutes, now: now)) }
             return
         }
         keepAwake = true
-        AppleScript.run(Self.amphetamineStartScript(minutes: minutes)) { [weak self] _ in
+        setKeepAwakeUntil(Self.keepAwakeEnd(minutes: minutes, now: now))
+        backend.runScript(Self.amphetamineStartScript(minutes: minutes)) { [weak self] _ in
             self?.refreshKeepAwake()
         }
+    }
+
+    /// When a session of `minutes` started at `now` ends: nil for indefinitely (0) or Amphetamine's default (nil).
+    static func keepAwakeEnd(minutes: Int?, now: Date) -> Date? {
+        guard let minutes, minutes > 0 else { return nil }
+        return now.addingTimeInterval(TimeInterval(minutes) * 60)
+    }
+
+    private func setKeepAwakeUntil(_ until: Date?) {
+        keepAwakeEnd?.invalidate()
+        keepAwakeEnd = nil
+        if keepAwakeUntil != until { keepAwakeUntil = until }
+        guard let until else { return }
+        let timer = Timer(fire: until, interval: 0, repeats: false) { [weak self] _ in self?.keepAwakeDurationEnded() }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        keepAwakeEnd = timer
+    }
+
+    /// A duration ran out: the built-in assertion is released here (whichever backend would start one now);
+    /// Amphetamine ends its own session (read it back). Called by the session's one-shot timer.
+    func keepAwakeDurationEnded() {
+        keepAwakeEnd = nil
+        if keepAwakeUntil != nil { keepAwakeUntil = nil }
+        if assertionID != nil { releaseAssertion() } else if usesAmphetamine { refreshKeepAwake() }
     }
 
     /// The AppleScript that starts an Amphetamine session. Amphetamine's dictionary wants `duration:0, interval:0` for an
@@ -316,13 +398,12 @@ final class SystemToggles: ObservableObject {
     }
 
     func stopKeepAwake() {
-        guard usesAmphetamine else {
-            if keepAwake { toggleBuiltInKeepAwake() }
-            return
-        }
+        keepAwakeGeneration += 1
+        if assertionID != nil { return releaseAssertion() }
+        guard usesAmphetamine else { return }
         keepAwake = false
         guard amphetamineRunning else { return }
-        AppleScript.run("tell application id \"\(Self.amphetamineID)\" to end session") { [weak self] _ in
+        backend.runScript("tell application id \"\(Self.amphetamineID)\" to end session") { [weak self] _ in
             self?.refreshKeepAwake()
         }
     }
@@ -344,16 +425,15 @@ final class SystemToggles: ObservableObject {
         keepAwake ? stopKeepAwake() : startKeepAwake()
     }
 
-    private func toggleBuiltInKeepAwake() {
-        if keepAwake {
-            IOPMAssertionRelease(assertionID)
-            keepAwake = false
-        } else {
-            let r = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-                                                IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                "Notchy: Keep Awake" as CFString, &assertionID)
-            keepAwake = r == kIOReturnSuccess
-        }
+    private func holdAssertion() {
+        assertionID = backend.createAssertion()
+        keepAwake = assertionID != nil
+    }
+
+    private func releaseAssertion() {
+        if let id = assertionID { backend.releaseAssertion(id) }
+        assertionID = nil
+        keepAwake = false
     }
 
     func screenshot() {
@@ -380,6 +460,9 @@ final class AppShelf: ObservableObject {
     @Published private(set) var running: Set<String> = []
     private let key = "shelfBundleIDs"
     private var observers: [NSObjectProtocol] = []
+    /// Whether any change reaches disk. False in tests and the demo: every write (remove, add, reset, Settings → Home's
+    /// Save) then stays in memory, so a demo-only list can never leak into the person's settings through a later write.
+    let persists: Bool
 
     static let defaultIDs = [
         "com.apple.finder", "com.google.Chrome", "com.spotify.client", "com.tinyspeck.slackmacgap",
@@ -387,7 +470,8 @@ final class AppShelf: ObservableObject {
         "com.apple.Safari", "com.apple.Notes",
     ]
 
-    init() {
+    init(persists: Bool = true) {
+        self.persists = persists
         load()
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -407,6 +491,7 @@ final class AppShelf: ObservableObject {
     }
 
     private func save() {
+        guard persists else { return }
         UserDefaults.standard.set(apps.map(\.id), forKey: key)
     }
 
@@ -414,7 +499,8 @@ final class AppShelf: ObservableObject {
         running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
     }
 
-    private static func makeApp(_ bundleID: String) -> ShelfApp? {
+    /// An installed app by its bundle identifier, or nil when it isn't installed.
+    static func makeApp(_ bundleID: String) -> ShelfApp? {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
         let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         return ShelfApp(id: bundleID, url: url, name: name, icon: NSWorkspace.shared.icon(forFile: url.path))
@@ -430,26 +516,64 @@ final class AppShelf: ObservableObject {
     }
 
     func reset() {
+        guard persists else { apps = Array(Self.defaultIDs.compactMap(Self.makeApp).prefix(7)); return }
         UserDefaults.standard.removeObject(forKey: key)
         load()
     }
 
+    /// Uses these apps, in this order (Settings → Home's Save). Apps that aren't installed are left out, so it hands
+    /// back the list the shelf actually kept, for the builder to show as saved. Saved only when `persists`.
+    @discardableResult func setApps(_ ids: [String]) -> [String] {
+        let new = HomeAppList.validated(ids).compactMap { id in apps.first { $0.id == id } ?? Self.makeApp(id) }
+        if new != apps {
+            apps = new
+            save()
+        }
+        return apps.map(\.id)
+    }
+
+    /// The shelf holds `HomeAppList.maxApps` apps, as the apps tile and Settings → Home do.
+    var isFull: Bool { apps.count >= HomeAppList.maxApps }
+
+    /// Asks which apps to add and adds them, up to `HomeAppList.maxApps`. Apps that don't fit aren't dropped silently:
+    /// a message says how many and what to do.
     func addApps() {
-        NSApp.activate(ignoringOtherApps: true)
+        if isFull { Self.tellShelfIsFull(skipped: nil); return }
+        Self.pickApps { [weak self] ids in
+            guard let self else { return }
+            let (fits, skipped) = HomeAppList.adding(ids, to: self.apps.map(\.id))
+            let new = fits.filter { id in !self.apps.contains { $0.id == id } }.compactMap(Self.makeApp)
+            if !new.isEmpty {
+                self.apps += new
+                self.save()
+            }
+            if skipped > 0 { Self.tellShelfIsFull(skipped: skipped) }
+        }
+    }
+
+    /// Says the shelf is full (`skipped`: how many picked apps didn't fit), and what to do.
+    private static func tellShelfIsFull(skipped: Int?) {
+        AppFocus.shared.activate()
+        let alert = NSAlert()
+        alert.messageText = "The app shelf is full"
+        let what = skipped.map { $0 == 1 ? "1 app wasn't added. " : "\($0) apps weren't added. " } ?? ""
+        alert.informativeText = "It holds up to \(HomeAppList.maxApps) apps. \(what)Remove some (right-click an app) to make room, then add them again."
+        alert.runModal()
+        AppFocus.shared.returnFocusIfIdle()
+    }
+
+    /// Asks which apps to add (the standard Open panel, in /Applications) and hands back their bundle identifiers.
+    static func pickApps(title: String = "Add apps to the Notch shelf", _ done: @escaping ([String]) -> Void) {
+        AppFocus.shared.activate()
         let panel = NSOpenPanel()
-        panel.title = "Add apps to the Notch shelf"
+        panel.title = title
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = true
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.begin { [weak self] response in
-            guard let self, response == .OK else { return }
-            for url in panel.urls {
-                guard let id = Bundle(url: url)?.bundleIdentifier,
-                      !self.apps.contains(where: { $0.id == id }),
-                      let app = Self.makeApp(id) else { continue }
-                self.apps.append(app)
-            }
-            self.save()
+        panel.begin { response in
+            DispatchQueue.main.async { AppFocus.shared.returnFocusIfIdle() } // the picker is gone: keyboard back
+            guard response == .OK else { return }
+            done(panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier })
         }
     }
 }

@@ -8,18 +8,32 @@ import UniformTypeIdentifiers
 struct IslandDropDelegate: DropDelegate {
     let vm: NotchViewModel
 
-    func validateDrop(info: DropInfo) -> Bool { vm.acceptsDrops && info.hasItemsConforming(to: [.fileURL]) }
+    private func overNotchy(_ info: DropInfo) -> Bool {
+        guard vm.hasDynamicIsland else { return true }
+        // DropInfo is local to the surface, after its offset. A drag can cross into the system gap after
+        // AppKit validated the drop but before the next pointer sample.
+        let point = CGPoint(x: info.location.x - vm.shapeSize.width / 2, y: info.location.y + vm.panelOffsetY)
+        return DynamicIsland.pointerTarget(at: point, gap: vm.centerGap, bottom: vm.islandBottom,
+                                           bandHeight: vm.notchSize.height, hidden: vm.isHiddenIdle,
+                                           expanded: vm.isExpanded, overPanel: true) == .panel
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        vm.acceptsDrops && overNotchy(info) && info.hasItemsConforming(to: [.fileURL])
+    }
     func dropEntered(info: DropInfo) {
         vm.dropTargetChanged(true)
         vm.updateDropHover(info.location)
     }
     func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard overNotchy(info) else { return DropProposal(operation: .cancel) }
         vm.updateDropHover(info.location)
         return DropProposal(operation: .copy)
     }
     func dropExited(info: DropInfo) { vm.dropTargetChanged(false) }
     func performDrop(info: DropInfo) -> Bool {
-        vm.performDrop(info.itemProviders(for: [.fileURL]), at: info.location)
+        guard overNotchy(info) else { vm.dropTargetChanged(false); return false }
+        return vm.performDrop(info.itemProviders(for: [.fileURL]), at: info.location)
     }
 }
 
@@ -29,14 +43,28 @@ struct IslandDropDelegate: DropDelegate {
 struct NotchShape: Shape {
     var topRadius: CGFloat
     var bottomRadius: CGFloat
+    /// With a Dynamic Island: how far the shape sits inside its frame above and below (`NotchViewModel.shapeInsets`).
+    /// Animated with the radii, so dropping from a raised island to the one-line capsule glides instead of jumping.
+    var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
+    var compact = false
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { .init(topRadius, bottomRadius) }
-        set { topRadius = newValue.first; bottomRadius = newValue.second }
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
+        get { .init(.init(topRadius, bottomRadius), .init(topInset, bottomInset)) }
+        set {
+            topRadius = newValue.first.first; bottomRadius = newValue.first.second
+            topInset = newValue.second.first; bottomInset = newValue.second.second
+        }
     }
 
     func path(in rect: CGRect) -> Path {
         let t = topRadius, b = min(bottomRadius, rect.height / 2)
+        if t == 0 {
+            // Keep one continuous black surface under the system pill. Only its controls are reserved.
+            let body = CGRect(x: rect.minX, y: rect.minY + topInset, width: rect.width,
+                              height: max(0, rect.height - topInset - bottomInset))
+            return Path(roundedRect: body, cornerRadius: compact ? body.height / 2 : min(b, body.height / 2), style: .continuous)
+        }
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.minY))
         p.addQuadCurve(to: CGPoint(x: rect.minX + t, y: rect.minY + t), control: CGPoint(x: rect.minX + t, y: rect.minY))
@@ -51,16 +79,43 @@ struct NotchShape: Shape {
     }
 }
 
+/// Exclude the native controls from SwiftUI hit testing without cutting through the black background.
+struct SystemIslandClearance: Shape {
+    let size: CGSize
+
+    func path(in rect: CGRect) -> Path {
+        let left = rect.midX - size.width / 2, right = rect.midX + size.width / 2
+        let bottom = rect.minY + size.height
+        var path = Path()
+        path.addLines([rect.origin, CGPoint(x: left, y: rect.minY), CGPoint(x: left, y: bottom),
+                       CGPoint(x: right, y: bottom), CGPoint(x: right, y: rect.minY),
+                       CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY),
+                       CGPoint(x: rect.minX, y: rect.maxY)])
+        path.closeSubpath()
+        return path
+    }
+}
+
 // MARK: - Root
 
 struct NotchRootView: View {
     @ObservedObject var vm: NotchViewModel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        let shape = NotchShape(topRadius: vm.topRadius, bottomRadius: vm.bottomRadius)
-        let raised = vm.isExpanded || vm.collapsedSize.height > vm.notchSize.height
+        let raised = vm.isExpanded || vm.collapsedSize.height > vm.bandHeight
+        let compact = vm.hasDynamicIsland && !raised
+        let insets = NotchViewModel.shapeInsets(dynamicIsland: vm.hasDynamicIsland, floating: vm.isFloating, compact: compact,
+                                                capsule: vm.capsuleInsets)
+        let shape = NotchShape(topRadius: vm.topRadius, bottomRadius: vm.bottomRadius,
+                               topInset: insets.top, bottomInset: insets.bottom, compact: compact)
+        let look = vm.islandLook.effective(glassAvailable: IslandLook.glassAvailable, reduceTransparency: reduceTransparency)
         ZStack(alignment: .top) {
-            shape.fill(Color.black)
+            if look == .glass {
+                IslandSurface(shape: shape, look: look, band: vm.cameraBandHeight, raised: raised)
+            } else {
+                shape.fill(Color.black)
+            }
             if vm.isExpanded {
                 ExpandedView()
                     .frame(width: vm.expandedSize.width, height: vm.expandedSize.height)
@@ -69,7 +124,7 @@ struct NotchRootView: View {
                             .animation(.easeOut(duration: 0.25).delay(0.08)),
                         removal: .opacity.animation(.easeIn(duration: 0.12))))
             } else {
-                CollapsedView()
+                closed
                     .frame(width: vm.collapsedSize.width, height: vm.collapsedSize.height, alignment: .top)
                     .transition(.opacity.animation(.easeInOut(duration: 0.15)))
             }
@@ -77,12 +132,15 @@ struct NotchRootView: View {
         .frame(width: vm.shapeSize.width, height: vm.shapeSize.height)
         .coordinateSpace(name: "island")
         .clipShape(shape)
-        // Shadow drawn from a plain shape behind the island (shadowing the clipped content forced an
-        // offscreen render of everything on every animation frame).
-        .background(shape.fill(Color.black).shadow(color: .black.opacity(raised ? 0.5 : 0), radius: 16, y: 6))
+        // A drawn shadow adds nontransparent pixels that intercept taps outside a touch-enabled panel.
+        .background {
+            // (Glass casts its own soft edge; a black fill behind it would show through.)
+            if !vm.hasDynamicIsland && look == .black {
+                shape.fill(Color.black).shadow(color: .black.opacity(raised ? 0.5 : 0), radius: 16, y: 6)
+            }
+        }
         .contentShape(shape)
         .opacity(vm.isHiddenIdle ? 0 : 1)
-        .offset(x: vm.bodyOffsetX)
         .onTapGesture { vm.handleTap() }
         .onDrop(of: [.fileURL], delegate: IslandDropDelegate(vm: vm))
         .contextMenu {
@@ -92,7 +150,9 @@ struct NotchRootView: View {
             }
             SettingsMenuItems()
         }
+        .offset(x: vm.bodyOffsetX, y: vm.panelOffsetY)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .modifier(IslandClearanceModifier(clearance: vm.systemClearance))
         .overlay(alignment: .top) {
             // Development only (`simulateDynamicIsland`): a stand-in for Apple's island, drawn where macOS would draw it.
             if DynamicIsland.isSimulated && vm.hasDynamicIsland {
@@ -106,6 +166,30 @@ struct NotchRootView: View {
         .modifier(IslandResizeAnimation(size: vm.expandedSize, enabled: vm.hasDynamicIsland))
         .environmentObject(vm)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+extension NotchRootView {
+    /// The closed notch. Medium and Small draw live activities their own way; idle looks the same at every size.
+    @ViewBuilder fileprivate var closed: some View {
+        if vm.minimal.size.isMinimal && vm.activity != .none && !vm.showsNoNotchLogo {
+            MinimalCollapsedView()
+        } else {
+            CollapsedView()
+        }
+    }
+}
+
+private struct IslandClearanceModifier: ViewModifier {
+    let clearance: CGSize
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if clearance == .zero {
+            content
+        } else {
+            let mask = SystemIslandClearance(size: clearance)
+            content.contentShape(mask)
+        }
     }
 }
 
@@ -160,7 +244,9 @@ struct SettingsMenuItems: View {
             }
         }
         if vm.hasDynamicIsland {
-            // Apple's island is the idle state; nothing to toggle.
+            if let show = vm.showInIsland, vm.nativeDestination == nil, vm.islandStatus != nil {
+                Button("Show in Dynamic Island", action: show)
+            }
         } else if vm.hasNotch {
             Toggle("Show Logo When Idle", isOn: Binding(get: { vm.showIdleBadge }, set: { vm.setShowIdleBadge($0) }))
         } else {
@@ -197,18 +283,35 @@ struct CollapsedView: View {
                     Spacer(minLength: 0)
                 }
                 .frame(height: vm.notchSize.height)
+            } else if vm.isFloating {
+                floatingActivity.frame(height: vm.collapsedSize.height)
             } else {
                 HStack(spacing: 0) {
                     leading.frame(width: vm.sideWidth)
                     Spacer(minLength: 0)
                     trailing.frame(width: vm.sideWidth)
                 }
-                .frame(height: vm.notchSize.height)
+                .frame(height: vm.bandHeight)
+                // Centered in the capsule beside Apple's pill (only while it's one line).
+                .offset(y: vm.collapsedSize.height > vm.bandHeight ? 0 : vm.capsuleContentOffset)
                 bottom
             }
             Spacer(minLength: 0)
         }
         .foregroundStyle(.white)
+    }
+
+    @ViewBuilder private var floatingActivity: some View {
+        switch vm.activity {
+        case .notification, .timerDone, .music:
+            bottom
+        default:
+            HStack(spacing: 0) {
+                leading.frame(width: vm.sideWidth)
+                bottom.frame(maxWidth: .infinity)
+                trailing.frame(width: vm.sideWidth)
+            }
+        }
     }
 
     @ViewBuilder private var leading: some View {
@@ -295,10 +398,11 @@ struct CollapsedView: View {
             EmptyView()
         case .agents(let running, let waiting):
             let count = waiting > 0 ? waiting : running
+            let small = vm.agentsKeptSmall
             HStack(spacing: 3) {
-                Circle().fill(waiting > 0 ? .orange : .green).frame(width: vm.agentsCompact ? 7 : 5, height: vm.agentsCompact ? 7 : 5)
+                Circle().fill(waiting > 0 ? .orange : .green).frame(width: small ? 7 : 5, height: small ? 7 : 5)
                 // Compact: just the dot for one agent, the dot and a count for several.
-                if !vm.agentsCompact || count > 1 {
+                if !small || count > 1 {
                     Text("\(count)").font(.system(size: 12, weight: .semibold).monospacedDigit())
                 }
             }
@@ -313,8 +417,12 @@ struct CollapsedView: View {
                 .foregroundStyle(.white.opacity(0.7))
                 .symbolEffect(.variableColor.iterative, options: .repeating)
         case .sports(let line):
-            // Several followed games at once: "+1" for the others.
-            if line.others > 0 {
+            // Beside Apple's island, the line under it is gone: the score takes its place ("3–2").
+            if let score = line.score, vm.hasDynamicIsland, SportsLine.scoreFits(score, slot: vm.sideWidth, medium: false) {
+                Text(score).font(.system(size: SportsLine.compactFont(medium: false), weight: .semibold).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(SportsLine.compactMinimumScale(medium: false))
+                    .padding(.horizontal, SportsLine.compactMargin) // clear of the capsule's round end
+            } else if line.others > 0 { // several followed games at once: "+1" for the others
                 Text("+\(line.others)").font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
             }
         case .notification, .none:
@@ -353,11 +461,11 @@ struct CollapsedView: View {
                 Text("Connected").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
             }
             .frame(height: 24)
-        case .agents(let running, _) where !vm.agentsCompact:
+        case .agents(let running, _) where vm.showsLineBelow:
             AgentsLiveRow(agents: vm.agents, running: running)
-        case .claude:
+        case .claude where vm.showsLineBelow:
             AssistantLiveRow(claude: vm.assistant)
-        case .sports(let line):
+        case .sports(let line) where vm.showsLineBelow:
             Text(line.text)
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.95))
@@ -755,6 +863,8 @@ struct PillButton: View {
     var symbol: String? = nil
     var tint: Color = .white.opacity(0.14)
     var foreground: Color = .white
+    /// A fixed height (Home tiles use 28 pt pills, at least 56 pt wide); nil sizes it to its text.
+    var height: CGFloat? = nil
     let action: () -> Void
 
     var body: some View {
@@ -765,8 +875,9 @@ struct PillButton: View {
             }
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(foreground)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .padding(.horizontal, height == nil ? 10 : 12)
+            .padding(.vertical, height == nil ? 5 : 0)
+            .frame(minWidth: height == nil ? nil : 56, minHeight: height)
             .background(Capsule().fill(tint))
         }
         .buttonStyle(PressableStyle())

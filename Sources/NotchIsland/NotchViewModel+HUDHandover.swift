@@ -1,0 +1,120 @@
+import AppKit
+import SwiftUI
+
+/// Volume and brightness on a Mac with Apple's island: the change itself (not the slow island poll) moves Notchy out of
+/// the way, and a short burst of measurements follows Apple's island until it's back (see `AppleHUDHandover`).
+extension NotchViewModel {
+    /// Quicker than `spring`, so Notchy and Apple's island move together, like one surface handing over. Apple's HUD
+    /// pops in within a frame or two, so Notchy has to be out of the way about as fast.
+    static let handoverSpring = Animation.spring(response: 0.18, dampingFraction: 0.92)
+
+    /// A volume or brightness change (`key: false`: CoreAudio, DisplayServices), or its key (`key: true`, only with
+    /// Accessibility). Lays out Apple's last HUD size in the same turn, before it's measured (see `AppleHUDHandover` for
+    /// when a change event may), then the burst corrects it with real measurements.
+    func appleHUDChanged(_ kind: HUDKind, key: Bool) {
+        // Only while Apple's island shows this HUD and some of Notchy is on screen beside it.
+        guard hasDynamicIsland, !shows(kind == .volume ? .volumeHUD : .brightnessHUD), Efficiency.shared.isAwake,
+              !isHiddenIdle, let measureIsland else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        // A running burst is already measuring: don't add a measurement per key repeat.
+        let current = hudHandover.isActive ? nil : islandTracker.sample(measureIsland())
+        guard case .apply(let layout, let next)? = hudHandover.begin(kind, at: now, current: current, key: key) else { return }
+        applyIsland(layout, animation: Self.handoverSpring)
+        // Measure soon, but never later than a timer that's already due sooner.
+        if let due = handoverTimer?.fireDate, due.timeIntervalSinceNow <= next { return }
+        scheduleHandover(after: next)
+    }
+
+    func scheduleHandover(after seconds: TimeInterval) {
+        handoverTimer?.invalidate()
+        // A one-shot timer with little tolerance: the burst's pace changes as Apple's island moves or holds still.
+        let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in self?.handoverTick() }
+        timer.tolerance = seconds * 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        handoverTimer = timer
+    }
+
+    func handoverTick() {
+        handoverTimer = nil
+        guard hasDynamicIsland, Efficiency.shared.isAwake, let measureIsland else {
+            hudHandover.cancel()
+            return
+        }
+        switch hudHandover.sample(islandTracker.sample(measureIsland()), at: ProcessInfo.processInfo.systemUptime) {
+        case .apply(let measured, let next):
+            applyIsland(measured, animation: Self.handoverSpring)
+            scheduleHandover(after: next)
+        case .finish(let measured):
+            applyIsland(measured, animation: Self.handoverSpring)
+        }
+    }
+
+    /// Volume and brightness keys, so Notchy moves the moment one is pressed: before the volume changes, and even at
+    /// full volume or brightness, when nothing changes but Apple's island still shows the HUD. Listens only (the key
+    /// still goes to macOS), only on Macs with Apple's island, and costs nothing between key presses. macOS only
+    /// delivers these with Accessibility allowed (for hold-to-talk, say); Notchy never asks for it just for this.
+    /// Without it, the volume and brightness change events above do the job a moment later.
+    func updateMediaKeyMonitor() {
+        let wanted = hasDynamicIsland && !isDemoMode
+        guard wanted == mediaKeyMonitors.isEmpty else { return }
+        guard wanted else {
+            mediaKeyMonitors.forEach(NSEvent.removeMonitor)
+            mediaKeyMonitors = []
+            hudHandover.cancel()
+            handoverTimer?.invalidate()
+            handoverTimer = nil
+            return
+        }
+        let handle: (NSEvent) -> Void = { [weak self] event in
+            guard let kind = AppleHUDHandover.kind(subtype: event.subtype.rawValue, data1: event.data1) else { return }
+            self?.appleHUDChanged(kind, key: true)
+        }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .systemDefined, handler: handle) {
+            mediaKeyMonitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .systemDefined, handler: { handle($0); return $0 }) {
+            mediaKeyMonitors.append(local)
+        }
+    }
+
+    /// Demo only (`--show …,apple-hud`): plays Apple's volume indicator through the real hand-over, with Apple's island
+    /// read from a script instead of the screen: it grows for 0.25 s, holds for 1.2 s and shrinks back, as Apple's does.
+    func demoAppleHUD() {
+        guard isDemoMode, hasDynamicIsland else { return }
+        let real = demoRealReader
+        let rest = islandTracker.sample(real?()) ?? DynamicIsland.Measurement(width: 200, bottom: notchSize.height)
+        let peak = DynamicIsland.Measurement(width: rest.width + 150, bottom: rest.bottom + 46)
+        let start = ProcessInfo.processInfo.systemUptime
+        let script: () -> DynamicIsland.Measurement? = {
+            let t = ProcessInfo.processInfo.systemUptime - start
+            let f: CGFloat = t < 0.25 ? CGFloat(t / 0.25) : (t < 1.45 ? 1 : max(0, 1 - CGFloat((t - 1.45) / 0.25)))
+            let e = f * f * (3 - 2 * f)
+            return DynamicIsland.Measurement(width: (rest.width + (peak.width - rest.width) * e).rounded(),
+                                             bottom: (rest.bottom + (peak.bottom - rest.bottom) * e).rounded())
+        }
+        demoReadIsland(from: script, real: real, for: 3)
+        appleHUDChanged(.volume, key: false)
+    }
+
+    /// Demo only: the reader of Apple's island from the screen. A demo still running (its script still in place) isn't
+    /// the real reading: this is the one it saved.
+    var demoRealReader: (() -> DynamicIsland.Measurement?)? {
+        measureIslandChanges == demoHUDInstalled ? demoHUDOriginal : measureIsland
+    }
+
+    /// Demo only (`apple-hud`, `space-switch`): reads Apple's island from `script` for `seconds`, then from `real` again,
+    /// unless a layout change or a later demo has already put another reading in place (a later demo restores it in
+    /// turn, keeping the same real reader).
+    func demoReadIsland(from script: @escaping () -> DynamicIsland.Measurement?,
+                        real: (() -> DynamicIsland.Measurement?)?, for seconds: Double) {
+        measureIsland = script
+        let installed = measureIslandChanges
+        demoHUDOriginal = real
+        demoHUDInstalled = installed
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, self.measureIslandChanges == installed else { return }
+            self.demoHUDOriginal = nil
+            self.measureIsland = real
+        }
+    }
+}

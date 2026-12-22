@@ -123,7 +123,10 @@ final class BriefService: ObservableObject {
         }
 
         let since = overnightStart(i.now)
-        let agents = i.threads.filter { $0.updatedAt >= since && ($0.isDone || $0.isFailed || $0.needsAttention) }
+        // Helpers (sub-agents) count only while they wait for you: the agent that started them says how the job went.
+        let agents = i.threads.filter {
+            $0.updatedAt >= since && ($0.needsAttention || !$0.isSubagent && ($0.isDone || $0.isFailed))
+        }
         if !agents.isEmpty {
             let waiting = agents.filter(\.needsAttention).count
             let done = agents.filter { $0.isDone && !$0.needsAttention }.count
@@ -247,20 +250,35 @@ final class BriefService: ObservableObject {
 struct BriefCard: View {
     @ObservedObject var brief: BriefService
 
+    /// The card's tallest: the greeting, two lines of summary and two lines of chips (more scroll), and its padding.
+    /// Home's grid leaves this much room for it (checked against the real card in `HomeTilesIslandTests`).
+    static let maxHeight: CGFloat = 130
+    /// The one-line card's height: Home draws the brief this way when the whole card would push the grid into scrolling.
+    static let compactHeight: CGFloat = 34
+
+    /// One line (the summary, the dismiss button) instead of the whole card.
+    var compact = false
+
     var body: some View {
-        if let b = brief.brief {
+        if let b = brief.brief, compact {
+            HStack(spacing: 6) {
+                Image(systemName: "sun.horizon.fill").font(.system(size: 11)).foregroundStyle(.orange)
+                Text(b.summary).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
+                dismissButton
+            }
+            .padding(.horizontal, 10)
+            .frame(height: Self.compactHeight)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.05)))
+            .help(b.summary)
+        } else if let b = brief.brief {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: "sun.horizon.fill").foregroundStyle(.orange)
                     Text(b.greeting).font(.system(size: 13, weight: .semibold))
                     if brief.summarizing { ProgressView().controlSize(.mini) }
                     Spacer()
-                    Button { brief.dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.5))
-                            .frame(width: 18, height: 18).background(Circle().fill(.white.opacity(0.08)))
-                    }
-                    .buttonStyle(PressableStyle())
-                    .help("Dismiss today's brief")
+                    dismissButton
                 }
                 Text(b.summary).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
                 ScrollsWhenTall(maxHeight: 50) { // two lines, then it scrolls
@@ -283,5 +301,14 @@ struct BriefCard: View {
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.05)))
         }
+    }
+
+    private var dismissButton: some View {
+        Button { brief.dismiss() } label: {
+            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.5))
+                .frame(width: 18, height: 18).background(Circle().fill(.white.opacity(0.08)))
+        }
+        .buttonStyle(PressableStyle())
+        .help("Dismiss today's brief")
     }
 }

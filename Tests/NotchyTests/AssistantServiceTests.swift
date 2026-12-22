@@ -42,8 +42,8 @@ final class MockAPI: URLProtocol {
 @MainActor
 func makeService(credential: ClaudeCredential? = ClaudeCredential(kind: .apiKey, secret: "sk-ant-test", source: .keychain),
                  defaults: UserDefaults = .standard) -> AssistantService {
-    let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in .notInstalled }, defaults: defaults)
-    s.resolver = ClaudeCredentialResolver(keychainKey: { credential?.secret }, environment: { [:] }, antToken: { nil })
+    let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in .notInstalled }, defaults: defaults,
+                             resolver: ClaudeCredentialResolver(keychainKey: { credential?.secret }, environment: { [:] }, antToken: { nil }))
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [MockAPI.self]
     s.session = URLSession(configuration: config)
@@ -52,13 +52,6 @@ func makeService(credential: ClaudeCredential? = ClaudeCredential(kind: .apiKey,
     s.choice = .claudeAPI
     s.overrideAvailability(credential == nil ? [] : [.claudeAPI])
     return s
-}
-
-@MainActor
-func waitUntilIdle(_ s: AssistantService, timeout: TimeInterval = 5) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    try? await Task.sleep(nanoseconds: 20_000_000)
-    while s.isStreaming && Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
 }
 
 @Suite("Claude API conversation", .serialized)
@@ -74,7 +67,7 @@ struct AssistantServiceTests {
         #expect(s.isStreaming)
         await waitUntilIdle(s)
         #expect(!s.isStreaming)
-        #expect(s.messages.count == 2)
+        try #require(s.messages.count == 2)
         #expect(s.messages[0].text == "Hi Claude")
         #expect(s.messages[1].text == "Hello there")
         #expect(s.messages[1].engine == .claudeAPI)
@@ -89,7 +82,7 @@ struct AssistantServiceTests {
         s.send("And again?")
         await waitUntilIdle(s)
         let second = try #require(MockAPI.bodies.last?["messages"] as? [[String: Any]])
-        #expect(second.count == 3)
+        try #require(second.count == 3) // a failure here must not crash the run on the lines below
         #expect(second[1]["role"] as? String == "assistant")
         #expect(second[1]["content"] as? String == "Hello there")
         #expect(((second[2]["content"] as? [[String: Any]])?.last?["text"]) as? String == "And again?")

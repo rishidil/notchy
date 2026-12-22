@@ -149,6 +149,17 @@ struct SportsGame: Identifiable, Equatable {
         return SportsText.clean(text, max: SportsText.lineLimit)
     }
 
+    /// Just the score, "3–2", for the one-line activity beside Apple's Dynamic Island (the teams are one hover away).
+    /// Nil for race sessions, for a score ESPN hasn't sent, and for one too long to fit beside the pill (up to "102–98";
+    /// see `SportsLine.compactFont`).
+    var compactScore: String? {
+        guard kind == .match else { return nil }
+        let (a, b) = (first.shortScore, second.shortScore)
+        guard !a.isEmpty, !b.isEmpty else { return nil }
+        let text = "\(a)–\(b)"
+        return text.count <= 6 ? text : nil
+    }
+
     /// A game that says "live" long after it began is a leftover; it's never polled.
     func isStale(now: Date) -> Bool { state == .live && now.timeIntervalSince(start) > SportsPlan.maxLiveAge }
 }
@@ -423,6 +434,24 @@ enum SportsPlan: Equatable {
             if a.state == .final { return a.start > b.start }
             return a.start == b.start ? a.id < b.id : a.start < b.start
         }
+    }
+
+    /// The pop-up for this refresh: the first followed team that scored since `old`, unless that same score in that
+    /// game was already announced (a feed that corrects a score and puts it back, or a game that drops out of the
+    /// results and returns, would otherwise announce the same goal again). At most one per call. `deliver` shows the
+    /// pop-up and says whether it did; the score only counts as announced if it did (the pop-up can be refused, say
+    /// while the Sports tab is open), so it can still announce later.
+    static func nextScoreToast(old: [String: SportsGame], new: [String: SportsGame], followed: [String: Set<String>],
+                               gate: inout RepeatGate, now: Date = Date(), deliver: (String) -> Bool = { _ in true }) -> String? {
+        for (id, game) in new {
+            guard let before = old[id], let text = scoreToast(old: before, new: game, followed: followed[game.leagueID] ?? []) else { continue }
+            let key = "\(id)|\(text)"
+            if gate.isQuiet(key, now: now) { continue }
+            guard deliver(text) else { return nil }
+            gate.record(key, now: now)
+            return text
+        }
+        return nil
     }
 
     /// The short pop-up when a followed team scores ("BOS scores · BOS 3 – 2 NYR"), if `new` has a goal or point `old`
