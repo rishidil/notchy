@@ -562,6 +562,17 @@ struct HomeTileSizesIslandTests {
 
     /// The battery tile hid with "This Mac has no battery" even where the reason was that no device reported one, or
     /// that the Bluetooth tab (which reads devices' batteries) was off. The reason says which, and what brings it back.
+    /// Bluetooth stopped (its tab turned off, or the size changed) kept its last device list, so a Battery tile went on
+    /// showing the last AirPods level as if it were current, and on a Mac without a battery never hid.
+    @Test @MainActor func theBatteryTileNeverShowsDevicesWithBluetoothOff() {
+        let bluetooth = BluetoothService()
+        bluetooth.applyDemo()
+        #expect(!HomeBatteryTileProbe.devices(bluetooth).isEmpty)
+        bluetooth.stop()
+        #expect(bluetooth.devices.isEmpty)
+        #expect(HomeBatteryTileProbe.devices(bluetooth).isEmpty, "no device levels once Bluetooth is off")
+    }
+
     @Test @MainActor func theBatteryTileSaysWhyItsHidden() {
         let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         vm.setDemoTabs([.home])
@@ -582,5 +593,12 @@ enum HomeSmallTileProbe {
             .onPreferenceChange(HomeSmallTileActionKey.self) { box.actions = $0 }
         _ = HomeRender.bitmap(probed, width: 154, height: HomeGrid.cellHeight)
         return box.actions
+    }
+}
+
+/// The Bluetooth devices the Battery tile would list, without This Mac's own battery (which depends on the machine).
+enum HomeBatteryTileProbe {
+    @MainActor static func devices(_ bluetooth: BluetoothService) -> [BatteryModel.Device] {
+        BatteryTile.devices(battery: BatteryMonitor(), bluetooth: bluetooth).filter { !$0.isThisMac }
     }
 }

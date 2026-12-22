@@ -321,7 +321,7 @@ private struct AskAITile: View {
     }
 }
 
-private struct BatteryTile: View {
+struct BatteryTile: View {
     @ObservedObject var battery: BatteryMonitor
     @ObservedObject var bluetooth: BluetoothService
     let size: HomeTileSize
