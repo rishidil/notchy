@@ -39,6 +39,60 @@ struct HomeControlsTests {
         #expect(HomeQuickToggle.mute.face(isOn: true).symbol == "speaker.slash.fill")
     }
 
+    /// Keep Awake started for a duration says how long is left ("1 hr left"), rounded up to whole minutes and short
+    /// enough to sit beside its disc; indefinitely (or Amphetamine's default) it just says "On". The countdown redraws
+    /// exactly when the minute left changes, and stops at the end.
+    @Test func keepAwakeShowsTheTimeLeft() {
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func left(_ seconds: TimeInterval) -> String? { HomeQuickToggle.keepAwakeTimeLeft(until: now.addingTimeInterval(seconds), now: now) }
+        #expect(left(3600) == "1 hr left")
+        #expect(left(3599) == "1 hr left")
+        #expect(left(3601) == "1h 1m left")
+        #expect(left(2 * 3600 + 30 * 60) == "2h 30m left")
+        #expect(left(45 * 60) == "45 min left")
+        #expect(left(10) == "1 min left")
+        #expect(left(0) == nil && left(-5) == nil)
+        #expect(HomeQuickToggle.keepAwakeTimeLeft(until: nil, now: now) == nil)
+        #expect(SystemToggles.keepAwakeEnd(minutes: 60, now: now) == now.addingTimeInterval(3600))
+        #expect(SystemToggles.keepAwakeEnd(minutes: 0, now: now) == nil && SystemToggles.keepAwakeEnd(minutes: nil, now: now) == nil)
+        // The face: the time left while on, "Off" while off, and other switches never show it.
+        #expect(HomeQuickToggle.keepAwake.face(isOn: true, timeLeft: "1 hr left").state == "1 hr left")
+        #expect(HomeQuickToggle.keepAwake.face(isOn: true, timeLeft: nil).state == "On")
+        #expect(HomeQuickToggle.keepAwake.face(isOn: false, timeLeft: "1 hr left").state == "Off")
+        #expect(HomeQuickToggle.mute.face(isOn: true, timeLeft: "1 hr left").state == "On")
+        // Every state it can show fits beside the disc wherever "Sleep Display" does (the widest label).
+        let widest = HomeSwitchMetrics.besideWidth(HomeQuickToggle.sleepDisplay.face(isOn: false))
+        for minutes in 1...(4 * 60) {
+            let face = HomeQuickToggle.keepAwake.face(isOn: true, timeLeft: left(TimeInterval(minutes * 60)))
+            #expect(HomeSwitchMetrics.besideWidth(face) <= widest, "\(face.state)")
+        }
+        // The countdown's redraws: now, then each moment the minute left changes, ending at the end.
+        let until = now.addingTimeInterval(150) // 2.5 min: "3 min left"
+        let dates = Array(KeepAwakeCountdown(until: until).entries(from: now, mode: .normal).prefix(10))
+        #expect(dates == [now, now.addingTimeInterval(30), now.addingTimeInterval(90), until])
+        #expect(left(150) == "3 min left" && left(150 - 30) == "2 min left" && left(150 - 90) == "1 min left")
+    }
+
+    /// The actions name what a click does ("Capture now", "Sleep now"), not a riddle ("Takes one").
+    @Test func actionSwitchesSayWhatAClickDoes() {
+        #expect(HomeQuickToggle.screenshot.face(isOn: false).state == "Capture now")
+        #expect(HomeQuickToggle.sleepDisplay.face(isOn: false).state == "Sleep now")
+    }
+
+    /// Scrolling over a slider moves it: up raises it under either scroll direction setting, a wheel notch is a volume
+    /// key's step, and sideways swipes (the tab swipe) and a trackpad's glide after lifting the fingers leave it alone.
+    @Test func scrollingOverASliderMovesIt() {
+        // Traditional scrolling: up is a positive delta. Natural: the device reports it inverted.
+        #expect(FillSlider.scrollChange(deltaX: 0, deltaY: 20, precise: true, inverted: false, momentum: false) == 0.1)
+        #expect(FillSlider.scrollChange(deltaX: 0, deltaY: -20, precise: true, inverted: true, momentum: false) == 0.1)
+        #expect(FillSlider.scrollChange(deltaX: 0, deltaY: 20, precise: true, inverted: true, momentum: false) == -0.1)
+        #expect(FillSlider.scrollChange(deltaX: 0, deltaY: 1, precise: false, inverted: false, momentum: false) == 0.0625)
+        #expect(FillSlider.scrollChange(deltaX: 0, deltaY: -1, precise: false, inverted: false, momentum: false) == -0.0625)
+        #expect(FillSlider.scrollChange(deltaX: 30, deltaY: 10, precise: true, inverted: false, momentum: false) == 0, "sideways: the tab swipe")
+        #expect(FillSlider.scrollChange(deltaX: 0, deltaY: 20, precise: true, inverted: false, momentum: true) == 0, "the glide")
+        #expect(FillSlider.scrollChange(deltaX: 0, deltaY: 0, precise: true, inverted: false, momentum: false) == 0)
+    }
+
     /// A switches tile holds as many switches as its size fits, each once: Small its own switch, Medium three (Keep
     /// Awake, Mute and Dark Mode by default), Large four and Wide all five.
     @Test func aSwitchesTileHoldsWhatItsSizeFits() {

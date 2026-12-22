@@ -263,7 +263,14 @@ final class CalendarService: ObservableObject {
 
 final class SystemToggles: ObservableObject {
     @Published private(set) var darkMode = false
-    @Published private(set) var keepAwake = false
+    @Published private(set) var keepAwake = false {
+        didSet { if !keepAwake { setKeepAwakeUntil(nil) } }
+    }
+    /// When a Keep Awake started for a duration ends (nil: indefinitely, Amphetamine's own default, or not on). Home's
+    /// Keep Awake switch shows the time left from it.
+    @Published private(set) var keepAwakeUntil: Date?
+    /// Fires once when a duration runs out (no timer otherwise).
+    private var keepAwakeEnd: Timer?
     private var assertionID: IOPMAssertionID = 0
     private var observers: [NSObjectProtocol] = []
     private var keepAwakeTimer: Timer?
@@ -302,15 +309,42 @@ final class SystemToggles: ObservableObject {
     }
 
     /// Starts a keep-awake session. `minutes == nil` uses Amphetamine's default duration; 0 means indefinitely.
+    /// A duration ends on its own (Amphetamine ends its session; the built-in one is released then).
     func startKeepAwake(minutes: Int? = nil) {
         guard usesAmphetamine else {
             if !keepAwake { toggleBuiltInKeepAwake() }
+            if keepAwake { setKeepAwakeUntil(Self.keepAwakeEnd(minutes: minutes, now: Date())) }
             return
         }
         keepAwake = true
+        setKeepAwakeUntil(Self.keepAwakeEnd(minutes: minutes, now: Date()))
         AppleScript.run(Self.amphetamineStartScript(minutes: minutes)) { [weak self] _ in
             self?.refreshKeepAwake()
         }
+    }
+
+    /// When a session of `minutes` started at `now` ends: nil for indefinitely (0) or Amphetamine's default (nil).
+    static func keepAwakeEnd(minutes: Int?, now: Date) -> Date? {
+        guard let minutes, minutes > 0 else { return nil }
+        return now.addingTimeInterval(TimeInterval(minutes) * 60)
+    }
+
+    private func setKeepAwakeUntil(_ until: Date?) {
+        keepAwakeEnd?.invalidate()
+        keepAwakeEnd = nil
+        if keepAwakeUntil != until { keepAwakeUntil = until }
+        guard let until else { return }
+        let timer = Timer(fire: until, interval: 0, repeats: false) { [weak self] _ in self?.keepAwakeDurationEnded() }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        keepAwakeEnd = timer
+    }
+
+    /// A duration ran out: Amphetamine ends its own session (read it back); the built-in one is released here.
+    private func keepAwakeDurationEnded() {
+        keepAwakeEnd = nil
+        if keepAwakeUntil != nil { keepAwakeUntil = nil }
+        if usesAmphetamine { refreshKeepAwake() } else if keepAwake { toggleBuiltInKeepAwake() }
     }
 
     /// The AppleScript that starts an Amphetamine session. Amphetamine's dictionary wants `duration:0, interval:0` for an

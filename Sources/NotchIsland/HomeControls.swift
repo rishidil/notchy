@@ -95,7 +95,7 @@ struct HomeSwitchButton: View {
         .buttonStyle(PressableStyle())
         .help(help)
         .accessibilityLabel(face.label)
-        .accessibilityValue(face.toggle.isAction ? "" : (face.isOn ? "On" : "Off"))
+        .accessibilityValue(face.toggle.isAction ? "" : face.state) // "On", "Off" or "45 min left"
     }
 
     @ViewBuilder private var content: some View {
@@ -176,6 +176,8 @@ struct FillSlider: View {
     static let inset: CGFloat = 9
     static let glyphWidth: CGFloat = 14
 
+    @StateObject private var scroll = FillSliderScroll()
+
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
@@ -199,8 +201,12 @@ struct FillSlider: View {
             .clipShape(Self.shape)
             .contentShape(Self.shape)
             .gesture(DragGesture(minimumDistance: 0).onChanged { g in onChange(Self.level(atX: g.location.x, width: width)) })
+            .background(FillSliderProbe(model: scroll))
         }
         .frame(height: HomeGrid.controlHeight)
+        .onAppear { scroll.onChange = onChange; scroll.isOnScreen = true }
+        .onDisappear { scroll.isOnScreen = false }
+        .onChange(of: value, initial: true) { _, v in scroll.value = v }
         .animation(.easeOut(duration: 0.12), value: value)
         .help(label)
         .accessibilityElement(children: .ignore)
@@ -227,4 +233,70 @@ struct FillSlider: View {
     static func covers(fill: CGFloat, upTo x: CGFloat) -> Bool { fill >= x }
 
     static func percent(_ value: Double) -> Int { Int((min(max(value, 0), 1) * 100).rounded()) }
+
+    /// How much a scroll over the slider changes its level: up (fingers or wheel away from you) raises it, the way the
+    /// pointer moves, whatever the scroll direction setting. Only up-and-down scrolls count, so a sideways swipe still
+    /// switches tabs; a trackpad's glide after the fingers lift doesn't count either. A wheel notch is 1/16, like the
+    /// volume keys; on a trackpad 200 pt of scrolling is the whole range.
+    static func scrollChange(deltaX: CGFloat, deltaY: CGFloat, precise: Bool, inverted: Bool, momentum: Bool) -> Double {
+        guard !momentum, abs(deltaY) > abs(deltaX) else { return 0 }
+        let up = Double(inverted ? -deltaY : deltaY)
+        return precise ? up / 200 : (up > 0 ? 0.0625 : -0.0625) * max(1, abs(up).rounded())
+    }
+}
+
+/// Scrolling over a fill slider sets its level. A local event monitor, installed only while the slider is on screen
+/// (like `SideScrollModel`): the island's panel is never key, so the monitor sees the scroll events first, and it always
+/// passes them on unchanged, so the panel's tab swipe still sees every one.
+final class FillSliderScroll: ObservableObject {
+    var value: Double = 0
+    var onChange: ((Double) -> Void)?
+    weak var probe: NSView?
+    var isOnScreen = false { didSet { if isOnScreen != oldValue { update() } } }
+    private var monitor: Any?
+    private var tracking = false // the current trackpad gesture started over the slider
+
+    deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+
+    private func update() {
+        if isOnScreen, monitor == nil {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                self?.handle(event)
+                return event
+            }
+        } else if !isOnScreen, let m = monitor {
+            NSEvent.removeMonitor(m)
+            monitor = nil
+        }
+    }
+
+    private func handle(_ event: NSEvent) {
+        guard let view = probe, let window = view.window, event.window === window else { return }
+        let inside = view.bounds.contains(view.convert(event.locationInWindow, from: nil))
+        let isWheel = event.phase.isEmpty && event.momentumPhase.isEmpty
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin) { tracking = inside }
+        guard isWheel ? inside : tracking else { return }
+        let change = FillSlider.scrollChange(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
+                                             precise: event.hasPreciseScrollingDeltas,
+                                             inverted: event.isDirectionInvertedFromDevice,
+                                             momentum: !event.momentumPhase.isEmpty)
+        guard change != 0 else { return }
+        let new = min(1, max(0, value + change))
+        guard new != value else { return }
+        value = new
+        onChange?(new)
+    }
+}
+
+/// An empty view behind the slider, so scroll events can be matched to its place in the window.
+private struct FillSliderProbe: NSViewRepresentable {
+    let model: FillSliderScroll
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        model.probe = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) { model.probe = nsView }
 }

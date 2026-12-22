@@ -22,11 +22,14 @@
   circles, and a filled disc means the switch is on. Screenshot and Sleep Display are actions, so they never look
   "on". The standard Home holds Keep Awake, Mute and Dark Mode; make the switches tile Wide in **Settings → Home** to
   get all five, or add a Small switch tile for any one of them. Right-click Keep Awake for its durations, as before.
+- **Keep Awake shows the time left.** Pick a duration (right-click Keep Awake) and the switch counts down ("1 hr left").
+  Without Amphetamine, a duration now really ends on time; before, Notchy kept your Mac awake until you turned it off.
 - **Volume and brightness are easier to grab.** The sliders are now 28 pt tall bars that fill as you drag, with the
-  level shown in Medium and Wide tiles. Click anywhere on one to jump there.
+  level shown in Medium and Wide tiles. Click anywhere on one to jump there, or scroll up and down over it.
 - **Even spacing.** Home's tiles now sit 8 pt apart in both directions, and every button on a tile is at least 28 pt
-  to click. Home is a little taller than before. On a Mac with a notch, while the morning brief shows, Home scrolls
-  under it; dismiss the brief to see every tile.
+  to click. Home is a little taller than before. When the whole morning brief would push tiles out of view, it shows
+  as one line, so every tile still fits; dismiss it to free the room. If Home ever has more tiles than fit, the
+  bottom edge fades to show there's more to scroll.
 
 ## 1.27.0: Build your own Home
 
