@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.32.0: Connect Outlook calendars
+## 1.33.0: Connect Outlook calendars
 
 - **Microsoft Outlook sits next to Google.** **Settings → Connections → Calendar accounts** now has a Microsoft
   Outlook row: **Connect Microsoft…** opens your Mac's Internet Accounts, where you add an Outlook.com, Microsoft 365
