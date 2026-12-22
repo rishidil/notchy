@@ -22,8 +22,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs, homeDemoEditing: Bool = false) {
         if isDemoMode && page == .home {
             // Each demo state shows its own draft, never one left over from the state before.
-            homeBuilder.draft = homeDemoEditing ? .demoEditing(dynamicIsland: vm.hasDynamicIsland)
-                                                : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            homeBuilder.draft = homeDemoEditing ? .demoEditing(dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
+                                                : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland,
+                                                                   weather: vm.homeStandardHasWeather)
         }
         if let window {
             NotificationCenter.default.post(name: .showSettingsPage, object: page)

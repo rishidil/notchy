@@ -268,12 +268,14 @@ struct HomeTile: Equatable, Hashable, Sendable {
 
     /// The least height the tile needs. Bare controls are as tall as they measure (see `HomeTilesIslandTests`), so rows
     /// of them stay compact: 28 pt for sliders and Ask AI's field, 36 for a row of apps. Cards fill standard cells.
-    /// Tall Agents: its caption and up to 4 threads, each row 28 pt so its Review button is a full 28 pt target (the
-    /// lower row grows to fit; see `HomeGrid.rowHeights`).
-    static let tallAgentsRows = 4
+    /// Tall Agents keeps the standard Tall height (two card rows): its caption and up to 3 threads, each row a button
+    /// the tile's full width, as tall as fits there (28 pt when it does; just under, 27⅓ pt, with the card's padding at
+    /// its least).
+    static let tallAgentsRows = 3
     static let tallAgentsCaption: CGFloat = 14
-    static var tallAgentsHeight: CGFloat {
-        2 * HomeGrid.cardPadding + tallAgentsCaption + CGFloat(tallAgentsRows) * HomeGrid.controlHeight
+    static var tallAgentsRowHeight: CGFloat {
+        let room = HomeGrid.spanHeight(rows: 2, rowHeight: HomeGrid.cellHeight) - 2 * HomeCardInset.minVertical - tallAgentsCaption
+        return min(HomeGrid.controlHeight, (room / CGFloat(tallAgentsRows) * 3).rounded(.down) / 3)
     }
 
     var minHeight: CGFloat {
@@ -281,7 +283,6 @@ struct HomeTile: Equatable, Hashable, Sendable {
         case .apps where size != .large: return HomeGrid.appRowHeight
         case .askAI where size != .small: return HomeGrid.controlHeight
         case .volume, .brightness: return HomeGrid.controlHeight
-        case .agents where size == .tallWide: return Self.tallAgentsHeight
         default: return HomeGrid.spanHeight(rows: size.rows, rowHeight: HomeGrid.cellHeight)
         }
     }
@@ -343,13 +344,15 @@ struct HomeLayout: Equatable, Sendable {
     /// - With a Dynamic Island (Apple's island already shows what's playing, so no music):
     ///   `Calendar M | Weather S | Timer S` / `Switches M | Ask AI M` / `Volume M | Brightness M` / `Apps W`.
     /// - With a notch: now playing (Large) beside the calendar, weather and timer, then the same rows.
-    static func standard(dynamicIsland: Bool) -> HomeLayout {
+    /// Weather is in it only while the Weather tab is on (`weather`): a Weather tile runs the weather service and asks
+    /// for Location, which nobody who never edited Home or turned weather on should get.
+    static func standard(dynamicIsland: Bool, weather: Bool = true) -> HomeLayout {
         let common = [
             HomeTile(.nextEvent, .medium), HomeTile(.weather, .small), HomeTile(.timer, .small),
             HomeTile(.toggles, .medium), HomeTile(.askAI, .medium),
             HomeTile(.volume, .medium), HomeTile(.brightness, .medium),
             HomeTile(.apps, .wide),
-        ]
+        ].filter { weather || $0.kind != .weather }
         return HomeLayout(tiles: dynamicIsland ? common : [HomeTile(.nowPlaying, .large)] + common)
     }
 

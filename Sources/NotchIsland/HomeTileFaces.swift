@@ -894,29 +894,45 @@ private struct AgentsWide: View {
     }
 }
 
+/// Up to three threads at the standard Tall height (two card rows). Three 28 pt Review buttons don't fit under the
+/// caption there, so each row is one button the full width of the tile (`HomeTile.tallAgentsRowHeight` tall): click
+/// anywhere on it to review that agent. Its "Review" pill only shows which ones need you.
 private struct AgentsTall: View {
     let model: AgentsModel
+    @Environment(\.homeTileAction) private var perform
 
     var body: some View {
         HomeTabCard(tab: .agents) {
             VStack(alignment: .leading, spacing: 0) {
                 TileCaption(symbol: "hammer.fill", text: model.summary, tint: NotchTab.agents.tint).frame(height: HomeTile.tallAgentsCaption)
-                ForEach(model.threads.prefix(HomeTile.tallAgentsRows)) { t in
-                    HStack(spacing: 8) {
-                        AgentDot(needsYou: t.needsYou)
-                        Text(t.title).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
-                            .frame(maxWidth: 240, alignment: .leading)
-                        Text("\(t.project) · \(t.needsYou ? "needs you" : "working")").font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                        Spacer(minLength: 0)
-                        Text(t.updated, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
-                            .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                        if t.needsYou { TilePill(title: "Review", tint: .orange.opacity(0.9), action: .review(threadID: t.id)) }
-                    }
-                    .frame(height: HomeGrid.controlHeight)
-                }
+                ForEach(model.threads.prefix(HomeTile.tallAgentsRows)) { t in row(t) }
             }
             .frame(maxHeight: .infinity, alignment: .top)
         }
+    }
+
+    private func row(_ t: AgentsModel.Thread) -> some View {
+        Button { perform(.review(threadID: t.id)) } label: {
+            HStack(spacing: 8) {
+                AgentDot(needsYou: t.needsYou)
+                Text(t.title).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+                    .frame(maxWidth: 240, alignment: .leading)
+                Text("\(t.project) · \(t.needsYou ? "needs you" : "working")").font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                Spacer(minLength: 0)
+                Text(t.updated, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                if t.needsYou {
+                    Text("Review").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).frame(minWidth: 56, minHeight: HomeTile.tallAgentsRowHeight - 4)
+                        .background(Capsule().fill(Color.orange.opacity(0.9)))
+                }
+            }
+            .frame(height: HomeTile.tallAgentsRowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .help(t.needsYou ? "Review in Agents" : "Open in Agents")
+        .accessibilityLabel(t.needsYou ? "Review \(t.title)" : t.title)
     }
 }
 

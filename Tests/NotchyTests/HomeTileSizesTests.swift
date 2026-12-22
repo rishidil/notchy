@@ -8,6 +8,19 @@ import Testing
 /// are one click, quick starts really start, and layouts saved by earlier versions still load and draw.
 @Suite("Home tiles: sizes and contents")
 struct HomeTileSizesTests {
+    /// Every saved layout (1.29's named layouts, not just the one in use) is read through the same validation: a tile
+    /// at a size it no longer offers snaps to the nearest one, a switches row saved without a list fills in Home's
+    /// order, and one left as the standard layout gets the new default.
+    @Test func savedLayoutsInEveryNamedLayoutSnapToTheNewSizes() throws {
+        let tiles = #"{"version":1,"tiles":[{"kind":"timer","size":"large"},{"kind":"toggles","size":"medium"},{"kind":"apps","size":"small"}]}"#
+        let raw = #"{"version":1,"active":"everyday","layouts":[{"id":"everyday","name":"Everyday"},{"id":"work","name":"Work","layout":"\#(Data(tiles.utf8).base64EncodedString())"}]}"#
+        let set = try #require(HomeLayoutSet.decode(Data(raw.utf8)))
+        #expect(set.layout(id: "everyday")?.layout == nil, "the standard tiles: the new default")
+        let work = try #require(set.layout(id: "work")?.layout)
+        #expect(work.tiles == [HomeTile(.timer, .medium), HomeTile(.toggles, .medium), HomeTile(.apps, .medium)])
+        #expect(work.tiles[1].shownToggles == [.keepAwake, .mute, .darkMode])
+    }
+
     /// The size table from the Home tiles revamp, size for size.
     @Test func everyTileOffersTheSizesItWasDesignedFor() {
         let table: [HomeTileKind: [HomeTileSize]] = [
@@ -161,14 +174,19 @@ struct HomeTileSizesTests {
         #expect(TimerFace.ticks(m))
     }
 
-    /// Tall Agents shows up to four threads, each row 28 pt so its Review button is a full target, and its lower row
-    /// grows to hold them.
-    @Test func tallAgentsShowsFourRowsWithFullReviewButtons() {
-        #expect(HomeTile.tallAgentsRows == 4)
+    /// Tall Agents grew its lower row to 146 pt to fit four 28 pt rows, so it wasn't the Tall size anything else is. It
+    /// keeps the standard Tall height and shows three threads, each row one button the tile's full width (Review is the
+    /// row), as tall as fits under the caption with the card's least padding.
+    @Test func tallAgentsShowsThreeRowsAtTheStandardTallHeight() {
+        #expect(HomeTile.tallAgentsRows == 3)
         let tile = HomeTile(.agents, .tallWide)
-        #expect(tile.minHeight - 2 * HomeGrid.cardPadding >= HomeTile.tallAgentsCaption + 4 * HomeGrid.controlHeight)
+        let tall = HomeGrid.spanHeight(rows: 2, rowHeight: HomeGrid.cellHeight)
+        #expect(tile.minHeight == tall, "a standard Tall cell")
         let arranged = HomeGrid.arrange([tile, HomeTile(.toggles, .medium)], width: 592)
-        #expect(arranged.items[0].frame.height >= tile.minHeight - 0.01, "the grid gives it the room")
+        #expect(abs(arranged.items[0].frame.height - tall) < 0.01, "the grid doesn't grow its row")
+        let rows = HomeTile.tallAgentsRowHeight
+        #expect(rows >= 27 && rows <= HomeGrid.controlHeight, "rows stay big enough to hit: \(rows)")
+        #expect(HomeTile.tallAgentsCaption + CGFloat(HomeTile.tallAgentsRows) * rows <= tall - 2 * HomeCardInset.minVertical + 0.01, "they fit")
     }
 
     /// A tile added from the palette starts at the size its job needs: Medium for now playing, the calendar and to-dos.
@@ -484,6 +502,74 @@ struct HomeTileSizesIslandTests {
             #expect(placed.first?.kind == .timer, "the order from the builder")
         }
     }
+
+    /// The new standard layout has a Weather tile, which runs the weather service and asks for Location: anyone with the
+    /// Weather tab off who never edited Home would have started fetching weather. Weather is in the standard layout only
+    /// while its tab is on, with a notch and with a Dynamic Island, and the builder starts from the same layout.
+    @Test @MainActor func theStandardHomeNeverFetchesWeatherWithItsTabOff() {
+        for island in [true, false] {
+            let vm = NotchViewModel(hasDynamicIsland: island, isolatedForTests: true)
+            vm.setDemoTabs([.home, .calendar, .todo])
+            #expect(vm.homeLayout == nil, "never edited")
+            #expect(vm.activeHomeLayout?.tiles.contains { $0.kind == .weather } == false, "\(island)")
+            #expect(vm.featureServices.weather == .off)
+            #expect(!Permissions.needsLocation(vm), "nothing asks for Location")
+            var draft = HomeBuilderDraft(saved: nil, dynamicIsland: island, weather: vm.homeStandardHasWeather)
+            #expect(draft.layout == vm.activeHomeLayout && draft.layoutToSave == nil, "Save without edits saves nothing")
+            // The Weather tab on: the standard layout has its tile, and the open builder follows.
+            vm.setDemoTabs([.home, .weather])
+            #expect(vm.activeHomeLayout?.tiles.contains { $0.kind == .weather } == true)
+            #expect(vm.featureServices.weather == .always)
+            draft.savedLayoutChanged(nil, weather: vm.homeStandardHasWeather)
+            #expect(draft.layout == vm.activeHomeLayout)
+            // Every saved layout left as the standard one (nil) follows the same rule.
+            var set = HomeLayoutSet.single(nil)
+            let work = set.add(name: "Work", layout: nil)!
+            set.activate(work)
+            vm.demoSetHomeLayouts(set)
+            vm.setDemoTabs([.home])
+            #expect(vm.activeHomeLayout == .standard(dynamicIsland: island, weather: false))
+            #expect(vm.featureServices.weather == .off)
+        }
+    }
+
+    /// The standard layouts fit Home without scrolling on every Large screen kind, with the Weather tab on or off: under
+    /// the morning brief (which turns to one line where the whole card wouldn't leave room) and without it, where the
+    /// Edit row shows, with the layout menu beside it when there are two layouts.
+    @Test @MainActor func theStandardLayoutsFitWithAndWithoutTheBrief() {
+        for config in IslandConfig.all where config.size == .large && config.look == .black {
+            let vm = IslandSweep.model(config)
+            defer { vm.collapse() }
+            var set = HomeLayoutSet.single(nil)
+            set.add(name: "Work", layout: nil)
+            vm.demoSetHomeLayouts(set)
+            for weather in [true, false] {
+                vm.setDemoTabs(weather ? [.home, .weather, .calendar] : [.home, .calendar])
+                for brief in [true, false] {
+                    IslandSweep.show(brief ? "brief" : "home", on: vm)
+                    if !brief { vm.brief.dismiss() }
+                    #expect(vm.brief.isVisible == brief)
+                    #expect(vm.showsHomeEditButton == !brief, "the Edit row shows only without the brief")
+                    let arranged = vm.homeGridArrangement(vm.activeHomeLayout!)
+                    #expect(arranged.height <= vm.homeGridVisibleHeight(arranged) && !vm.homeGridScrolls(arranged),
+                            "\(config) weather \(weather) brief \(brief): \(arranged.height) > \(vm.homeGridVisibleHeight(arranged))")
+                    #expect(vm.briefSpace + vm.homeGridVisibleHeight(arranged) + vm.homeEditSpace <= vm.homeContentMax)
+                    vm.collapse()
+                }
+            }
+        }
+    }
+
+    /// The battery tile hid with "This Mac has no battery" even where the reason was that no device reported one, or
+    /// that the Bluetooth tab (which reads devices' batteries) was off. The reason says which, and what brings it back.
+    @Test @MainActor func theBatteryTileSaysWhyItsHidden() {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        vm.setDemoTabs([.home])
+        #expect(vm.homeTileHiddenReason(.battery, .unavailable) == "No battery here. Turn on Bluetooth in Settings → Tabs")
+        vm.setDemoTabs([.home, .bluetooth])
+        #expect(vm.homeTileHiddenReason(.battery, .unavailable) == "This Mac has no battery and no device reports one")
+    }
+
 }
 
 /// Reads which Small tile buttons a view draws (`HomeSmallTileActionKey`), rendered offscreen.

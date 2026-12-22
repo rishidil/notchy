@@ -90,20 +90,27 @@ extension NotchViewModel {
         }
     }
 
-    /// Each kind of tile's state on the notch right now, for Settings → Home's preview: whether it has something to show
-    /// and, when it hides, why (in plain words).
-    var homeTilesNow: [HomeTileKind: HomeTileNow] {
-        Dictionary(uniqueKeysWithValues: HomeTileKind.allCases.map { kind in
-            let content = homeTileContent(HomeTile(kind, kind.sizes[0]))
-            return (kind, HomeTileNow(content: content, reason: content == .content ? nil : homeTileHiddenReason(kind, content)))
-        })
+    /// Every tile's state on the notch right now, by kind and size, for Settings → Home's preview: whether it has
+    /// something to show and, when it hides, why (in plain words). Worked out with the very check the island uses
+    /// (`homeTileContent`) for each size, since some depend on it (a Small calendar shows today's date on a free day, a
+    /// Medium one hides), so the preview shows exactly what the island does.
+    var homeTilesNow: HomeTilesNow {
+        var states: [HomeTilesNow.Key: HomeTileNow] = [:]
+        for kind in HomeTileKind.allCases {
+            for size in kind.sizes {
+                let content = homeTileContent(HomeTile(kind, size))
+                states[HomeTilesNow.Key(kind: kind, size: size)] =
+                    HomeTileNow(content: content, reason: content == .content ? nil : homeTileHiddenReason(kind, content))
+            }
+        }
+        return HomeTilesNow(states)
     }
 
     /// Why a tile with nothing to show hides, said so the person knows what brings it back.
     func homeTileHiddenReason(_ kind: HomeTileKind, _ content: HomeTileContent) -> String {
         switch kind {
         case .nowPlaying: return "Nothing is playing"
-        case .nextEvent: return "No event coming up"
+        case .nextEvent: return "No more events today"
         case .weather: return Self.weatherHiddenReason(weather.status)
         case .timer: return "No timer is set"
         case .todos: return "Every to-do is done"
@@ -113,7 +120,10 @@ extension NotchViewModel {
         case .askAI:
             if let tab = homeShortcut.tab, homeShortcut != .off { return "Turn on the \(tab.title) tab in Settings → Tabs" }
             return "Pick a shortcut button in Settings → Features → Home"
-        case .battery: return "This Mac has no battery"
+        case .battery:
+            // Unavailable only with no battery in this Mac and no connected device reporting one.
+            return isTabEnabled(.bluetooth) ? "This Mac has no battery and no device reports one"
+                : "No battery here. Turn on Bluetooth in Settings → Tabs"
         case .toggles, .volume, .brightness, .apps: return "Nothing to show right now"
         }
     }
@@ -133,8 +143,15 @@ extension NotchViewModel {
     /// The layout Home draws: the saved one or the standard one (today's Home), at Large only (Medium and Small keep
     /// their compact Home).
     var activeHomeLayout: HomeLayout? {
-        minimal.size.isMinimal ? nil : (homeLayout ?? .standard(dynamicIsland: hasDynamicIsland))
+        minimal.size.isMinimal ? nil : (homeLayout ?? homeStandardLayout)
     }
+
+    /// The standard layout on this Mac: for its notch or Dynamic Island, with weather only while the Weather tab is on.
+    var homeStandardLayout: HomeLayout { .standard(dynamicIsland: hasDynamicIsland, weather: homeStandardHasWeather) }
+
+    /// Whether the standard layout holds a Weather tile: only with the Weather tab on at Large, the size Home shows tiles
+    /// at (see `HomeLayout.standard`).
+    var homeStandardHasWeather: Bool { enabledTabs.contains(.weather) }
 
     /// The grid's width: the open island less its content padding.
     var homeGridWidth: CGFloat { expandedWidth - 2 * MinimalLayout.contentPadding(minimal.size).horizontal }

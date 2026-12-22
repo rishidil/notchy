@@ -86,7 +86,7 @@ extension HomeTileKind {
         case (.agents, .small): "How many agents need you or are working"
         case (.agents, .medium): "The top agent, with Review when it needs you"
         case (.agents, .wide): "Your top two agents"
-        case (.agents, .tallWide): "Up to four agents with their project"
+        case (.agents, .tallWide): "Up to three agents with their project"
         case (.toggles, .small): "One switch"
         case (.toggles, .medium): "Three switches"
         case (.toggles, .large): "Four switches"

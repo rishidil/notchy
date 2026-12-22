@@ -190,8 +190,7 @@ struct HomeTilesTests {
             for size in kind.sizes {
                 let tile = HomeTile(kind, size)
                 // A tile fits the rows its size takes (bare controls in less than a card row).
-                // (Tall Agents asks for more: four 28 pt rows, so its lower row grows.)
-                let room = kind == .agents && size == .tallWide ? HomeTile.tallAgentsHeight : HomeGrid.spanHeight(rows: size.rows, rowHeight: tile.isBare ? 101 : HomeGrid.cellHeight)
+                let room = HomeGrid.spanHeight(rows: size.rows, rowHeight: tile.isBare ? 101 : HomeGrid.cellHeight)
                 #expect(tile.minHeight <= room)
             }
         }
@@ -291,8 +290,10 @@ struct HomeTilesTests {
         var full = HomeLayout(tiles: [])
         for kind in HomeTileKind.allCases { full = full.adding(kind) }
         for t in HomeQuickToggle.allCases { full = full.adding(.toggles, toggle: t) }
-        // Every kind at its default size (switches: the Medium row), then a Small tile for each switch.
-        #expect(full.tiles.count == HomeTileKind.allCases.count + HomeQuickToggle.allCases.count)
+        // Every kind at its default size (switches: the Medium row), then a Small tile for each switch. A switch is in
+        // one place, so the row lets go of each one given its own tile, and goes once it holds none.
+        #expect(full.tiles.count == HomeTileKind.allCases.count - 1 + HomeQuickToggle.allCases.count)
+        #expect(!full.tiles.contains { $0.isSwitchesRow })
     }
 
     @Test func hiddenTilesLeaveTheGrid() {

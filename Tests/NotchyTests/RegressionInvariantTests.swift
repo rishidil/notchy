@@ -736,24 +736,34 @@ struct HomePreviewInvariantTests {
             for i in stride(from: tiles.count - 1, to: 0, by: -1) { tiles.swapAt(i, abs(next()) % (i + 1)) }
             out.append(HomeLayout(tiles: Array(tiles.prefix(4 + abs(next()) % 10))))
         }
+        // Every kind at every size it offers (its first, second… size, or its biggest), with its default hiding: a Small
+        // calendar shows on a free day while a Medium, Large or Wide one hides, so the preview must ask per size.
+        let most = HomeTileKind.allCases.map(\.sizes.count).max() ?? 1
+        for i in 0..<most {
+            out.append(HomeLayout(tiles: HomeTileKind.allCases.map { HomeTile($0, $0.sizes[min(i, $0.sizes.count - 1)]) }))
+        }
         return out
     }
 
     /// In every state, at Large on every screen kind, for every layout saved from Settings → Home: the open island packs
     /// exactly the tiles, places and sizes the preview drew, and every tile the preview leaves out is one the notch
-    /// leaves out (and says why).
+    /// leaves out (and says why). Also on a free day (nothing left on the calendar), where a calendar's size decides
+    /// whether it shows.
     @Test @MainActor func thePreviewMatchesTheOpenIslandInEveryState() async {
         var failures: [String] = []
         for config in IslandConfig.all where config.size == .large && config.look == .black {
             let vm = IslandSweep.model(config)
             defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
             for state in Self.states {
+              for freeDay in state == "home" || state == "brief" ? [false, true] : [false] {
                 try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
                 for layout in Self.layouts {
                     IslandSweep.show(state, on: vm)
+                    if freeDay { vm.calendar.applyDemo([]) }
+                    let state = freeDay ? "\(state) (free day)" : state
                     // Saved from Settings → Home: the builder's store hands it to the view model.
                     let store = HomeBuilderStore()
-                    store.draft = HomeBuilderDraft(saved: layout, dynamicIsland: vm.hasDynamicIsland)
+                    store.draft = HomeBuilderDraft(saved: layout, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
                     vm.setHomeLayout(layout)
                     if !vm.isExpanded { vm.expand(allowBrief: false) }
                     vm.tab = .home
@@ -778,6 +788,7 @@ struct HomePreviewInvariantTests {
                     }
                     vm.collapse()
                 }
+              }
             }
         }
         #expect(failures.isEmpty, "\(failures.prefix(8))")

@@ -65,8 +65,11 @@ struct HomeBuilderPage: View {
         .onReceive(vm.shelf.$apps.map { $0.map(\.id) }.removeDuplicates()) { ids in
             if !isDemoMode && store.isShown { store.draft?.savedAppsChanged(ids) }
         }
-        .onChange(of: vm.homeLayouts) { _, _ in store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: vm.hasDynamicIsland) }
+        .onChange(of: vm.homeLayouts) { _, _ in
+            store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
+        }
         .onChange(of: vm.hasDynamicIsland) { _, new in store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: new) }
+        .onChange(of: vm.homeStandardHasWeather) { _, new in store.draft?.savedLayoutChanged(editedTiles, weather: new) }
     }
 
     /// The saved tiles of the layout being edited (nil: the standard tiles).
@@ -79,13 +82,13 @@ struct HomeBuilderPage: View {
         // even if a Focus switches the one in use.
         store.pageOpened(in: vm.homeLayouts)
         if store.draft != nil {
-            store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: vm.hasDynamicIsland)
+            store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
             if !isDemoMode { store.draft?.savedAppsChanged(vm.shelf.apps.map(\.id)) } // changed while the page was away
             return
         }
         store.draft = demoEditing && isDemoMode
-            ? .demoEditing(dynamicIsland: vm.hasDynamicIsland)
-            : HomeBuilderDraft(saved: editedTiles, dynamicIsland: vm.hasDynamicIsland,
+            ? .demoEditing(dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
+            : HomeBuilderDraft(saved: editedTiles, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather,
                                apps: vm.homeBuilderApps)
     }
 
@@ -108,8 +111,8 @@ private struct HomeBuilderEditor: View, Equatable {
     let gridWidth: CGFloat
     let scrollsAt: CGFloat
     let dynamicIsland: Bool
-    /// Each kind of tile's state on the notch right now (`NotchViewModel.homeTilesNow`).
-    let now: [HomeTileKind: HomeTileNow]
+    /// Each tile's state on the notch right now, by kind and size (`NotchViewModel.homeTilesNow`).
+    let now: HomeTilesNow
     /// The app shelf's apps right now (nil in the demo, whose draft shows sample apps).
     let liveApps: () -> [String]?
     let saveApps: ([String]) -> [String]
@@ -148,8 +151,8 @@ private struct HomeBuilderEditor: View, Equatable {
 extension HomeBuilderDraft {
     /// The `settings-home-editing` demo state: a few edits on the standard layout (a tile added, one resized) with the
     /// new to-dos tile selected. Sample data only, never saved.
-    static func demoEditing(dynamicIsland: Bool) -> HomeBuilderDraft {
-        var d = HomeBuilderDraft(saved: nil, dynamicIsland: dynamicIsland, apps: demoApps)
+    static func demoEditing(dynamicIsland: Bool, weather: Bool = true) -> HomeBuilderDraft {
+        var d = HomeBuilderDraft(saved: nil, dynamicIsland: dynamicIsland, weather: weather, apps: demoApps)
         d.add(.todos, at: 3)
         d.resize(HomeTile(.nextEvent, .medium).identity, to: .small)
         d.resize(HomeTile(.todos, .small).identity, to: .medium)
@@ -233,8 +236,8 @@ private struct HomeBuilderPreview: View {
     /// The most of the grid Home shows before it scrolls (`largeHomeGridMaxHeight`).
     let scrollsAt: CGFloat
     let dynamicIsland: Bool
-    /// Each kind of tile's state on the notch right now: tiles with nothing to show are left out here, as on the notch.
-    let now: [HomeTileKind: HomeTileNow]
+    /// Each tile's state on the notch right now, by kind and size: tiles with nothing to show are left out here, as on the notch.
+    let now: HomeTilesNow
     @State private var targeted = false
 
     var body: some View {
@@ -505,7 +508,7 @@ private struct HomeBuilderGridTile: View {
 
 private struct HomeBuilderInspector: View {
     @Binding var draft: HomeBuilderDraft
-    let now: [HomeTileKind: HomeTileNow]
+    let now: HomeTilesNow
 
     var body: some View {
         Group {
