@@ -424,6 +424,9 @@ final class AppShelf: ObservableObject {
     @Published private(set) var running: Set<String> = []
     private let key = "shelfBundleIDs"
     private var observers: [NSObjectProtocol] = []
+    /// Whether any change reaches disk. False in tests and the demo: every write (remove, add, reset, Settings → Home's
+    /// Save) then stays in memory, so a demo-only list can never leak into the person's settings through a later write.
+    let persists: Bool
 
     static let defaultIDs = [
         "com.apple.finder", "com.google.Chrome", "com.spotify.client", "com.tinyspeck.slackmacgap",
@@ -431,7 +434,8 @@ final class AppShelf: ObservableObject {
         "com.apple.Safari", "com.apple.Notes",
     ]
 
-    init() {
+    init(persists: Bool = true) {
+        self.persists = persists
         load()
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -451,6 +455,7 @@ final class AppShelf: ObservableObject {
     }
 
     private func save() {
+        guard persists else { return }
         UserDefaults.standard.set(apps.map(\.id), forKey: key)
     }
 
@@ -458,7 +463,8 @@ final class AppShelf: ObservableObject {
         running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
     }
 
-    private static func makeApp(_ bundleID: String) -> ShelfApp? {
+    /// An installed app by its bundle identifier, or nil when it isn't installed.
+    static func makeApp(_ bundleID: String) -> ShelfApp? {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
         let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         return ShelfApp(id: bundleID, url: url, name: name, icon: NSWorkspace.shared.icon(forFile: url.path))
@@ -474,27 +480,64 @@ final class AppShelf: ObservableObject {
     }
 
     func reset() {
+        guard persists else { apps = Array(Self.defaultIDs.compactMap(Self.makeApp).prefix(7)); return }
         UserDefaults.standard.removeObject(forKey: key)
         load()
     }
 
+    /// Uses these apps, in this order (Settings → Home's Save). Apps that aren't installed are left out, so it hands
+    /// back the list the shelf actually kept, for the builder to show as saved. Saved only when `persists`.
+    @discardableResult func setApps(_ ids: [String]) -> [String] {
+        let new = HomeAppList.validated(ids).compactMap { id in apps.first { $0.id == id } ?? Self.makeApp(id) }
+        if new != apps {
+            apps = new
+            save()
+        }
+        return apps.map(\.id)
+    }
+
+    /// The shelf holds `HomeAppList.maxApps` apps, as the apps tile and Settings → Home do.
+    var isFull: Bool { apps.count >= HomeAppList.maxApps }
+
+    /// Asks which apps to add and adds them, up to `HomeAppList.maxApps`. Apps that don't fit aren't dropped silently:
+    /// a message says how many and what to do.
     func addApps() {
+        if isFull { Self.tellShelfIsFull(skipped: nil); return }
+        Self.pickApps { [weak self] ids in
+            guard let self else { return }
+            let (fits, skipped) = HomeAppList.adding(ids, to: self.apps.map(\.id))
+            let new = fits.filter { id in !self.apps.contains { $0.id == id } }.compactMap(Self.makeApp)
+            if !new.isEmpty {
+                self.apps += new
+                self.save()
+            }
+            if skipped > 0 { Self.tellShelfIsFull(skipped: skipped) }
+        }
+    }
+
+    /// Says the shelf is full (`skipped`: how many picked apps didn't fit), and what to do.
+    private static func tellShelfIsFull(skipped: Int?) {
+        AppFocus.shared.activate()
+        let alert = NSAlert()
+        alert.messageText = "The app shelf is full"
+        let what = skipped.map { $0 == 1 ? "1 app wasn't added. " : "\($0) apps weren't added. " } ?? ""
+        alert.informativeText = "It holds up to \(HomeAppList.maxApps) apps. \(what)Remove some (right-click an app) to make room, then add them again."
+        alert.runModal()
+        AppFocus.shared.returnFocusIfIdle()
+    }
+
+    /// Asks which apps to add (the standard Open panel, in /Applications) and hands back their bundle identifiers.
+    static func pickApps(title: String = "Add apps to the Notch shelf", _ done: @escaping ([String]) -> Void) {
         AppFocus.shared.activate()
         let panel = NSOpenPanel()
-        panel.title = "Add apps to the Notch shelf"
+        panel.title = title
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = true
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.begin { [weak self] response in
+        panel.begin { response in
             DispatchQueue.main.async { AppFocus.shared.returnFocusIfIdle() } // the picker is gone: keyboard back
-            guard let self, response == .OK else { return }
-            for url in panel.urls {
-                guard let id = Bundle(url: url)?.bundleIdentifier,
-                      !self.apps.contains(where: { $0.id == id }),
-                      let app = Self.makeApp(id) else { continue }
-                self.apps.append(app)
-            }
-            self.save()
+            guard response == .OK else { return }
+            done(panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier })
         }
     }
 }

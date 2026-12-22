@@ -49,7 +49,8 @@ enum HomeTileSize: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// One of Home's quick switches: a switches tile holds some of them, a Small switches tile just one.
+/// One of Home's quick switches: on the switches row (which holds the ones people pick, in their order, as many as its
+/// size fits) or on a Small switches tile (which holds just one).
 enum HomeQuickToggle: String, CaseIterable, Identifiable, Codable, Sendable {
     var id: Self { self }
     case darkMode, keepAwake, mute, screenshot, sleepDisplay
@@ -189,13 +190,31 @@ struct HomeTile: Equatable, Hashable, Sendable {
     var hidesWhenEmpty: Bool
     /// The switch a Small switches tile shows (nil for every other tile).
     var toggle: HomeQuickToggle?
+    /// The switches the switches row holds, in order, each once and at most as many as its size fits
+    /// (`HomeTileSize.switchCapacity`; empty for every other tile). Nil when making a row means the first ones in
+    /// `HomeQuickToggle.homeOrder` (what a row showed before people could pick: Keep Awake, Mute and Dark Mode at Medium).
+    var switches: [HomeQuickToggle]
 
-    init(_ kind: HomeTileKind, _ size: HomeTileSize, hidesWhenEmpty: Bool? = nil, toggle: HomeQuickToggle? = nil) {
+    init(_ kind: HomeTileKind, _ size: HomeTileSize, hidesWhenEmpty: Bool? = nil, toggle: HomeQuickToggle? = nil,
+         switches: [HomeQuickToggle]? = nil) {
         self.kind = kind
         self.size = size
         self.hidesWhenEmpty = hidesWhenEmpty ?? kind.hidesWhenEmptyByDefault
         self.toggle = kind == .toggles && size == .small ? (toggle ?? .keepAwake) : nil
+        if kind == .toggles && size != .small {
+            var seen: Set<HomeQuickToggle> = []
+            self.switches = Array((switches ?? HomeQuickToggle.homeOrder).filter { seen.insert($0).inserted }.prefix(size.switchCapacity))
+        } else {
+            self.switches = []
+        }
     }
+
+    /// The switches row: a tile that holds other tiles' contents (see `holds`).
+    var isSwitchesRow: Bool { kind == .toggles && toggle == nil }
+
+    /// Whether dropping `other` on this tile puts what `other` shows inside this tile, instead of moving `other` to
+    /// this tile's place: a single switch dropped on the switches row joins the row. Only containers hold anything.
+    func holds(_ other: HomeTile) -> Bool { isSwitchesRow && other.kind == .toggles && other.toggle != nil }
 
     /// What makes a tile unique in a layout: its kind, and for a Small switches tile its switch. Also its identity on
     /// the grid, so a tile hiding or showing slides its neighbours instead of turning one into another.
@@ -214,12 +233,11 @@ struct HomeTile: Equatable, Hashable, Sendable {
     /// Volume and brightness: they share rows only with each other (see `HomeGrid.pack`).
     var isSlider: Bool { kind == .volume || kind == .brightness }
 
-    /// The switches a switches tile shows, in order: a Small tile its one switch, a bigger one as many as its size
-    /// holds (`HomeTileSize.switchCapacity`). Empty for every other tile.
+    /// The switches a switches tile shows, in order: a Small tile its one switch, the row the ones it holds (picked in
+    /// Settings → Home, cut to what its size fits). Empty for every other tile.
     var shownToggles: [HomeQuickToggle] {
         guard kind == .toggles else { return [] }
-        if let toggle { return [toggle] }
-        return Array(HomeQuickToggle.homeOrder.prefix(size.switchCapacity))
+        return toggle.map { [$0] } ?? switches
     }
 
     /// The least height the tile needs. Bare controls are as tall as they've always been on Home (measured; see
@@ -248,7 +266,8 @@ enum HomeTileContent: Equatable, Sendable {
 
 /// A Home layout: tiles in order. Saved as versioned JSON and validated whenever it's read.
 struct HomeLayout: Equatable, Sendable {
-    static let currentVersion = 1
+    /// 2 added the switches row's `switches` (version 1 rows hold every switch; see `decode`).
+    static let currentVersion = 2
     /// More tiles than this can't fit on any screen; extra ones are dropped.
     static let maxTiles = 24
 
@@ -260,18 +279,28 @@ struct HomeLayout: Equatable, Sendable {
     var isEmpty: Bool { tiles.isEmpty }
 
     /// Drops what can't be shown: sizes a tile doesn't support, a second copy of a tile (each kind once; switches once
-    /// as a row and once per switch as Small tiles), and anything past `maxTiles`. Never fails.
+    /// as a row and once per switch as Small tiles), a switches row with no switch in it, and anything past `maxTiles`.
+    /// Each switch is in one place: one with a Small tile of its own leaves the switches row (the Small tile is the more
+    /// deliberate choice, and edits that put a switch in the row take its Small tile away first). Never fails.
     static func validated(_ tiles: [HomeTile]) -> [HomeTile] {
         var out: [HomeTile] = []
         var seen: Set<String> = []
         for tile in tiles where out.count < maxTiles {
             guard tile.kind.sizes.contains(tile.size) else { continue }
             // Re-create it, so a switch appears only on a Small switches tile.
-            let clean = HomeTile(tile.kind, tile.size, hidesWhenEmpty: tile.hidesWhenEmpty, toggle: tile.toggle)
+            let clean = HomeTile(tile.kind, tile.size, hidesWhenEmpty: tile.hidesWhenEmpty, toggle: tile.toggle,
+                                 switches: tile.switches)
+            if clean.isSwitchesRow && clean.switches.isEmpty { continue }
             guard seen.insert(clean.identity).inserted else { continue }
             out.append(clean)
         }
-        return out
+        let singles = Set(out.compactMap(\.toggle))
+        guard !singles.isEmpty else { return out }
+        return out.compactMap { tile in
+            guard tile.isSwitchesRow else { return tile }
+            let left = tile.switches.filter { !singles.contains($0) }
+            return left.isEmpty ? nil : HomeTile(tile.kind, tile.size, hidesWhenEmpty: tile.hidesWhenEmpty, switches: left)
+        }
     }
 
     // MARK: Defaults
@@ -356,7 +385,8 @@ struct HomeLayout: Equatable, Sendable {
     func resizing(at index: Int, to size: HomeTileSize) -> HomeLayout {
         guard tiles.indices.contains(index), tiles[index].kind.sizes.contains(size) else { return self }
         var t = tiles
-        t[index] = HomeTile(t[index].kind, size, hidesWhenEmpty: t[index].hidesWhenEmpty, toggle: t[index].toggle)
+        t[index] = HomeTile(t[index].kind, size, hidesWhenEmpty: t[index].hidesWhenEmpty, toggle: t[index].toggle,
+                            switches: t[index].isSwitchesRow ? t[index].switches : nil)
         return HomeLayout(tiles: t)
     }
 
@@ -384,6 +414,8 @@ struct HomeLayout: Equatable, Sendable {
             var size: String?
             var hidesWhenEmpty: Bool?
             var toggle: String?
+            /// The switches row's switches, in order (version 2 on). Missing: every switch.
+            var switches: [String]?
         }
         /// A tile, or nil if it isn't one (a number, a string, a field of the wrong type).
         struct LossyTile: Decodable {
@@ -409,7 +441,8 @@ struct HomeLayout: Equatable, Sendable {
 
     func encoded() -> Data? {
         let stored = Stored(version: Self.currentVersion, tiles: tiles.map {
-            .init(kind: $0.kind.rawValue, size: $0.size.rawValue, hidesWhenEmpty: $0.hidesWhenEmpty, toggle: $0.toggle?.rawValue)
+            .init(kind: $0.kind.rawValue, size: $0.size.rawValue, hidesWhenEmpty: $0.hidesWhenEmpty, toggle: $0.toggle?.rawValue,
+                  switches: $0.isSwitchesRow ? $0.switches.map(\.rawValue) : nil)
         })
         return try? JSONEncoder().encode(stored)
     }
@@ -420,6 +453,9 @@ struct HomeLayout: Equatable, Sendable {
     /// A newer version (saved by a later Notchy, then downgraded) is read the same way, keeping the tiles this version
     /// knows. So later versions may only *add* tiles, sizes and fields; a change that alters what existing fields mean
     /// must be saved under a new key instead.
+    ///
+    /// Version 1 had no `switches`: its switches row holds every switch, as it always showed. From version 2 the row
+    /// holds the switches listed (ones this version doesn't know are left out; a row left with none is dropped).
     static func decode(_ data: Data) -> HomeLayout? {
         guard data.count <= 64 * 1024, let stored = try? JSONDecoder().decode(Stored.self, from: data),
               let version = stored.version, version >= 1, let raw = stored.tiles else { return nil }
@@ -430,7 +466,8 @@ struct HomeLayout: Equatable, Sendable {
             let toggle = t.toggle.flatMap(HomeQuickToggle.init(rawValue:))
             // A Small switches tile whose switch is missing or unknown (from a later Notchy) is dropped, not guessed.
             if kind == .toggles && size == .small && toggle == nil { return nil }
-            return HomeTile(kind, size, hidesWhenEmpty: t.hidesWhenEmpty, toggle: toggle)
+            let switches = t.switches.map { $0.prefix(64).compactMap(HomeQuickToggle.init(rawValue:)) }
+            return HomeTile(kind, size, hidesWhenEmpty: t.hidesWhenEmpty, toggle: toggle, switches: switches)
         }
         let layout = HomeLayout(tiles: tiles)
         return layout.isEmpty ? nil : layout

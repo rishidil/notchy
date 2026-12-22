@@ -462,7 +462,7 @@ struct FocusInvariantTests {
     /// never get typing (or typing would go to the app behind). Settings' own window is free to have fields.
     @Test func everyTextFieldInTheIslandIsOnATabThatTakesTheKeyboard() throws {
         let islandViews: [String: NotchTab] = ["TodoTab": .todo, "AgentsTab": .agents, "AssistantTab": .claude]
-        let settingsViews: Set<String> = ["SportsPicker"]
+        let settingsViews: Set<String> = ["SportsPicker", "HomeLayoutNameSheet"]
         let settingsFiles: Set<String> = ["SettingsView.swift", "DeveloperView.swift", "MinimalSettings.swift"]
         for (_, tab) in islandViews { #expect(FocusRules.textFieldTabs.contains(tab)) }
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -708,5 +708,77 @@ struct GlassInvariantTests {
                 }
             }
         }
+    }
+}
+
+// MARK: - Settings → Home's preview (bug: "Save doesn't reflect, or it's messed up")
+
+@Suite("Regression net: Settings → Home's preview is what the notch shows", .serialized)
+struct HomePreviewInvariantTests {
+    /// States that change which tiles have something to show (music, a timer, agents, a live game), open and closed.
+    static let states = ["home", "music", "timer-live", "agents-live", "sports-live", "home-custom", "brief"]
+
+    /// Seeded layouts with every kind of tile at random sizes and orders, plus the built-in ones, so tiles that hide
+    /// land everywhere in the order.
+    static var layouts: [HomeLayout] {
+        var seed: UInt64 = 0x5eed
+        func next() -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int(truncatingIfNeeded: seed >> 33)
+        }
+        var out: [HomeLayout] = [.standard(dynamicIsland: true), .standard(dynamicIsland: false), .demoSample]
+        for _ in 0..<12 {
+            var tiles = HomeTileKind.allCases.map { kind -> HomeTile in
+                let size = kind.sizes[abs(next()) % kind.sizes.count]
+                return HomeTile(kind, size, hidesWhenEmpty: next() % 3 != 0)
+            }
+            for i in stride(from: tiles.count - 1, to: 0, by: -1) { tiles.swapAt(i, abs(next()) % (i + 1)) }
+            out.append(HomeLayout(tiles: Array(tiles.prefix(4 + abs(next()) % 10))))
+        }
+        return out
+    }
+
+    /// In every state, at Large on every screen kind, for every layout saved from Settings → Home: the open island packs
+    /// exactly the tiles, places and sizes the preview drew, and every tile the preview leaves out is one the notch
+    /// leaves out (and says why).
+    @Test @MainActor func thePreviewMatchesTheOpenIslandInEveryState() async {
+        var failures: [String] = []
+        for config in IslandConfig.all where config.size == .large && config.look == .black {
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+            for state in Self.states {
+                try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
+                for layout in Self.layouts {
+                    IslandSweep.show(state, on: vm)
+                    // Saved from Settings → Home: the builder's store hands it to the view model.
+                    let store = HomeBuilderStore()
+                    store.draft = HomeBuilderDraft(saved: layout, dynamicIsland: vm.hasDynamicIsland)
+                    vm.setHomeLayout(layout)
+                    if !vm.isExpanded { vm.expand(allowBrief: false) }
+                    vm.tab = .home
+                    IslandSweep.measure(vm)
+                    let draft = store.draft!
+                    let packed = draft.previewArrangement(vm.homeTilesNow, width: vm.largeHomeGridWidth)
+                    let preview = packed.items
+                    let islandGrid = vm.homeGridArrangement(vm.activeHomeLayout!)
+                    let island = islandGrid.items
+                    if preview != island {
+                        failures.append("[\(config)] \(state): preview \(preview.map(\.id)) ≠ island \(island.map(\.id))")
+                    }
+                    // The same height too (up to where Home scrolls), including when every tile is hidden.
+                    let previewHeight = min(draft.previewGridHeight(arrangedHeight: packed.height), vm.homeGridMaxHeight)
+                    if abs(previewHeight - vm.homeGridVisibleHeight(islandGrid)) > 0.5 {
+                        failures.append("[\(config)] \(state): preview height \(previewHeight) ≠ island \(vm.homeGridVisibleHeight(islandGrid))")
+                    }
+                    let shown = Set(island.map(\.id))
+                    for hidden in draft.hiddenTiles(vm.homeTilesNow) {
+                        if shown.contains(hidden.tile.identity) { failures.append("[\(config)] \(state): \(hidden.tile.identity) marked hidden but shows") }
+                        if hidden.reason.isEmpty { failures.append("[\(config)] \(state): \(hidden.tile.identity) hidden without a reason") }
+                    }
+                    vm.collapse()
+                }
+            }
+        }
+        #expect(failures.isEmpty, "\(failures.prefix(8))")
     }
 }

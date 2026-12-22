@@ -271,6 +271,7 @@ struct HomeEditRow: View {
 
     var body: some View {
         HStack {
+            if vm.homeLayouts.layouts.count > 1 { HomeLayoutMenu() }
             Spacer(minLength: 0)
             PillButton(title: "Edit", symbol: "square.grid.2x2") { vm.openHomeBuilder() }
                 .accessibilityLabel("Edit Home")
@@ -523,10 +524,12 @@ struct TogglesRow: View {
     @ObservedObject var toggles: SystemToggles
     @ObservedObject var volume: VolumeController
     var spacing: CGFloat = 8
+    /// The switches to show, in order (the Home layout's switches row picks them).
+    var switches: [HomeQuickToggle] = HomeQuickToggle.allCases
 
     var body: some View {
         HStack(spacing: spacing) {
-            ForEach(HomeQuickToggle.allCases) { t in
+            ForEach(switches) { t in
                 QuickToggleChip(toggle: t, toggles: toggles, volume: volume)
             }
         }
