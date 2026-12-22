@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.34.0: Groundwork for mail in your morning brief
+
+- **Groundwork for mail in the brief.** Nothing changes yet: this turns on when you connect a Microsoft account
+  (coming next). Then the morning brief will say how many emails are worth knowing about, with one line about them
+  written by Apple Intelligence on your Mac. Your mail is never sent to Claude, even if you picked Claude for
+  questions, and without Apple Intelligence you'll see who wrote and the subject instead. Links in mail are never
+  opened, and mail can't make Notchy do anything.
+
 ## 1.32.0: Connect Outlook calendars
 
 - **Microsoft Outlook sits next to Google.** **Settings → Connections → Calendar accounts** now has a Microsoft
