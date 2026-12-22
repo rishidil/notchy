@@ -26,8 +26,23 @@ struct HomeGridView: View {
                 }
                 .frame(width: vm.homeGridWidth, height: arranged.height, alignment: .topLeading)
             }
-            .scrollDisabled(arranged.height <= shown)
+            .scrollDisabled(!vm.homeGridScrolls(arranged))
             .frame(height: shown)
+            .mask { HomeGridScrollFade(fades: vm.homeGridScrolls(arranged)) }
+        }
+    }
+}
+
+/// The grid's mask: while it scrolls, its bottom 16 pt fade out, so a cut-off row reads as "more below".
+struct HomeGridScrollFade: View {
+    static let height: CGFloat = 16
+    let fades: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+            LinearGradient(colors: [.black, .black.opacity(0.15)], startPoint: .top, endPoint: .bottom)
+                .frame(height: fades ? Self.height : 0)
         }
     }
 }
@@ -272,6 +287,26 @@ private struct AgentsTile: View {
     }
 }
 
+/// The moments Keep Awake's "N min left" changes: each whole minute before it ends, counted back from the end.
+struct KeepAwakeCountdown: TimelineSchedule {
+    let until: Date
+
+    func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+        // The first change at or after `startDate` is a whole number of minutes before `until`.
+        let minutesLeft = max(0, (until.timeIntervalSince(startDate) / 60).rounded(.down))
+        var next = until.addingTimeInterval(-minutesLeft * 60)
+        var first = true
+        return AnyIterator {
+            defer { first = false }
+            if first { return startDate }
+            guard next <= until else { return nil }
+            let date = next
+            next = next.addingTimeInterval(60)
+            return date
+        }
+    }
+}
+
 /// The switches tile: the switches it holds (`HomeTile.shownToggles`), laid out for its size.
 private struct TogglesTile: View {
     @ObservedObject var toggles: SystemToggles
@@ -280,8 +315,19 @@ private struct TogglesTile: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        let faces = tile.shownToggles.map { $0.face(isOn: $0.isOn(toggles: toggles, volume: volume)) }
-        HomeSwitchGrid(faces: faces, size: tile.size) { face, style in
+        // While Keep Awake runs for a duration, its state line counts the minutes down: redrawn each time the minute
+        // left changes (only while this tile is on screen, and only then). Otherwise nothing ticks.
+        if let until = toggles.keepAwakeUntil, tile.shownToggles.contains(.keepAwake) {
+            TimelineView(KeepAwakeCountdown(until: until)) { context in grid(now: context.date) }
+        } else {
+            grid(now: Date())
+        }
+    }
+
+    private func grid(now: Date) -> some View {
+        let left = HomeQuickToggle.keepAwakeTimeLeft(until: toggles.keepAwakeUntil, now: now)
+        let faces = tile.shownToggles.map { $0.face(isOn: $0.isOn(toggles: toggles, volume: volume), timeLeft: left) }
+        return HomeSwitchGrid(faces: faces, size: tile.size) { face, style in
             HomeSwitchButton(face: face, style: style) { face.toggle.run(toggles: toggles, volume: volume, vm: vm) }
                 .modifier(KeepAwakeMenu(toggle: face.toggle, toggles: toggles))
         }

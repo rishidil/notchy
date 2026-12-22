@@ -328,17 +328,14 @@ struct HomeTilesIslandTests {
     }
 
     /// Under the morning brief, the standard layout (and the demo's) shows in full, never scrolled, on every Large
-    /// screen kind: with the brief at its tallest (before it's measured) and at measured heights. The tallest layout
-    /// scrolls within Home's tallest instead of growing past it. The window holds the island at every spring step.
+    /// screen kind: with the brief at its tallest (before it's measured) and at measured heights. Where the whole brief
+    /// would push the grid into scrolling (a notch Mac's standard layout), the brief shows as one line instead, so every
+    /// tile still shows. The tallest layout scrolls within Home's tallest instead of growing past it, and its bottom edge
+    /// fades as a cue. The window holds the island at every spring step.
     @Test @MainActor func theStandardLayoutShowsInFullUnderTheBrief() {
-        // Home's tallest on a notch Mac has room for it: the brief at its tallest, the gap, the grid and the padding.
-        // With a Dynamic Island, Home's tallest has room for the brief at its tallest, the gap and the whole grid. On a notch
-        // Mac the labelled switches (a 48 pt card row) and 28 pt sliders make the standard grid taller than what's left
-        // under the brief: there Home shows the brief and the grid's first rows, and scrolls (the brief is dismissed with
-        // one click, and then the whole grid shows; see `theIslandFollowsThePackedRows`).
+        // Home's tallest on a notch Mac has room for the one-line brief, the gap, the whole standard grid and the padding.
         let notchGrid = HomeGrid.arrange(HomeLayout.standard(dynamicIsland: false).tiles, width: 592).height
-        #expect(NotchSizing.tallestBody - NotchViewModel.expandedContentPadding - NotchViewModel.briefReserve >= 2 * HomeGrid.cellHeight + HomeGrid.rowSpacing)
-        #expect(notchGrid > 0)
+        #expect(NotchSizing.tallestBody >= BriefCard.compactHeight + 10 + notchGrid + NotchViewModel.expandedContentPadding)
         var failures: [SweepFailure] = []
         for config in IslandConfig.all where config.size == .large {
             let vm = IslandSweep.model(config)
@@ -354,11 +351,16 @@ struct HomeTilesIslandTests {
                     let arranged = vm.homeGridArrangement(vm.activeHomeLayout!)
                     let shown = vm.homeGridVisibleHeight(arranged)
                     let name = layout == nil ? "standard" : "\(layout!.tiles.count) tiles"
-                    if layout == nil && config.dynamicIsland {
+                    if layout != Self.largest {
                         #expect(arranged.height <= shown, "\(name) is cut off under the brief: \(config), brief \(briefHeight)")
+                        #expect(!vm.homeGridScrolls(arranged), "\(name) scrolls under the brief: \(config)")
+                    } else {
+                        #expect(vm.homeGridScrolls(arranged) == (arranged.height > shown), "a scrolled grid fades at the bottom")
                     }
-                    // Wherever it scrolls, at least two card rows show under the brief.
-                    #expect(shown >= min(arranged.height, 2 * HomeGrid.cellHeight + HomeGrid.rowSpacing), "\(config)")
+                    // The brief is one line exactly when the whole card would make the grid scroll.
+                    #expect(vm.briefIsCompact == (arranged.height > vm.homeContentMax - vm.briefFullSpace), "\(config)")
+                    #expect(vm.briefSpace == (vm.briefIsCompact ? BriefCard.compactHeight + 10 : vm.briefFullSpace))
+                    if layout == nil && config.dynamicIsland { #expect(!vm.briefIsCompact, "the whole brief fits above: \(config)") }
                     let pad = MinimalLayout.contentPadding(.large)
                     #expect(vm.homeGridBody == vm.briefSpace + shown + pad.top + pad.bottom)
                     #expect(vm.briefSpace + shown <= vm.homeContentMax, "\(config)")
@@ -419,6 +421,8 @@ struct HomeTilesIslandTests {
             NSHostingView(rootView: view.environmentObject(vm).frame(width: width).fixedSize(horizontal: false, vertical: true)).fittingSize.height
         }
         #expect(height(NextEventRow(calendar: vm.calendar)) == HomeTile(.nextEvent, .wide).minHeight)
+        // The one-line brief is as tall as Home leaves for it, even with a long summary.
+        #expect(height(BriefCard(brief: vm.brief, compact: true), width: 400) == BriefCard.compactHeight)
         #expect(height(FillSlider(symbol: "sun.max.fill", value: 0.5, label: "Brightness") { _ in }) == HomeTile(.volume, .medium).minHeight)
         for style in [HomeSwitchStyle.beside, .above] {
             for t in HomeQuickToggle.allCases {

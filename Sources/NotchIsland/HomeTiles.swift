@@ -72,7 +72,8 @@ enum HomeQuickToggle: String, CaseIterable, Identifiable, Codable, Sendable {
     static let homeOrder: [HomeQuickToggle] = [.keepAwake, .mute, .darkMode, .screenshot, .sleepDisplay]
 
     /// The switch's face on Home: its symbol, and the state line under its label. `isOn` is ignored for actions.
-    func face(isOn: Bool) -> HomeSwitchFace {
+    /// `timeLeft` is Keep Awake's state while a duration is running ("1 hr left"; see `keepAwakeTimeLeft`).
+    func face(isOn: Bool, timeLeft: String? = nil) -> HomeSwitchFace {
         let on = isOn && !isAction
         let symbol: String = switch self {
         case .darkMode: "moon.fill"
@@ -82,11 +83,23 @@ enum HomeQuickToggle: String, CaseIterable, Identifiable, Codable, Sendable {
         case .sleepDisplay: "lock.fill"
         }
         let state: String = switch self {
-        case .screenshot: "Takes one"
-        case .sleepDisplay: "Screen off"
+        case .screenshot: "Capture now"
+        case .sleepDisplay: "Sleep now"
+        case .keepAwake: on ? (timeLeft ?? "On") : "Off"
         default: on ? "On" : "Off"
         }
         return HomeSwitchFace(toggle: self, symbol: symbol, state: state, isOn: on)
+    }
+
+    /// Keep Awake's state line while a duration is running: the whole minutes left, rounded up ("45 min left",
+    /// "1 hr left", "1h 30m left": short enough to sit beside the disc on a Wide tile). Nil when no duration is running
+    /// (indefinitely, or not on).
+    static func keepAwakeTimeLeft(until: Date?, now: Date) -> String? {
+        guard let until, until > now else { return nil }
+        let minutes = Int((until.timeIntervalSince(now) / 60).rounded(.up))
+        if minutes < 60 { return "\(minutes) min left" }
+        let hours = minutes / 60, rest = minutes % 60
+        return rest == 0 ? "\(hours) hr left" : "\(hours)h \(rest)m left"
     }
 }
 
