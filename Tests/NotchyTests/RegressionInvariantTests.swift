@@ -719,6 +719,29 @@ struct IdleInvariantTests {
         }
     }
 
+    /// With the System tab open, each one-second sample published CPU, memory, network, disk and thermal readings and
+    /// their graphs one by one: about ten redraws of the whole island a second. A sample now redraws at most once, and a
+    /// reading that's already shown (the demo's, set again) redraws nothing.
+    @Test @MainActor func theSystemTabRedrawsAtMostOncePerSample() {
+        let system = SystemMonitor()
+        var changes = 0
+        let sub = system.objectWillChange.sink { changes += 1 }
+        defer { sub.cancel() }
+        let samples = 5
+        for _ in 0..<samples { system.sample() }
+        #expect(changes <= samples, "\(changes) redraws from \(samples) System samples")
+        // (CPU needs its tick counter to move between samples, which a fast loop on a quiet CI runner may not see.)
+        #expect(system.memoryHistory.count == samples && system.memoryUsed > 0, "samples not shown")
+
+        let demo = SystemMonitor()
+        demo.applyDemo()
+        var demoChanges = 0
+        let demoSub = demo.objectWillChange.sink { demoChanges += 1 }
+        defer { demoSub.cancel() }
+        demo.applyDemo()
+        #expect(demoChanges == 0, "\(demoChanges) redraws from setting the same demo readings again")
+    }
+
     @Test @MainActor func theHookSeesTimersAndForgetsStoppedOnes() {
         let t = Timer.every(3600) { _ in }
         #expect(RepeatingTimers.active.contains { $0 === t })

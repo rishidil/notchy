@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.2: The System tab redraws once a second
+
+- **Fixed: with the System tab open, Notchy redrew the island about ten times a second.** Each new reading of your
+  CPU, memory, network and disk redrew it separately. It now redraws once a second at most, and only when a reading
+  changed. Nothing about what you see changes.
+
 ## 1.34.1: Music no longer redraws the notch for nothing
 
 - **Fixed: while music played, Notchy redrew the island several extra times on every check.** Every 20 seconds, and
