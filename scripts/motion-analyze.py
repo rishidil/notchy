@@ -7,8 +7,13 @@ Reads the recording (any format ffmpeg reads) and the motion log Notchy writes w
   BLANK  frames where the island should be on screen but isn't (blinks)
   RECT   a settled island that isn't where (or as big as) Notchy says it is
 
-Standard library only (plus ffmpeg on PATH). `--self-test` builds synthetic recordings from a motion log, one clean and
-one with a 30 pt drop injected, and checks that only the second fails.
+Each island change moves on the island's spring, unless the log says `ease <seconds>` (switching tabs eases in and
+out over 0.15 s). Logs that give the shape's corner radii (`rtop`, `rbottom`) get their width checked against the
+shape's real outline (a notch-shaped island is narrower than its frame below the shoulders and at its bottom corners).
+
+Standard library only (plus ffmpeg on PATH). `--self-test` builds synthetic recordings and checks the detector on them:
+a notch-shaped island switching tabs as Notchy does must pass, the same island snapping 90 pt in one frame must fail,
+and (given a real motion log with --log) a recording of that journey must pass and one with a 30 pt drop must fail.
 """
 import argparse
 import math
@@ -24,9 +29,12 @@ SPRING = (0.42, 0.8)  # NotchViewModel.spring: response, damping fraction
 # ---------------------------------------------------------------- motion log
 
 class Island:
-    def __init__(self, t, x, y, w, h, visible, expanded, top):
+    def __init__(self, t, x, y, w, h, visible, expanded, top, rtop=None, rbottom=None, ease=None):
         self.t, self.x, self.y, self.w, self.h = t, x, y, w, h
         self.visible, self.expanded, self.top = visible, expanded, top
+        # The shape's corner radii (None in logs from before they were logged), and how long this change eases in
+        # and out (None: it springs).
+        self.rtop, self.rbottom, self.ease = rtop, rbottom, ease
 
 
 def parse_log(path):
@@ -43,8 +51,9 @@ def parse_log(path):
             elif kind == "island":
                 x, y, w, h = (float(v) for v in p[2:6])
                 kv = dict(zip(p[6::2], p[7::2]))
+                num = lambda k: float(kv[k]) if k in kv else None
                 islands.append(Island(t, x, y, w, h, kv.get("visible") == "1", kv.get("expanded") == "1",
-                                      float(kv.get("top", "0"))))
+                                      float(kv.get("top", "0")), num("rtop"), num("rbottom"), num("ease")))
             elif kind == "state":
                 states.append((t, p[2]))
             elif kind == "window":
@@ -65,24 +74,57 @@ def spring_step(x0, v0, t):
     return e * (x0 * c + b * s_), e * ((-a * x0 + b * wd) * c + (-a * b - x0 * wd) * s_)
 
 
+def _bezier(a, b, u):
+    return 3 * a * u * (1 - u) ** 2 + 3 * b * u * u * (1 - u) + u ** 3
+
+
+def ease_in_out(f):
+    """SwiftUI's easeInOut (a cubic Bézier through (0.42, 0) and (0.58, 1)): progress at fraction f of its duration."""
+    if f <= 0:
+        return 0.0
+    if f >= 1:
+        return 1.0
+    lo, hi = 0.0, 1.0
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if _bezier(0.42, 0.58, mid) < f:
+            lo = mid
+        else:
+            hi = mid
+    return _bezier(0.0, 1.0, (lo + hi) / 2)
+
+
+def step(x0, v0, t, ease):
+    """Displacement from the target and velocity, t seconds into a change: on the spring, or easing in and out over
+    `ease` seconds from where it was (an eased change starts from rest, as near enough: tabs switch when settled)."""
+    if ease is None:
+        return spring_step(x0, v0, t)
+    h = 1e-3
+    x = x0 * (1 - ease_in_out(t / ease))
+    return x, (x0 * (1 - ease_in_out((t + h) / ease)) - x) / h
+
+
 class Expected:
     """Where the island is, frame by frame, in capture coordinates (points, y down): every value Notchy logs runs on the
     island's spring and is retargeted mid-flight keeping its velocity, as SwiftUI does."""
 
     def __init__(self, islands, screen, origin):
         self.islands, self.screen, self.origin = islands, screen, origin
-        # Per change: (time, targets, start displacements, start velocities) for left, top, width, height, drawn top.
+        # Per change: (time, targets, start displacements, start velocities, ease) for left, top, width, height,
+        # drawn top.
         self.segments = []
         pos, vel = list(self.to_capture(islands[0])), [0.0] * 5
         last_t = islands[0].t
         targets = list(pos)
+        ease = None
         for isl in islands:
             dt = isl.t - last_t
             for k in range(5):
-                x, v = spring_step(pos[k] - targets[k], vel[k], dt) if self.segments else (0.0, 0.0)
+                x, v = step(pos[k] - targets[k], vel[k], dt, ease) if self.segments else (0.0, 0.0)
                 pos[k], vel[k] = targets[k] + x, v
             targets = list(self.to_capture(isl))
-            self.segments.append((isl.t, targets, [p - t for p, t in zip(pos, targets)], list(vel)))
+            ease = isl.ease
+            self.segments.append((isl.t, targets, [p - t for p, t in zip(pos, targets)], list(vel), ease))
             last_t = isl.t
 
     def to_capture(self, isl):
@@ -109,8 +151,8 @@ class Expected:
         i = self.index(t)
         if i < 0:
             return None
-        start, targets, x0, v0 = self.segments[i]
-        rect = tuple(tg + spring_step(x, v, t - start)[0] for tg, x, v in zip(targets, x0, v0))
+        start, targets, x0, v0, ease = self.segments[i]
+        rect = tuple(tg + step(x, v, t - start, ease)[0] for tg, x, v in zip(targets, x0, v0))
         prev = self.islands[i - 1] if i > 0 else self.islands[i]
         return rect, self.islands[i], prev, t - start
 
@@ -179,6 +221,47 @@ def dark_fraction(buf, w, h, rect, step=6):
         dark += seg.count(b"\x01")
         total += len(seg)
     return dark / total if total else None
+
+
+# ---------------------------------------------------------------- the island's outline
+
+def quad_inset(r, d):
+    """How far in from its side a quadratic corner of radius r (NotchShape's) is, d pt from the edge it meets."""
+    if r <= 0 or d >= r:
+        return 0.0
+    return r * (1 - math.sqrt(max(d, 0.0) / r)) ** 2
+
+
+def circle_inset(r, d):
+    if r <= 0 or d >= r:
+        return 0.0
+    return r - math.sqrt(max(0.0, r * r - (r - max(d, 0.0)) ** 2))
+
+
+def row_inset(isl_w, isl_h, rtop, rbottom, y):
+    """How far in from each side the island's outline is, y pt below its top (NotchShape: quadratic shoulders of
+    rtop curving in to the body, then quadratic bottom corners of rbottom; rtop 0 is a continuous rounded rectangle,
+    drawn here with circular corners)."""
+    b = min(rbottom, isl_h / 2)
+    d = isl_h - y
+    if rtop <= 0:
+        return circle_inset(b, d)
+    if y < rtop:
+        s = math.sqrt(max(y, 0.0) / rtop)
+        return rtop * (2 * s - s * s)
+    return rtop + quad_inset(b, d)
+
+
+def expected_width(iw, ih, rtop, rbottom, d):
+    """(fewest, most) points wide the island should measure d pt above its bottom, from the logged radii: exact for
+    NotchShape's quadratic corners; a range for the continuous corners beside Apple's island, which curve in a little
+    more than a circle near their ends."""
+    body = iw - 2 * rtop
+    b = min(rbottom, ih / 2)
+    if rtop > 0:
+        w = body - 2 * quad_inset(b, d)
+        return w, w
+    return body - 2 * 1.3 * circle_inset(b, d), body - 2 * quad_inset(b, d)
 
 
 # ---------------------------------------------------------------- measuring and checking
@@ -279,7 +362,7 @@ def analyze(video, log, region, out, crop=None, offset=None, verbose=True):
             if m_bottom is not None and prev_bottom is not None:
                 allowed = exp.bottom_motion(t) * 1.6 + 4
                 if abs(m_bottom - prev_bottom) > allowed:
-                    flags.append(("JUMP", n, t, "bottom edge moved %d pt in one frame (spring allows %d)"
+                    flags.append(("JUMP", n, t, "bottom edge moved %d pt in one frame (its animation allows %d)"
                                   % (abs(m_bottom - prev_bottom), allowed)))
             # RECT: settled, the island is where and as big as Notchy says.
             if settled and m_bottom is not None:
@@ -289,8 +372,19 @@ def analyze(video, log, region, out, crop=None, offset=None, verbose=True):
                 y = int(want_bottom) - 6
                 if 0 <= y < rh:
                     run = row_run(buf, rw, y, cx)
-                    if run and abs((run[1] - run[0]) - iw) > 8 and run[1] - run[0] < rw - 2:
-                        flags.append(("RECT", n, t, "%d pt wide, Notchy draws %d" % (run[1] - run[0], iw)))
+                    if run and run[1] - run[0] < rw - 2:
+                        got_w = run[1] - run[0]
+                        if cur.rtop is None or cur.rbottom is None:
+                            # An older log: only the frame's width to go by.
+                            if abs(got_w - iw) > 8:
+                                flags.append(("RECT", n, t, "%d pt wide, Notchy draws %d" % (got_w, iw)))
+                        else:
+                            # The outline's width at the measured row (its pixel's middle), 6 pt either way for
+                            # antialiasing and rounding.
+                            lo, hi = expected_width(iw, ih, cur.rtop, cur.rbottom, want_bottom - (y + 0.5))
+                            if got_w < lo - 6 or got_w > hi + 6:
+                                flags.append(("RECT", n, t, "%d pt wide %d pt above its bottom, Notchy draws %d-%d there"
+                                              % (got_w, want_bottom - y, lo, hi)))
             prev_bottom = m_bottom
         else:
             prev_bottom = None
@@ -341,9 +435,10 @@ def report(flags, rows, video, out, offset, states, t0, crop, size, verbose):
 
 # ---------------------------------------------------------------- self-test
 
-def synthesize(log, region, path, jerk=False):
-    """A recording of the island exactly as the log says it moves (gray backdrop, black island, Apple's pill),
-    optionally with the AI-tab drop: 30 pt lower for 6 frames each time the open island grows."""
+def synthesize(log, region, path, jerk=False, snap=False, pill=True):
+    """A recording of the island exactly as the log says it moves (gray backdrop, black island drawn with its logged
+    outline, Apple's pill), optionally with the AI-tab drop (jerk: 30 pt lower for 6 frames each time the open island
+    grows) or with eased changes snapping straight to their end in one frame (snap)."""
     screen, main, islands, _, _ = parse_log(log)
     rx, ry, rw, rh = region
     sx, sy, sw, sh = screen
@@ -362,15 +457,23 @@ def synthesize(log, region, path, jerk=False):
         got = exp.animated(t)
         if got and got[1].visible:
             (left, top, iw, ih, drawn), cur, _, _ = got
+            if snap and cur.ease is not None:
+                left, top, iw, ih, drawn = exp.to_capture(cur)
             drop = 30 if jerk and any(0 <= t - g < 6 / FPS for g in grows) else 0
-            y0 = int(max(top + max(drawn, 0), 0)) + drop
-            y1 = int(top + ih) + drop
-            x0, x1 = int(left), int(left + iw)
+            y0 = int(max(top + max(drawn, 0), 0))
+            y1 = int(top + ih)
             for y in range(max(0, y0), min(rh, y1)):
-                frame[y * rw + max(0, x0):y * rw + min(rw, x1)] = b"\x00" * (min(rw, x1) - max(0, x0))
-        cx = rw // 2  # Apple's pill, always there
-        for y in range(9, 40):
-            frame[y * rw + cx - 100:y * rw + cx + 100] = b"\x05" * 200
+                inset = 0.0
+                if cur.rtop is not None and cur.rbottom is not None:
+                    inset = row_inset(iw, ih, cur.rtop, cur.rbottom, y + 0.5 - top)
+                x0, x1 = int(round(left + inset)), int(round(left + iw - inset))
+                yy = y + drop
+                if x1 > x0 and 0 <= yy < rh:
+                    frame[yy * rw + max(0, x0):yy * rw + min(rw, x1)] = b"\x00" * (min(rw, x1) - max(0, x0))
+        if pill:
+            cx = rw // 2  # Apple's pill, always there
+            for y in range(9, 40):
+                frame[y * rw + cx - 100:y * rw + cx + 100] = b"\x05" * 200
         proc.stdin.write(bytes(frame))
         n += 1
     proc.stdin.close()
@@ -378,39 +481,84 @@ def synthesize(log, region, path, jerk=False):
     return t0
 
 
+def notch_journey_log(path):
+    """A motion log like a Mac with a notch (no Dynamic Island) writes: the island opens on Home, switches to the AI
+    tab (90 pt taller) and back, to Calendar (28 pt taller) and back, each switch easing over 0.15 s as a click does,
+    then closes. Sizes and radii are Notchy's (668 x 202 open with 14 pt shoulders and 26 pt corners)."""
+    sw, sh = 1512.0, 982.0
+    def island(t, w, h, expanded, tab, rtop, rbottom, ease=None):
+        line = "%.4f island %.1f %.1f %.1f %.1f visible 1 expanded %d top 0.0 tab %s look black rtop %g rbottom %g" % (
+            t, sw / 2 - w / 2, sh - h, w, h, expanded, tab, rtop, rbottom)
+        return line + (" ease %.3f" % ease if ease else "")
+    t0 = 1000.0
+    lines = ["%.4f screen 0.0 0.0 %.1f %.1f scale 2.0 main 0.0 0.0 %.1f %.1f" % (t0, sw, sh, sw, sh),
+             "%.4f state idle" % t0,
+             island(t0, 352, 32, 0, "home", 6, 10)]
+    t = t0 + 1
+    lines += ["%.4f state home" % t, island(t, 668, 202, 1, "home", 14, 26)]
+    for tab, h in (("claude", 292), ("home", 202), ("claude", 292), ("home", 202), ("calendar", 230), ("home", 202)):
+        t += 1.6
+        lines += ["%.4f state tab-%s" % (t, tab), island(t, 668, h, 1, tab, 14, 26, ease=0.15)]
+    t += 1.6
+    lines += ["%.4f state idle" % t, island(t, 352, 32, 0, "home", 6, 10)]
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    return (1512 // 2 - 420, 0, 840, 560)
+
+
+def run_case(out, name, label, log, region, **kw):
+    d = os.path.join(out, name)
+    os.makedirs(d, exist_ok=True)
+    video = os.path.join(d, name + ".mp4")
+    t0 = synthesize(log, region, video, **kw)
+    with open(os.path.join(d, "capture-start"), "w") as f:
+        f.write("%.4f" % t0)
+    print("self-test, %s:" % label)
+    return analyze(video, log, region, d, offset=0.0)
+
+
 def self_test(log, region, out):
     os.makedirs(out, exist_ok=True)
     ok = True
-    for jerk in (False, True):
-        name = "synthetic-%s" % ("jerk" if jerk else "clean")
-        d = os.path.join(out, name)
-        os.makedirs(d, exist_ok=True)
-        video = os.path.join(d, name + ".mp4")
-        t0 = synthesize(log, region, video, jerk)
-        with open(os.path.join(d, "capture-start"), "w") as f:
-            f.write("%.4f" % t0)
-        print("self-test, %s recording:" % ("with the AI-tab drop injected" if jerk else "clean"))
-        verdict, groups = analyze(video, log, region, d, offset=0.0)
-        if jerk:
-            caught = any(g[0] == "TOP" for g in groups)
-            print("  -> the injected drop was %s" % ("caught" if caught else "MISSED"))
-            ok &= caught
-        else:
-            ok &= verdict == "PASS"
+    # Built in: a notch-shaped island switching tabs the way a click does passes; snapping 90 pt in one frame fails.
+    notch_log = os.path.join(out, "synthetic-notch.log")
+    notch_region = notch_journey_log(notch_log)
+    verdict, _ = run_case(out, "synthetic-notch-tabs", "notch-shaped island switching tabs (eased 0.15 s)",
+                          notch_log, notch_region, pill=False)
+    ok &= verdict == "PASS"
+    _, groups = run_case(out, "synthetic-notch-snap", "the same island snapping to each tab in one frame",
+                         notch_log, notch_region, snap=True, pill=False)
+    caught = any(g[0] == "JUMP" and int(g[4].split(" moved ")[1].split()[0]) >= 80 for g in groups)
+    print("  -> the 90 pt snap was %s" % ("caught" if caught else "MISSED"))
+    ok &= caught
+    # With a real motion log: the journey as logged passes, and the AI-tab drop is caught.
+    if log:
+        for jerk in (False, True):
+            name = "synthetic-%s" % ("jerk" if jerk else "clean")
+            verdict, groups = run_case(out, name, "%s recording" % ("with the AI-tab drop injected" if jerk else "clean"),
+                                       log, region, jerk=jerk)
+            if jerk:
+                caught = any(g[0] == "TOP" for g in groups)
+                print("  -> the injected drop was %s" % ("caught" if caught else "MISSED"))
+                ok &= caught
+            else:
+                ok &= verdict == "PASS"
     print("SELF-TEST %s" % ("PASS" if ok else "FAIL"))
     return ok
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--log", required=True)
-    ap.add_argument("--region", required=True, help="x,y,w,h of the recording, global points from the main screen's top-left")
+    ap.add_argument("--log", help="the motion log (required, except for --self-test, which then runs only its built-in cases)")
+    ap.add_argument("--region", help="x,y,w,h of the recording, global points from the main screen's top-left")
     ap.add_argument("--out", required=True)
     ap.add_argument("--video")
     ap.add_argument("--crop", help="ffmpeg crop to apply first (a full-screen recording: w:h:x:y in pixels)")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
-    region = tuple(int(float(v)) for v in a.region.split(","))
+    if (a.log or not a.self_test) and not (a.log and a.region):
+        ap.error("--log and --region are needed (only --self-test can run without them)")
+    region = tuple(int(float(v)) for v in a.region.split(",")) if a.region else None
     if a.self_test:
         sys.exit(0 if self_test(a.log, region, a.out) else 1)
     verdict, _ = analyze(a.video, a.log, region, a.out, crop=a.crop)

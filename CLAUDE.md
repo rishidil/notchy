@@ -63,11 +63,15 @@ The island is the product. Keep it calm, black and glanceable.
   changes only how it's drawn, never keyboard focus (still `allowsKey`); Black and the black fallbacks keep AppKit's
   own answer. Use `.regular` glass: `.clear` lets text behind the island show through sharply.
 - **Text:** SF system font. Titles 12.5–13 pt semibold; body 11–12 pt; captions 9.5–10.5 pt. White at 0.9 (body),
-  0.6 (secondary), 0.5 (captions), 0.35 (hints). Never smaller than 9.5 pt.
+  0.6 (secondary), 0.5 (captions), 0.35 (hints). Never smaller than 9.5 pt. One exception: a Small or Large Home tile
+  may show one glance number (temperature, countdown, battery %, score) at 20 pt semibold with monospaced digits, the
+  way iOS widgets do. One per tile, never a word or sentence.
 - **Color means something:** each tab has one tint (`NotchTab.tint`); Claude is clay orange (`Color.claude`,
   #D97757); Apple's on-device model is cyan; green = running/done, orange = needs you, red = recording or error.
   Don't add decorative color.
-- **Controls:** reuse `PillButton`, `PressableStyle`, `EmptyTabMessage`. One primary action per card (tinted pill);
+- **Controls:** reuse `PillButton`, `PressableStyle`, `EmptyTabMessage`. Every control on a Home tile is at least
+  28 × 28 pt to click (`HomeGrid.controlHeight`); switches are labelled (`HomeSwitchButton`), sliders are 28 pt fill
+  sliders (`FillSlider`). One primary action per card (tinted pill);
   the rest are neutral pills.
 - **Motion:** springs (`NotchViewModel.spring`, response 0.42, damping 0.8). Symbol effects only for live states
   (recording, thinking). Nothing animates forever while idle except live activities that represent real work.
@@ -160,10 +164,13 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 - **Window, motion or focus changes also run `./scripts/motion-check.sh`** on a Mac with a notch or Dynamic Island
   and attach its result (the PASS/FAIL lines and the contact sheet) to the PR. It plays the demo journey on screen,
   records only an 840 × 560 pt strip around the island over a gray backdrop (deleted after the check unless
-  `--keep`), and flags the island's top edge leaving the screen's top, jumps faster than the spring, blank frames and
+  `--keep`), and flags the island's top edge leaving the screen's top, jumps faster than its animation (the spring, or a tab switch's ease), blank frames and
   a settled island in the wrong place. It needs Screen Recording permission for the app you run it from and an
   unlocked screen. `--self-test` checks the detector itself without recording, but still shows a demo Notchy on
   screen for about a minute. CI can't run it (no notch).
+- Tests never sleep for a fixed time or depend on how fast the machine is: CI runners are slow and can freeze for
+  seconds. Wait on the condition (`waitUntil`, `waitUntilIdle`, `drainMainQueue` in `Waiting.swift`), inject the
+  clock, or make fakes hold each step until the test releases it (`FakeT3.release`), so no intermediate state can be skipped.
 - Live tests are opt-in and must clean up (tokens, keychain items, threads):
   `NOTCHY_LIVE_ONDEVICE=1`, `NOTCHY_LIVE_T3_CHAT=1`, `NOTCHY_LIVE_T3=1`, `NOTCHY_LIVE_CLAUDE=1` (+ API key),
   `NOTCHY_LIVE_CLAUDE_CLI=1` (your real `claude`), `NOTCHY_LIVE_SPORTS=1` (reads ESPN's real scoreboards; no account).

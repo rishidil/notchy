@@ -112,7 +112,7 @@ struct HeaderBar: View {
             ForEach(tabs) { t in
                 let highlighted = (preview.wrappedValue ?? vm.tab) == t && !vm.showsDropActions
                 Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { vm.tab = t }
+                    vm.selectTab(t)
                 } label: {
                     Image(systemName: t.symbol)
                         .font(.system(size: vm.largeTabs ? 13 : 11, weight: .semibold))
@@ -138,7 +138,7 @@ struct HeaderBar: View {
                 .onEnded { drag in
                     guard let tab = IslandLayout.slideTarget(at: drag.location, translation: drag.translation, tabs: tabs),
                           vm.isExpanded, !vm.showsDropActions, vm.isTabEnabled(tab) else { return }
-                    withAnimation(.easeInOut(duration: 0.15)) { vm.tab = tab }
+                    vm.selectTab(tab)
                 })
         } else {
             group
@@ -242,50 +242,59 @@ struct BatteryBadge: View {
 struct HomeTab: View {
     @EnvironmentObject var vm: NotchViewModel
 
+    /// Large draws Home from tiles (the saved layout, or the standard one: today's Home). Medium and Small keep their
+    /// compact Home.
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if vm.brief.isVisible { BriefCard(brief: vm.brief) }
-            if vm.minimal.size.isMinimal { MinimalHome(size: vm.minimal.size, island: vm.hasDynamicIsland) }
-            else if vm.hasDynamicIsland { oneColumn } else { homeContent }
+            if vm.brief.isVisible {
+                // One line while the whole card would push the grid into scrolling; only the whole card is measured.
+                let compact = vm.briefIsCompact
+                BriefCard(brief: vm.brief, compact: compact).background { if vm.activeHomeLayout != nil && !compact { BriefHeightReader() } }
+            }
+            if let layout = vm.activeHomeLayout {
+                VStack(alignment: .leading, spacing: NotchViewModel.homeEditRowGap) {
+                    HomeGridView(layout: layout)
+                    if vm.showsHomeEditButton { HomeEditRow() }
+                }
+            } else {
+                MinimalHome(size: vm.minimal.size, island: vm.hasDynamicIsland)
+            }
         }
         .fixedSize(horizontal: false, vertical: vm.hasDynamicIsland) // report the natural height, not the room it's given
         .background { if vm.hasDynamicIsland { HomeHeightReader() } }
     }
+}
 
-    /// With a Dynamic Island: Apple's island already shows Now Playing (and volume and brightness as you change them),
-    /// so Home leaves music out and is a single column.
-    private var oneColumn: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            NextEventRow(calendar: vm.calendar)
-            HStack(spacing: 8) {
-                TogglesRow(toggles: vm.toggles, volume: vm.volume)
-                Spacer(minLength: 0)
-                HomeShortcutButton()
-            }
-            LevelSliders(volume: vm.volume, brightness: vm.brightness)
-            AppShelfRow(shelf: vm.shelf)
+/// Home's Edit button, under the grid: opens Settings → Home, where the tiles are picked, sized and ordered.
+struct HomeEditRow: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        HStack {
+            if vm.homeLayouts.layouts.count > 1 { HomeLayoutMenu() }
+            Spacer(minLength: 0)
+            PillButton(title: "Edit", symbol: "square.grid.2x2") { vm.openHomeBuilder() }
+                .accessibilityLabel("Edit Home")
+                .help("Choose the tiles on Home in Settings")
         }
+        .frame(height: NotchViewModel.homeEditRowHeight)
     }
+}
 
-    private var homeContent: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 12) {
-                NowPlayingCard(music: vm.music)
-                LevelSliders(volume: vm.volume, brightness: vm.brightness)
-            }
-            .frame(width: 268)
-            Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 132)
-            VStack(alignment: .leading, spacing: 10) {
-                NextEventRow(calendar: vm.calendar)
-                HStack(spacing: 8) {
-                    TogglesRow(toggles: vm.toggles, volume: vm.volume)
-                    Spacer(minLength: 0)
-                    HomeShortcutButton()
-                }
-                AppShelfRow(shelf: vm.shelf)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+/// The brief card's height above Home's grid, so the grid takes exactly what's left (see `NotchViewModel.briefSpace`).
+private struct BriefHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct BriefHeightReader: View {
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
+        GeometryReader { geo in
+            Color.clear.preference(key: BriefHeightKey.self, value: geo.size.height)
         }
+        .onPreferenceChange(BriefHeightKey.self) { vm.setBriefCardHeight($0) }
     }
 }
 
@@ -429,6 +438,38 @@ struct NextEventRow: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
+        NextEventContent(calendar: calendar)
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
+            .contentShape(Rectangle())
+            .onTapGesture { Self.tap(calendar: calendar, vm: vm) }
+    }
+
+    /// Opens the Calendar tab, or asks for access (see `tapAction`). Shared with the Next event tile.
+    static func tap(calendar: CalendarService, vm: NotchViewModel) {
+        switch tapAction(authorized: calendar.authorized, calendarTabEnabled: vm.isTabEnabled(.calendar)) {
+        case .openCalendar: vm.tab = .calendar
+        case .requestAccess: calendar.requestAccess()
+        case .nothing: break
+        }
+    }
+
+    enum TapAction: Equatable { case openCalendar, requestAccess, nothing }
+
+    /// What a tap on the preview does. The permission prompt always works; the Calendar tab opens only where it is a tab
+    /// (at Small or Medium it may be turned off, and an open tab with no button for it would be a dead end).
+    static func tapAction(authorized: Bool, calendarTabEnabled: Bool) -> TapAction {
+        if !authorized { return .requestAccess }
+        return calendarTabEnabled ? .openCalendar : .nothing
+    }
+}
+
+/// The next event's color bar, title, time and Join button (Home's row and the Next event tile).
+struct NextEventContent: View {
+    @ObservedObject var calendar: CalendarService
+    @EnvironmentObject var vm: NotchViewModel
+
+    var body: some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 2)
                 .fill(Color(nsColor: calendar.nextEvent?.color ?? .systemOrange))
@@ -445,25 +486,6 @@ struct NextEventRow: View {
                 }
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
-        .contentShape(Rectangle())
-        .onTapGesture {
-            switch Self.tapAction(authorized: calendar.authorized, calendarTabEnabled: vm.isTabEnabled(.calendar)) {
-            case .openCalendar: vm.tab = .calendar
-            case .requestAccess: calendar.requestAccess()
-            case .nothing: break
-            }
-        }
-    }
-
-    enum TapAction: Equatable { case openCalendar, requestAccess, nothing }
-
-    /// What a tap on the preview does. The permission prompt always works; the Calendar tab opens only where it is a tab
-    /// (at Small or Medium it may be turned off, and an open tab with no button for it would be a dead end).
-    static func tapAction(authorized: Bool, calendarTabEnabled: Bool) -> TapAction {
-        if !authorized { return .requestAccess }
-        return calendarTabEnabled ? .openCalendar : .nothing
     }
 
     private var title: String {
@@ -501,31 +523,78 @@ enum EventFormat {
 struct TogglesRow: View {
     @ObservedObject var toggles: SystemToggles
     @ObservedObject var volume: VolumeController
+    var spacing: CGFloat = 8
+    /// The switches to show, in order (the Home layout's switches row picks them).
+    var switches: [HomeQuickToggle] = HomeQuickToggle.allCases
+
+    var body: some View {
+        HStack(spacing: spacing) {
+            ForEach(switches) { t in
+                QuickToggleChip(toggle: t, toggles: toggles, volume: volume)
+            }
+        }
+    }
+}
+
+/// One of Home's quick switches in the compact Home's row (Medium and Small notch sizes).
+struct QuickToggleChip: View {
+    let toggle: HomeQuickToggle
+    @ObservedObject var toggles: SystemToggles
+    @ObservedObject var volume: VolumeController
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        HStack(spacing: 8) {
-            ToggleChip(symbol: "moon.fill", label: "Dark Mode", isOn: toggles.darkMode) { toggles.toggleDarkMode() }
-            ToggleChip(symbol: "cup.and.saucer.fill",
-                       label: toggles.usesAmphetamine ? "Keep Awake (Amphetamine) — right-click for durations" : "Keep Awake",
-                       isOn: toggles.keepAwake) { toggles.toggleKeepAwake() }
-                .contextMenu {
-                    Button("Keep Awake for 1 Hour") { toggles.startKeepAwake(minutes: 60) }
-                    Button("Keep Awake for 2 Hours") { toggles.startKeepAwake(minutes: 120) }
-                    Button("Keep Awake for 4 Hours") { toggles.startKeepAwake(minutes: 240) }
-                    Button("Keep Awake Indefinitely") { toggles.startKeepAwake(minutes: 0) }
-                    if toggles.keepAwake {
-                        Divider()
-                        Button("Stop Keeping Awake") { toggles.stopKeepAwake() }
-                    }
+        let face = toggle.face(isOn: toggle.isOn(toggles: toggles, volume: volume))
+        let label = toggle == .keepAwake && toggles.usesAmphetamine ? "Keep Awake (Amphetamine) — right-click for durations" : toggle.title
+        ToggleChip(symbol: face.symbol, label: label, isOn: face.isOn) { toggle.run(toggles: toggles, volume: volume, vm: vm) }
+            .modifier(KeepAwakeMenu(toggle: toggle, toggles: toggles))
+    }
+}
+
+extension HomeQuickToggle {
+    /// Whether the switch is on right now (actions never are).
+    func isOn(toggles: SystemToggles, volume: VolumeController) -> Bool {
+        switch self {
+        case .darkMode: toggles.darkMode
+        case .keepAwake: toggles.keepAwake
+        case .mute: volume.muted
+        case .screenshot, .sleepDisplay: false
+        }
+    }
+
+    /// Flips the switch, or does the action.
+    func run(toggles: SystemToggles, volume: VolumeController, vm: NotchViewModel) {
+        switch self {
+        case .darkMode: toggles.toggleDarkMode()
+        case .keepAwake: toggles.toggleKeepAwake()
+        case .mute: volume.toggleMute()
+        case .screenshot:
+            vm.collapse()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { toggles.screenshot() }
+        case .sleepDisplay: toggles.sleepDisplay()
+        }
+    }
+}
+
+/// Keep Awake's durations, on right-click (every other switch has no menu).
+struct KeepAwakeMenu: ViewModifier {
+    let toggle: HomeQuickToggle
+    @ObservedObject var toggles: SystemToggles
+
+    func body(content: Content) -> some View {
+        if toggle == .keepAwake {
+            content.contextMenu {
+                Button("Keep Awake for 1 Hour") { toggles.startKeepAwake(minutes: 60) }
+                Button("Keep Awake for 2 Hours") { toggles.startKeepAwake(minutes: 120) }
+                Button("Keep Awake for 4 Hours") { toggles.startKeepAwake(minutes: 240) }
+                Button("Keep Awake Indefinitely") { toggles.startKeepAwake(minutes: 0) }
+                if toggles.keepAwake {
+                    Divider()
+                    Button("Stop Keeping Awake") { toggles.stopKeepAwake() }
                 }
-            ToggleChip(symbol: volume.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", label: "Mute",
-                       isOn: volume.muted) { volume.toggleMute() }
-            ToggleChip(symbol: "camera.viewfinder", label: "Screenshot", isOn: false) {
-                vm.collapse()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { toggles.screenshot() }
             }
-            ToggleChip(symbol: "lock.fill", label: "Sleep Display", isOn: false) { toggles.sleepDisplay() }
+        } else {
+            content
         }
     }
 }
@@ -549,45 +618,115 @@ struct ToggleChip: View {
     }
 }
 
+/// Home's app row: one line of apps and the add button. When more apps are pinned than fit in `width`, the last
+/// slot becomes a "+N" menu of the rest.
 struct AppShelfRow: View {
     @ObservedObject var shelf: AppShelf
+    let width: CGFloat
+    /// Rows of apps (a Large apps tile on Home has two).
+    var rows: Int = 1
     @EnvironmentObject var vm: NotchViewModel
 
+    /// Each app takes 30 pt, with 6 pt between them.
+    static let slot: CGFloat = 36
+
+    /// How many apps show in `rows` rows `width` wide: all of them when they fit beside the add button, otherwise as
+    /// many as fit beside the "+N" menu and the add button.
+    static func shownCount(apps: Int, width: CGFloat, rows: Int = 1) -> Int {
+        let slots = max(0, Int((width + 6) / slot)) * max(1, rows)
+        return apps + 1 <= slots ? apps : max(0, slots - 2)
+    }
+
     var body: some View {
-        // Wraps onto more rows when the shelf is full; scrolls up and down if they don't fit.
-        ScrollView(.vertical, showsIndicators: false) {
-            WrapStack(spacing: 6, lineSpacing: 4) {
-                ForEach(shelf.apps) { app in
-                    Button {
-                        shelf.open(app)
-                        vm.collapse()
-                    } label: {
-                        VStack(spacing: 2) {
-                            Image(nsImage: app.icon).resizable().frame(width: 30, height: 30)
-                            Circle().fill(shelf.running.contains(app.id) ? Color.white.opacity(0.7) : .clear)
-                                .frame(width: 3, height: 3)
+        let shown = Self.shownCount(apps: shelf.apps.count, width: width, rows: rows)
+        let perRow = max(1, Int((width + 6) / Self.slot))
+        // Every button in order (apps, "+N", add), cut into rows.
+        let items: [Item] = shelf.apps.prefix(shown).map { .app($0) } + (shown < shelf.apps.count ? [.more] : []) + [.add]
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(stride(from: 0, to: items.count, by: perRow)), id: \.self) { start in
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(items[start..<min(start + perRow, items.count)]) { item in
+                        switch item {
+                        case .app(let app): appButton(app)
+                        case .more: more(Array(shelf.apps.dropFirst(shown)))
+                        case .add: addButton
                         }
                     }
-                    .buttonStyle(PressableStyle())
-                    .help(app.name)
-                    .contextMenu {
-                        Button("Remove \(app.name) from Shelf") { shelf.remove(app) }
-                    }
                 }
-                Button {
-                    vm.collapse()
-                    shelf.addApps()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .bold))
-                        .frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
-                        .padding(.bottom, 5)
-                }
-                .buttonStyle(PressableStyle())
-                .help("Add apps")
             }
         }
+    }
+
+    private enum Item: Identifiable {
+        case app(AppShelf.ShelfApp), more, add
+        var id: String {
+            switch self {
+            case .app(let app): app.id
+            case .more: "more"
+            case .add: "add"
+            }
+        }
+    }
+
+    private var addButton: some View {
+        Button {
+            vm.collapse()
+            shelf.addApps()
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .bold))
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
+                .padding(.bottom, 5)
+        }
+        .buttonStyle(PressableStyle())
+        .help("Add apps")
+    }
+
+    private func appButton(_ app: AppShelf.ShelfApp) -> some View {
+        Button {
+            shelf.open(app)
+            vm.collapse()
+        } label: {
+            VStack(spacing: 2) {
+                Image(nsImage: app.icon).resizable().frame(width: 30, height: 30)
+                Circle().fill(shelf.running.contains(app.id) ? Color.white.opacity(0.7) : .clear)
+                    .frame(width: 3, height: 3)
+            }
+        }
+        .buttonStyle(PressableStyle())
+        .help(app.name)
+        .contextMenu {
+            Button("Remove \(app.name) from Shelf") { shelf.remove(app) }
+        }
+    }
+
+    /// The apps that don't fit, in a menu.
+    private func more(_ rest: [AppShelf.ShelfApp]) -> some View {
+        Menu {
+            ForEach(rest) { app in
+                Button(app.name) {
+                    shelf.open(app)
+                    vm.collapse()
+                }
+            }
+            Divider()
+            Menu("Remove from Shelf") {
+                ForEach(rest) { app in
+                    Button("Remove \(app.name) from Shelf") { shelf.remove(app) }
+                }
+            }
+        } label: {
+            Text("+\(rest.count)")
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("\(rest.count) more apps")
+        .accessibilityLabel("\(rest.count) more apps")
     }
 }
 

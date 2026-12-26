@@ -22,6 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppFocus.shared.openSettings = { [weak self] page in self?.controller?.viewModel.openSettings(page: page) }
         AppFocus.shared.start() // main menu, and handing activation back when Notchy has nothing on screen
         controller?.show()
+        // Shortcuts and Focus filters switch Home's layout in this view model (see HomeLayoutIntents.swift).
+        _ = NotchyAppIntents.types
+        MainActor.assumeIsolated { HomeLayoutIntentTarget.viewModel = controller?.viewModel }
         if let pendingActivity {
             controller?.viewModel.handle(pendingActivity)
             self.pendingActivity = nil
@@ -57,8 +60,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 shots += [("agent-done", "agent-done"), ("notification", "notification-pop"), ("device", "device-pop"),
                           ("brightness", "brightness"), ("battery-low", "battery-low"), ("battery-critical", "battery-critical")]
             }
+            // Home from a custom layout (the demo sample, every tile size).
+            shots.append(("home-custom", "home-custom"))
+            // Settings → Home, the Home builder: as it opens, and with sample edits (rendered offscreen).
+            shots += [("settings-home", "settings-home"), ("settings-home-editing", "settings-home-editing")]
             // Last, because it changes which tabs are on: Home with only the default tabs (they fit beside a Dynamic Island).
             shots.append(("home-default-tabs", "home-default-tabs"))
+            // `--home-tiles`: only Home: every tile at every size (a page at a time), the standard and custom layouts, and
+            // Settings → Home.
+            if CommandLine.arguments.contains("--home-tiles") {
+                let pages = HomeLayout.demoGallery(width: vm.largeHomeGridWidth).indices.map { ("home-gallery-\($0)", "home-gallery-\($0)") }
+                shots = [("home", "warmup"), ("tab-home", "home")] + pages
+                    + [("home-custom", "home-custom"), ("settings-home", "settings-home"), ("settings-home-editing", "settings-home-editing")]
+            }
             // `--sizes`: only the Medium and Small notch (see `NotchSize`): closed activities and the open panel.
             if CommandLine.arguments.contains("--sizes") { shots = Self.sizeShots }
             // `--tab-styles` renders just the Tab buttons setting (Standard, then Large with six and with every tab).
@@ -73,7 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard n < shots.count else { NSApp.terminate(nil); return }
                 DemoData.showState(shots[n].0, on: vm)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
-                    self?.controller?.snapshot(to: "\(dir)/\(shots[n].1).png")
+                    let path = "\(dir)/\(shots[n].1).png"
+                    if shots[n].0.hasPrefix("settings-") { SettingsSnapshot.write(to: path) } else { self?.controller?.snapshot(to: path) }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { shoot(n + 1) }
                 }
             }

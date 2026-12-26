@@ -88,9 +88,15 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     // MARK: Lifecycle
 
     /// Starts when the Sports tab is on. With nobody followed this does nothing at all.
-    func start() {
-        guard !isRunning, !isDemoMode else { return }
+    /// Whether it follows games by itself (the schedule and live checks). Off (a Sports tile on Home with the Sports tab
+    /// off): it loads once, then only while Home is open, so nothing runs while the island is closed.
+    private(set) var polls = true
+
+    func start(polls: Bool = true) {
+        guard !isDemoMode else { return }
+        guard !isRunning else { setPolls(polls); return }
         isRunning = true
+        self.polls = polls
         // Sleep: stop everything. Wake: catch up once.
         awakeSink = Efficiency.shared.$isAwake.dropFirst().removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] awake in
             guard let self, self.isRunning else { return }
@@ -98,11 +104,25 @@ final class SportsService: ObservableObject, @unchecked Sendable {
         }
         guard Efficiency.shared.isAwake else { return }
         if !followed.isEmpty, games.isEmpty { status = .loading }
-        reschedule()
+        if polls { reschedule() } else { refreshIfStale() }
+    }
+
+    /// Turns following games on (catching up first if the scores are old) or off. Only while started.
+    func setPolls(_ on: Bool) {
+        guard isRunning, on != polls else { return }
+        polls = on
+        if on {
+            refreshIfStale()
+            reschedule()
+        } else {
+            wake?.invalidate()
+            wake = nil
+        }
     }
 
     func stop() {
         isRunning = false
+        polls = true
         awakeSink = nil
         pause()
         status = .idle
@@ -119,7 +139,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     }
 
     private func didWake() {
-        guard !followed.isEmpty else { return }
+        guard !followed.isEmpty, polls else { return }
         // Something may have changed while the Mac slept: a quick look at live games, or the schedule if it's old.
         let now = Date()
         let stale = needsFull || (lastRefresh.map { now.timeIntervalSince($0) > SportsPlan.staleAfter } ?? true)
@@ -230,10 +250,14 @@ final class SportsService: ObservableObject, @unchecked Sendable {
 
     // MARK: Scheduling
 
+    /// Whether a live poll that lost a game asks for the whole schedule next. Not while it isn't following games (a
+    /// Sports tile with the tab off and Home closed): the read already made finishes, but it starts no new one.
+    static func asksForScheduleAfterVanish(vanished: Bool, queued: Bool, polls: Bool) -> Bool { vanished && !queued && polls }
+
     private func reschedule() {
         wake?.invalidate()
         wake = nil
-        guard isRunning, !inFlight, Efficiency.shared.isAwake else { return }
+        guard isRunning, polls, !inFlight, Efficiency.shared.isAwake else { return }
         let now = Date()
         let plan = SportsPlan.plan(games: games, hasFollowed: !followed.isEmpty, now: now, lastRefresh: needsFull ? nil : lastRefresh,
                                    lastAttemptFailed: lastAttemptFailed, efficient: Efficiency.shared.isActive)
@@ -339,14 +363,15 @@ final class SportsService: ObservableObject, @unchecked Sendable {
             let missing = scope == .all ? [] : games.filter { g in
                 g.state == .live && !reconciled.contains(g.id) && fetched[g.leagueID].map { list in !list.contains { $0.id == g.id } } == true
             }
-            reconciled.formUnion(missing.map(\.id))
+            // Not following (Home closed): left for the next poll after Home opens, which finds it missing again.
+            if polls { reconciled.formUnion(missing.map(\.id)) }
             let vanished = !missing.isEmpty
             merge(fetched: fetched, replaceLeagues: scope == .all, keepOld: incomplete, followed: map)
             reconciled.formIntersection(games.filter { $0.state == .live }.map(\.id))
             // A schedule with no games because a day failed to load isn't "no games today".
             let newStatus: Status = SportsPlan.scheduleUnknown(todaysGames: todaysGames(now: now), anyDayFailed: !incomplete.isEmpty) ? .unavailable : .ready
             if status != newStatus { status = newStatus } // (no republish on an unchanged poll)
-            if vanished, queued == nil { queued = .all }
+            if Self.asksForScheduleAfterVanish(vanished: vanished, queued: queued != nil, polls: polls) { queued = .all }
         }
         if let next = queued {
             queued = nil

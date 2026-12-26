@@ -216,16 +216,27 @@ struct IslandOwnershipTests {
     }
 
     @Test func notchysOwnMomentsStayNotchys() {
-        for item in [Item.timerDone, .voice, .notification, .battery, .sports, .meetingSoon, .otherPopUp, .deviceConnected, .lyricLine] {
+        for item in [Item.timerDone, .voice, .notification, .batteryReminder, .sports, .meetingSoon, .otherPopUp, .deviceConnected, .lyricLine] {
             #expect(owner(item, native: .init(live: .timer, pending: .agents)) == .notchy)
             #expect(owner(item) == .notchy)
         }
     }
 
+    @Test func theChargerPopUpNeverSitsUnderApplesChargingIsland() {
+        // Apple's island shows its own charging pill when the charger goes in; Notchy's pop-up drew under it
+        // (two batteries, one blurred and cut off). Apple's island owns it; Macs without one keep Notchy's.
+        #expect(owner(.battery) == .apple)
+        #expect(owner(.battery, native: .init(live: .timer, pending: .agents)) == .apple)
+        #expect(!NotchViewModel.admits(.battery, hasDynamicIsland: true, native: .init()))
+        #expect(NotchViewModel.admits(.battery, hasDynamicIsland: false, native: .init()))
+        #expect(activity { $0.transient = .battery } == .none)
+        #expect(activity { $0.hasDynamicIsland = false; $0.transient = .battery } == .battery(level: 100, onAC: false))
+    }
+
     @Test func everyItemHasADecision() {
         // A new item must be placed deliberately: this fails to compile in `owner(of:)` if it isn't, and this keeps the
         // count in step with the table.
-        #expect(Item.allCases.count == 17)
+        #expect(Item.allCases.count == 18)
     }
 
     @Test func popUpsMapToTheirOwner() {
@@ -284,7 +295,6 @@ struct IslandOwnershipTests {
         let live = Native(live: .timer)
         #expect(activity { $0.native = live; $0.listening = true; $0.timerActive = true } == .listening)
         #expect(activity { $0.native = live; $0.transient = .timerDone } == .timerDone)
-        #expect(activity { $0.native = live; $0.transient = .battery } == .battery(level: 100, onAC: false))
         let line = SportsLine(symbol: "s", text: "t")
         #expect(activity { $0.native = live; $0.timerActive = true; $0.sports = line } == .sports(line))
         #expect(activity { $0.native = live; $0.timerActive = true; $0.eventMinutes = 5 } == .event(minutes: 5))
@@ -312,6 +322,8 @@ struct IslandOwnershipTests {
         private var nextID = 0
         private var waiters: [Waiter] = []
         var sleepers: Int { waiters.count }
+        /// How many sleeps have begun, ever (a cancelled one may still be listed in `sleepers` for a moment).
+        var sleepsBegun: Int { nextID }
 
         func sleep(for duration: Duration) async throws {
             nextID += 1
@@ -350,6 +362,9 @@ struct IslandOwnershipTests {
         var reject = false
         var holdUpdate = false
         var gate: CheckedContinuation<Void, Never>?
+        /// The session's clock, so a held call can tell when the session's watch on it has begun.
+        var clock: ManualClock?
+        private var watchBegins = 0
         var onDismiss: (() -> Void)?
         var ended = 0
         enum Rejected: Error { case no }
@@ -358,14 +373,18 @@ struct IslandOwnershipTests {
             onDismiss = dismissed
         }
         func update(_ status: IslandStatus) async {
+            // The session starts watching this call (a sleep on its clock) just before making it, in a task of its own
+            // that can only run once this call is waiting.
+            watchBegins = (clock?.sleepsBegun ?? 0) + 1
             if holdUpdate { await withCheckedContinuation { gate = $0 } }
         }
         func end() async { ended += 1 }
         func release() { holdUpdate = false; gate?.resume(); gate = nil }
+        /// Waits for the held call to begin and for the session to be watching it, so moving the clock on afterwards
+        /// always reaches that watch (on a busy machine the watch's task can start after this test looks).
         func waitForGate() async {
-            // Only waits for the call to begin (no timing is being tested); generous, so a loaded machine can't trip it.
-            for _ in 0..<2000 where gate == nil { await Task.yield(); try? await Task.sleep(for: .milliseconds(5)) }
-            #expect(gate != nil, "the call never began")
+            #expect(await waitUntil { self.gate != nil && (self.clock?.sleepsBegun ?? 0) >= self.watchBegins },
+                    "the call never began")
         }
     }
 
@@ -381,6 +400,7 @@ struct IslandOwnershipTests {
             session = IslandActivitySession(publisher: fake, pendingLimit: limit,
                                             onChange: { box?.native.live = $0 }, onPending: { box?.native.pending = $0 },
                                             sleeper: { try await clock.sleep(for: $0) })
+            fake.clock = clock
             box = self
         }
     }
@@ -510,6 +530,7 @@ struct IslandOwnershipTests {
             session = IslandActivitySession(publisher: fake, pendingLimit: limit,
                                             onChange: { box?.live.append($0) }, onPending: { box?.pending.append($0) },
                                             sleeper: { try await clock.sleep(for: $0) })
+            fake.clock = clock
             box = self
         }
     }

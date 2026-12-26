@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.25.7: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
+## 1.32.3: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
 
 - **The island stays open after you tap it with a finger.** On a touchscreen Mac it could vanish as soon as you
   lifted your finger. Now it stays open while you use it and closes by itself a few seconds after your last touch,
@@ -8,6 +8,175 @@
 - **Swiping up with a finger closes it.** On some touchscreen Macs, swiping up on the open island did nothing,
   because macOS reports a finger drag there in a different way. Notchy now sees it. Taps, buttons and dragging a
   list work as before.
+
+## 1.32.2: No more double charging pop-up
+
+- **Fixed: plugging in showed two charging pop-ups on Macs with Apple's Dynamic Island.** Apple's island shows its own
+  charging pill, and Notchy's pop-up sat underneath it, blurred and cut off. Apple's island now shows charging on its
+  own. Low battery reminders at 20% and 10% still come from Notchy, and Macs without Apple's island keep Notchy's
+  charging pop-up.
+
+## 1.32.1: Settings → Home no longer freezes Notchy
+
+- **Fixed: opening Settings → Home could freeze Notchy.** The page kept redrawing itself in a loop. Notchy used all of one
+  processor core, and clicks, menus and the island stopped responding until you quit it. This happened most while
+  something else in Notchy was updating, like an agent at work or music playing. The page now redraws only when your
+  layout or apps actually change.
+
+## 1.32.0: Connect Outlook calendars
+
+- **Microsoft Outlook sits next to Google.** **Settings → Connections → Calendar accounts** now has a Microsoft
+  Outlook row: **Connect Microsoft…** opens your Mac's Internet Accounts, where you choose Microsoft Exchange and sign in
+  with your Outlook, work or school email, and the row shows Connected once its calendars appear. Work or school accounts may need your
+  IT team to allow the Mac Calendar app. There's no new sign-in or permission: Notchy reads them through macOS, as it
+  does Google.
+- **The Calendar tab no longer only suggests Google.** It shows **+ Add account** until you have a Google or
+  Microsoft calendar, and its menu reads **Add Google, Outlook or Other Account…**.
+
+## 1.31.0: Home tiles that fit what you need
+
+- **Every tile comes in the sizes that make sense.** Most tiles now have Small, Medium, Large and Wide versions, and
+  each size shows a little more: a Small weather tile is the temperature with today's high and low, Medium adds the
+  next 4 hours, Large adds the next 3 days, Wide shows 6 hours with the chance of rain. In **Settings → Home**, each
+  size is named and says what it adds.
+- **Small tiles are one click.** A Small tile does its obvious thing when you click it: play or pause, start your last
+  timer, flip its switch, or open its tab.
+- **No more empty cards.** Next event is now called Calendar. On a free day it leaves Home (a Small calendar shows
+  today's date instead), or, if you keep it, says you're free and what's first tomorrow. Without calendar access it
+  offers **Allow Calendar**. An idle timer offers one-click starts (5, 15 or 25 minutes, and more when it's Wide), and
+  To-dos says "All done" with a button to add one.
+- **A new standard Home.** With a Dynamic Island: Calendar, weather and the timer, then the switches beside Ask AI,
+  the sliders and your apps. With a notch, now playing joins them on the left. Layouts you saved keep working; a tile
+  saved at a size it no longer has takes the nearest one, in every layout you keep. Weather is in it only while the
+  Weather tab is on, so nothing asks for your location unless you turned weather on or added the tile. A tile you add
+  starts at the size its job needs (Medium for now playing, Calendar and To-dos).
+- **The preview in Settings → Home matches your notch, size for size.** A Medium calendar on a free day is listed as
+  hidden ("No more events today") while a Small one stays. A hidden battery tile says why: no battery here and the
+  Bluetooth tab off, or no connected device reporting one.
+- **Tiles keep up and are easy to hit.** Calendar counts down to your next event and shows Join 10 minutes before it
+  starts. A Large to-do tile shows two to-dos and Add a to-do, each a full row tall, so a click always checks off the
+  one you meant. A Tall agents tile shows three agents; click a row to review that agent in the Agents tab. The battery tile
+  says "Plugged in" when your Mac is full on power, and names your AirPods instead of calling them "On battery".
+
+## 1.30.0: Labelled switches and bigger sliders on Home
+
+- **Home's switches say what they do.** Keep Awake, Mute and Dark Mode are now labelled switches instead of plain
+  circles, and a filled disc means the switch is on. Screenshot and Sleep Display are actions, so they never look
+  "on". A switches tile holds as many as its size fits: Medium 3, Wide all five (Keep Awake, Mute and Dark Mode come
+  first). In **Settings → Home**, click the switches row to pick which ones; the list says how many its size holds.
+  A Medium row you saved with more than three shows your first three; the rest are kept, so making it Wide brings
+  them back in your order. Making a single switch tile bigger keeps its switch first.
+  Right-click Keep Awake for its durations, as before.
+- **Keep Awake shows the time left.** Pick a duration (right-click Keep Awake) and the switch counts down ("1 hr left";
+  "Keep Awake 45m" on a Medium tile). Without Amphetamine, a duration now really ends on time; before, Notchy kept your
+  Mac awake until you turned it off. That holds even if you install Amphetamine while a session runs.
+- **Volume and brightness are easier to grab.** The sliders are now 28 pt tall bars that fill as you drag, with the
+  level shown in Medium and Wide tiles. Click anywhere on one to jump there, or scroll up and down over it (Home doesn't scroll along, and a sideways
+  swipe still switches tabs).
+- **Even spacing.** Home's tiles now sit 8 pt apart in both directions, and every button on a tile is at least 28 pt
+  to click. Home is a little taller than before. When the whole morning brief would push tiles out of view, it shows
+  as one line, so every tile still fits; dismiss it to free the room. If Home ever has more tiles than fit, the
+  bottom edge fades to show there's more to scroll.
+
+## 1.29.0: Several Home layouts, switched by Focus
+
+- **Keep more than one Home.** In **Settings → Home**, pick a layout at the top, or use **Layouts** to add a new one,
+  duplicate, rename or delete it. You can keep up to 8, like "Everyday", "Work" and "School". The builder edits the
+  layout you picked, and **Use on Home** shows it on your notch. Your current Home becomes "Everyday".
+- **Switch from the notch.** With two or more layouts, Home shows the layout's name next to **Edit**. Click it to switch.
+- **Let a Focus switch Home for you.** Open **System Settings → Focus**, pick a Focus, click **Add Filter**, choose
+  **Notchy** and pick a layout. Home shows it while that Focus is on and goes back when it ends. If you pick a layout
+  yourself in the meantime, yours stays.
+- **Use it in Shortcuts.** The new **Set Notchy Home layout** action switches Home from any shortcut, or from a Focus
+  automation in the Shortcuts app.
+- **The apps tile is shared.** Every layout shows the same apps (the ones in **Settings → Connections → App shelf**),
+  so changing them in one layout changes them everywhere. Switches and the other tiles are per layout.
+- These can only switch between your own saved layouts. They can't add, change or delete one, and they need no new
+  permissions.
+
+## 1.28.0: Pick what's on your switches and apps tiles
+
+- **Choose the switches in the switches row.** In **Settings → Home**, click the switches row to pick which of Dark
+  Mode, Keep Awake, Mute, Screenshot and Sleep Display it holds, and their order.
+- **Drop a switch on the row to put it in.** Dragging a single switch tile onto the switches row now adds that switch
+  to the row instead of swapping the two tiles. Drag a switch out of the row onto Home to give it a tile of its own.
+- **Each switch is in one place.** A switch on a tile of its own isn't also in the row. Picking it in the row's
+  **Add Switch** menu moves it into the row, and layouts saved by 1.27 that showed a switch twice now show it once.
+- **Choose the apps on the apps tile.** Click the apps tile to add apps, remove them or change their order (with the
+  buttons, or by dragging them in the list). They're the same apps as **Settings → Connections → App shelf**. Home
+  and the app shelf hold up to 40 apps; when you pick more than fit, Notchy says how many weren't added.
+- **Move the switches row by its handle.** Dragging a switch in the row takes that switch out, so drag the small
+  handle at the row's corner to move the whole row.
+- **Nothing changes until you click Save**, as with the rest of Home. Layouts saved by 1.27 load as they were.
+
+## 1.27.2: Home looks the way Settings → Home shows it
+
+- **The preview in Settings → Home now matches your notch.** It lays tiles out the way Home shows them right now:
+  tiles with nothing to show (like now playing with no music) step aside and the rest move up, just as on your notch.
+  Before, the preview showed every tile, so after Save your notch could look different from what you'd built.
+- **See which tiles are hidden, and why.** Hidden tiles are listed under the preview with the reason, like "Nothing is
+  playing" or "No timer is set". Click one to change it, for example to keep it on Home even when it's empty.
+- **Weather, agents and scores tiles fill in even with their tab off.** Adding one to Home now starts what it needs.
+  Before, it stayed hidden for good, so Save seemed to do nothing. With the tab off, the tile updates while Home is
+  open, so nothing runs in the background. A Weather tile also asks for Location (**Settings → Permissions → Allow
+  All** includes it), and if Location is off it tells you how to fix it. **Settings → Permissions → Location** now
+  says plainly that your rough location goes to Open-Meteo for the forecast, or pick a city instead.
+- **A tile alone stays quiet.** An agents tile with the Agents tab off shows the count but plays no sound and shows no
+  pop-ups, and nothing checks while your display sleeps. If you install T3 Code after adding the tile, it finds it.
+- **Using a Medium or Small notch?** Settings → Home says Home shows tiles only on the Large notch and offers
+  **Switch to Large**.
+
+## 1.27.0: Build your own Home
+
+- **Choose what Home shows in Settings → Home.** Drag tiles onto a true-size preview of your notch: now playing, next
+  event, weather, timer, to-dos, agents, switches, volume, brightness, apps, Ask AI, battery and scores. Pick each
+  tile's size (Small, Medium, Large, Wide or Tall) and drag tiles to change their order. The preview uses sample data.
+- **Nothing changes until you click Save.** Revert throws away changes you haven't saved, and Reset to Default brings
+  back the tiles Home came with. Not everyone can drag, so every tile can also be added with **Add** and moved with
+  **Move Earlier** and **Move Later**. Unsaved changes wait for you while you visit other Settings pages or close
+  Settings, until you quit Notchy.
+- **See where Home scrolls.** When your tiles are taller than Home, the preview draws a line where Home starts to
+  scroll.
+- **Tiles hide when they have nothing to show**, like now playing with no music. Turn that off for any tile.
+- **An Edit button on Home** opens the builder. It sits under your tiles, and steps aside while the morning brief
+  shows.
+
+## 1.26.1: A slow keychain no longer freezes the notch
+
+- **The notch stays responsive while your Mac's keychain is slow.** Notchy checks your keychain to see whether a Claude
+  API key or a T3 Code access token is saved. It used to do this on the thread that draws the notch, so a locked or
+  busy keychain (for example while iCloud Keychain syncs) could freeze the island. Those checks now run in the
+  background, and Settings fills in a moment later. Nothing else changes: your key and token stay in the keychain.
+
+## 1.26.0: Home is now made of tiles
+
+- **Home is now built from tiles**, ready for the Home builder coming next, where you'll pick which tiles Home shows
+  and how big each one is. With a Dynamic Island, Home looks the same as before.
+- **On a Mac with a notch, Home is laid out on the new grid.** Music and your next event sit side by side, with your
+  apps under the event, then the switches and Ask AI, then volume and brightness. Home is a little taller than before.
+- **Too many apps for the row?** The last spot shows "+N": click it to open the rest.
+
+## 1.25.7: Claude via T3 Code answers no longer go missing
+
+- **Slow replies from Claude via T3 Code now show up.** When T3 Code was busy, it could finish a chat a moment before
+  saving Claude's reply, and Notchy showed "(No answer)" even though Claude had answered. Notchy now waits up to 10
+  seconds for the reply. If it still doesn't come, Notchy tells you to open the chat in T3 Code to read it.
+
+## 1.25.6: Set a to-do's priority without hovering
+
+- **Every open to-do shows its flag.** Before, the priority flag only appeared when the pointer was over a to-do, so
+  on a touchscreen you couldn't find it. Now a faint flag sits on every open to-do: tap or click it to go from no
+  priority to Low, Medium and High. Right-click still works too.
+- **Pick a priority as you add.** The "Add a to-do" field has its own flag. Tap it before pressing Return to add the
+  to-do with that priority; it goes back to no priority for the next one.
+
+## 1.25.5: Smoother tab switches in demo mode
+
+- **Demo mode switches tabs the way a click does.** Its tab screens now ease to the new tab's height instead of
+  jumping, so recordings and clips match what you see when you use Notchy.
+- **The motion check no longer flags things that aren't wrong.** On a Mac with a notch it now knows the island's
+  rounded shoulders and corners and the eased tab switch, so it stops reporting a narrower island or a jump on every
+  tab change, and still catches a real one-frame jump.
 
 ## 1.25.4: Fewer checks on your agents once you close Notchy
 

@@ -128,6 +128,7 @@ struct PanelLinkAndApprovalFixTests {
         agents.overrideCLI("/usr/bin/true")
         nonisolated(unsafe) var sent: [(cli: String, thread: String, request: String, decision: String?)] = []
         agents.sendAnswer = { cli, request, decision, _ in sent.append((cli, request.threadID, request.id, decision)) }
+        agents.remoteSessionSaved = { false } // never the real Keychain
         nonisolated(unsafe) var answeredThread: String?
         nonisolated(unsafe) var answeredOthers: Bool?
         agents.onUserResponded = { id, others in answeredThread = id; answeredOthers = others }
@@ -151,6 +152,7 @@ struct PanelLinkAndApprovalFixTests {
         let agents = AgentsService()
         agents.overrideCLI("/usr/bin/true")
         agents.sendAnswer = { _, _, _, _ in }
+        agents.remoteSessionSaved = { false } // never the real Keychain
         nonisolated(unsafe) var answeredOthers: Bool?
         agents.onUserResponded = { _, others in answeredOthers = others }
         let r = await respond(agents, request("A"), db: fake.db)
@@ -164,6 +166,7 @@ struct PanelLinkAndApprovalFixTests {
         let agents = AgentsService()
         agents.overrideCLI("/usr/bin/true")
         agents.sendAnswer = { _, _, _, _ in throw Boom() }
+        agents.remoteSessionSaved = { false } // never the real Keychain
         let r = await respond(agents, request("A"), db: fake.db)
         #expect(!r.ok && r.error == "T3 Code isn't running.")
     }

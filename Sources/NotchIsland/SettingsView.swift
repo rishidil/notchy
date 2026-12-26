@@ -11,16 +11,32 @@ import SwiftUI
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
     private var window: NSWindow?
+    /// Settings → Home's draft: kept while the window is closed, so unsaved edits are still there when it opens again
+    /// (until Notchy quits).
+    let homeBuilder = HomeBuilderStore()
+    /// Where the window was before it moved left to fit Settings → Home on screen; it goes back there when it shrinks.
+    private var originBeforeShift: CGPoint?
+    /// The x the window was last moved to here (so a move by the person can be told apart from ours).
+    private var shiftedTo: CGPoint?
 
-    func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs) {
+    func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs, homeDemoEditing: Bool = false) {
+        if isDemoMode && page == .home {
+            // Each demo state shows its own draft, never one left over from the state before.
+            homeBuilder.draft = homeDemoEditing ? .demoEditing(dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
+                                                : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland,
+                                                                   weather: vm.homeStandardHasWeather)
+        }
         if let window {
             NotificationCenter.default.post(name: .showSettingsPage, object: page)
             AppFocus.shared.showSettings(window) // Dock icon and a working menu bar while Settings is open
             return
         }
-        let root = SettingsView(welcome: welcome, initialPage: page) { [weak self] in self?.window?.close() }
+        let root = SettingsView(welcome: welcome, initialPage: page, homeDemoEditing: homeDemoEditing,
+                                homeBuilder: homeBuilder) { [weak self] in self?.window?.close() }
             .environmentObject(vm)
-        let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
+        // The window follows the page's width (Settings → Home is wider, to show the island at its real size).
+        let width = SettingsView.width(for: page, vm: vm)
+        let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 580),
                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.title = "Notchy Settings"
@@ -28,15 +44,42 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
         w.contentViewController = NSHostingController(rootView: root)
-        w.setContentSize(NSSize(width: 780, height: 580))
+        w.setContentSize(NSSize(width: width, height: 580))
         w.center()
         w.delegate = self
         window = w
         AppFocus.shared.showSettings(w)
     }
 
+    /// Settings → Home is wider than the other pages and the window grows to the right: keep it on its screen, and
+    /// put it back where it was when it shrinks again.
+    func windowDidResize(_ notification: Notification) {
+        guard let window, let visible = window.screen?.visibleFrame else { return }
+        let settled = SettingsView.settledFrame(window.frame, visible: visible, remembered: originBeforeShift)
+        originBeforeShift = settled.remembered
+        guard settled.frame.origin.x != window.frame.origin.x else { return }
+        let origin = NSPoint(x: settled.frame.origin.x, y: window.frame.origin.y)
+        shiftedTo = origin
+        window.setFrameOrigin(origin)
+    }
+
+    /// A move that isn't Notchy's own shift (any direction, even straight up or down) came from the person.
+    nonisolated static func personMoved(_ origin: CGPoint, shiftedTo: CGPoint?) -> Bool { origin != shiftedTo }
+
+    /// The person moved the window: that's where it stays, so forget where it was before a shift.
+    func windowDidMove(_ notification: Notification) {
+        guard let window, Self.personMoved(window.frame.origin, shiftedTo: shiftedTo) else { return }
+        originBeforeShift = nil
+        shiftedTo = nil
+    }
+
+    /// Closing Settings marks onboarding done, except in the demo (sample data, nothing saved).
+    nonisolated static func closingCompletesOnboarding(demo: Bool) -> Bool { !demo }
+
     func windowWillClose(_ notification: Notification) {
-        UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
+        originBeforeShift = nil
+        shiftedTo = nil
+        if Self.closingCompletesOnboarding(demo: isDemoMode) { UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding") }
         window = nil
         AppFocus.shared.settingsDidClose() // back out of the Dock; the app you were using gets its menus and keyboard back
     }
@@ -45,11 +88,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 // MARK: - Root
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case tabs, size, features, connections, permissions, developer, about
+    case tabs, home, size, features, connections, permissions, developer, about
     var id: String { rawValue }
     var title: String {
         switch self {
         case .tabs: "Tabs"
+        case .home: "Home"
         case .size: "Notch size"
         case .features: "Features"
         case .connections: "Connections"
@@ -61,6 +105,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .tabs: "square.grid.2x2.fill"
+        case .home: "house.fill"
         case .size: "rectangle.compress.vertical"
         case .features: "slider.horizontal.3"
         case .connections: "link"
@@ -77,14 +122,50 @@ extension Notification.Name {
 
 struct SettingsView: View {
     let welcome: Bool
+    /// `--demo` state `settings-home-editing`: Settings → Home opens with sample edits (never saved).
+    var homeDemoEditing = false
     let close: () -> Void
     @EnvironmentObject var vm: NotchViewModel
     @State private var page: SettingsPage
+    /// Settings → Home's draft, owned above the pages so switching pages keeps unsaved edits.
+    @StateObject private var homeBuilder: HomeBuilderStore
 
-    init(welcome: Bool, initialPage: SettingsPage = .tabs, close: @escaping () -> Void) {
+    init(welcome: Bool, initialPage: SettingsPage = .tabs, homeDemoEditing: Bool = false,
+         homeBuilder: HomeBuilderStore? = nil, close: @escaping () -> Void) {
         self.welcome = welcome
+        self.homeDemoEditing = homeDemoEditing
         self.close = close
         _page = State(initialValue: initialPage)
+        _homeBuilder = StateObject(wrappedValue: homeBuilder ?? HomeBuilderStore())
+    }
+
+    static let baseWidth: CGFloat = 780
+    static let height: CGFloat = 580
+    static let sidebarWidth: CGFloat = 200
+    static let pagePadding: CGFloat = 28
+
+    /// `frame` moved left as far as needed to end inside `visible` (never past its left edge).
+    static func keptOnScreen(_ frame: CGRect, visible: CGRect) -> CGRect {
+        var f = frame
+        if f.maxX > visible.maxX { f.origin.x = max(visible.minX, visible.maxX - f.width) }
+        return f
+    }
+
+    /// Where the window goes after its width changed, and the origin to remember. Growing past the screen's right edge
+    /// moves it left and remembers where it was (the first time); shrinking moves it back toward that spot, as far as
+    /// fits, and forgets it once it's there.
+    static func settledFrame(_ frame: CGRect, visible: CGRect, remembered: CGPoint?) -> (frame: CGRect, remembered: CGPoint?) {
+        if frame.maxX > visible.maxX { return (keptOnScreen(frame, visible: visible), remembered ?? frame.origin) }
+        guard let r = remembered else { return (frame, nil) }
+        var back = frame
+        back.origin.x = max(frame.origin.x, min(r.x, visible.maxX - frame.width))
+        return (back, back.origin.x >= r.x ? nil : r)
+    }
+
+    /// The window's width for a page: every page is 780 pt wide, except Home, which makes room for the island at its
+    /// real size.
+    static func width(for page: SettingsPage, vm: NotchViewModel) -> CGFloat {
+        page == .home ? HomeBuilderPage.windowWidth(gridWidth: vm.largeHomeGridWidth) : baseWidth
     }
 
     var body: some View {
@@ -97,6 +178,7 @@ struct SettingsView: View {
                         if welcome && page == .tabs { welcomeBanner }
                         switch page {
                         case .tabs: TabsPage()
+                        case .home: HomeBuilderPage(store: homeBuilder, demoEditing: homeDemoEditing)
                         case .size: NotchSizePage()
                         case .features: FeaturesPage()
                         case .connections: ConnectionsPage()
@@ -105,7 +187,7 @@ struct SettingsView: View {
                         case .about: AboutPage()
                         }
                     }
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, Self.pagePadding)
                     .padding(.top, 36)
                     .padding(.bottom, 24)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,7 +195,7 @@ struct SettingsView: View {
                 if welcome { footer }
             }
         }
-        .frame(width: 780, height: 580)
+        .frame(width: Self.width(for: page, vm: vm), height: Self.height)
         .background(Color(nsColor: .windowBackgroundColor))
         .onReceive(NotificationCenter.default.publisher(for: .showSettingsPage)) { n in
             if let p = n.object as? SettingsPage { page = p }
@@ -150,7 +232,7 @@ struct SettingsView: View {
         .padding(.horizontal, 12)
         .padding(.top, 44)
         .padding(.bottom, 16)
-        .frame(width: 200)
+        .frame(width: Self.sidebarWidth)
         .background(.ultraThinMaterial)
     }
 
@@ -697,26 +779,21 @@ private struct ConnectionsContent: View {
                             Button("Disconnect") { agents.disconnectRemote() }.controlSize(.small)
                         }
                     }
+                    .onAppear { agents.refreshRemoteConnected() } // a Keychain read, done off the main thread
                 }
             }
 
             group("Calendar accounts", symbol: "calendar", tint: .red) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Google Calendar").font(.system(size: 13, weight: .semibold))
-                        Text(calendar.hasGoogle ? "Connected through your Mac's Internet Accounts"
-                             : "Add your Google account to your Mac to see its calendars in Notchy")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if calendar.hasGoogle {
-                        Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 12, weight: .medium))
-                    }
-                    Button(calendar.hasGoogle ? "Add Another…" : "Connect Google…") { calendar.openInternetAccounts() }
-                }
+                calendarAccountRow("Google Calendar", connected: calendar.hasGoogle,
+                                   connect: "Connect Google…",
+                                   hint: "Add your Google account to your Mac to see its calendars in Notchy")
+                Divider()
+                calendarAccountRow("Microsoft Outlook", connected: calendar.hasMicrosoft,
+                                   connect: "Connect Microsoft…",
+                                   hint: "In Internet Accounts, choose Microsoft Exchange and sign in with your Outlook, work or school email. Work or school accounts may need your IT team to allow it.")
                 Divider()
                 HStack {
-                    Text("Outlook, iCloud, Exchange and others work the same way.").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("iCloud and others work the same way.").font(.system(size: 11)).foregroundStyle(.secondary)
                     Spacer()
                     Button("Manage Accounts…") { calendar.openInternetAccounts() }.controlSize(.small)
                 }
@@ -935,6 +1012,22 @@ private struct ConnectionsContent: View {
         }
     }
 
+    /// One calendar account row (Google, Microsoft): connected state and a button that opens Internet Accounts.
+    private func calendarAccountRow(_ name: String, connected: Bool, connect: String, hint: String) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.system(size: 13, weight: .semibold))
+                Text(connected ? "Connected through your Mac's Internet Accounts" : hint)
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if connected {
+                Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 12, weight: .medium))
+            }
+            Button(connected ? "Add Another…" : connect) { calendar.openInternetAccounts() }
+        }
+    }
+
     private func group<Content: View>(_ title: String, symbol: String, tint: Color, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -963,12 +1056,12 @@ private struct PermissionsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Permissions",
-                       subtitle: "Set everything up once and no feature will stop to ask later. Everything stays on your Mac.")
+                       subtitle: Permissions.pageSubtitle)
             allowAllCard
             TimelineView(.periodic(from: .now, by: 2)) { _ in
                 VStack(spacing: 10) {
                     row("Calendar", symbol: "calendar", tint: .red, needed: vm.isTabEnabled(.calendar) || vm.isTabEnabled(.home) || vm.isTabEnabled(.claude),
-                        purpose: "Your meetings (including Google Calendar), the daily brief, and events the AI adds", state: calendarState) {
+                        purpose: "Your meetings (including Google and Outlook calendars), the daily brief, and events the AI adds", state: calendarState) {
                         vm.calendar.requestAccess()
                     }
                     row("Microphone", symbol: "mic.fill", tint: .pink, needed: voiceOn,
@@ -979,10 +1072,10 @@ private struct PermissionsPage: View {
                         purpose: "Turns what you say into text, on your Mac", state: perm(Permissions.speech)) {
                         if Permissions.speech == .denied { open("Privacy_SpeechRecognition") } else { SFSpeechRecognizer.requestAuthorization { _ in } }
                     }
-                    row("Location", symbol: "location.fill", tint: .blue, needed: vm.isTabEnabled(.weather),
-                        purpose: "Local weather. Or pick a city in Features instead", state: locationState) {
+                    row("Location", symbol: "location.fill", tint: .blue, needed: Permissions.needsLocation(vm),
+                        purpose: Permissions.locationPurpose, state: locationState) {
                         if vm.weather.locationStatus == .notDetermined {
-                            vm.weather.start()
+                            vm.weather.start(polls: vm.featureServices.weather == .always)
                             vm.weather.requestLocation()
                         } else {
                             open("Privacy_LocationServices")

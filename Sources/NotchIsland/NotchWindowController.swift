@@ -660,7 +660,11 @@ final class NotchWindowController {
     }
 
     private func logIsland() {
-        if !screenFrame.isEmpty { MotionLog.island(vm, screen: screenFrame) }
+        if screenFrame.isEmpty {
+            _ = MotionLog.takePendingEase() // no line to mark: drop it, so it can't mark a later spring
+        } else {
+            MotionLog.island(vm, screen: screenFrame)
+        }
     }
 
     static func panelLevel(dynamicIsland: Bool) -> NSWindow.Level {

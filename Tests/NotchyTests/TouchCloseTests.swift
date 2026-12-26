@@ -56,14 +56,14 @@ import Testing
         return (vm, clock)
     }
 
-    /// Waits for a condition that the main queue settles (hover's own close), with a generous timeout.
-    private func eventually(timeout: TimeInterval = 10, _ condition: () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(20))
+    /// Waits for a condition that the main queue settles (hover's own close), with the tests' shared patience.
+    private func eventually(_ condition: () -> Bool) async -> Bool {
+        var patience = Patience(testPatience, step: 0.02)
+        while !condition() {
+            guard patience.spend() else { return false }
+            await pause(0.02)
         }
-        return condition()
+        return true
     }
 
     // MARK: Regression tests (fail on 1.25.0)

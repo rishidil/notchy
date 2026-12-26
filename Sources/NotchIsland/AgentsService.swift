@@ -151,7 +151,11 @@ final class AgentsService: ObservableObject {
     @Published private(set) var pending: [PendingRequest] = []
     /// The request being answered right now.
     @Published private(set) var responding: String?
-    @Published private(set) var remoteConnected = T3Remote.shared.isConnected
+    /// Whether Notchy has a T3 Code access token saved. Starts false and is read off the main thread (it's a Keychain
+    /// read, which can be slow), when the service starts, when Settings shows it, and after answering or disconnecting.
+    @Published private(set) var remoteConnected = false
+    /// Reads whether a T3 Code session is saved. Replaceable in tests, so they never touch the real Keychain.
+    var remoteSessionSaved: @Sendable () -> Bool = { T3Remote.shared.isConnected }
     @Published private(set) var extraFolders: [String] = UserDefaults.standard.stringArray(forKey: "t3ExtraFolders") ?? []
 
     /// Fired when a thread stops running, or starts needing input.
@@ -193,6 +197,9 @@ final class AgentsService: ObservableObject {
     static let home = NSHomeDirectory() + "/.t3"
     static let dbPath = home + "/userdata/statev2.sqlite"
 
+    /// Finds T3 Code's `t3` command (tests swap it for a fake).
+    var locateCLI: () -> String? = { AgentsService.findCLI() }
+
     init() { cliPath = Self.findCLI() }
 
     /// Uses a specific `t3` executable (tests).
@@ -200,17 +207,48 @@ final class AgentsService: ObservableObject {
 
     // MARK: Lifecycle
 
-    func start() {
-        guard !isRunning, !isDemoMode else { return }
+    /// Whether it keeps checking T3 Code by itself. Off (an Agents tile on Home with the Agents tab off): it reads once,
+    /// then checks only while Home is open, so nothing runs while the island is closed.
+    private(set) var polls = true
+
+    func start(polls: Bool = true) {
+        guard !isDemoMode else { return }
+        guard !isRunning else {
+            // Started for a Home tile before T3 Code was installed: look again now (its tab turned on, or Home opened).
+            if cliPath == nil, let found = locateCLI() {
+                cliPath = found
+                refresh(force: true)
+            }
+            setPolls(polls)
+            return
+        }
         isRunning = true
-        cliPath = Self.findCLI()
+        self.polls = polls
+        cliPath = locateCLI()
         refresh(force: true)
+        refreshRemoteConnected()
         // A cheap file-timestamp check every 2s; the CLI only runs when T3 Code's data actually changed.
+        if polls { timer = Timer.every(3) { [weak self] _ in self?.tick() } }
+    }
+
+    /// Turns the regular checks on (catching up first if the list is old) or off. Only while started.
+    func setPolls(_ on: Bool) {
+        guard isRunning, on != polls else { return }
+        polls = on
+        timer?.invalidate()
+        timer = nil
+        // Home closed: a pending re-check would read T3 Code again with nothing on screen. The next read after Home
+        // opens (or the tab turns on) confirms the stop instead.
+        confirmCheck?.cancel()
+        confirmCheck = nil
+        guard on else { return }
+        if Date().timeIntervalSince(lastRefresh) > 30 { refresh(force: true) }
         timer = Timer.every(3) { [weak self] _ in self?.tick() }
     }
 
     func stop() {
         isRunning = false
+        polls = true
         timer?.invalidate()
         timer = nil
         confirmCheck?.cancel()
@@ -473,6 +511,28 @@ final class AgentsService: ObservableObject {
     /// How long a stop must be seen before it counts as finished.
     static let confirmDelay: TimeInterval = 3
 
+    /// Whether a read that saw runs stop schedules the re-check. Not while it isn't polling (a Home tile with the tab
+    /// off and Home closed): a read already started finishes, but it starts no new one; the next read confirms.
+    static func schedulesConfirmCheck(newlySeen: Bool, polls: Bool) -> Bool { newlySeen && polls }
+
+    /// Whether a re-check is waiting (tests).
+    var hasPendingConfirmCheck: Bool { confirmCheck != nil }
+
+    /// One-off re-check of runs that just stopped; skipped if the tab was turned off or the display went to sleep
+    /// meanwhile (the next tick after waking picks it up).
+    func scheduleConfirmCheck() {
+        confirmCheck?.cancel()
+        checkSkippedAsleep = false // a new stop gets its own full 3 s wait
+        let check = DispatchWorkItem { [weak self] in
+            guard let self, self.isRunning else { return }
+            self.confirmCheck = nil
+            guard Efficiency.shared.isAwake else { self.checkSkippedAsleep = true; return } // after waking
+            self.refresh(force: false)
+        }
+        confirmCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.confirmDelay, execute: check)
+    }
+
     /// Threads still "running" in the list while the database says their run stopped: the first time, keep them
     /// running and ask for a re-check (`newlySeen`); if a CLI read at least `confirmDelay` later still says so, they
     /// really finished, and stay finished for as long as the mismatch lasts (`seen` keeps them), so it's announced
@@ -539,6 +599,8 @@ final class AgentsService: ObservableObject {
 
     func refresh(force: Bool) {
         guard !isDemoMode else { return }
+        // Started before T3 Code was installed: look for it again (a few file checks), so it shows up once installed.
+        if cliPath == nil, isRunning { cliPath = locateCLI() }
         guard let cli = cliPath, !refreshing else { if cliPath == nil { loaded = true }; return }
         refreshing = true
         lastRefresh = Date()
@@ -579,20 +641,7 @@ final class AgentsService: ObservableObject {
                 let (list, seen, newlySeen) = Self.confirmStops(merged, fast: fast, seen: self.stopsSeen)
                 self.stopsSeen = seen
                 self.publish(list)
-                if !newlySeen.isEmpty {
-                    self.confirmCheck?.cancel()
-                    self.checkSkippedAsleep = false // a new stop gets its own full 3 s wait
-                    // One-off re-check; skipped if the tab was turned off or the display went to sleep meanwhile
-                    // (the next tick after waking picks it up).
-                    let check = DispatchWorkItem { [weak self] in
-                        guard let self, self.isRunning else { return }
-                        self.confirmCheck = nil
-                        guard Efficiency.shared.isAwake else { self.checkSkippedAsleep = true; return } // after waking
-                        self.refresh(force: false)
-                    }
-                    self.confirmCheck = check
-                    DispatchQueue.main.asyncAfter(deadline: .now() + Self.confirmDelay, execute: check)
-                }
+                if Self.schedulesConfirmCheck(newlySeen: !newlySeen.isEmpty, polls: self.polls) { self.scheduleConfirmCheck() }
             }
         }
     }
@@ -910,7 +959,7 @@ final class AgentsService: ObservableObject {
     func respond(to request: PendingRequest, decision: String? = nil, answers: [String: Any]? = nil,
                  databasePath: String = dbPath, completion: ((Bool) -> Void)? = nil, onFailure: ((String) -> Void)? = nil) {
         guard let cli = cliPath, responding == nil else { completion?(false); return }
-        let send = sendAnswer
+        let send = sendAnswer, sessionSaved = remoteSessionSaved
         if isDemoMode {
             let current = pending.first { $0.threadID == request.threadID }?.id
             guard ApprovalArming.acceptsAction(displayedID: request.id, currentID: current) else { completion?(false); return }
@@ -940,10 +989,11 @@ final class AgentsService: ObservableObject {
             } catch {
                 failure = error.localizedDescription
             }
+            let connected = sessionSaved() // a Keychain read: here, not on the main thread
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.responding = nil
-                self.remoteConnected = T3Remote.shared.isConnected
+                if self.remoteConnected != connected { self.remoteConnected = connected }
                 if let failure {
                     if let onFailure { onFailure(failure) } else { self.lastError = failure }
                     completion?(false)
@@ -962,12 +1012,29 @@ final class AgentsService: ObservableObject {
     /// Revokes the token Notchy uses to answer requests.
     func disconnectRemote() {
         let cli = cliPath
+        let saved = remoteSessionSaved
         queue.async { [weak self] in
             T3Remote.shared.disconnect(cli: cli)
             // A chat may have saved a fresh session while this one was revoked; that one is kept, so show it.
-            let stillConnected = T3Remote.shared.isConnected
-            DispatchQueue.main.async { self?.remoteConnected = stillConnected }
+            let stillConnected = saved()
+            DispatchQueue.main.async { self?.publishRemoteConnected(stillConnected) }
         }
+    }
+
+    /// Reads whether a T3 Code token is saved, on the service's serial queue (it's a Keychain read, which can stall when
+    /// the keychain is locked or busy), then publishes it on the main thread. Reads and disconnects share that queue, so
+    /// their results arrive in the order they were asked for. Called on demand only, never on a timer.
+    func refreshRemoteConnected() {
+        guard !isDemoMode else { return }
+        let saved = remoteSessionSaved
+        queue.async { [weak self] in
+            let connected = saved()
+            DispatchQueue.main.async { self?.publishRemoteConnected(connected) }
+        }
+    }
+
+    private func publishRemoteConnected(_ connected: Bool) {
+        if remoteConnected != connected { remoteConnected = connected }
     }
 
     // MARK: Settings

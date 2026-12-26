@@ -183,7 +183,7 @@ enum DemoData {
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
-            vm.tab = .sports
+            vm.selectTab(.sports)
             vm.expand()
         case "idle":
             vm.timer.cancel()
@@ -205,7 +205,7 @@ enum DemoData {
         // (see `NotchViewModel.demoAppleHUD`). Use after an open tab or a live activity.
         case "apple-hud": vm.demoAppleHUD()
         case "hud-open":
-            vm.tab = .lyrics
+            vm.selectTab(.lyrics)
             vm.expand()
             vm.show(.hud(.volume), for: 60)
         case "drop": vm.demoDrop(hover: .airDrop)
@@ -215,18 +215,51 @@ enum DemoData {
         case "claude":
             vm.assistant.applyDemo(files: demoFiles().filter { $0.pathExtension == "png" })
             vm.dropPreview = false
-            vm.tab = .claude
+            vm.selectTab(.claude)
             vm.expand()
         case "home":
+            vm.demoSetHomeLayouts(.single(nil)) // one layout, the standard tiles (`home-custom` shows a custom one)
             vm.dropPreview = false
+            vm.selectTab(.home)
+            vm.expand()
+        case "home-custom":
+            // Home from a saved layout (`HomeLayout.demoSample`): tiles of every size on the grid, no brief. Not saved.
+            // Three sample layouts with "Work" in use, so the Edit row shows the layout menu.
+            var layouts = HomeLayoutSet.demoSample
+            layouts.activate("demo-work")
+            vm.demoSetHomeLayouts(layouts)
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
             vm.tab = .home
             vm.expand()
+        case let s where s.hasPrefix("home-gallery-"):
+            // Every tile at every size, a page at a time (`HomeLayout.demoGallery`), sample data only. Not saved.
+            let pages = HomeLayout.demoGallery(width: vm.largeHomeGridWidth)
+            guard let n = Int(s.dropFirst("home-gallery-".count)), pages.indices.contains(n) else { break }
+            vm.demoSetHomeLayout(pages[n])
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
+            vm.tab = .home
+            vm.expand()
+        case "settings-home", "settings-home-editing":
+            // Settings → Home, the Home builder (with sample edits and a tile selected in `-editing`). Sample data only;
+            // the builder never saves in the demo. Snapshots render it offscreen; `--show` opens the real window.
+            let editing = state == "settings-home-editing"
+            vm.collapse()
+            if rendersHidden {
+                MainActor.assumeIsolated { SettingsSnapshot.prepare(vm: vm, page: .home, homeDemoEditing: editing) }
+            } else if !vm.isolatedForTests {
+                SettingsWindowController.shared.show(vm: vm, welcome: false, page: .home, homeDemoEditing: editing)
+            }
         case "home-default-tabs":
             // Home with only the default tabs on (so they fit beside a Dynamic Island), and no brief.
+            vm.demoSetHomeLayouts(.single(nil))
             vm.setDemoTabs(NotchTab.defaultTabs)
             vm.brief.dismiss()
             vm.dropPreview = false
-            vm.tab = .home
+            vm.selectTab(.home)
             vm.expand()
         case "tabs-standard", "tabs-large", "tabs-large-all":
             // The Tab buttons setting on a regular notch Mac: Standard, Large with the default tabs, Large with every tab on.
@@ -235,7 +268,7 @@ enum DemoData {
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
-            vm.tab = .home
+            vm.selectTab(.home)
             vm.expand()
         case let s where s.hasPrefix("tab-") || s.hasPrefix("calendar-"):
             // tab-<name>: open that tab, with the full set of tabs and no brief card. calendar-week and calendar-month
@@ -250,7 +283,7 @@ enum DemoData {
             vm.dropPreview = false
             vm.dismissTransient()
             if t == .claude { vm.assistant.demoQuick() } // one question with its answer, not what an earlier shot left
-            vm.tab = t
+            vm.selectTab(t)
             vm.expand()
         case "voice":
             vm.collapse()
@@ -259,17 +292,17 @@ enum DemoData {
             vm.voice.cancel()
             vm.assistant.demoAction()
             vm.dropPreview = false
-            vm.tab = .claude
+            vm.selectTab(.claude)
             vm.expand()
         case "brief":
             vm.brief.applyDemo()
             vm.dropPreview = false
-            vm.tab = .home
+            vm.selectTab(.home)
             vm.expand()
         case "ai-quick":
             vm.assistant.demoQuick()
             vm.dropPreview = false
-            vm.tab = .claude
+            vm.selectTab(.claude)
             vm.expand()
         case "claude-live":
             vm.collapse()
@@ -279,7 +312,7 @@ enum DemoData {
             vm.show(.toast(symbol: "sparkle", text: "Claude · Q3 plan in one line: ship onboarding by Aug 15", tint: .claude), for: 60, tab: .claude, kind: NotchViewModel.answerPopUpKind)
         case "approval", "question":
             vm.agents.applyDemoWaiting(question: state == "question")
-            vm.tab = .agents
+            vm.selectTab(.agents)
             vm.expand()
         case "approval-live", "approval-compact":
             vm.timer.cancel()
@@ -297,7 +330,7 @@ enum DemoData {
             vm.show(.toast(symbol: toast.symbol, text: toast.text, tint: .orange), for: 60, tab: .agents)
         case "pomodoro":
             vm.timer.startPomodoro()
-            vm.tab = .timer
+            vm.selectTab(.timer)
             vm.expand()
         case "timer-live":
             vm.dismissTransient()
@@ -306,7 +339,7 @@ enum DemoData {
         case "lyrics":
             vm.music.applyDemo(title: "Midnight Drive", artist: "Neon Coast", album: "Afterglow", duration: 214,
                                position: 69, artwork: nil)
-            vm.tab = .lyrics
+            vm.selectTab(.lyrics)
             vm.expand()
         default: break
         }
@@ -340,6 +373,18 @@ enum DemoData {
                        away: side("nyy", "NYY", "Yankees", "5"), home: side("bos", "BOS", "Red Sox", "3"), detail: "Final"),
         ]
         vm.sports.applyDemo(followed: followed, games: games)
+    }
+
+    /// Two sample games for Settings → Home's preview: one live, one later today (made-up scores).
+    static var sampleGames: [SportsGame] {
+        let side = { (id: String, abbr: String, name: String, score: String) in SportsGame.Side(teamID: id, abbreviation: abbr, name: name, score: score) }
+        let now = Date()
+        return [
+            SportsGame(id: "sample:1", leagueID: "hockey/nhl", state: .live, start: now.addingTimeInterval(-75 * 60),
+                       away: side("bos", "BOS", "Bruins", "3"), home: side("nyr", "NYR", "Rangers", "2"), detail: "2nd 12:41"),
+            SportsGame(id: "sample:2", leagueID: "basketball/nba", state: .upcoming, start: now.addingTimeInterval(3 * 3600),
+                       away: side("lal", "LAL", "Lakers", ""), home: side("gsw", "GSW", "Warriors", "")),
+        ]
     }
 
     private static func demoFiles() -> [URL] {

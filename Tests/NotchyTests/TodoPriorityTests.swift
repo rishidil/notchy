@@ -162,4 +162,39 @@ struct TodoPriorityActionTests {
         #expect(center.handle("add_todo", ["text": "Nope", "priority": "urgent"]).hasPrefix("Error"))
         #expect(todos.items.count == 1)
     }
+
+    /// Touchscreen report: "no priority?". The flag only appeared on hover, and a finger can't hover.
+    @Test func aToDosPriorityCanBeSetWithoutHovering() {
+        for p in TodoStore.Priority.allCases {
+            // Every open to-do shows its flag, whatever its priority, with no hover at all.
+            #expect(TodoRow.showsFlag(priority: p, done: false), "open to-do with \(p) has no flag")
+            // Done to-dos keep a flag only to show a priority they had.
+            #expect(TodoRow.showsFlag(priority: p, done: true) == (p != .none))
+        }
+        // Brighter = more important, and every level looks different, including "none" (faint but visible).
+        let levels: [TodoStore.Priority] = [.none, .low, .medium, .high]
+        let opacities = levels.map(TodoRow.flagOpacity)
+        #expect(opacities == opacities.sorted() && Set(opacities).count == levels.count)
+        // "None" is at least hint level (0.35), so the flag is easy to spot; it used to be 0.3 and hover-only.
+        #expect(opacities[0] >= 0.35)
+    }
+
+    @Test func aNewToDoCanBeAddedWithAPriorityThatResetsAfterwards() {
+        let store = TodoStore(defaults: throwawayDefaults())
+        var draft = "Pay rent"
+        var priority = TodoStore.Priority.none
+        for _ in 0..<3 { priority = priority.next } // three taps on the field's flag
+        #expect(priority == .high)
+        TodoTab.submit(&draft, priority: &priority, to: store)
+        #expect(store.items.first?.title == "Pay rent")
+        #expect(store.items.first?.priority == .high)
+        #expect(draft.isEmpty && priority == .none)
+
+        // A blank field adds nothing and is cleared, but keeps the chosen priority for the to-do still to be typed.
+        var empty = "   "
+        priority = .medium
+        TodoTab.submit(&empty, priority: &priority, to: store)
+        #expect(store.items.count == 1 && priority == .medium)
+        #expect(empty.isEmpty)
+    }
 }
