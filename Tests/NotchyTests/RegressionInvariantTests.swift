@@ -574,6 +574,59 @@ struct IdleInvariantTests {
         }
     }
 
+    /// Every Agents check while nothing changed redrew the whole island: without T3 Code installed each 3-second check
+    /// re-published "no `t3` command" and "loaded", and with T3 Code idle each check re-published "loaded" and an empty
+    /// selection. Sweeps the thread lists a check can see: once published, the same list publishes nothing again.
+    @Test @MainActor func anIdleAgentsCheckRedrawsNothing() {
+        let agents = AgentsService()
+        agents.overrideCLI(nil)
+        agents.remoteSessionSaved = { false } // never reads the real T3 Code connection
+        agents.pendingReader = { _ in nil } // nor T3 Code's database, when a published list picks a thread
+        defer { agents.stop() }
+        var changes = 0
+        let sub = agents.objectWillChange.sink { changes += 1 }
+        defer { sub.cancel() }
+
+        // T3 Code isn't installed.
+        agents.locateCLI = { nil }
+        agents.start(polls: false)
+        changes = 0
+        for _ in 0..<5 { agents.refresh(force: false) }
+        #expect(changes == 0, "no T3 Code: \(changes) redraws from checks that found nothing new")
+
+        // T3 Code is installed and idle: the same list on every check.
+        func thread(_ id: String, _ status: String, pending: Int = 0) -> AgentsService.AgentThread {
+            var t = AgentsService.AgentThread(id: id, projectID: "p", projectTitle: "api", projectPath: "/p", title: id,
+                                              status: status, model: "", updatedAt: Date(timeIntervalSince1970: 1_000), settled: true)
+            t.pendingRequests = pending
+            return t
+        }
+        let lists: [[AgentsService.AgentThread]] = [
+            [], [thread("a", "completed")], [thread("a", "running"), thread("b", "completed")],
+            [thread("a", "running", pending: 1), thread("b", "completed")],
+        ]
+        for list in lists {
+            agents.publish(list)
+            changes = 0
+            for _ in 0..<5 { agents.publish(list) }
+            #expect(changes == 0, "\(list.map(\.id)): \(changes) redraws from checks that found nothing new")
+        }
+    }
+
+    /// Without calendar access (denied, or not answered yet), every 30-second calendar check cleared the next event and
+    /// the agenda again, and each clear redrew the whole island. Checks that find nothing new now publish nothing.
+    /// (Runs where the test runner has no calendar access, as on CI; with access the denied path can't be reached.)
+    @Test @MainActor func aCalendarCheckWithoutAccessRedrawsNothing() {
+        let calendar = CalendarService()
+        guard !calendar.authorized else { return }
+        calendar.refresh()
+        var changes = 0
+        let sub = calendar.objectWillChange.sink { changes += 1 }
+        defer { sub.cancel() }
+        for _ in 0..<5 { calendar.refresh() }
+        #expect(changes == 0, "\(changes) redraws from calendar checks without access")
+    }
+
     @Test @MainActor func theHookSeesTimersAndForgetsStoppedOnes() {
         let t = Timer.every(3600) { _ in }
         #expect(RepeatingTimers.active.contains { $0 === t })
