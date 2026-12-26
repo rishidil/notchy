@@ -8,14 +8,16 @@ final class PersonScrolled {
 }
 
 extension View {
-    /// For a scroll view that opens somewhere other than its top: `settle` scrolls it there when it appears, and again
-    /// whenever its height changes until the person scrolls it. It can appear while the island is still growing or
-    /// shrinking, and a scroll made while it was taller than its content does nothing. Height changes happen only while
-    /// the island resizes, so nothing runs at idle. Put `.notesPersonScrolling(scrolled)` on the scroll view's content.
+    /// For a scroll view that opens somewhere other than its top: `settle` scrolls it there when it appears, once it's
+    /// first laid out, and again whenever its height changes until the person scrolls it. (A view can appear before
+    /// it's laid out, and then a scroll does nothing; hidden windows, like the demo's snapshots, are laid out only when
+    /// something draws them.) It can appear while the island is still growing or shrinking, and a scroll made while it
+    /// was taller than its content does nothing. Height changes happen only while the island resizes, so nothing runs
+    /// at idle. Put `.notesPersonScrolling(scrolled)` on the scroll view's content.
     func settlesWhileResizing(unless scrolled: PersonScrolled, _ settle: @escaping () -> Void) -> some View {
         onAppear { settle() }
             .background(GeometryReader { g in
-                Color.clear.onChange(of: g.size.height) { _, _ in if !scrolled.value { settle() } }
+                Color.clear.onChange(of: g.size.height, initial: true) { _, _ in if !scrolled.value { settle() } }
             })
     }
 
@@ -24,7 +26,7 @@ extension View {
     /// those rows are measured. Put it on the scroll view's content.
     func settlesAsContentGrows(unless scrolled: PersonScrolled, _ settle: @escaping () -> Void) -> some View {
         background(GeometryReader { g in
-            Color.clear.onChange(of: g.size.height) { _, _ in if !scrolled.value { settle() } }
+            Color.clear.onChange(of: g.size.height, initial: true) { _, _ in if !scrolled.value { settle() } }
         })
     }
 
@@ -102,4 +104,47 @@ final class PersonScrollWatcherView: NSView {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         if let wheelMonitor { NSEvent.removeMonitor(wheelMonitor) }
     }
+}
+
+/// The row a list opens at, moved to the top by AppKit as well as by SwiftUI. SwiftUI's `scrollTo` lands only once the
+/// window is drawn, so in a window nothing draws (the demo's hidden snapshots, a sleeping display) it can stay pending
+/// and the list stays at its top; this moves the scroll view itself. Mark the row with `.marksOpeningRow(_:)`.
+final class OpeningRow {
+    fileprivate weak var marker: NSView?
+
+    /// Scrolls the row's scroll view so the row is at the top, as far as the content allows, unless the person has
+    /// scrolled. Runs just after the layout that asked for it, once the row is in place.
+    func scrollToTop(unless scrolled: PersonScrolled) {
+        DispatchQueue.main.async { [weak self] in
+            guard !scrolled.value, let marker = self?.marker, let scroll = marker.enclosingScrollView,
+                  let doc = scroll.documentView else { return }
+            let row = marker.convert(marker.bounds, to: doc)
+            let clip = scroll.contentView
+            let fromTop = doc.isFlipped ? row.minY : doc.bounds.height - row.maxY
+            let y = min(max(0, fromTop), max(0, doc.bounds.height - clip.bounds.height))
+            let originY = doc.isFlipped ? y : doc.bounds.height - clip.bounds.height - y
+            guard abs(clip.bounds.origin.y - originY) > 0.5 else { return }
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: originY))
+            scroll.reflectScrolledClipView(clip)
+        }
+    }
+}
+
+extension View {
+    /// Marks this row as the one its list opens at (see `OpeningRow`).
+    func marksOpeningRow(_ row: OpeningRow) -> some View {
+        background(OpeningRowMarker(row: row))
+    }
+}
+
+private struct OpeningRowMarker: NSViewRepresentable {
+    let row: OpeningRow
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        row.marker = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { row.marker = view }
 }
