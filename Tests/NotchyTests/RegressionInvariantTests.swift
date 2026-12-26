@@ -421,10 +421,22 @@ struct OpeningScrollInvariantTests {
         return nil
     }
 
-    /// Scrolls like a person does: AppKit announces a live scroll, then the clip view moves.
-    @MainActor static func personScrolls(_ root: NSView, to y: CGFloat) {
+    /// The person-scroll watcher inside `root`.
+    @MainActor static func watcher(in root: NSView) -> PersonScrollWatcherView? {
+        if let w = root as? PersonScrollWatcherView { return w }
+        for v in root.subviews { if let w = watcher(in: v) { return w } }
+        return nil
+    }
+
+    /// Scrolls like a person does. With a trackpad AppKit announces a live scroll; a mouse wheel just turns over the
+    /// list (the watcher's wheel monitor sees it). Then the clip view moves.
+    @MainActor static func personScrolls(_ root: NSView, to y: CGFloat, wheel: Bool = false) {
         guard let s = scrollView(in: root) else { return }
-        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: s)
+        if wheel, let w = watcher(in: root), let window = s.window {
+            w.noteWheel(windowNumber: window.windowNumber, at: s.convert(CGPoint(x: s.bounds.midX, y: s.bounds.midY), to: nil))
+        } else {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: s)
+        }
         s.contentView.scroll(to: CGPoint(x: 0, y: y))
         s.reflectScrolledClipView(s.contentView)
     }
@@ -449,8 +461,9 @@ struct OpeningScrollInvariantTests {
                 let (window, host) = await Self.host(list(), start: start, end: 200)
                 let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
                 #expect(settled, "[today is day \(todayIndex + 1), appeared \(Int(start)) pt tall] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
-                // Once the person scrolls, a later resize (Apple's island growing for the volume) leaves it alone.
-                Self.personScrolls(host, to: 0)
+                // Once the person scrolls (trackpad or mouse wheel), a later resize (Apple's island growing for the
+                // volume) leaves it alone.
+                Self.personScrolls(host, to: 0, wheel: start >= 120)
                 host.frame.size.height = 180
                 host.layoutSubtreeIfNeeded()
                 await drainMainQueue(after: 0)

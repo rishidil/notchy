@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Whether the person has scrolled a list themselves (a trackpad or wheel scroll, or dragging the scroller), as opposed
+/// Whether the person has scrolled a list themselves (a trackpad, Magic Mouse or wheel scroll, or dragging the scroller), as opposed
 /// to Notchy scrolling it. A plain class, so noting it never redraws anything.
 final class PersonScrolled {
     var value = false
@@ -25,36 +25,68 @@ extension View {
     }
 }
 
-/// Watches the enclosing `NSScrollView` for live scrolls, which AppKit posts only for the person's own scrolling, never
-/// for `scrollTo`. Observes only while the list is in a window.
+/// Watches the enclosing `NSScrollView` for the person's own scrolling: live scrolls (trackpad, Magic Mouse, dragging the
+/// scroller), which AppKit never posts for `scrollTo`, and mouse-wheel turns over the list, which don't start a live
+/// scroll. Watches only while the list is in a window; the wheel monitor runs only when a scroll event arrives.
 private struct PersonScrollWatcher: NSViewRepresentable {
     let scrolled: PersonScrolled
 
-    func makeNSView(context: Context) -> WatcherView { WatcherView(scrolled) }
-    func updateNSView(_ view: WatcherView, context: Context) {}
+    func makeNSView(context: Context) -> PersonScrollWatcherView { PersonScrollWatcherView(scrolled) }
+    func updateNSView(_ view: PersonScrollWatcherView, context: Context) {}
+}
 
-    final class WatcherView: NSView {
-        private let scrolled: PersonScrolled
-        private var observer: NSObjectProtocol?
+final class PersonScrollWatcherView: NSView {
+    private let scrolled: PersonScrolled
+    private var observer: NSObjectProtocol?
+    private var wheelMonitor: Any?
 
-        init(_ scrolled: PersonScrolled) {
-            self.scrolled = scrolled
-            super.init(frame: .zero)
+    init(_ scrolled: PersonScrolled) {
+        self.scrolled = scrolled
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        watch()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        watch()
+    }
+
+    /// A scroll-wheel event in window `windowNumber` at `location` (window coordinates) is the person scrolling this
+    /// list when it lands on the list.
+    func noteWheel(windowNumber: Int, at location: CGPoint) {
+        guard let window, let scroll = enclosingScrollView, windowNumber == window.windowNumber,
+              scroll.bounds.contains(scroll.convert(location, from: nil)) else { return }
+        scrolled.value = true
+    }
+
+    private func watch() {
+        stopWatching()
+        guard window != nil, let scroll = enclosingScrollView else { return }
+        observer = NotificationCenter.default.addObserver(forName: NSScrollView.willStartLiveScrollNotification,
+                                                          object: scroll, queue: .main) { [scrolled] _ in
+            scrolled.value = true
         }
-
-        @available(*, unavailable) required init?(coder: NSCoder) { nil }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if let observer { NotificationCenter.default.removeObserver(observer) }
-            observer = nil
-            guard window != nil, let scroll = enclosingScrollView else { return }
-            observer = NotificationCenter.default.addObserver(forName: NSScrollView.willStartLiveScrollNotification,
-                                                              object: scroll, queue: .main) { [scrolled] _ in
-                scrolled.value = true
-            }
+        wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            self?.noteWheel(windowNumber: event.windowNumber, at: event.locationInWindow)
+            return event
         }
+    }
 
-        deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+    private func stopWatching() {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let wheelMonitor { NSEvent.removeMonitor(wheelMonitor) }
+        observer = nil
+        wheelMonitor = nil
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let wheelMonitor { NSEvent.removeMonitor(wheelMonitor) }
     }
 }
