@@ -495,6 +495,7 @@ struct OpeningScrollInvariantTests {
                 for end: CGFloat in [180, 260] {
                     let tab = { AssistantTab(claude: vm.assistant).environmentObject(vm) }
                     let (refWindow, reference) = await Self.host(tab(), start: end, end: end)
+                    // (Waits for the reference to scroll down to the latest question, unless it all fits.)
                     if earlier { await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } } }
                     let expected = Self.scrollOffsets(reference)
                     if !earlier {
@@ -510,6 +511,28 @@ struct OpeningScrollInvariantTests {
                 }
             }
         }
+    }
+
+    /// Opened while an answer streams in, the tab follows the end. When the answer finishes without another word (its
+    /// row only loses the "working" line), it stays at the end: it doesn't jump back up to the question.
+    @Test @MainActor func aFinishingAnswerStaysAtItsEnd() async {
+        let vm = IslandSweep.model(IslandConfig.all.first { $0.look == .black && $0.screen == .notch && $0.size == .large }!)
+        defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse(); vm.assistant.demoStopStreaming() }
+        IslandSweep.show("claude", on: vm)
+        let exchange = vm.assistant.messages
+        vm.assistant.demoStreaming()
+        vm.assistant.demoSetMessages(exchange) // the long demo answer, still streaming
+        let (window, host) = await Self.host(AssistantTab(claude: vm.assistant).environmentObject(vm), start: 180, end: 180)
+        defer { window.close() }
+        let atEnd = await waitUntil(timeout: 5) { (Self.scrollOffsets(host).first ?? 0) > 0 }
+        #expect(atEnd, "opened while streaming, the tab isn't following the end: \(Self.scrollOffsets(host))")
+        let streaming = Self.scrollOffsets(host).first ?? 0
+        vm.assistant.demoStopStreaming()
+        await drainMainQueue(after: 0)
+        host.layoutSubtreeIfNeeded()
+        await drainMainQueue(after: 0)
+        #expect((Self.scrollOffsets(host).first ?? 0) >= streaming - 30,
+                "the finished answer jumped from \(streaming) to \(Self.scrollOffsets(host)), back toward its question")
     }
 }
 

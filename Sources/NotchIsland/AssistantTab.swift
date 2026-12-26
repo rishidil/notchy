@@ -222,6 +222,8 @@ struct AssistantTab: View {
     }
 
     private func scrollToOpening(_ proxy: ScrollViewProxy) {
+        // Opened while an answer streams in: follow its end from the start, so it stays there when it finishes.
+        if claude.isStreaming { followEnd(proxy); return }
         let target = Self.openingScroll(claude.messages, streaming: claude.isStreaming)
         proxy.scrollTo(target.id, anchor: target.anchor)
     }
