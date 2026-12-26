@@ -24,6 +24,8 @@ final class MusicController: ObservableObject {
     @Published private(set) var positionAnchor: Double = 0
     private var anchorDate = Date()
     private var artworkKey = ""
+    /// Whether the current track's artwork was asked for (it may still be on its way).
+    private var artworkRequested = false
     private var observers: [NSObjectProtocol] = []
     private var timer: Timer?
 
@@ -46,6 +48,8 @@ final class MusicController: ObservableObject {
 
     init(listensToPlayers: Bool = true) {
         self.listensToPlayers = listensToPlayers
+        // Test fixtures fetch nothing until a test gives them a fake loader.
+        artworkLoader = listensToPlayers ? Self.fetchArtwork : { _, _, _ in }
         guard listensToPlayers else { return }
         let dnc = DistributedNotificationCenter.default()
         observers.append(dnc.addObserver(forName: .init("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main) { [weak self] n in
@@ -230,25 +234,47 @@ final class MusicController: ObservableObject {
         if duration != 0 { duration = 0 }
         if positionAnchor != 0 { positionAnchor = 0 }
         artworkKey = ""
+        artworkRequested = false
         setArtwork(nil)
     }
 
+    /// Fetches a track's artwork and calls back on the main queue. Tests swap in a fake that holds each download until
+    /// the test releases it, so they can finish downloads out of order.
+    var artworkLoader: (PlayerApp, Snapshot, @escaping (NSImage?) -> Void) -> Void
+
     private func updateArtwork(_ s: Snapshot, _ app: PlayerApp) {
-        let key = "\(app.rawValue)|\(s.title)|\(s.album)"
-        guard key != artworkKey, listensToPlayers else { return }
+        let key = "\(app.rawValue)|\(s.artist)|\(s.title)|\(s.album)"
+        if key != artworkKey {
+            // A new track. Claim its key before anything else, so a download still running for the previous track
+            // is dropped instead of putting the old cover on this one, and take the old cover down now.
+            artworkKey = key
+            artworkRequested = false
+            setArtwork(nil)
+        }
+        // Spotify's own notifications carry no artwork link: only the follow-up read does. A report without one
+        // leaves this track's cover (loaded or on its way) alone, and the first report with one fetches it.
+        let hasArtLink = app == .music || s.artURL.flatMap(URL.init(string:)) != nil
+        guard hasArtLink, !artworkRequested else { return }
+        artworkRequested = true
+        artworkLoader(app, s) { [weak self] img in
+            guard let self, self.artworkKey == key else { return }
+            // A Spotify download that failed is tried again on the next report with a link. (For Music, nothing
+            // means the track has no artwork: asking again would only repeat the AppleScript read.)
+            if img == nil, app == .spotify { self.artworkRequested = false }
+            self.setArtwork(img)
+        }
+    }
+
+    /// The real artwork: Spotify's cover link, or Music's current track over AppleScript.
+    static func fetchArtwork(_ app: PlayerApp, _ s: Snapshot, done: @escaping (NSImage?) -> Void) {
         switch app {
         case .spotify:
-            guard let str = s.artURL, let url = URL(string: str) else { setArtwork(nil); return }
-            artworkKey = key
+            guard let url = s.artURL.flatMap(URL.init(string:)) else { done(nil); return }
             URLSession.shared.dataTask(with: url) { data, _, _ in
                 let img = data.flatMap { NSImage(data: $0) }
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.artworkKey == key else { return }
-                    self.setArtwork(img)
-                }
+                DispatchQueue.main.async { done(img) }
             }.resume()
         case .music:
-            artworkKey = key
             let script = """
             tell application id "com.apple.Music"
                 try
@@ -256,10 +282,7 @@ final class MusicController: ObservableObject {
                 end try
             end tell
             """
-            AppleScript.run(script) { [weak self] d in
-                guard let self, self.artworkKey == key else { return }
-                self.setArtwork(d.flatMap { NSImage(data: $0.data) })
-            }
+            AppleScript.run(script) { d in done(d.flatMap { NSImage(data: $0.data) }) }
         }
     }
 
