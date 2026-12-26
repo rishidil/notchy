@@ -375,7 +375,7 @@ func runJourney(_ snapshots: [(step: String, target: IslandTarget)], fitsIsland:
 
 // MARK: - Scrolled lists
 
-/// Scrolled lists that open somewhere other than their top (the week at today)
+/// Scrolled lists that open somewhere other than their top (the week at today, the AI tab at the latest question)
 /// must land there whatever size they first appear at: they appear while the island is still growing or shrinking, and
 /// the demo's frames for the website must come out the same every time.
 @Suite("Regression net: scrolled lists open where they should", .serialized)
@@ -470,6 +470,53 @@ struct OpeningScrollInvariantTests {
                 window.close()
             }
             refWindow.close()
+        }
+    }
+
+    /// The website's AI frames cut off the top of the answer: the tab opened at the end of the conversation, so a long
+    /// answer hid its question and the "Q3 Planning.pdf" attachment under the top edge. Sweeps every demo conversation
+    /// (one exchange, and with an earlier one above it), every height the tab can first appear at and two final sizes:
+    /// it opens at the latest question, the same as when it opens at its final size.
+    @Test @MainActor func theAITabOpensAtTheLatestQuestion() async {
+        let vm = IslandSweep.model(IslandConfig.all.first { $0.look == .black && $0.screen == .notch && $0.size == .large }!)
+        defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+        for state in ["claude", "ai-quick", "action"] {
+            for earlier in [false, true] {
+                IslandSweep.show(state, on: vm)
+                vm.assistant.demoStopStreaming()
+                if earlier {
+                    vm.assistant.demoSetMessages([
+                        .init(role: .user, text: "What did we decide about the offsite?"),
+                        .init(role: .assistant, text: "Fort Mason on the 8th, all day. Maya books the room and lunch.", engine: .onDevice),
+                    ] + vm.assistant.messages)
+                }
+                let config = "\(state)\(earlier ? " after an earlier exchange" : "")"
+                for end: CGFloat in [180, 260] {
+                    let tab = { AssistantTab(claude: vm.assistant).environmentObject(vm) }
+                    let (refWindow, reference) = await Self.host(tab(), start: end, end: end)
+                    if earlier { await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } } }
+                    let expected = Self.scrollOffsets(reference)
+                    if !earlier {
+                        #expect(expected.allSatisfy { $0 == 0 }, "[\(config), \(Int(end)) pt] the question isn't at the top: \(expected)")
+                    }
+                    for start: CGFloat in [0, 60, 400, 800] {
+                        let (window, host) = await Self.host(tab(), start: start, end: end)
+                        let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
+                        #expect(settled, "[\(config), appeared \(Int(start)) pt, \(Int(end)) pt] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
+                        if earlier {
+                            // Scrolled back to the earlier exchange (trackpad or wheel), a resize leaves it there.
+                            let before = Self.scrollOffsets(host)
+                            Self.personScrolls(host, to: 0, wheel: start >= 400)
+                            host.frame.size.height = end - 20
+                            host.layoutSubtreeIfNeeded()
+                            await drainMainQueue(after: 0)
+                            #expect(Self.scrollOffsets(host).first == 0, "[\(config), appeared \(Int(start)) pt, \(Int(end)) pt] a resize undid the person's scroll: \(before) → \(Self.scrollOffsets(host))")
+                        }
+                        window.close()
+                    }
+                    refWindow.close()
+                }
+            }
         }
     }
 }

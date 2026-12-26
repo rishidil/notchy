@@ -10,6 +10,8 @@ struct AssistantTab: View {
     @FocusState private var focused: Bool
     /// The composer holds text that came from a notchy://ask link (treated as untrusted when sent).
     @State private var draftFromLink = false
+    /// Whether the person has scrolled the conversation (then a resize leaves it where they put it).
+    @State private var scrolled = PersonScrolled()
     @AppStorage("seenActionsNotice") private var seenActionsNotice = false
     @AppStorage("aiAskBeforeActing") private var askFirst = false
     @AppStorage("aiActions") private var actionsOn = true
@@ -191,13 +193,28 @@ struct AssistantTab: View {
                         if let r = claude.pending { PendingCard(request: r, agents: vm.agents) }
                         Color.clear.frame(height: 1).id("bottom")
                     }
+                    .notesPersonScrolling(scrolled)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onChange(of: claude.messages.last?.text) { _ in proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: claude.messages.count) { _ in proxy.scrollTo("bottom", anchor: .bottom) }
-                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+                // Opens at the latest question, and stays there while the island finishes resizing.
+                .settlesWhileResizing(unless: scrolled) { scrollToOpening(proxy) }
             }
         }
+    }
+
+    /// Where the conversation opens: while an answer streams in, its end; otherwise the latest question at the top, so
+    /// a finished answer reads from its start, attachments and all. (An exchange shorter than the tab still sits at the
+    /// bottom: a scroll can't go past the end.)
+    static func openingScroll(_ messages: [AssistantService.ChatMessage], streaming: Bool) -> (id: AnyHashable, anchor: UnitPoint) {
+        guard !streaming, let question = messages.last(where: { $0.role == .user }) else { return ("bottom", .bottom) }
+        return (question.id, .top)
+    }
+
+    private func scrollToOpening(_ proxy: ScrollViewProxy) {
+        let target = Self.openingScroll(claude.messages, streaming: claude.isStreaming)
+        proxy.scrollTo(target.id, anchor: target.anchor)
     }
 
     private var emptyHint: String {
