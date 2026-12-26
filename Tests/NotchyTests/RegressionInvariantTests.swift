@@ -578,6 +578,7 @@ struct IdleInvariantTests {
         let agents = AgentsService()
         agents.overrideCLI(nil)
         agents.remoteSessionSaved = { false } // never reads the real T3 Code connection
+        agents.pendingReader = { _ in nil } // nor T3 Code's database, when a published list picks a thread
         defer { agents.stop() }
         var changes = 0
         let sub = agents.objectWillChange.sink { changes += 1 }

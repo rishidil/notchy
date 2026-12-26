@@ -899,10 +899,14 @@ final class AgentsService: ObservableObject {
     // MARK: Approvals & questions
 
     /// Reads the selected thread's pending requests from T3 Code's database (read-only).
+    /// Reads a thread's pending requests from T3 Code's database (tests swap it so they never open the real one).
+    var pendingReader: @Sendable (String) -> [PendingRequest]? = { AgentsService.readPending(threadID: $0) }
+
     func loadPending() {
         guard !isDemoMode, let id = selectedID else { return }
+        let read = pendingReader
         queue.async { [weak self] in
-            guard let list = Self.readPending(threadID: id) else { return } // a failed read says nothing about the requests
+            guard let list = read(id) else { return } // a failed read says nothing about the requests
             DispatchQueue.main.async {
                 guard let self, self.selectedID == id else { return }
                 self.typedAnswers.prune(thread: id, live: Set(list.map(\.id)))
