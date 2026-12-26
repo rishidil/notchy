@@ -689,6 +689,36 @@ struct IdleInvariantTests {
         #expect(changes == 0, "\(changes) redraws from calendar checks without access")
     }
 
+    /// While music played, every player event and every 20-second resync wrote the title, artist, album, duration,
+    /// play state, position and artwork again, about six extra redraws of the whole island each time. A report that
+    /// says what the island already shows now publishes nothing, playing or paused, from either player.
+    @Test @MainActor func musicResyncsThatChangeNothingRedrawNothing() {
+        for app in PlayerApp.allCases {
+            for state in ["playing", "paused"] {
+                let music = MusicController(listensToPlayers: false)
+                var s = MusicController.Snapshot(state: state)
+                s.title = "Song"; s.artist = "Artist"; s.album = "Album"; s.duration = 200; s.position = 42
+                music.apply(s, from: app)
+                #expect(music.hasTrack && music.isPlaying == (state == "playing"), "[\(app.name) \(state)] track not applied")
+                var changes = 0
+                let sub = music.objectWillChange.sink { changes += 1 }
+                defer { sub.cancel() }
+                // The same report again (a resync), and one whose position is a moment later (the round trip).
+                if state == "playing" { s.position = 42.3 }
+                for _ in 0..<5 { music.apply(s, from: app) }
+                #expect(changes == 0, "[\(app.name) \(state)] \(changes) redraws from resyncs that changed nothing")
+                // A real change (the next track) still shows.
+                s.title = "Next song"; s.position = 0
+                music.apply(s, from: app)
+                #expect(changes > 0 && music.title == "Next song", "[\(app.name) \(state)] the next track didn't show")
+                // Drift beyond the tolerance is corrected.
+                s.position = 30
+                music.apply(s, from: app)
+                #expect(abs(music.position(at: Date()) - 30) < 1, "[\(app.name) \(state)] a real position jump was ignored")
+            }
+        }
+    }
+
     @Test @MainActor func theHookSeesTimersAndForgetsStoppedOnes() {
         let t = Timer.every(3600) { _ in }
         #expect(RepeatingTimers.active.contains { $0 === t })
