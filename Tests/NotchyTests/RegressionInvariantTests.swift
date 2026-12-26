@@ -596,6 +596,17 @@ struct IdleInvariantTests {
         }
     }
 
+    /// Every test model followed the person's real Spotify and Music: it read them over AppleScript (which crashed the
+    /// test process with a main-queue assertion while Spotify was open), took their playback notifications, and kept a
+    /// resync timer. Test models in every configuration now leave the music apps alone (pressing play in one doesn't
+    /// reach them either); the app's own controller keeps the default and still follows them.
+    @Test @MainActor func testModelsNeverTouchTheRealMusicApps() {
+        for config in IslandConfig.all where config.look == .black {
+            let vm = IslandSweep.model(config)
+            #expect(!vm.music.listensToPlayers, "[\(config)] a test model follows the real Spotify and Music")
+        }
+    }
+
     @Test @MainActor func theHookSeesTimersAndForgetsStoppedOnes() {
         let t = Timer.every(3600) { _ in }
         #expect(RepeatingTimers.active.contains { $0 === t })

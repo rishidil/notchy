@@ -5,7 +5,7 @@ html, body { margin: 0; width: 2560px; height: 1152px; overflow: hidden; backgro
 #world { position: absolute; left: 0; top: 0; width: 1560px; height: 1100px; }
 .wallpaper { position: absolute; inset: 0; background: linear-gradient(110deg, rgb(41 77 148), rgb(77 56 140) 50%, rgb(128 51 115)); }
 .menubar { position: absolute; left: 0; right: 0; top: 0; height: 64px; background: rgb(255 255 255 / 0.1); }
-.frame { position: absolute; left: 0; top: 0; width: 1560px; height: 740px; transform-origin: 50% 0; }
+.frame { position: absolute; left: 0; top: 0; width: 1560px; height: 840px; transform-origin: 50% 0; }
 #pointer { position: absolute; left: 0; top: 0; }
 #cursor { position: absolute; left: -2px; top: -2px; width: 34px; height: 48px; filter: drop-shadow(0 3px 5px rgb(0 0 0 / 0.45)); }
 #file { position: absolute; left: 14px; top: 26px; width: 52px; height: 65px; filter: drop-shadow(0 8px 14px rgb(0 0 0 / 0.4)); }
