@@ -571,6 +571,9 @@ struct IdleInvariantTests {
         for config in IslandConfig.all where config.look == .black {
             let vm = IslandSweep.model(config)
             #expect(!vm.music.listensToPlayers, "[\(config)] a test model follows the real Spotify and Music")
+        }
+    }
+
     /// Every Agents check while nothing changed redrew the whole island: without T3 Code installed each 3-second check
     /// re-published "no `t3` command" and "loaded", and with T3 Code idle each check re-published "loaded" and an empty
     /// selection. Sweeps the thread lists a check can see: once published, the same list publishes nothing again.
