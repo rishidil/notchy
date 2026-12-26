@@ -492,6 +492,11 @@ struct OpeningScrollInvariantTests {
                     ] + vm.assistant.messages)
                 }
                 let config = "\(state)\(earlier ? " after an earlier exchange" : "")"
+                // The target itself: the latest question, at the top (not the first one, not the end).
+                let target = AssistantTab.openingScroll(vm.assistant.messages, streaming: false)
+                let latest = vm.assistant.messages.last { $0.role == .user }
+                #expect(latest != nil && target.id == AnyHashable(latest!.id) && target.anchor == .top,
+                        "[\(config)] the tab opens at \(target), not the latest question")
                 for end: CGFloat in [180, 260] {
                     let tab = { AssistantTab(claude: vm.assistant).environmentObject(vm) }
                     let (refWindow, reference) = await Self.host(tab(), start: end, end: end)
@@ -524,8 +529,13 @@ struct OpeningScrollInvariantTests {
         vm.assistant.demoSetMessages(exchange) // the long demo answer, still streaming
         let (window, host) = await Self.host(AssistantTab(claude: vm.assistant).environmentObject(vm), start: 180, end: 180)
         defer { window.close() }
-        let atEnd = await waitUntil(timeout: 5) { (Self.scrollOffsets(host).first ?? 0) > 0 }
-        #expect(atEnd, "opened while streaming, the tab isn't following the end: \(Self.scrollOffsets(host))")
+        // The end: the content's height less what shows.
+        func end() -> CGFloat {
+            guard let s = Self.scrollView(in: host), let doc = s.documentView else { return 0 }
+            return max(0, doc.frame.height - s.contentView.bounds.height)
+        }
+        let atEnd = await waitUntil(timeout: 5) { end() > 0 && abs((Self.scrollOffsets(host).first ?? 0) - end()) < 1 }
+        #expect(atEnd, "opened while streaming, the tab isn't at the end (\(end())): \(Self.scrollOffsets(host))")
         let streaming = Self.scrollOffsets(host).first ?? 0
         vm.assistant.demoStopStreaming()
         await drainMainQueue(after: 0)
