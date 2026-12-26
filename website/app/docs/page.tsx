@@ -448,8 +448,9 @@ export default function DocsPage() {
               model runs with no tools on the mail quoted as untrusted data; its answer is display-only, with links
               removed. Without Apple Intelligence the brief lists sender and subject instead, and never falls back to
               Claude. Mail stays out of the brief text the AI reads (<C>get_daily_brief</C>), it&apos;s drawn verbatim
-              so links are never clickable, and a chat that reads it (<C>AssistantService.markMailInChat</C>) is answered
-              only on-device with every action needing Confirm. Try it with <C>--demo --show brief-mail</C>.
+              so links are never clickable. Before a source lets mail into a chat it must call{" "}
+              <C>AssistantService.markMailInChat</C>: that chat is then answered only on-device, with every action
+              needing Confirm. Try it with <C>--demo --show brief-mail</C>.
             </P>
 
             <P>
