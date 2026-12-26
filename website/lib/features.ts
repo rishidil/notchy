@@ -110,7 +110,7 @@ export const FEATURES: Feature[] = [
     category: "everyday",
     tagline: "Know what's next, and what to wear.",
     description:
-      "Flip through days, weeks and months with a one-click Join for Meet, Zoom and Teams, plus hourly and daily forecasts for where you are or a city you choose. No account needed.",
+      "Flip through days, weeks and months from Google, Outlook or iCloud with a one-click Join for Meet, Zoom and Teams, plus hourly and daily forecasts for where you are or a city you choose.",
     note: "Pick a city in Settings → Features → Weather → Location → Choose a city.",
     clip: "calendar",
     alt: "Today's meetings with Join buttons, the calendar switching to week and month, then the weather tab with the hourly forecast.",
@@ -141,8 +141,7 @@ export const FEATURES: Feature[] = [
     name: "To-do",
     category: "everyday",
     tagline: "Capture it before it slips away.",
-    description: "A small task list in the notch. Flag what matters most, check it off, and keep it in sync with Google Tasks.",
-    note: "In builds with Google Tasks turned on, connect in Settings → Connections → Google Tasks. Priorities stay on your Mac.",
+    description: "A small task list in the notch. Jot something down, flag what matters most and check it off without switching apps.",
     clip: "todo",
     alt: "The to-do list: tasks with priority flags, high priority first, and one being checked off.",
   },
@@ -175,7 +174,7 @@ export const FEATURES: Feature[] = [
     category: "mac",
     tagline: "Your Mac's vitals, and a volume bar that fits.",
     description:
-      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them (on Macs with Apple’s Dynamic Island, Apple’s island shows those), and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
+      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them (on Macs with Apple’s Dynamic Island, Apple’s island shows those and charging), and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
     clip: "system",
     note: "Battery reminders are on by default; switch them off in Settings → Features → Battery reminders.",
     alt: "Volume and brightness bars pop out of the notch, a low-battery reminder offers Low Power Mode, then the system tab shows CPU, memory, network and disk.",

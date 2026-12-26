@@ -1,3 +1,4 @@
+import Combine
 import AppKit
 import SwiftUI
 
@@ -19,7 +20,29 @@ final class HomeBuilderStore: ObservableObject {
     @Published var editingLayoutID: String?
     /// The Home page is on screen (tests wait on it).
     private(set) var isShown = false
-    func pageShown(_ shown: Bool) { isShown = shown }
+    func pageShown(_ shown: Bool) {
+        isShown = shown
+        if !shown { shelfWatch = nil }
+    }
+
+    /// Changes the draft, and publishes only when it really changed. Writing an unchanged draft still tells every
+    /// view to redraw, and the page redrawing was what wrote it: Settings → Home froze the whole app in that loop.
+    func updateDraft(_ change: (inout HomeBuilderDraft) -> Void) {
+        guard var d = draft else { return }
+        change(&d)
+        if d != draft { draft = d }
+    }
+
+    /// Follows the app shelf while the page shows, so apps added on the island or in Settings → Connections reach the
+    /// draft. One subscription for the page's whole visit, never one per redraw: a fresh subscription replays the
+    /// current apps.
+    private var shelfWatch: AnyCancellable?
+    func watchShelf(_ apps: AnyPublisher<[String], Never>) {
+        shelfWatch = apps.sink { [weak self] ids in
+            guard let self, self.isShown else { return }
+            self.updateDraft { $0.savedAppsChanged(ids) }
+        }
+    }
 
     /// Save: hands the draft to Home through `saveLayout` (`NotchViewModel.setHomeLayout`, which validates and saves it)
     /// and its apps to the app shelf through `saveApps` (`NotchViewModel.setHomeApps`, which returns the apps it kept),
@@ -62,14 +85,18 @@ struct HomeBuilderPage: View {
         }
         .onAppear(perform: start)
         .onDisappear { store.pageShown(false) }
-        .onReceive(vm.shelf.$apps.map { $0.map(\.id) }.removeDuplicates()) { ids in
-            if !isDemoMode && store.isShown { store.draft?.savedAppsChanged(ids) }
-        }
         .onChange(of: vm.homeLayouts) { _, _ in
-            store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
+            let (tiles, island, weather) = (editedTiles, vm.hasDynamicIsland, vm.homeStandardHasWeather)
+            store.updateDraft { $0.savedLayoutChanged(tiles, dynamicIsland: island, weather: weather) }
         }
-        .onChange(of: vm.hasDynamicIsland) { _, new in store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: new) }
-        .onChange(of: vm.homeStandardHasWeather) { _, new in store.draft?.savedLayoutChanged(editedTiles, weather: new) }
+        .onChange(of: vm.hasDynamicIsland) { _, new in
+            let tiles = editedTiles
+            store.updateDraft { $0.savedLayoutChanged(tiles, dynamicIsland: new) }
+        }
+        .onChange(of: vm.homeStandardHasWeather) { _, new in
+            let tiles = editedTiles
+            store.updateDraft { $0.savedLayoutChanged(tiles, weather: new) }
+        }
     }
 
     /// The saved tiles of the layout being edited (nil: the standard tiles).
@@ -78,12 +105,17 @@ struct HomeBuilderPage: View {
     /// Opens the kept draft (catching up with a layout saved since), or starts one from what Home shows now.
     private func start() {
         store.pageShown(true)
+        if !isDemoMode { store.watchShelf(vm.shelf.$apps.map { $0.map(\.id) }.removeDuplicates().eraseToAnyPublisher()) }
         // The layout in use, unless unsaved changes keep the page on another. Then it stays on that one while it's open,
         // even if a Focus switches the one in use.
         store.pageOpened(in: vm.homeLayouts)
         if store.draft != nil {
-            store.draft?.savedLayoutChanged(editedTiles, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
-            if !isDemoMode { store.draft?.savedAppsChanged(vm.shelf.apps.map(\.id)) } // changed while the page was away
+            let (tiles, island, weather) = (editedTiles, vm.hasDynamicIsland, vm.homeStandardHasWeather)
+            store.updateDraft { $0.savedLayoutChanged(tiles, dynamicIsland: island, weather: weather) }
+            if !isDemoMode { // changed while the page was away
+                let apps = vm.shelf.apps.map(\.id)
+                store.updateDraft { $0.savedAppsChanged(apps) }
+            }
             return
         }
         store.draft = demoEditing && isDemoMode

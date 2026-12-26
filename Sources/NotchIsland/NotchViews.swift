@@ -256,7 +256,7 @@ struct SettingsMenuItems: View {
         }
         Toggle("Launch at Login", isOn: Binding(get: { vm.launchAtLogin }, set: { _ in vm.toggleLaunchAtLogin() }))
         Divider()
-        Button("Add Google / Other Calendar Account…") { vm.calendar.openInternetAccounts() }
+        Button("Add Google, Outlook or Other Calendar Account…") { vm.calendar.openInternetAccounts() }
         Button("Reset App Shelf") { vm.shelf.reset() }
         if !vm.notifications.mutedApps.isEmpty {
             Button("Unmute All Notification Previews") { vm.notifications.unmuteAll() }

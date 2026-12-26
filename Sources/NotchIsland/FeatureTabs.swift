@@ -223,7 +223,7 @@ struct TodoTab: View {
     }
 
     private func row(_ item: TodoStore.Item) -> some View {
-        TodoRow(item: item, todos: todos)
+        TodoRow(item: item, todos: todos, allowsDue: google.isAvailable)
     }
 
     /// The priority of the to-do being typed: each click moves to the next level, like a row's flag.
@@ -257,6 +257,8 @@ struct TodoTab: View {
 struct TodoRow: View {
     let item: TodoStore.Item
     @ObservedObject var todos: TodoStore
+    /// Setting a due date is offered only while Google Tasks sync is available (it ships hidden until then).
+    var allowsDue = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -283,7 +285,7 @@ struct TodoRow: View {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.04)))
         .contextMenu {
             Menu("Priority") { priorityButtons }
-            Menu("Due date") { dueButtons }
+            if allowsDue { Menu("Due date") { dueButtons } }
             Button("Delete") { todos.delete(item) }
         }
     }

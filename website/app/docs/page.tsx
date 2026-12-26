@@ -18,7 +18,6 @@ const toc = [
   { id: "ai", label: "AI engines" },
   { id: "actions", label: "AI actions" },
   { id: "voice", label: "Voice & daily brief" },
-  { id: "google-tasks", label: "Google Tasks sync" },
   { id: "security", label: "Security model" },
   { id: "t3", label: "T3 Code integration" },
   { id: "connections", label: "Connections" },
@@ -201,10 +200,15 @@ export default function DocsPage() {
                 touch it closes by itself in five seconds (unless you&apos;re typing in it, a menu is open, or it was
                 opened with the menu bar button, which keeps it open until a second tap), a tap in another app closes
                 it, and swiping up on the open island closes it at once, like iPhone (not from inside a list that
-                scrolls). Fingers are read as direct <C>NSTouch</C>es in <C>NotchPanel.sendEvent</C>{" "}
-                (<Src file="TouchGestures.swift" />), and a tap that opens the island with the pointer elsewhere counts as
-                a finger too. Mouse events with the touch subtype are ignored until <C>scripts/touch-probe</C> confirms
-                trackpad clicks never carry it. A finger whose lift never arrives is let go after a second of silence
+                scrolls). Fingers are read as direct <C>NSTouch</C>es in <C>NotchPanel.sendEvent</C> and through an{" "}
+                <C>NSPanGestureRecognizer</C> limited to direct touches with no mouse buttons, on the canvas around the
+                SwiftUI view, that begins only for mostly vertical drags (on a Mac17,13 a finger drag reaches the window
+                only that way; putting it on the hosting view and allowing direct touches there took every tap from
+                SwiftUI) (<Src file="TouchGestures.swift" />). A tap that opens the island with the pointer elsewhere
+                counts as a finger too, and while the island is used by touch the pointer being elsewhere never closes
+                it. Mouse events with the touch subtype are ignored: <C>scripts/touch-probe</C> showed trackpad clicks
+                carry it. To see what fingers do, run with <C>NOTCHY_TOUCH_LOG=&lt;path&gt;</C>: it logs events,
+                recognizer states, touch phases, hover changes and every close with its reason (no personal data). A finger whose lift never arrives is let go after a second of silence
                 with no button down. One-finger sideways drags belong to sliders and rows, so they never switch tabs. The laptop button opens Notchy without hovering. Hide it in <strong>Settings → Features → Show Notchy
                 in the menu bar</strong>. See Apple’s{" "}
                 <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111456/">Design for touch on Mac</a>.
@@ -241,6 +245,7 @@ export default function DocsPage() {
                 ["Views", "The notch shape, collapsed live activities, the expanded tabs and Settings.", <span key="s"><Src file="NotchViews.swift" />, <Src file="ExpandedViews.swift" />, <Src file="HomeShortcut.swift" /> (the Home button; set in Settings → Features → Home → Shortcut button), <Src file="TabStyle.swift" /> (tab button size; set in Settings → Features → Notch → Tab buttons), <Src file="IslandLook.swift" /> (Black or Liquid Glass; set in Settings → Features → Notch → Look. <C>IslandSurface</C> draws Apple&apos;s glass on macOS 26 and later, keeps the strip around the camera black and falls back to black with Reduce transparency; while glass is drawn the panel keeps an active appearance, or macOS would draw the glass flat and gray; this changes only how it&apos;s drawn, not keyboard focus), <Src file="FeatureTabs.swift" />, <Src file="AssistantTab.swift" />, <Src file="SettingsView.swift" /></span>],
                 ["Home tiles", "Home is a list of tiles (now playing, calendar, switches, weather, agents…), each at a size it supports: Small (1×1), Medium (2×1), Large (2×2), Wide (a full row) or Tall (a full row, two rows high, only where a tile needs it), packed on a 4-column grid. Packing is dense first fit: each tile, in order, takes the first free spot that fits it, rows top to bottom, columns left to right. A row is as tall as its tallest tile: 48 pt for cards and the labelled switches, less for rows of bare controls (28 pt sliders, the apps); rows and columns are 8 pt apart, cards pad 10 pt and every control is at least 28 × 28 pt (HomeControls.swift: HomeSwitchButton, whose label never clips because each tile measures it and puts the disc above the label when it doesn't fit beside it, and FillSlider, which also follows up-and-down scrolls over it through a local scroll monitor that exists only while it's on screen and reads each trackpad gesture once from its first few points (FillSliderGesture): an up-and-down one sets the level and is kept from the Home grid, momentum included, and a sideways one passes on untouched, so tab swipes still work). While the morning brief shows and the whole card would leave the grid too little room (a notch Mac's standard layout), the brief is drawn as one 34 pt line (briefIsCompact); a grid that still scrolls fades its bottom 16 pt. While Home is open, only four things redraw on a clock: the calendar tile each minute (TimelineView .everyMinute, so the countdown and Join keep up), a running timer each second (never while paused), now playing's progress bar each second while music plays, and Keep Awake's time left each minute it changes. Layouts are saved as versioned JSON and validated tile by tile on load (unknown tiles, sizes and duplicates are dropped; unreadable data means the standard layout). Each kind lists the sizes it offers (HomeTileKind.sizes), and a saved tile at a size it no longer offers snaps to the nearest one (in every saved layout, since each is read through HomeLayout.decode). What a tile shows at each size lives in HomeTileFaces.swift: pure views fed by plain models (no services), so the island (HomeTileView, models built from the services) and the builder's preview (HomeSampleTile, fixed samples) draw the same faces. Their buttons send a HomeTileAction through the environment; NotchViewModel.performHomeTileAction checks and runs it (tabs only if enabled, Join only for http(s) links, timer lengths clamped). A Small tile is one button. Cards are always their cell's size: content that needs more height takes some of the padding (HomeCardInset), and a test checks every face at every size fits. Tiles that would be empty either hide (the default where empty is common) or say something useful: Calendar's free day and Allow Calendar, the timer's quick starts, To-dos' All done. With nothing saved (or a layout saved as the standard one), Home shows the standard layout (HomeLayout.standard: Calendar, weather and timer, switches and Ask AI, the sliders, apps; plus now playing on notch Macs; weather only while the Weather tab is on, so nobody who never asked for weather is asked for Location). Try every tile at every size with --demo --show home-gallery-0 (then -1, -2 and so on). Medium and Small keep their compact Home. Try a custom one with --demo --show home-custom. Settings → Home (the Home builder, also opened by Home's Edit button) edits a draft: pure value edits through the same validation, so the draft is always drawable; Save hands it to Home (the standard layout is saved as nothing, so a better default still arrives), Revert and Reset to default only change the draft. Its preview is the island's real width at Large, drawn with fixed sample data (no services, no timers), with a line where Home starts to scroll. It packs only the tiles the notch shows right now (the same HomeGrid.visibleTiles filter, fed by NotchViewModel.homeTilesNow), and lists the hidden ones with a plain reason, so after Save the notch looks like the preview. A Weather, Agents or Sports tile on Home runs its service even with its tab off (featureServices): with the tab on it keeps itself up to date as always; for the tile alone it loads once, then polls only while Home is on screen and stops when the island closes, so idle stays idle. Location counts as needed in Settings → Permissions by the same rule. The switches row is a container: it saves which switches it holds, in order (layout version 2; version 1 rows hold every switch), a Small switch tile dropped on it joins it (its own tile goes), and a switch dragged out gets a Small tile. Each switch is in one place: HomeLayout.validated takes a switch with its own Small tile out of the row, and edits that put one in the row remove its Small tile first. The apps tile's apps are the app shelf's own list (AppShelf), edited in the draft and written on Save (HomeBuilderStore.save writes only the parts that changed). Adding stops at 40 apps (HomeAppList.maxApps) and says how many didn't fit; a longer list from an older Notchy is kept whole. Drags are read strictly (notchy.home.* text only), so text dropped from other apps is ignored. The draft lives in the Settings window's controller, so unsaved edits survive switching pages and closing Settings until Notchy quits. --demo --snapshots renders it offscreen as settings-home and settings-home-editing. Several named layouts (HomeLayoutSet: at most 8, names cleaned, unique and at most 30 characters, ids letters, digits and dashes) are saved as versioned JSON under homeLayouts, each layout's tiles in the same format as a single layout (version 2) and read back through HomeLayout.decode, so the same validation applies; the first read moves an older single saved layout into \"Everyday\" (fixed id everyday), and every save also writes the layout in use to the old key so a downgrade still shows it (and a layout edited there is adopted back into the layout in use). The builder edits the layout picked above it (Save, the hidden-tile list and the switches row all act on it; the apps tile's apps are the app shelf's, shared by every layout); switching the layout in use from anywhere saves through homeLayoutDefaults and re-runs applyFeatureState, so a layout's Weather, Agents or Sports tile starts its service; Home's Edit row shows a layout menu when there are two or more. Two App Intents switch the layout in use: Set Notchy Home layout (Shortcuts) and a SetFocusFilterIntent (System Settings → Focus → Add Filter). Both take a HomeLayoutEntity whose query lists only the saved layouts, refuse unknown ids, and can't edit anything; the Focus filter remembers the layout from before and restores it when the Focus ends, unless the person picked one meanwhile. Without Xcode there's no metadata processor, so build.sh runs scripts/appintents-metadata.sh: swiftc -typecheck -emit-const-values-path dumps the App Intents types, and scripts/appintents_metadata.py checks them against what it expects (exact type set, mangled names, literal titles, entity parameters only) and writes Contents/Resources/Metadata.appintents, failing the build on any mismatch. There's no public, permission-free way to read which Focus is on (INFocusStatus only says on or off and needs an entitlement), so Focus works through the filter and Shortcuts, not by polling.", <span key="h"><Src file="HomeTiles.swift" /> (model, packing, validation), <Src file="HomeTileViews.swift" />, <Src file="NotchViewModel+Home.swift" />, <Src file="HomeBuilder.swift" /> (the draft), <Src file="HomeBuilderPage.swift" /> (Settings → Home), <Src file="HomeLayoutSet.swift" /> (layouts), <Src file="HomeLayoutIntents.swift" /> (Shortcuts and Focus)</span>],
                 ["Services", "One class per feature (music, calendar, weather, timers, Bluetooth, agents, AI…), each an ObservableObject started and stopped by the view model.", <span key="x"><Src file="AssistantService.swift" />, <Src file="AgentsService.swift" />, <Src file="MusicController.swift" />, …</span>],
+                ["Calendar accounts", "Every calendar is read through EventKit, so Google, Microsoft (Outlook.com, Microsoft 365, Exchange), iCloud and any other account added in System Settings → Internet Accounts shows up with no sign-in, OAuth or network call from Notchy. Settings → Connections → Calendar accounts marks Google and Microsoft as connected from each calendar's account, classified once on the fetch queue (CalendarService.accountKind: an Exchange account is Microsoft first; otherwise whole words or email domains decide: google, gmail or @gmail is Google; outlook, microsoft, hotmail, office 365 or @outlook, @hotmail, @live, @msn is Microsoft). The name only picks that label; it never acts.", <Src key="ca" file="SystemServices.swift" />],
               ]}
             />
             <P>
@@ -429,6 +434,23 @@ export default function DocsPage() {
               rain the brief doesn&apos;t have; then, as without Apple Intelligence, a plain summary is used. Nothing is sent
               anywhere.
             </P>
+            <P>
+              <strong className="text-foreground">Mail in the brief</strong> (<Src file="MailModels.swift" />,{" "}
+              <Src file="MailDigestService.swift" />) is groundwork: no mail source ships yet (Microsoft and a Clawtrate
+              export come next), so outside <C>--demo</C> nothing about mail shows or runs. A source implements{" "}
+              <C>MailSource</C> (<C>recentMail(since:limit:)</C> and whether it&apos;s connected). Every field is untrusted
+              and cleaned on import: control and invisible formatting characters removed, snippets cut to 300 characters,
+              at most 50 messages, newest first. <C>MailDigestService</C> has no timer: it fetches only when Home opens or
+              the brief is made, at most once every 10 minutes, never while no source is connected or the display sleeps,
+              off the main thread, publishing only real changes. The brief shows how many unread, important emails there
+              are and one line about them. <strong className="text-foreground">That line is written on-device only</strong>:{" "}
+              <C>MailSummarizer.engine</C> returns Apple&apos;s model or nothing, whatever AI the person picked, and the
+              model runs with no tools on the mail quoted as untrusted data; its answer is display-only, with links
+              removed. Without Apple Intelligence the brief lists sender and subject instead, and never falls back to
+              Claude. Mail stays out of the brief text the AI reads (<C>get_daily_brief</C>), it&apos;s drawn verbatim
+              so links are never clickable, and a chat that reads it (<C>AssistantService.markMailInChat</C>) is answered
+              only on-device with every action needing Confirm. Try it with <C>--demo --show brief-mail</C>.
+            </P>
 
             <P>
               <strong className="text-foreground">Permissions, once.</strong> <Src file="Permissions.swift" /> checks and
@@ -442,44 +464,6 @@ export default function DocsPage() {
               Bluetooth in the tab, Settings → Permissions or Allow All.
             </P>
 
-            <H2 id="google-tasks">Google Tasks sync</H2>
-            <P>
-              Optional, and hidden until the app has a Google client ID. <Src file="GoogleAuth.swift" /> signs in
-              (OAuth 2.0 for installed apps: PKCE, a one-shot listener on <C>http://127.0.0.1:&lt;random port&gt;</C>, the
-              default browser, the <C>state</C> checked, only the <C>https://www.googleapis.com/auth/tasks</C> scope) and
-              keeps the tokens in the keychain. <Src file="GoogleTasks.swift" /> is the REST client and the merge, and{" "}
-              <Src file="GoogleTasksSync.swift" /> decides when to sync: when the To-Do tab opens, a few seconds after a
-              change, after the Mac wakes, and every 15 minutes (a coalesced <C>Timer.every</C> that skips ticks while the
-              display sleeps). None of it runs unless someone is signed in.
-            </P>
-            <UL>
-              <li><strong className="text-foreground">What syncs.</strong> Title, done, due day and notes, both ways, plus deletions. Priority stays on the Mac. The person picks one task list (the first one, &ldquo;My Tasks&rdquo;, by default).</li>
-              <li><strong className="text-foreground">Conflicts.</strong> Each to-do remembers how it looked at the last sync, so a side that didn&apos;t change simply follows the other. If both changed, the later edit wins (the to-do&apos;s <C>updated</C> against Google&apos;s). A deletion wins over an edit, except that an edit made on the Mac is added to Google again if the task was deleted there. The first time, to-dos and tasks with the same title are matched instead of duplicated.</li>
-              <li><strong className="text-foreground">Untrusted text.</strong> Tasks in a Google list aren&apos;t always typed by the person: Google adds some by itself, and other apps can write tasks through the same API. (Tasks assigned to you from Docs or Chat aren&apos;t part of the list request, so they don&apos;t sync.) To-dos from Google are marked, and once the AI has read them (<C>get_todos</C>, the brief) every action in that chat needs confirming.</li>
-              <li><strong className="text-foreground">Errors.</strong> A 401 refreshes the token and retries once; offline, rate limits (429, <C>Retry-After</C>) and server errors show a plain message and back off (2 minutes, doubling, up to 15). A sign-in Google has revoked returns to Connect.</li>
-              <li><strong className="text-foreground">Disconnect</strong> deletes the token from the keychain right away, finishes any deletions still owed to Google, and tells Google to revoke the token (best effort, in the request body, never the address: if the Mac is offline Google isn&apos;t told, and the person can remove Notchy at myaccount.google.com/permissions). The to-dos are unlinked and nothing else is deleted on either side.</li>
-            </UL>
-            <H3>Setting up the Google client (maintainers)</H3>
-            <P>
-              The app ships with <C>GoogleClientID</C> and <C>GoogleClientSecret</C> empty in <C>Resources/Info.plist</C>.
-              For a Desktop app Google treats the &ldquo;secret&rdquo; as public, so both end up inside the app. Create them once:
-            </P>
-            <ol className="mt-4 list-decimal space-y-2 pl-5 leading-relaxed text-muted-foreground marker:text-white/30">
-              <li>Open <C>console.cloud.google.com</C>, click the project picker at the top, then <strong className="text-foreground">New project</strong>. Name it &ldquo;Notchy&rdquo; and create it.</li>
-              <li><strong className="text-foreground">APIs &amp; Services → Library</strong>, search &ldquo;Google Tasks API&rdquo;, open it and click <strong className="text-foreground">Enable</strong>.</li>
-              <li><strong className="text-foreground">APIs &amp; Services → OAuth consent screen</strong> (called Google Auth platform in newer consoles). Choose <strong className="text-foreground">External</strong>, enter the app name &ldquo;Notchy&rdquo;, a support email and a developer contact email. Under <strong className="text-foreground">Data Access</strong> (Scopes) add <C>https://www.googleapis.com/auth/tasks</C>. Under <strong className="text-foreground">Audience</strong> (Test users) add every Google account that should try it. Leave the publishing status on <strong className="text-foreground">Testing</strong> to start.</li>
-              <li><strong className="text-foreground">APIs &amp; Services → Credentials → Create credentials → OAuth client ID</strong>. Application type <strong className="text-foreground">Desktop app</strong>, name &ldquo;Notchy&rdquo;, <strong className="text-foreground">Create</strong>. Copy the client ID (ends in <C>.apps.googleusercontent.com</C>) and the client secret. A Desktop app needs no redirect address registered: Google allows <C>http://127.0.0.1</C> on any port.</li>
-              <li>Try it locally: <C>NOTCHY_GOOGLE_CLIENT_ID=… NOTCHY_GOOGLE_CLIENT_SECRET=… ./build.sh run</C>. <C>build.sh</C> writes them into the built app&apos;s Info.plist only (never the repository), and Settings → Connections shows <strong className="text-foreground">Google Tasks</strong>.</li>
-              <li>Releases: in GitHub, <strong className="text-foreground">Settings → Environments → release → Environment secrets</strong>, add <C>GOOGLE_CLIENT_ID</C> and <C>GOOGLE_CLIENT_SECRET</C> (or <C>gh secret set GOOGLE_CLIENT_ID --env release</C>). <C>release.yml</C> passes them to <C>build.sh</C> for the next release. Without them the release simply hides the feature.</li>
-            </ol>
-            <P>
-              While the consent screen is in <strong className="text-foreground">Testing</strong>, only the listed test users can sign in and Google
-              makes their sign-in expire after 7 days (Notchy then asks them to connect again). To lift both, click{" "}
-              <strong className="text-foreground">Publish app</strong>. The Tasks scope is a sensitive scope, so until Google verifies the app
-              people see an &ldquo;unverified app&rdquo; warning (Advanced → Go to Notchy), and unverified apps are capped at 100 users.
-              Verification needs a homepage, a privacy policy link and a short demo video.
-            </P>
-
             <H2 id="security">Security model</H2>
             <P>The rules Notchy follows so the AI can&apos;t be steered by someone other than the user:</P>
             <UL>
@@ -487,9 +471,9 @@ export default function DocsPage() {
               <li><strong className="text-foreground">Untrusted content means confirm.</strong> Actions become proposals when dropped files are attached, after the Claude API has read web pages in that answer, and for anything in a T3 Code or Claude Code reply.</li>
               <li><strong className="text-foreground">Claude Code runs with nothing to act with.</strong> No tools, no MCP servers, an empty folder, no saved session, the question on stdin, and a stop if it reports a tool that could act. Notchy never reads or stores its sign-in.</li>
               <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
+              <li><strong className="text-foreground">Mail stays on the Mac.</strong> Mail is summarized only by Apple&apos;s on-device model, never sent to Claude, never acted on, and a chat that reads it needs Confirm for every action.</li>
               <li><strong className="text-foreground">Model output is data.</strong> Tool arguments are validated; links in answers only open <C>http</C>, <C>https</C> and <C>mailto</C>.</li>
               <li><strong className="text-foreground">Least privilege for secrets.</strong> The T3 Code token has only <C>orchestration:read</C> and <C>orchestration:operate</C>, expires after 30 days, is only sent to loopback addresses, and is revocable. Keys live in the keychain.</li>
-              <li><strong className="text-foreground">Google sign-in is a loopback, PKCE flow.</strong> The one-shot listener only accepts an answer with the right <C>state</C>, tokens live in the keychain and travel only in headers and request bodies, and to-dos synced from Google count as untrusted text for the AI.</li>
               <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component. The one exception is a fixed string: <C>LowPowerMode.script</C> asks macOS for administrator rights to run <C>/usr/bin/pmset -a lowpowermode 1</C> (the standard password prompt). Nothing typed, read or generated is ever part of it.</li>
             </UL>
 
@@ -546,8 +530,6 @@ export default function DocsPage() {
                 ["api.open-meteo.com (and its geocoding API)", "Weather: the Weather tab, or a Weather tile on Home (even with the tab off)", "Your location's coordinates (rounded), or the city you pick in Settings instead. Settings → Permissions → Location says so"],
                 ["site.api.espn.com", "Sports: scores once you follow a team; team lists when you open Settings → Features → Sports → Choose Teams…", "The league and day being asked about; nothing about you. Schedules every few hours, a check at each start time, and about every 45 s only while a followed game is live"],
                 ["lrclib.net", "Lyrics", "Song title, artist and duration"],
-                ["accounts.google.com (opened in the browser), oauth2.googleapis.com", "Google Tasks sign-in, refresh and Disconnect (only when connected)", "Nothing but the sign-in itself: the one-time code, your refresh token, and the token to revoke"],
-                ["tasks.googleapis.com", "Google Tasks sync (only when connected)", "To-do titles, done state, due days and notes, for the one list you picked. Never priorities"],
                 ["api.github.com / github.com", "Update checks (daily) and downloads", "Nothing personal; the app's version in the User-Agent"],
                 ["Spotify, Music, System Events, Amphetamine (AppleScript)", "Media controls, Dark Mode, Keep Awake", "Local Apple Events"],
                 ["EventKit, CoreAudio, IOKit, IOBluetooth, DisplayServices", "Calendar, volume, battery, Bluetooth, brightness", "Local system frameworks"],
@@ -561,12 +543,11 @@ export default function DocsPage() {
               rows={[
                 ["Claude API key", <>Keychain, service <C>dev.notchisland.app</C>, account <C>claude-api-key</C></>],
                 ["T3 Code access token", <>Keychain, account <C>t3-session</C> (revocable)</>],
-                ["Google Tasks sign-in", <>Keychain, account <C>google-tasks-tokens</C>; deleted by Disconnect</>],
                 ["Settings, tabs, notch size, look (Black or Liquid Glass) and what shows at each size, AI engine choice, models, action/voice/brief settings", "UserDefaults (dev.notchisland.app)"],
                 ["Claude Code answers", "Not saved by Notchy (the app is run with --no-session-persistence); the chat so far is kept in memory only, in an empty folder under ~/Library/Application Support/Notchy/ClaudeCode"],
                 ["Claude chats via T3 Code", "Threads in T3 Code's \"Notchy\" project; attachments under ~/Library/Application Support/Notchy/Chats/files"],
                 ["On-device and API chats", "In memory only, cleared on New Chat or quit"],
-                ["To-dos (with their priority, and the link to Google Tasks if connected) and the file shelf (file paths only)", "UserDefaults on the Mac"],
+                ["To-dos and the file shelf (file paths only)", "UserDefaults on the Mac"],
                 ["Screen Time tallies", "~/Library/Application Support (on the Mac only)"],
               ]}
             />

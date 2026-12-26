@@ -102,7 +102,7 @@ final class AssistantService: ObservableObject {
     /// them (T3 Code or the API) and that this chat may use: text from a link keeps T3 Code out of the chat.
     /// Only in Automatic: a pinned engine would answer the retry itself, so the button would just repeat the question.
     var canAskClaudeInstead: Bool {
-        guard choice == .auto, let last = messages.last(where: { $0.role == .user }) else { return false }
+        guard choice == .auto, !chatHasMail, let last = messages.last(where: { $0.role == .user }) else { return false }
         let usable = chatHasLinkText ? available.subtracting([.claudeT3]) : available
         let filesOK = usable.contains(.claudeT3) || usable.contains(.claudeAPI)
         return last.attachmentNames.isEmpty ? (claudeCodeCanAnswer || filesOK) : filesOK
@@ -182,6 +182,9 @@ final class AssistantService: ObservableObject {
     private(set) var chatHasFiles = false
     /// The model has read to-dos synced from Google Tasks (text others may have written): every action needs confirming.
     private(set) var chatHasSyncedText = false
+    /// This chat has read mail (untrusted, and private): only Apple's on-device model may answer for the rest of it, so
+    /// neither the mail nor a transcript containing it can reach Claude, and every action needs confirming.
+    private(set) var chatHasMail = false
     private var availabilityOverridden = false
     /// Bumped by every availability check; only the newest check's results are published.
     private var availabilityGeneration = 0
@@ -418,6 +421,7 @@ final class AssistantService: ObservableObject {
         chatHasLinkText = false
         chatHasFiles = false
         chatHasSyncedText = false
+        chatHasMail = false
         actions.reset()
         messages = []
         attachments = []
@@ -484,7 +488,9 @@ final class AssistantService: ObservableObject {
         guard let kind = EngineRouter.pick(choice: choice, available: usable, hasFiles: !files.isEmpty,
                                            questionLength: question.count, current: chatEngine, preferClaude: preferClaude) else {
             messages.append(ChatMessage(role: .user, text: question, attachmentNames: files.map(\.name)))
-            let why = linkInChat && available.contains(.claudeT3)
+            let why = chatHasMail && available.contains(where: \.isClaude)
+                ? "This chat has read your mail, so only Apple's on-device model can answer. Start a New Chat to ask Claude."
+                : linkInChat && available.contains(.claudeT3)
                 ? "This chat has text from a link, so it can't go to Claude via T3 Code. Start a New Chat and type your question, or use the on-device model or Claude API."
                 : noEngineMessage(hasFiles: !files.isEmpty)
             messages.append(ChatMessage(role: .assistant, text: why, isError: true))
@@ -493,7 +499,7 @@ final class AssistantService: ObservableObject {
         // Text from a link, or files the user dropped (which could contain instructions), stays in the conversation the
         // engine sees, so actions need confirming for the rest of the chat.
         if !files.isEmpty { chatHasFiles = true }
-        MainActor.assumeIsolated { actions.forceConfirm = chatHasLinkText || chatHasFiles || chatHasSyncedText }
+        MainActor.assumeIsolated { actions.forceConfirm = chatHasLinkText || chatHasFiles || chatHasSyncedText || chatHasMail }
         // An engine joining mid-chat hasn't seen the earlier turns: give it the transcript.
         let context = (chatEngine != nil && chatEngine != kind) ? EngineRouter.transcript(messages) : nil
         let engineBefore = chatEngine
@@ -547,10 +553,24 @@ final class AssistantService: ObservableObject {
     /// is left out of Automatic (pinning it still shows its error), and a switched-off one is never used, even if the
     /// list hasn't caught up yet.
     private func usableEngines(linkInChat: Bool) -> Set<ChatEngineKind> {
-        var usable = linkInChat ? available.subtracting([.claudeT3]) : available
+        var usable = Self.engines(available, linkInChat: linkInChat, mailInChat: chatHasMail)
         if claudeCodeProblem != nil && choice == .auto { usable.remove(.claudeCode) }
         if !claudeCodeEnabled { usable.remove(.claudeCode) }
         return usable
+    }
+
+    /// The engines untrusted content in the chat leaves: link text keeps Claude via T3 Code out; mail keeps every Claude
+    /// out (mail is only ever read by Apple's on-device model).
+    static func engines(_ available: Set<ChatEngineKind>, linkInChat: Bool, mailInChat: Bool) -> Set<ChatEngineKind> {
+        if mailInChat { return available.filter { !$0.isClaude } }
+        return linkInChat ? available.subtracting([.claudeT3]) : available
+    }
+
+    /// Mail is about to be read in this chat (untrusted text from other people): from here on only Apple's on-device
+    /// model answers and every action the AI proposes needs Confirm, until New Chat.
+    @MainActor func markMailInChat() {
+        chatHasMail = true
+        actions.forceConfirm = true
     }
 
     /// Re-asks the last question with Claude (offered under on-device answers).

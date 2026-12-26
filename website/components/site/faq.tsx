@@ -15,8 +15,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         ESPN, and none of them needs an account. Notification content and Screen Time data never leave your Mac. Quick AI
         answers from Apple&apos;s on-device model stay on your Mac too. When a question goes to Claude, your question
         (typed, or spoken and turned into text), the files attached to it and anything it looks up on your Mac to answer
-        (like your to-dos or calendar) are sent to Anthropic, on your own account. If you connect Google Tasks, your
-        to-dos sync with your own Google account; Disconnect stops that and leaves your to-dos where they are.
+        (like your to-dos or calendar) are sent to Anthropic, on your own account.
       </p>
     ),
   },

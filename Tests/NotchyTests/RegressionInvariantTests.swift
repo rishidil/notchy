@@ -61,6 +61,7 @@ struct WindowModel {
     private(set) var frame: CGRect = .zero
     private var lastTarget: CGRect = .null
     private var shrinkAt: Double?
+    private var smallest: CGSize?
 
     init(screen: CGRect, fitsIsland: Bool) {
         self.screen = screen
@@ -73,9 +74,11 @@ struct WindowModel {
             frame = target // the canvas: `layout()` sets it straight away
             return
         }
-        guard let step = NotchViewModel.islandWindowStep(current: frame, lastTarget: lastTarget, target: target, screen: screen)
+        guard let step = NotchViewModel.islandWindowStep(current: frame, lastTarget: lastTarget, target: target, screen: screen,
+                                                         smallest: smallest)
         else { return }
         lastTarget = target
+        smallest = step.shrinkLater ? step.smallest : nil
         if let now = step.setNow { frame = now }
         shrinkAt = step.shrinkLater ? t + NotchWindowController.islandSettleDelay : nil
     }
@@ -84,6 +87,7 @@ struct WindowModel {
     mutating func advance(to t: Double) {
         guard let due = shrinkAt, t >= due else { return }
         shrinkAt = nil
+        smallest = nil
         if !lastTarget.isNull, frame != lastTarget { frame = lastTarget }
     }
 }
@@ -145,7 +149,7 @@ enum IslandSweep {
                                "approval-compact", "agents-needs-you", "timer-live", "battery-low", "battery-critical"]
     static let openStates = ["home", "claude", "action", "brief", "ai-quick", "pomodoro", "lyrics", "approval", "question",
                              "hud-open", "drop", "drop-claude", "calendar-week", "calendar-month", "home-custom",
-                             "home-gallery-0", "home-gallery-2"] // every tile at every size, a page at a time
+                             "home-gallery-0", "home-gallery-2", "brief-mail"] // every tile at every size, a page at a time
     static var tabStates: [String] { NotchTab.allCases.map { "tab-\($0.rawValue)" } }
 
     /// A view model laid out like `config`, with `measureIsland` set the way `NotchWindowController.layout` sets it.
@@ -287,8 +291,9 @@ func runJourney(_ snapshots: [(step: String, target: IslandTarget)], fitsIsland:
 
 @Suite("Regression net: the window always holds the island", .serialized)
 struct WindowInvariantTests {
-    /// Gaps between changes: settled (every spring finishes), and quick enough to interrupt springs mid-flight.
-    static let gaps: [Double] = [1.0, 0.13]
+    /// Gaps between changes: settled (every spring finishes), quick enough to interrupt springs mid-flight, and a change
+    /// after the spring has mostly landed but before the window's delayed shrink (`islandSettleDelay`).
+    static let gaps: [Double] = [1.0, 0.13, 0.4]
 
     /// At every 120 Hz step of every open, close and tab-switch spring, in every state, size, look and screen, the
     /// window Notchy picks contains the island it draws (nothing is clipped while it animates).
@@ -308,6 +313,34 @@ struct WindowInvariantTests {
             }
         }
         #expect(failures.isEmpty, "\(failures.count) clipped steps, first: \(failures.prefix(5).map(\.description))")
+    }
+
+    /// The island closes and, before the window's delayed shrink, reopens taller (#66): the window still has its old open
+    /// size, but the island springs up from its closed size, so its overshoot needs room for that whole change. Sweeps
+    /// open heights and close-to-reopen gaps on a Dynamic Island Mac, every 120 Hz step.
+    @Test func reopeningTallerRightAfterClosingStaysInsideTheWindow() {
+        let screen = IslandSweep.screen
+        func target(_ width: CGFloat, _ height: CGFloat, expanded: Bool) -> IslandTarget {
+            let shape = CGSize(width: width, height: height)
+            return IslandTarget(shape: shape, offsetX: 0, offsetY: 0,
+                                window: NotchViewModel.islandWindowFrame(screen: screen, body: shape, offsetY: 0),
+                                visible: true, expanded: expanded, tab: .home)
+        }
+        let closed = target(300, 38, expanded: false)
+        var failures: [SweepFailure] = []
+        for (first, second) in [(358, 468), (408, 488), (456, 528), (300, 700)] as [(CGFloat, CGFloat)] {
+            for gap in [0.05, 0.13, 0.25, 0.4, 0.55] {
+                let snapshots = [("start", closed), ("open", target(652, first, expanded: true)), ("close", closed),
+                                 ("reopen taller", target(652, second, expanded: true))]
+                runJourney(snapshots, fitsIsland: true, gap: gap) { step, t, island, window, _, _ in
+                    if !window.insetBy(dx: -0.5, dy: -0.5).contains(island), failures.count < 10 {
+                        failures.append(SweepFailure(config: "\(first) → \(second) gap \(gap)", step: step, time: t,
+                                                     detail: "island \(island) outside window \(window)"))
+                    }
+                }
+            }
+        }
+        #expect(failures.isEmpty, "\(failures.prefix(5).map(\.description))")
     }
 
     /// Once the island has settled, a Dynamic Island window is no bigger than the island plus the documented headroom

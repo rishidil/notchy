@@ -27,11 +27,11 @@ volume/brightness, upcoming meetings and notification previews.
 | 🎵 **Now Playing** | Spotify & Apple Music: artwork, equalizer tinted to the album art, play/pause/skip, seekable progress |
 | 🔊 **Volume & brightness HUD** | Bars pop out of the notch. Optionally replaces the system HUD entirely (on Macs with a Dynamic Island, Apple's island shows these instead) |
 | 🔔 **Notification previews** | New notifications appear in the notch, once each, even if an app re-sends them (right-click to mute an app). Move past one into the notch to open it right away |
-| 📅 **Calendar** | Browse your **Day, Week or Month** with previous/next buttons and **Today**, tap a day to open it, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** |
+| 📅 **Calendar** | Browse your **Day, Week or Month** with previous/next buttons and **Today**, tap a day to open it, one-click **Join** for Meet/Zoom/Teams links, works with **Google Calendar** and **Microsoft Outlook** |
 | ⏱ **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
 | 🏟 **Sports** | Live scores for the teams you follow: NFL, NBA, MLB, NHL, WNBA, college football and basketball, soccer (Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League), Formula 1 and cricket. A one-line live activity while your team plays ("BOS 3 – 2 NYR · 2nd 12:41"), an optional pop-up when they score, and today's games in their own tab. Scores come from ESPN's public scoreboard, no account |
 | 🌤 **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
-| ✅ **To-Do** | A quick task list in the notch. Tap the flag on a to-do (or in the add field, before you press Return) to mark it Low, Medium or High, and the important ones rise to the top. Optionally in sync with **Google Tasks** |
+| ✅ **To-Do** | A quick task list in the notch. Tap the flag on a to-do (or in the add field, before you press Return) to mark it Low, Medium or High, and the important ones rise to the top |
 | 🎤 **Live lyrics** | Synced lyrics for Spotify & Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
 | 🎧 **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard/Mouse…), connect/disconnect, pop-up on connect (once per device every ten minutes, so an iPhone that drops and rejoins doesn't pop up again and again). The first time, press **Allow Bluetooth** in the tab |
 | 📊 **System monitor** | CPU, memory, network and disk with live graphs |
@@ -351,9 +351,6 @@ Good to know:
   answers only open web and email addresses (never `file://`, `notchy://` or other apps).
 - **Secrets stay put.** The Claude API key and the T3 Code token live in the keychain. The token is limited to reading
   and operating threads, expires after 30 days, is only ever sent to T3 Code on this Mac, and can be revoked in Settings.
-- **Google sign-in is locked down.** It uses the browser, PKCE and a one-time listener on your Mac only; the sign-in is
-  kept in the keychain. To-dos that came from Google count as outside content, so after the AI reads them its actions
-  need your confirmation.
 - **Shortcuts and Focus can only switch layouts.** The **Set Notchy Home layout** action and the Focus filter pick one
   of your own saved Home layouts by its id; anything else is refused. They can't add, change or delete a layout, and
   no link or website can switch it.
@@ -426,43 +423,23 @@ Full Disk Access is the one you switch on yourself in System Settings.
 | Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it |
 | Low Power Mode (from the battery reminder) | Your Mac password, asked each time you click the reminder to turn Low Power Mode on (not when it's already on). Not a permission, so it isn't in Allow All | Click the reminder; if you cancel, Notchy opens System Settings → Battery |
 
-### Connect Google Calendar
+### Connect Google or Outlook calendars
 
-Notchy reads calendars through macOS, so Google sync (including recurring events and Meet links) works by adding
-your Google account to the Mac:
+Notchy reads calendars through macOS, so Google and Microsoft sync (including recurring events and Meet or Teams
+links) works by adding your account to the Mac. There's no separate sign-in to Notchy:
 
-1. ⚙︎ → **Add Google / Other Calendar Account…** (or System Settings → Internet Accounts → Add Account → Google)
-2. Sign in and make sure **Calendars** is turned on
+1. **Settings → Connections → Calendar accounts** → **Connect Google…** or **Connect Microsoft…** (or ⚙︎ →
+   **Add Google, Outlook or Other Calendar Account…**). This opens System Settings → Internet Accounts.
+2. Choose **Google**, or **Microsoft Exchange** for Outlook, Microsoft 365, work or school email, sign in and make sure **Calendars** is turned on
 3. Choose which calendars appear from the Calendar tab → **Calendars** menu
+
+Work or school Microsoft accounts are run by your organization; if signing in on the Mac is blocked, ask your IT team
+to allow the Mac Calendar app. iCloud and other accounts work the same way.
 
 In the Calendar tab, the arrows move a day, week or month at a time, **Today** brings you back, and **Day / Week / Month**
 switches the view (Notchy remembers your choice). In Week and Month, click a day to open it.
 
 Tip: in Calendar.app → Settings → Accounts, set *Refresh Calendars* to **Push** or **Every 5 minutes** for faster updates.
-
-### Sync to-dos with Google Tasks
-
-If your copy of Notchy has Google Tasks turned on (the release builds do once the maintainer has set up the Google
-client; building from source needs your own, see [CONTRIBUTING](CONTRIBUTING.md#google-tasks-optional)), connect it in
-**Settings → Connections → Google Tasks**:
-
-1. Click **Connect…**. Your browser opens Google's sign-in page; choose your account and allow access to your tasks.
-2. Pick which Google list to sync with (the first one, "My Tasks", is chosen for you).
-
-After that, your To-Do tab and that list stay the same on both sides: new to-dos, finished ones, due dates, notes and
-deletions all travel both ways. If you change the same to-do in both places, the later change wins. The first time,
-to-dos that already exist in both places with the same name are matched up, not duplicated. **Priorities stay on
-your Mac.** It syncs when you open the To-Do tab, a few seconds after you change something, after your Mac wakes and
-every 15 minutes. If Google can't be reached, Notchy tells you and tries again by itself.
-
-- **What goes to Google:** the title, done state, due date and notes of your to-dos, to your own Google account. Nothing
-  else about you or your Mac, and nothing from other tabs.
-- **What Notchy can see:** only your Google Tasks (not Gmail, Drive or anything else in the account).
-- **Where your sign-in lives:** in your Mac's keychain, never in a file.
-- **To stop:** **Settings → Connections → Google Tasks → Disconnect.** It deletes the sign-in from your keychain right
-  away and asks Google to forget Notchy. That request needs the internet: if your Mac is offline, remove Notchy yourself
-  at [myaccount.google.com/permissions](https://myaccount.google.com/permissions). Your to-dos stay on your Mac and in
-  Google Tasks, they just stop following each other.
 
 ### Keep permissions across rebuilds (optional, for developers)
 
@@ -612,9 +589,7 @@ blinking. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
   chats are kept for the current chat only (nothing is saved after you quit).
 - **Privacy:** notification content, screen time and your files never leave your Mac, except what you choose to send
   to Claude. The weather (the Weather tab, or a Weather tile on Home) sends your approximate location to Open-Meteo
-  to get the forecast, or the city you pick instead; lyrics lookups send the song title and artist to LRCLIB. If you connect
-  Google Tasks, your to-dos' titles, done state, due dates and notes are synced with your own Google account
-  (nothing else, and never priorities); Disconnect removes it.
+  to get the forecast, or the city you pick instead; lyrics lookups send the song title and artist to LRCLIB.
 - **Sports** asks ESPN's public scoreboard (`site.api.espn.com`) for the leagues of the teams you follow, and nothing else
   (no account, and nothing about you is sent). Notchy asks only for the schedule every few hours, once at each start
   time, and every 45 seconds or so while a team you follow is playing; it stops when the game ends and while your Mac

@@ -249,7 +249,7 @@ struct HomeTab: View {
             if vm.brief.isVisible {
                 // One line while the whole card would push the grid into scrolling; only the whole card is measured.
                 let compact = vm.briefIsCompact
-                BriefCard(brief: vm.brief, compact: compact).background { if vm.activeHomeLayout != nil && !compact { BriefHeightReader() } }
+                BriefCard(brief: vm.brief, compact: compact, mail: vm.mail).background { if vm.activeHomeLayout != nil && !compact { BriefHeightReader() } }
             }
             if let layout = vm.activeHomeLayout {
                 VStack(alignment: .leading, spacing: NotchViewModel.homeEditRowGap) {

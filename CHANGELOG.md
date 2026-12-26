@@ -1,22 +1,58 @@
 # Changelog
 
-## 1.32.0: Sync to-dos with Google Tasks
+## 1.34.0: Groundwork for syncing your to-dos
 
-**New**
-- **Keep your to-dos in sync with Google Tasks.** In **Settings → Connections → Google Tasks**, click Connect, sign in
-  with Google in your browser and pick a list. New to-dos, finished ones, due dates, notes and deletions now travel
-  both ways, so your to-dos are on your phone and in Gmail too. If you change the same to-do in both places, the
-  later change wins. Priorities stay on your Mac.
-- To-dos can have a due date. It shows in the To-Do tab (right-click a to-do → **Due date**), and notes from Google
-  show when you hover a to-do.
-- It syncs when you open the To-Do tab, a few seconds after a change, when your Mac wakes and every 15 minutes, and
-  tells you in plain words if Google can't be reached.
+- **Nothing changes yet.** This prepares the To-Do tab to sync with an online task list later. It stays switched
+  off in this version, so your to-dos stay on your Mac.
+- **Clearer privacy note in Settings → Connections → AI.** When Claude answers, what it looks up on your Mac to answer
+  (like your to-dos or calendar) is sent to Anthropic too, and the note now says so. The FAQ on the website says the
+  same.
 
-**Privacy**
-- Notchy only sees your Google Tasks, nothing else in your Google account. Your sign-in is kept in your keychain.
-  **Disconnect** deletes it right away and asks Google to forget Notchy (if your Mac is offline, remove Notchy at myaccount.google.com/permissions). The section stays hidden in builds that don't have a
-  Google client set up.
-- To-dos that came from Google are treated like other outside text: after the AI reads them, its actions ask you first.
+## 1.33.0: Groundwork for mail in your morning brief
+
+- **Nothing changes yet.** This prepares Notchy to add mail to the morning brief later. Notchy's summary of your
+  mail is written by Apple Intelligence on your Mac and is never sent to Claude, even if you picked Claude for
+  questions. Without Apple Intelligence you'd see who wrote and the subject instead. Links in mail are never opened,
+  and mail can't make Notchy do anything.
+
+## 1.32.4: The island's edge is no longer cut off when it reopens quickly
+
+- **On a Mac with a Dynamic Island, closing the island and opening it again right away no longer clips its edge.**
+  If it reopened taller within about half a second, its bounce could poke a few points outside its window for a
+  moment.
+
+## 1.32.3: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
+
+- **The island stays open after you tap it with a finger.** On a touchscreen Mac it could vanish as soon as you
+  lifted your finger. Now it stays open while you use it and closes by itself a few seconds after your last touch,
+  or right away when you tap somewhere else.
+- **Swiping up with a finger closes it.** On some touchscreen Macs, swiping up on the open island did nothing,
+  because macOS reports a finger drag there in a different way. Notchy now sees it. Taps, buttons and dragging a
+  list work as before.
+
+## 1.32.2: No more double charging pop-up
+
+- **Fixed: plugging in showed two charging pop-ups on Macs with Apple's Dynamic Island.** Apple's island shows its own
+  charging pill, and Notchy's pop-up sat underneath it, blurred and cut off. Apple's island now shows charging on its
+  own. Low battery reminders at 20% and 10% still come from Notchy, and Macs without Apple's island keep Notchy's
+  charging pop-up.
+
+## 1.32.1: Settings → Home no longer freezes Notchy
+
+- **Fixed: opening Settings → Home could freeze Notchy.** The page kept redrawing itself in a loop. Notchy used all of one
+  processor core, and clicks, menus and the island stopped responding until you quit it. This happened most while
+  something else in Notchy was updating, like an agent at work or music playing. The page now redraws only when your
+  layout or apps actually change.
+
+## 1.32.0: Connect Outlook calendars
+
+- **Microsoft Outlook sits next to Google.** **Settings → Connections → Calendar accounts** now has a Microsoft
+  Outlook row: **Connect Microsoft…** opens your Mac's Internet Accounts, where you choose Microsoft Exchange and sign in
+  with your Outlook, work or school email, and the row shows Connected once its calendars appear. Work or school accounts may need your
+  IT team to allow the Mac Calendar app. There's no new sign-in or permission: Notchy reads them through macOS, as it
+  does Google.
+- **The Calendar tab no longer only suggests Google.** It shows **+ Add account** until you have a Google or
+  Microsoft calendar, and its menu reads **Add Google, Outlook or Other Account…**.
 
 ## 1.31.0: Home tiles that fit what you need
 

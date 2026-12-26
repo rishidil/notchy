@@ -66,6 +66,11 @@ final class BatteryMonitor: ObservableObject {
 
 // MARK: - Calendar (EventKit: iCloud, Google, Exchange… anything added in Internet Accounts)
 
+/// The kinds of calendar account Notchy names in Settings. Everything else (iCloud, CalDAV…) is `.other`.
+enum CalendarAccountKind: Equatable {
+    case google, microsoft, other
+}
+
 final class CalendarService: ObservableObject {
     struct EventInfo: Identifiable, Equatable {
         let id: String
@@ -83,6 +88,8 @@ final class CalendarService: ObservableObject {
         let title: String
         let source: String
         let color: NSColor?
+        /// Which kind of account the calendar comes from, worked out on the fetch queue (see `accountKind`).
+        var kind: CalendarAccountKind = .other
     }
 
     @Published private(set) var nextEvent: EventInfo?
@@ -114,11 +121,27 @@ final class CalendarService: ObservableObject {
                                        "webex.com", "facetime.apple.com", "whereby.com", "around.co"]
 
     /// True if a calendar account looks like Google (Gmail / Google account in Internet Accounts).
-    var hasGoogle: Bool {
-        calendars.contains { c in
-            let s = c.source.lowercased()
-            return s.contains("google") || s.contains("gmail")
-        }
+    var hasGoogle: Bool { Self.hasAccount(.google, in: calendars) }
+    /// True if a calendar account looks like Microsoft (Outlook.com, Microsoft 365, Exchange).
+    var hasMicrosoft: Bool { Self.hasAccount(.microsoft, in: calendars) }
+
+    static func hasAccount(_ kind: CalendarAccountKind, in calendars: [CalendarInfo]) -> Bool {
+        calendars.contains { $0.kind == kind }
+    }
+
+    /// Works out the account kind from what macOS says about a calendar's account: its name (often the email
+    /// address or "Google", "Outlook", "Exchange") and whether it is an Exchange account. Pure, so it's testable
+    /// without EventKit. The name is untrusted text: it only picks a label, it never acts.
+    static func accountKind(sourceTitle: String, isExchange: Bool) -> CalendarAccountKind {
+        if isExchange { return .microsoft } // what macOS says beats any name
+        let s = sourceTitle.lowercased()
+        // Whole words and whole email domains only, so "Olive", "Book Exchange" or olive.com aren't Microsoft.
+        let words = Set(s.split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        let domain = s.split(separator: "@").dropFirst().last.map { $0.split(separator: ".").first.map(String.init) ?? "" } ?? ""
+        if words.contains("google") || words.contains("gmail") || ["gmail", "googlemail"].contains(domain) { return .google }
+        if ["outlook", "hotmail", "live", "msn"].contains(domain) { return .microsoft }
+        if !words.isDisjoint(with: ["outlook", "microsoft", "hotmail", "office365"]) || s.contains("office 365") { return .microsoft }
+        return .other
     }
 
     init() {
@@ -163,7 +186,7 @@ final class CalendarService: ObservableObject {
     func applyDemo(_ events: [EventInfo]) {
         authorized = true
         denied = false
-        calendars = [CalendarInfo(id: "demo", title: "Work", source: "Google", color: .systemBlue)]
+        calendars = [CalendarInfo(id: "demo", title: "Work", source: "Google", color: .systemBlue, kind: .google)]
         demoEvents = events
         let now = Date()
         let startOfToday = Calendar.current.startOfDay(for: now)
@@ -190,7 +213,11 @@ final class CalendarService: ObservableObject {
         fetchQueue.async { [weak self] in
             guard let self else { return }
             let all = self.store.calendars(for: .event)
-            let infos = all.map { CalendarInfo(id: $0.calendarIdentifier, title: $0.title, source: $0.source?.title ?? "Other", color: $0.color) }
+            let infos = all.map { c in
+                let source = c.source?.title ?? "Other"
+                return CalendarInfo(id: c.calendarIdentifier, title: c.title, source: source, color: c.color,
+                                    kind: Self.accountKind(sourceTitle: source, isExchange: c.source?.sourceType == .exchange))
+            }
                 .sorted { ($0.source, $0.title) < ($1.source, $1.title) }
             let included = all.filter { !excludedNow.contains($0.calendarIdentifier) }
             var events: [EventInfo] = []
@@ -234,7 +261,7 @@ final class CalendarService: ObservableObject {
         }
     }
 
-    /// Opens System Settings › Internet Accounts, where a Google account can be added.
+    /// Opens System Settings › Internet Accounts, where a Google, Microsoft or other account can be added.
     func openInternetAccounts() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension") {
             NSWorkspace.shared.open(url)
