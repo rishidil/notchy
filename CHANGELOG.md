@@ -7,8 +7,6 @@
   questions. Without Apple Intelligence you'd see who wrote and the subject instead. Links in mail are never opened,
   and mail can't make Notchy do anything.
 
-## 1.32.4: The island's edge is no longer cut off when it reopens quickly
-
 ## 1.32.6: The island's edge is no longer cut off when it reopens quickly
 
 - **On a Mac with a Dynamic Island, closing the island and opening it again right away no longer clips its edge.**
