@@ -1039,8 +1039,8 @@ final class NotchViewModel: ObservableObject {
     /// One step of keeping the Dynamic Island window as small as the island (`NotchWindowController.fitIslandWindow`):
     /// the frame to set right away (nil: leave the window as it is), whether to shrink to `target` once the island
     /// has settled, and the smallest window the island has headed for since the window last fit it (pass it back in
-    /// next time; the window fits again once it's set to its target, the caller clears it once the window fits its target). Nil when the target
-    /// hasn't changed. Pure, so every animation step can be tested.
+    /// next time; the caller clears it once the window fits its target). Nil when the target hasn't changed. Pure, so
+    /// every animation step can be tested.
     struct IslandWindowStep: Equatable {
         var setNow: CGRect?
         var shrinkLater: Bool
