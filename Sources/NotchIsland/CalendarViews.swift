@@ -244,6 +244,7 @@ struct WeekList: View {
     let byDay: [Date: [CalendarService.EventInfo]]
     let loaded: Bool
     let calendar: CalendarService
+    @State private var scrolled = PersonScrolled()
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -254,14 +255,11 @@ struct WeekList: View {
                             .id(day)
                     }
                 }
+                .notesPersonScrolling(scrolled)
             }
-            .onAppear { scrollToToday(proxy) }
-            // The list can appear while the island is still growing or shrinking: taller than the whole week, a scroll
-            // does nothing, and once it shrinks the list stayed at the top with the last day cut off. It scrolls to
-            // today again whenever its height changes, which happens only while the island resizes.
-            .background(GeometryReader { g in
-                Color.clear.onChange(of: g.size.height) { _, _ in scrollToToday(proxy) }
-            })
+            // Opens on today. It can appear while the island is still resizing: taller than the whole week, a scroll
+            // does nothing, and once it shrank the list stayed at the top with the last day cut off.
+            .settlesWhileResizing(unless: scrolled) { scrollToToday(proxy) }
         }
     }
 

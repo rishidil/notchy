@@ -406,11 +406,27 @@ struct OpeningScrollInvariantTests {
         for h in stride(from: start, through: end, by: step) {
             host.frame.size.height = h
             host.layoutSubtreeIfNeeded()
-            await pause()
+            await drainMainQueue(after: 0) // what the resize queued (SwiftUI's onChange) has run
         }
         host.frame.size.height = end
         host.layoutSubtreeIfNeeded()
+        await drainMainQueue(after: 0)
         return (window, host)
+    }
+
+    /// The first scroll view inside `root`.
+    @MainActor static func scrollView(in root: NSView) -> NSScrollView? {
+        if let s = root as? NSScrollView { return s }
+        for v in root.subviews { if let s = scrollView(in: v) { return s } }
+        return nil
+    }
+
+    /// Scrolls like a person does: AppKit announces a live scroll, then the clip view moves.
+    @MainActor static func personScrolls(_ root: NSView, to y: CGFloat) {
+        guard let s = scrollView(in: root) else { return }
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: s)
+        s.contentView.scroll(to: CGPoint(x: 0, y: y))
+        s.reflectScrolledClipView(s.contentView)
     }
 
     /// The website's week frame sometimes showed Monday at the top with the last day cut off: the list scrolled to
@@ -426,12 +442,19 @@ struct OpeningScrollInvariantTests {
             let byDay = CalendarRange.group(events, days: days)
             let list = { WeekList(days: days, byDay: byDay, loaded: true, calendar: CalendarService()) }
             let (refWindow, reference) = await Self.host(list(), start: 200, end: 200)
+            await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } }
             let expected = Self.scrollOffsets(reference)
             #expect(expected.count == 1 && expected[0] > 0, "[today is day \(todayIndex + 1)] the week didn't scroll to today")
             for start: CGFloat in [0, 30, 120, 260, 400, 800] {
                 let (window, host) = await Self.host(list(), start: start, end: 200)
                 let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
                 #expect(settled, "[today is day \(todayIndex + 1), appeared \(Int(start)) pt tall] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
+                // Once the person scrolls, a later resize (Apple's island growing for the volume) leaves it alone.
+                Self.personScrolls(host, to: 0)
+                host.frame.size.height = 180
+                host.layoutSubtreeIfNeeded()
+                await drainMainQueue(after: 0)
+                #expect(Self.scrollOffsets(host) == [0], "[today is day \(todayIndex + 1), appeared \(Int(start)) pt tall] a resize undid the person's scroll: \(Self.scrollOffsets(host))")
                 window.close()
             }
             refWindow.close()
