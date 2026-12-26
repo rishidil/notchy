@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.7: The AI tab opens at your latest question
+
+- **Fixed: a long answer opened scrolled to its end, hiding your question.** The AI tab now opens with your latest
+  question and its files at the top, so you read the answer from the start. While an answer is still coming in, it
+  keeps following the end.
+
 ## 1.34.6: The week view always opens on today
 
 - **Fixed: the Calendar's week view could open at Monday with the last day cut off.** If the week appeared while the

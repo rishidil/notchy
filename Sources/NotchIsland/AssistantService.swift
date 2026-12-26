@@ -691,6 +691,9 @@ final class AssistantService: ObservableObject {
     /// Demo: stop the pretend answer (so a later screenshot doesn't still show the AI working).
     func demoStopStreaming() { isStreaming = false }
 
+    /// Demo and tests: a conversation of sample messages. Nothing is sent or saved.
+    func demoSetMessages(_ sample: [ChatMessage]) { messages = sample }
+
     func demoStreaming() {
         activeEngine = .claudeT3
         attachments = []

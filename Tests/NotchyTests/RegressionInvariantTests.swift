@@ -375,7 +375,7 @@ func runJourney(_ snapshots: [(step: String, target: IslandTarget)], fitsIsland:
 
 // MARK: - Scrolled lists
 
-/// Scrolled lists that open somewhere other than their top (the week at today)
+/// Scrolled lists that open somewhere other than their top (the week at today, the AI tab at the latest question)
 /// must land there whatever size they first appear at: they appear while the island is still growing or shrinking, and
 /// the demo's frames for the website must come out the same every time.
 @Suite("Regression net: scrolled lists open where they should", .serialized)
@@ -471,6 +471,78 @@ struct OpeningScrollInvariantTests {
             }
             refWindow.close()
         }
+    }
+
+    /// The website's AI frames cut off the top of the answer: the tab opened at the end of the conversation, so a long
+    /// answer hid its question and the "Q3 Planning.pdf" attachment under the top edge. Sweeps every demo conversation
+    /// (one exchange, and with an earlier one above it), every height the tab can first appear at and two final sizes:
+    /// it opens at the latest question, the same as when it opens at its final size, also once the lazy rows below the
+    /// fold are measured. (Leaving a person's own scroll alone is the shared `ScrollSettling`, swept with the week.)
+    @Test @MainActor func theAITabOpensAtTheLatestQuestion() async {
+        let vm = IslandSweep.model(IslandConfig.all.first { $0.look == .black && $0.screen == .notch && $0.size == .large }!)
+        defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+        for state in ["claude", "ai-quick", "action"] {
+            for earlier in [false, true] {
+                IslandSweep.show(state, on: vm)
+                vm.assistant.demoStopStreaming()
+                if earlier {
+                    vm.assistant.demoSetMessages([
+                        .init(role: .user, text: "What did we decide about the offsite?"),
+                        .init(role: .assistant, text: "Fort Mason on the 8th, all day. Maya books the room and lunch.", engine: .onDevice),
+                    ] + vm.assistant.messages)
+                }
+                let config = "\(state)\(earlier ? " after an earlier exchange" : "")"
+                // The target itself: the latest question, at the top (not the first one, not the end).
+                let target = AssistantTab.openingScroll(vm.assistant.messages, streaming: false)
+                let latest = vm.assistant.messages.last { $0.role == .user }
+                #expect(latest != nil && target.id == AnyHashable(latest!.id) && target.anchor == .top,
+                        "[\(config)] the tab opens at \(target), not the latest question")
+                for end: CGFloat in [180, 260] {
+                    let tab = { AssistantTab(claude: vm.assistant).environmentObject(vm) }
+                    let (refWindow, reference) = await Self.host(tab(), start: end, end: end)
+                    // (Waits for the reference to scroll down to the latest question, unless it all fits.)
+                    if earlier { await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } } }
+                    let expected = Self.scrollOffsets(reference)
+                    if !earlier {
+                        #expect(expected.allSatisfy { $0 == 0 }, "[\(config), \(Int(end)) pt] the question isn't at the top: \(expected)")
+                    }
+                    for start: CGFloat in [0, 60, 400, 800] {
+                        let (window, host) = await Self.host(tab(), start: start, end: end)
+                        let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
+                        #expect(settled, "[\(config), appeared \(Int(start)) pt, \(Int(end)) pt] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
+                        window.close()
+                    }
+                    refWindow.close()
+                }
+            }
+        }
+    }
+
+    /// Opened while an answer streams in, the tab follows the end. When the answer finishes without another word (its
+    /// row only loses the "working" line), it stays at the end: it doesn't jump back up to the question.
+    @Test @MainActor func aFinishingAnswerStaysAtItsEnd() async {
+        let vm = IslandSweep.model(IslandConfig.all.first { $0.look == .black && $0.screen == .notch && $0.size == .large }!)
+        defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse(); vm.assistant.demoStopStreaming() }
+        IslandSweep.show("claude", on: vm)
+        let exchange = vm.assistant.messages
+        vm.assistant.demoStreaming()
+        vm.assistant.demoSetMessages(exchange) // the long demo answer, still streaming
+        let (window, host) = await Self.host(AssistantTab(claude: vm.assistant).environmentObject(vm), start: 180, end: 180)
+        defer { window.close() }
+        // The end: the content's height less what shows.
+        func end() -> CGFloat {
+            guard let s = Self.scrollView(in: host), let doc = s.documentView else { return 0 }
+            return max(0, doc.frame.height - s.contentView.bounds.height)
+        }
+        let atEnd = await waitUntil(timeout: 5) { end() > 0 && abs((Self.scrollOffsets(host).first ?? 0) - end()) < 1 }
+        #expect(atEnd, "opened while streaming, the tab isn't at the end (\(end())): \(Self.scrollOffsets(host))")
+        let streaming = Self.scrollOffsets(host).first ?? 0
+        vm.assistant.demoStopStreaming()
+        await drainMainQueue(after: 0)
+        host.layoutSubtreeIfNeeded()
+        await drainMainQueue(after: 0)
+        #expect((Self.scrollOffsets(host).first ?? 0) >= streaming - 30,
+                "the finished answer jumped from \(streaming) to \(Self.scrollOffsets(host)), back toward its question")
     }
 }
 
