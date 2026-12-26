@@ -322,7 +322,9 @@ final class GoogleTasksSync: ObservableObject {
         message = e.message
         switch e {
         case .needsReconnect, .notSignedIn, .denied:
-            // Signed out for good (the tokens are already deleted): back to "Connect".
+            // Signed out for good: back to "Connect". Some of these paths leave working tokens behind (a second 401
+            // right after a refresh, a refresh without the Tasks scope), so sign out to delete and revoke them.
+            Task { await auth.signOut() }
             generation += 1
             stopBackground()
             connection = .off

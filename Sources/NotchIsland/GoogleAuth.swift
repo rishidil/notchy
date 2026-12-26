@@ -304,7 +304,7 @@ actor GoogleAuth {
         let state = PKCE.randomString(bytes: 24)
         let r = LoopbackReceiver(state: state)
         receiver = r
-        defer { receiver = nil }
+        defer { if receiver === r { receiver = nil } } // a newer sign-in may have replaced it while this one waited
         let port = try await r.start()
         let redirect = "http://127.0.0.1:\(port)"
         open(Self.authURL(config: config, redirect: redirect, state: state, challenge: PKCE.challenge(for: verifier)))

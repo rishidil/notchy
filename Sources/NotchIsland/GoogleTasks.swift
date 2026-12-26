@@ -284,8 +284,9 @@ struct TodoSyncPlan: Equatable {
                 plan.inserts.append(item.id)
             }
         }
-        // A task with no title is Google's empty placeholder row: leave it alone.
-        plan.imports = free.filter { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        // A task with no title is Google's empty placeholder row: leave it alone. Finished tasks nobody here links to stay
+        // in Google only: a list can hold years of them, and bringing them in would let one Clear Done delete them all.
+        plan.imports = free.filter { !$0.done && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
         for (item, task) in pairs {
             let here = item.fields.normalized, there = task.fields.normalized

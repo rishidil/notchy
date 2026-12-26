@@ -272,6 +272,15 @@ struct GoogleMergeTests {
         #expect(plan.imports.map(\.id) == ["a"])
     }
 
+    /// Connecting a list with years of finished tasks brought them all into the To-Do tab, and one Clear Done then
+    /// deleted every one of them from Google Tasks. Finished tasks nobody here links to now stay in Google only.
+    @Test func finishedGoogleTasksAreNeverBroughtInSoClearDoneCantDeleteThem() {
+        let plan = TodoSyncPlan.make(local: [], remote: [task("old", "Filed taxes 2019", done: true), task("new", "Call mom")],
+                                     pendingDeletes: [])
+        #expect(plan.imports.map(\.id) == ["new"])
+        #expect(plan.deletes.isEmpty)
+    }
+
     @Test func firstTimeSameTitlesAreMatchedNotDuplicated() {
         let mine = TodoStore.Item(title: "Buy milk")
         let plan = TodoSyncPlan.make(local: [mine], remote: [task("a", "  buy MILK ")], pendingDeletes: [])
@@ -642,7 +651,8 @@ struct GoogleNetworkTests {
         #expect(titles == ["From my phone", "Already done there", "Written on the Mac"])
         let imported = try #require(todos.items.first { $0.title == "From my phone" })
         #expect(imported.due == "2026-12-12" && imported.notes == "Bring ID" && imported.fromGoogle)
-        #expect(todos.items.first { $0.title == "Already done there" }?.done == true)
+        // Finished tasks stay in Google only (see `finishedGoogleTasksAreNeverBroughtInSoClearDoneCantDeleteThem`).
+        #expect(!todos.items.contains { $0.title == "Already done there" })
         let mine = try #require(todos.items.first { $0.title == "Written on the Mac" })
         #expect(mine.googleID != nil)
         #expect(mine.priority == .high)
@@ -654,7 +664,7 @@ struct GoogleNetworkTests {
         GoogleMock.seen = []
         await sync.run()
         #expect(GoogleMock.lines == ["GET /tasks/v1/lists/L1/tasks"])
-        #expect(todos.items.count == 3 && fake.tasks.count == 3)
+        #expect(todos.items.count == 2 && fake.tasks.count == 3)
     }
 
     @Test func changesAndDeletionsFlowBothWays() async throws {
