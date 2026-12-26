@@ -119,6 +119,7 @@ final class AssistantService: ObservableObject {
     @MainActor private(set) lazy var actions: ActionCenter = {
         let c = ActionCenter()
         c.onRecord = { [weak self] r in self?.record(r) }
+        c.onUntrustedText = { [weak self] in self?.chatHasSyncedText = true }
         return c
     }()
     @MainActor private(set) lazy var onDevice: OnDeviceEngine = {
@@ -179,6 +180,8 @@ final class AssistantService: ObservableObject {
     private(set) var chatHasLinkText = false
     /// This chat has contained dropped files (still in the engine's context): every action needs confirming.
     private(set) var chatHasFiles = false
+    /// The model has read to-dos synced from Google Tasks (text others may have written): every action needs confirming.
+    private(set) var chatHasSyncedText = false
     /// This chat has read mail (untrusted, and private): only Apple's on-device model may answer for the rest of it, so
     /// neither the mail nor a transcript containing it can reach Claude, and every action needs confirming.
     private(set) var chatHasMail = false
@@ -417,6 +420,7 @@ final class AssistantService: ObservableObject {
         cancel()
         chatHasLinkText = false
         chatHasFiles = false
+        chatHasSyncedText = false
         chatHasMail = false
         actions.reset()
         messages = []
@@ -495,7 +499,7 @@ final class AssistantService: ObservableObject {
         // Text from a link, or files the user dropped (which could contain instructions), stays in the conversation the
         // engine sees, so actions need confirming for the rest of the chat.
         if !files.isEmpty { chatHasFiles = true }
-        MainActor.assumeIsolated { actions.forceConfirm = chatHasLinkText || chatHasFiles || chatHasMail }
+        MainActor.assumeIsolated { actions.forceConfirm = chatHasLinkText || chatHasFiles || chatHasSyncedText || chatHasMail }
         // An engine joining mid-chat hasn't seen the earlier turns: give it the transcript.
         let context = (chatEngine != nil && chatEngine != kind) ? EngineRouter.transcript(messages) : nil
         let engineBefore = chatEngine

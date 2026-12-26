@@ -222,6 +222,7 @@ final class NotchViewModel: ObservableObject {
     let files = FileShelf()
     let weather = WeatherService()
     let todos = TodoStore()
+    let google: GoogleTasksSync
     let lyrics = LyricsService()
     let bluetooth = BluetoothService()
     let system = SystemMonitor()
@@ -305,6 +306,7 @@ final class NotchViewModel: ObservableObject {
         // Set the display mode before any service decides whether to request Accessibility for media keys.
         self.hasDynamicIsland = hasDynamicIsland
         self.isolatedForTests = isolatedForTests
+        google = GoogleTasksSync(todos: todos)
         music = MusicController(listensToPlayers: !isolatedForTests)
         // The demo and test fixtures show sample readings, never this Mac's battery, volume or brightness.
         let readsMac = Self.readsMac(demo: isDemoMode, isolatedForTests: isolatedForTests)
@@ -483,6 +485,8 @@ final class NotchViewModel: ObservableObject {
         })
 
         MainActor.assumeIsolated {
+            // Starts the sync timer and wake observer only if signed in (never in a test fixture).
+            if !isolatedForTests { google.resume() }
             assistant.actions.services = ActionCenter.Services(
                 timer: timer, todos: todos, calendar: calendar, toggles: toggles, weather: weather,
                 brief: { [weak self] in self.map { BriefService.text(BriefService.build($0.briefInputs())) } ?? "" })

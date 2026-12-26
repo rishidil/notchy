@@ -13,9 +13,9 @@ const faqs: { q: string; a: React.ReactNode }[] = [
       <p>
         Notchy runs on your Mac, with no account and no tracking. Weather comes from Open-Meteo, lyrics from LRCLIB and sports scores from
         ESPN, and none of them needs an account. Notification content and Screen Time data never leave your Mac. Quick AI
-        answers from Apple&apos;s on-device model stay on your Mac too. When a question goes to Claude, only your question
-        (typed, or spoken and turned into text), the chat so far and any files you attached are sent to Anthropic, on your
-        own account.
+        answers from Apple&apos;s on-device model stay on your Mac too. When a question goes to Claude, your question
+        (typed, or spoken and turned into text), the chat so far, any files you attached and anything it looks up on your
+        Mac to answer (like your to-dos or calendar) are sent to Anthropic, on your own account.
       </p>
     ),
   },

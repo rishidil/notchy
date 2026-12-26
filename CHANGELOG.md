@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.34.0: Groundwork for syncing your to-dos
+
+- **Nothing changes yet.** This prepares the To-Do tab to sync with an online task list later. It stays switched
+  off in this version, so your to-dos stay on your Mac.
+- **Clearer privacy note in Settings → Connections → AI.** When Claude answers, what it looks up on your Mac to answer
+  (like your to-dos or calendar) is sent to Anthropic too, and the note now says so. The FAQ on the website says the
+  same.
+
 ## 1.33.0: Groundwork for mail in your morning brief
 
 - **Nothing changes yet.** This prepares Notchy to add mail to the morning brief later. Notchy's summary of your
