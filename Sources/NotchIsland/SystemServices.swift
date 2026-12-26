@@ -201,7 +201,9 @@ final class CalendarService: ObservableObject {
         guard !isDemoMode else { return }
         updateStatus()
         guard authorized else {
-            nextEvent = nil; agenda = []
+            // Only real changes publish: this runs every 30 s while access is off, and each publish redraws the island.
+            if nextEvent != nil { nextEvent = nil }
+            if !agenda.isEmpty { agenda = [] }
             if visible != VisibleEvents() { visible = VisibleEvents() }
             if !rangeCache.isEmpty || !pending.isEmpty { rangeEpoch += 1; rangeCache = [:] } // nothing read before survives
             return

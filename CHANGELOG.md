@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.32.4: The island's edge is no longer cut off when it reopens quickly
+## 1.32.6: The island's edge is no longer cut off when it reopens quickly
 
 - **On a Mac with a Dynamic Island, closing the island and opening it again right away no longer clips its edge.**
   If it reopened taller within about half a second, its bounce could poke a few points outside its window for a
@@ -8,12 +8,26 @@
 
 ## 1.32.3: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
 
+## 1.32.5: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
+
 - **The island stays open after you tap it with a finger.** On a touchscreen Mac it could vanish as soon as you
   lifted your finger. Now it stays open while you use it and closes by itself a few seconds after your last touch,
   or right away when you tap somewhere else.
 - **Swiping up with a finger closes it.** On some touchscreen Macs, swiping up on the open island did nothing,
   because macOS reports a finger drag there in a different way. Notchy now sees it. Taps, buttons and dragging a
   list work as before.
+
+## 1.32.4: No idle redraws without calendar access
+
+- **Fixed: without calendar access, Notchy redrew the island every 30 seconds for nothing.** This happened if you said no
+  to calendar access or hadn't answered yet. It now checks quietly and changes the island only when your calendar
+  does. Nothing about what you see changes.
+
+## 1.32.3: Agents stop redrawing the notch while nothing happens
+
+- **Fixed: with the Agents tab on, Notchy redrew the whole island every few seconds while your agents sat idle.** If
+  T3 Code isn't installed, this happened on every check. Each check now changes the island only when something about
+  your agents actually changed, so Notchy stays idle. Nothing about what you see changes.
 
 ## 1.32.2: No more double charging pop-up
 
