@@ -105,7 +105,6 @@ export function Clip({
         height={CLIP_HEIGHT}
         loading={eager ? "eager" : "lazy"}
         decoding="async"
-        fetchPriority={eager ? "high" : undefined}
         className="absolute inset-0 h-full w-full object-cover"
       />
       <video
