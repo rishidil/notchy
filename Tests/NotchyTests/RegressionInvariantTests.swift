@@ -476,7 +476,8 @@ struct OpeningScrollInvariantTests {
     /// The website's AI frames cut off the top of the answer: the tab opened at the end of the conversation, so a long
     /// answer hid its question and the "Q3 Planning.pdf" attachment under the top edge. Sweeps every demo conversation
     /// (one exchange, and with an earlier one above it), every height the tab can first appear at and two final sizes:
-    /// it opens at the latest question, the same as when it opens at its final size.
+    /// it opens at the latest question, the same as when it opens at its final size, also once the lazy rows below the
+    /// fold are measured. (Leaving a person's own scroll alone is the shared `ScrollSettling`, swept with the week.)
     @Test @MainActor func theAITabOpensAtTheLatestQuestion() async {
         let vm = IslandSweep.model(IslandConfig.all.first { $0.look == .black && $0.screen == .notch && $0.size == .large }!)
         defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
@@ -503,15 +504,6 @@ struct OpeningScrollInvariantTests {
                         let (window, host) = await Self.host(tab(), start: start, end: end)
                         let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
                         #expect(settled, "[\(config), appeared \(Int(start)) pt, \(Int(end)) pt] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
-                        if earlier {
-                            // Scrolled back to the earlier exchange (trackpad or wheel), a resize leaves it there.
-                            let before = Self.scrollOffsets(host)
-                            Self.personScrolls(host, to: 0, wheel: start >= 400)
-                            host.frame.size.height = end - 20
-                            host.layoutSubtreeIfNeeded()
-                            await drainMainQueue(after: 0)
-                            #expect(Self.scrollOffsets(host).first == 0, "[\(config), appeared \(Int(start)) pt, \(Int(end)) pt] a resize undid the person's scroll: \(before) → \(Self.scrollOffsets(host))")
-                        }
                         window.close()
                     }
                     refWindow.close()

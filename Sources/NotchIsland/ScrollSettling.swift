@@ -19,6 +19,15 @@ extension View {
             })
     }
 
+    /// For lazy content (`LazyVStack`), whose rows below the fold start out with estimated heights: `settle` runs
+    /// again when the content's height changes, until `scrolled` is set, so the opening scroll isn't left short once
+    /// those rows are measured. Put it on the scroll view's content.
+    func settlesAsContentGrows(unless scrolled: PersonScrolled, _ settle: @escaping () -> Void) -> some View {
+        background(GeometryReader { g in
+            Color.clear.onChange(of: g.size.height) { _, _ in if !scrolled.value { settle() } }
+        })
+    }
+
     /// Notes in `scrolled` when the person scrolls the scroll view this content sits in.
     func notesPersonScrolling(_ scrolled: PersonScrolled) -> some View {
         background(PersonScrollWatcher(scrolled: scrolled))
@@ -70,8 +79,10 @@ final class PersonScrollWatcherView: NSView {
     private func watch() {
         stopWatching()
         guard window != nil, let scroll = enclosingScrollView else { return }
+        // No queue: noted at once, before the scroll moves anything (AppKit posts it on the main thread). Through the
+        // main queue it would land after the layout the scroll causes, which could settle the list once more.
         observer = NotificationCenter.default.addObserver(forName: NSScrollView.willStartLiveScrollNotification,
-                                                          object: scroll, queue: .main) { [scrolled] _ in
+                                                          object: scroll, queue: nil) { [scrolled] _ in
             scrolled.value = true
         }
         wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
