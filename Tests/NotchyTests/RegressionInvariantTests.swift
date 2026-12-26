@@ -223,6 +223,35 @@ enum IslandSweep {
     }
 }
 
+/// Demo mode (`--demo`, `--snapshots`) showed this Mac's real battery (65% in one website frame, 66% in the next), and
+/// its real volume and brightness in the HUD. The demo and test fixtures now read none of them: every demo state, in
+/// every configuration, shows the same sample readings, and sample calendars only.
+@Suite("Regression net: the demo never shows this Mac's real readings", .serialized)
+struct DemoReadingsInvariantTests {
+    @Test @MainActor func everyDemoStateShowsOnlySampleReadings() async {
+        #expect(!NotchViewModel.readsMac(demo: true, isolatedForTests: false), "the demo reads the Mac's battery, volume, brightness")
+        #expect(!NotchViewModel.readsMac(demo: false, isolatedForTests: true), "test fixtures read the Mac's battery, volume, brightness")
+        #expect(NotchViewModel.readsMac(demo: false, isolatedForTests: false), "the app itself must still read them")
+        for config in IslandConfig.all where config.look == .black && config.screen != .offscreen {
+            try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+            for state in IslandSweep.journey {
+                IslandSweep.show(state, on: vm)
+                let b = vm.battery
+                #expect(b.hasBattery && b.level == BatteryMonitor.sample.level && b.isCharging == BatteryMonitor.sample.charging
+                        && b.onAC == BatteryMonitor.sample.onAC,
+                        "[\(config)] \(state): battery \(b.level)% charging \(b.isCharging) on AC \(b.onAC), not the sample")
+                #expect(vm.volume.volume == VolumeController.sample && !vm.volume.muted,
+                        "[\(config)] \(state): volume \(vm.volume.volume), not the sample")
+                #expect(vm.brightness.level == BrightnessController.sample,
+                        "[\(config)] \(state): brightness \(vm.brightness.level), not the sample")
+                #expect(vm.calendar.calendars.allSatisfy { $0.id == "demo" }, "[\(config)] \(state): a real calendar")
+            }
+        }
+    }
+}
+
 /// One failure found by a sweep, with enough to reproduce it.
 struct SweepFailure: CustomStringConvertible {
     var config: String
