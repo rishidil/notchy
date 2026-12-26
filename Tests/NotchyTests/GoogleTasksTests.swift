@@ -52,9 +52,12 @@ final class GoogleMock: URLProtocol {
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    static func session() -> URLSession {
+    /// `tag` marks this session's requests (`X-Mock-Tag`), so a test can tell them from a stray request another test's
+    /// background work (a best-effort revoke, a leftover deletion) sends later.
+    static func session(tag: String? = nil) -> URLSession {
         let c = URLSessionConfiguration.ephemeral
         c.protocolClasses = [GoogleMock.self]
+        if let tag { c.httpAdditionalHeaders = ["X-Mock-Tag": tag] }
         return URLSession(configuration: c)
     }
 }
@@ -359,7 +362,7 @@ struct GoogleMergeTests {
 @Suite("Google Tasks over a pretend Google", .serialized)
 @MainActor
 struct GoogleNetworkTests {
-    func connectedSync(_ fake: FakeTasks, config: GoogleConfig = testConfig, store: MemoryTokenStore? = nil)
+    func connectedSync(_ fake: FakeTasks, config: GoogleConfig = testConfig, store: MemoryTokenStore? = nil, tag: String? = nil)
         -> (sync: GoogleTasksSync, todos: TodoStore, tokens: MemoryTokenStore, defaults: UserDefaults) {
         GoogleMock.reset(fake.handle)
         let d = throwawayDefaults()
@@ -367,7 +370,7 @@ struct GoogleNetworkTests {
         d.set("L1", forKey: "googleTasksList")
         let tokens = store ?? MemoryTokenStore(freshTokens(fake.accessToken))
         let todos = TodoStore(defaults: d)
-        let sync = GoogleTasksSync(config: config, todos: todos, session: GoogleMock.session(), store: tokens, defaults: d)
+        let sync = GoogleTasksSync(config: config, todos: todos, session: GoogleMock.session(tag: tag), store: tokens, defaults: d)
         sync.debounce = 3600 // tests ask for syncs themselves
         return (sync, todos, tokens, d)
     }
@@ -965,9 +968,17 @@ struct GoogleNetworkTests {
         #expect(sync.listID == "L2")
     }
 
+    /// The tag the test below filters on really reaches the mock (otherwise its check would pass without looking).
+    @Test func aTaggedSessionMarksItsRequests() async throws {
+        GoogleMock.reset { _, _ in .init() }
+        _ = try await GoogleMock.session(tag: "t1").data(from: URL(string: "https://tasks.googleapis.com/x")!)
+        #expect(GoogleMock.seen.contains { $0.request.value(forHTTPHeaderField: "X-Mock-Tag") == "t1" })
+    }
+
     @Test func withoutAClientIdEverythingStaysOffAndSilent() async throws {
         let fake = FakeTasks()
-        let (sync, todos, _, _) = connectedSync(fake, config: GoogleConfig(clientID: ""))
+        let tag = UUID().uuidString
+        let (sync, todos, _, _) = connectedSync(fake, config: GoogleConfig(clientID: ""), tag: tag)
         #expect(!sync.isAvailable)
         #expect(sync.connection == .off) // even if the saved flag says connected
         GoogleMock.seen = []
@@ -978,7 +989,9 @@ struct GoogleNetworkTests {
         await sync.run()
         try await Task.sleep(nanoseconds: 100_000_000)
         #expect(sync.connection == .off)
-        #expect(GoogleMock.seen.isEmpty)
+        // Only this sync's requests count: an earlier test's best-effort revoke may still arrive now.
+        let mine = GoogleMock.seen.filter { $0.request.value(forHTTPHeaderField: "X-Mock-Tag") == tag }
+        #expect(mine.isEmpty, "\(mine.map(\.line))")
     }
 }
 
