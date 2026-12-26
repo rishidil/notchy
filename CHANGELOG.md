@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.32.2: Finder drops on the Dynamic Island
+
+- Drag one or more files toward the camera to open the drop choices. Keep holding the files until **Keep on Shelf**, **AirDrop** or another action lights up, then release. The drop target stays active while the island expands.
+
 ## 1.32.1: Settings → Home no longer freezes Notchy
 
 - **Fixed: opening Settings → Home could freeze Notchy.** The page kept redrawing itself in a loop. Notchy used all of one

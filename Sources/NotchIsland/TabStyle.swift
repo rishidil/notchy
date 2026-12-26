@@ -140,6 +140,22 @@ enum NotchSizing {
 /// to refresh the baseline, including presses in Notchy's own panel (the global mouse monitor never sees those) and
 /// the end of a drop, or the files from the last drop would look like a new drag.
 struct DragClassifier {
+    static func approachFrame(screen: CGRect) -> CGRect {
+        CGRect(x: screen.midX - 190, y: screen.maxY - 140, width: 380, height: 140)
+    }
+
+    static func shouldArm(at point: CGPoint, screen: CGRect) -> Bool {
+        !screen.isEmpty && point.y <= screen.maxY && point.y >= screen.minY &&
+            approachFrame(screen: screen).insetBy(dx: -240, dy: -240).contains(point)
+    }
+
+    /// Open early for files only. This area never accepts a drop by itself.
+    static func approachesIsland(_ point: CGPoint, screen: CGRect, fileDrag: Bool) -> Bool {
+        guard fileDrag, !screen.isEmpty else { return false }
+        let area = approachFrame(screen: screen)
+        return point.y >= area.minY && point.y <= area.maxY && abs(point.x - area.midX) <= area.width / 2
+    }
+
     private(set) var baseline: Int
     private var classified = -1
     private var hasFiles = false

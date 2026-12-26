@@ -202,6 +202,47 @@ final class IslandCanvasView: NSView {
     }
 }
 
+/// Finder can keep the drag pasteboard private until the pointer enters a
+/// registered destination. Keep the same destination throughout the drag:
+/// replacing it under the pointer can lose the drop when the user releases.
+final class FileApproachView: NSView {
+    var onFile: (() -> Void)?
+    var onMove: ((CGPoint) -> Bool)?
+    var onDrop: ((NSPasteboard, CGPoint) -> Bool)?
+    var onEnd: (() -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        onFile?()
+        return draggingUpdated(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard let window, sender.draggingSourceOperationMask.contains(.copy),
+              onMove?(window.convertPoint(toScreen: sender.draggingLocation)) == true else { return [] }
+        return .copy
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        draggingUpdated(sender) == .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let window else { return false }
+        return onDrop?(sender.draggingPasteboard, window.convertPoint(toScreen: sender.draggingLocation)) ?? false
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        onEnd?()
+    }
+}
+
 final class NotchWindowController {
     private let panel: NotchPanel
     /// Takes the keyboard from the panel for an instant when it should let go (see `KeyboardHandback`).
@@ -462,6 +503,8 @@ final class NotchWindowController {
     }
 
     private func layout(_ target: (screen: NSScreen, placement: DynamicIsland.Placement)? = DynamicIsland.targetScreen()) {
+        endNativeDrag()
+        setApproachReceiver(false)
         updateMenuButton(visible: target?.placement.hasDynamicIsland == true && vm.showIslandButton && !isDemoMode)
         canvasView.canvas = canvas
         guard let (screen, placement) = target else {
@@ -628,6 +671,8 @@ final class NotchWindowController {
                     self.layout()
                     self.schedulePoll(engaged: false)
                 } else {
+                    self.endNativeDrag()
+                    self.setApproachReceiver(false)
                     self.pollTimer?.invalidate()
                     self.pollTimer = nil
                     self.pollInterval = 0
@@ -653,7 +698,82 @@ final class NotchWindowController {
     }
 
     private var fileDragInside = false
-    private var lastIslandPoint = CGPoint.zero
+    private var nativeFileDrag = false
+    private var approachPanel: NSPanel?
+    private var pendingDragEnd: DispatchWorkItem?
+
+    private func endNativeDrag() {
+        pendingDragEnd?.cancel()
+        pendingDragEnd = nil
+        guard nativeFileDrag else { return }
+        nativeFileDrag = false
+        fileDragInside = false
+        vm.fileDragLeft()
+        setApproachReceiver(false)
+    }
+
+    private func dropLocation(_ point: CGPoint) -> CGPoint? {
+        guard vm.isExpanded, vm.acceptsDrops, pointerTarget(at: point) == .panel else { return nil }
+        let size = vm.shapeSize
+        let local = CGPoint(x: point.x - screenFrame.midX - vm.bodyOffsetX + size.width / 2,
+                            y: screenFrame.maxY - vm.panelOffsetY - point.y)
+        return CGRect(origin: .zero, size: size).contains(local) ? local : nil
+    }
+
+    /// Only arm the receiver while a button is held. It must never cover the
+    /// menu bar or accept clicks while the user is simply pointing at it.
+    private func setApproachReceiver(_ armed: Bool) {
+        guard armed else {
+            if approachPanel?.isVisible == true { approachPanel?.orderOut(nil) }
+            return
+        }
+        var frame = DragClassifier.approachFrame(screen: screenFrame)
+        if nativeFileDrag && vm.isExpanded {
+            frame = frame.union(vm.interactiveRect(screenFrame: screenFrame)).intersection(screenFrame)
+        }
+        if approachPanel == nil {
+            let receiver = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                                   backing: .buffered, defer: false)
+            receiver.isOpaque = false
+            receiver.backgroundColor = NSColor.black.withAlphaComponent(0.01)
+            receiver.hasShadow = false
+            receiver.animationBehavior = .none
+            receiver.isMovable = false
+            receiver.isReleasedWhenClosed = false
+            receiver.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+            let view = FileApproachView(frame: CGRect(origin: .zero, size: frame.size))
+            view.onFile = { [weak self] in
+                guard let self, self.vm.acceptsDrops else { return }
+                self.nativeFileDrag = true
+                self.fileDragInside = true
+                self.vm.fileDragMoved(to: nil)
+                self.schedulePoll(engaged: true)
+                // Resize only after the current event, whose location is in
+                // the old window coordinates. Keep the receiver above the tiles.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.nativeFileDrag else { return }
+                    self.setApproachReceiver(true)
+                }
+            }
+            view.onMove = { [weak self] point in
+                guard let self, self.nativeFileDrag else { return false }
+                let local = self.dropLocation(point)
+                self.vm.fileDragMoved(to: local)
+                return local != nil
+            }
+            view.onDrop = { [weak self] board, point in
+                guard let self, self.nativeFileDrag, let local = self.dropLocation(point) else { return false }
+                return self.vm.performFinderDrop(board, at: local)
+            }
+            view.onEnd = { [weak self] in self?.endNativeDrag() }
+            receiver.contentView = view
+            approachPanel = receiver
+        }
+        guard let receiver = approachPanel else { return }
+        if receiver.level != panel.level { receiver.level = panel.level }
+        if receiver.frame != frame { receiver.setFrame(frame, display: true) }
+        if !receiver.isVisible { receiver.orderFrontRegardless() }
+    }
 
     private var nearIslandEdge = false
 
@@ -682,26 +802,46 @@ final class NotchWindowController {
         var fileDrag = false
         if buttonDown {
             let pb = NSPasteboard(name: .drag)
-            fileDrag = drag.isFileDrag(count: pb.changeCount) { pb.types?.contains(.fileURL) ?? false }
+            fileDrag = nativeFileDrag || drag.isFileDrag(count: pb.changeCount) { pb.types?.contains(.fileURL) ?? false }
             // Window moves / text selections passing over the collapsed island shouldn't open it.
             if inside && !fileDrag && !vm.isExpanded { inside = false }
         }
 
-        // File drags work from any tab: open the drop UI and track which tile is under the pointer.
-        if fileDrag && inside {
-            let s = vm.shapeSize
-            let originX = screenFrame.midX + vm.bodyOffsetX - s.width / 2
-            lastIslandPoint = CGPoint(x: location.x - originX, y: screenFrame.maxY - vm.panelOffsetY - location.y)
-            fileDragInside = true
-            vm.fileDragMoved(to: lastIslandPoint)
-        } else if fileDragInside {
-            fileDragInside = false
-            if !buttonDown && (!vm.hasDynamicIsland || target == .panel) {
-                vm.fileDragReleased(at: lastIslandPoint)
-                drag.reset(to: NSPasteboard(name: .drag).changeCount) // that drop is handled; it isn't a new drag
+        if nativeFileDrag {
+            if buttonDown {
+                setApproachReceiver(true)
+            } else if pendingDragEnd == nil {
+                // Mouse-up can be sampled before AppKit delivers performDragOperation.
+                // Let the destination finish. A cancelled drag may have exited the window.
+                let end = DispatchWorkItem { [weak self] in self?.endNativeDrag() }
+                pendingDragEnd = end
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: end)
+            }
+        } else {
+            setApproachReceiver(buttonDown && !fileDrag && !vm.isExpanded && vm.acceptsDrops &&
+                                DragClassifier.shouldArm(at: location, screen: screenFrame))
+        }
+
+        // Finder drags can approach through the camera gap or just below it. Ordinary hover
+        // and click routing still belong to macOS there. Keep the tiles visible while crossing
+        // the gap to a panel below a larger system card.
+        let approaching = DragClassifier.approachesIsland(location, screen: screenFrame, fileDrag: fileDrag)
+        let trackingFile = fileDrag && vm.acceptsDrops &&
+            (inside || approaching || (fileDragInside && target == .passThrough))
+        if nativeFileDrag {
+            if buttonDown { vm.fileDragMoved(to: dropLocation(location)) }
+        } else if trackingFile || fileDragInside {
+            let local = dropLocation(location)
+            if trackingFile {
+                vm.fileDragMoved(to: local)
+            } else if !buttonDown, let local {
+                // Use the release position, never the last sampled tile after a fast exit.
+                vm.fileDragReleased(at: local)
+                drag.reset(to: NSPasteboard(name: .drag).changeCount)
             } else {
                 vm.fileDragLeft()
             }
+            fileDragInside = trackingFile
         }
 
         // Touch can arrive anywhere while the pointer is stationary. On island displays visibility
@@ -721,7 +861,7 @@ final class NotchWindowController {
             schedulePoll(engaged: vm.isExpanded) // a closed island under a resting pointer drops to the idle rate
             return
         }
-        vm.setHovering(inside || target == .passThrough, overNotch: overNotch)
-        schedulePoll(engaged: inside || vm.isExpanded || fileDrag)
+        vm.setHovering(trackingFile || inside || target == .passThrough, overNotch: overNotch)
+        schedulePoll(engaged: inside || vm.isExpanded || buttonDown)
     }
 }
