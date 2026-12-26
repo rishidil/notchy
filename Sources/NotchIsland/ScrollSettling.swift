@@ -57,11 +57,13 @@ final class PersonScrollWatcherView: NSView {
         watch()
     }
 
-    /// A scroll-wheel event in window `windowNumber` at `location` (window coordinates) is the person scrolling this
-    /// list when it lands on the list.
-    func noteWheel(windowNumber: Int, at location: CGPoint) {
-        guard let window, let scroll = enclosingScrollView, windowNumber == window.windowNumber,
-              scroll.bounds.contains(scroll.convert(location, from: nil)) else { return }
+    /// A scroll-wheel event is the person scrolling this list when it lands on the list: aimed at this window (or at
+    /// no window in particular) and over the list on screen.
+    func noteWheel(_ event: NSEvent) {
+        guard let window, let scroll = enclosingScrollView else { return }
+        if let target = event.window, target !== window { return }
+        let onScreen = event.window.map { $0.convertPoint(toScreen: event.locationInWindow) } ?? event.locationInWindow
+        guard window.convertToScreen(scroll.convert(scroll.bounds, to: nil)).contains(onScreen) else { return }
         scrolled.value = true
     }
 
@@ -73,7 +75,7 @@ final class PersonScrollWatcherView: NSView {
             scrolled.value = true
         }
         wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            self?.noteWheel(windowNumber: event.windowNumber, at: event.locationInWindow)
+            self?.noteWheel(event)
             return event
         }
     }

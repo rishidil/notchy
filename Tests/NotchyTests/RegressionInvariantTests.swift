@@ -421,19 +421,18 @@ struct OpeningScrollInvariantTests {
         return nil
     }
 
-    /// The person-scroll watcher inside `root`.
-    @MainActor static func watcher(in root: NSView) -> PersonScrollWatcherView? {
-        if let w = root as? PersonScrollWatcherView { return w }
-        for v in root.subviews { if let w = watcher(in: v) { return w } }
-        return nil
-    }
-
     /// Scrolls like a person does. With a trackpad AppKit announces a live scroll; a mouse wheel just turns over the
-    /// list (the watcher's wheel monitor sees it). Then the clip view moves.
+    /// list (the watcher's wheel monitor sees it). Then the clip view moves the way the scroll would.
     @MainActor static func personScrolls(_ root: NSView, to y: CGFloat, wheel: Bool = false) {
         guard let s = scrollView(in: root) else { return }
-        if wheel, let w = watcher(in: root), let window = s.window {
-            w.noteWheel(windowNumber: window.windowNumber, at: s.convert(CGPoint(x: s.bounds.midX, y: s.bounds.midY), to: nil))
+        if wheel, let window = s.window {
+            // A wheel turn over the middle of the list, through AppKit's event dispatch (and so the app's monitors).
+            let center = window.convertPoint(toScreen: s.convert(CGPoint(x: s.bounds.midX, y: s.bounds.midY), to: nil))
+            let top = NSScreen.screens.first?.frame.maxY ?? 0
+            if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 10, wheel2: 0, wheel3: 0) {
+                cg.location = CGPoint(x: center.x, y: top - center.y) // Quartz counts down from the top
+                if let event = NSEvent(cgEvent: cg) { NSApp.sendEvent(event) }
+            }
         } else {
             NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: s)
         }
