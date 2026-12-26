@@ -40,7 +40,13 @@ final class MusicController: ObservableObject {
         var isStopped: Bool { state == "stopped" || title.isEmpty }
     }
 
-    init() {
+    /// Whether it follows Spotify and Music (their notifications, a resync timer, AppleScript reads). Off for test
+    /// fixtures: tests must never read or control the person's music, and AppleScript from a test process can crash it.
+    let listensToPlayers: Bool
+
+    init(listensToPlayers: Bool = true) {
+        self.listensToPlayers = listensToPlayers
+        guard listensToPlayers else { return }
         let dnc = DistributedNotificationCenter.default()
         observers.append(dnc.addObserver(forName: .init("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main) { [weak self] n in
             self?.handle(n, from: .spotify)
@@ -80,24 +86,24 @@ final class MusicController: ObservableObject {
     func previous() { command("previous track") }
 
     func seek(to seconds: Double) {
-        guard let p = player else { return }
+        guard listensToPlayers, let p = player else { return }
         positionAnchor = seconds
         anchorDate = Date()
         AppleScript.run("tell application id \"\(p.rawValue)\" to set player position to \(seconds)")
     }
 
     func openPlayer() {
-        guard let url = (player ?? installedPlayers.first)?.appURL else { return }
+        guard listensToPlayers, let url = (player ?? installedPlayers.first)?.appURL else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
     func launch(_ app: PlayerApp) {
-        guard let url = app.appURL else { return }
+        guard listensToPlayers, let url = app.appURL else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
     private func command(_ cmd: String, optimisticToggle: Bool = false) {
-        guard let p = player ?? PlayerApp.allCases.first(where: \.isRunning) else { return }
+        guard listensToPlayers, let p = player ?? PlayerApp.allCases.first(where: \.isRunning) else { return }
         if optimisticToggle, player == p {
             positionAnchor = position(at: Date())
             anchorDate = Date()
@@ -123,7 +129,7 @@ final class MusicController: ObservableObject {
     }
 
     func refresh() {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, listensToPlayers else { return }
         if let p = player { fetch(p) } else { refreshAll() }
     }
 
