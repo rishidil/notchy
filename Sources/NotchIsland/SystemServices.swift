@@ -17,7 +17,15 @@ final class BatteryMonitor: ObservableObject {
     var onReading: (() -> Void)?
     private var source: CFRunLoopSource?
 
-    init() {
+    /// The demo's fixed reading (`readsMac: false`): the demo and test fixtures never show the Mac's real battery.
+    static let sample = (level: 82, charging: false, onAC: false)
+
+    /// `readsMac: false` (demo mode, test fixtures): a fixed sample reading, and no power-source notifications.
+    init(readsMac: Bool = true) {
+        guard readsMac else {
+            (level, isCharging, onAC, hasBattery) = (Self.sample.level, Self.sample.charging, Self.sample.onAC, true)
+            return
+        }
         update(initial: true)
         let ctx = Unmanaged.passUnretained(self).toOpaque()
         if let src = IOPSNotificationCreateRunLoopSource({ ctx in
