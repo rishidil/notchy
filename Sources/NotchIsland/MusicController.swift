@@ -243,7 +243,7 @@ final class MusicController: ObservableObject {
     var artworkLoader: (PlayerApp, Snapshot, @escaping (NSImage?) -> Void) -> Void
 
     private func updateArtwork(_ s: Snapshot, _ app: PlayerApp) {
-        let key = "\(app.rawValue)|\(s.title)|\(s.album)"
+        let key = "\(app.rawValue)|\(s.artist)|\(s.title)|\(s.album)"
         if key != artworkKey {
             // A new track. Claim its key before anything else, so a download still running for the previous track
             // is dropped instead of putting the old cover on this one, and take the old cover down now.
@@ -258,6 +258,9 @@ final class MusicController: ObservableObject {
         artworkRequested = true
         artworkLoader(app, s) { [weak self] img in
             guard let self, self.artworkKey == key else { return }
+            // A Spotify download that failed is tried again on the next report with a link. (For Music, nothing
+            // means the track has no artwork: asking again would only repeat the AppleScript read.)
+            if img == nil, app == .spotify { self.artworkRequested = false }
             self.setArtwork(img)
         }
     }

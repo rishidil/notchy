@@ -766,9 +766,9 @@ struct IdleInvariantTests {
         final class Downloads {
             var pending: [(title: String, done: (NSImage?) -> Void)] = []
             var started: [String] = []
-            func finish(_ title: String) {
+            func finish(_ title: String, failing: Bool = false) {
                 guard let i = pending.firstIndex(where: { $0.title == title }) else { return }
-                pending.remove(at: i).done(Downloads.cover(title))
+                pending.remove(at: i).done(failing ? nil : Downloads.cover(title))
             }
             static var covers: [String: NSImage] = [:]
             static func cover(_ title: String) -> NSImage {
@@ -817,6 +817,25 @@ struct IdleInvariantTests {
                     report("New", art: true)
                     #expect(music.artwork === Downloads.cover("New") && downloads.started.filter { $0 == "New" }.count == 1,
                             "[\(config)] the new cover was dropped or fetched again: \(downloads.started)")
+
+                    // The same title and album by another artist (a cover version) is another track: its own cover.
+                    func reportBy(_ artist: String, art: Bool) {
+                        var s = MusicController.Snapshot(state: "playing")
+                        s.title = "New"; s.album = "Album"; s.artist = artist; s.duration = 200
+                        if art { s.artURL = "https://example.com/\(artist).jpg" }
+                        music.apply(s, from: app)
+                    }
+                    reportBy("Someone else", art: true)
+                    #expect(music.artwork == nil && downloads.started.filter { $0 == "New" }.count == 2,
+                            "[\(config)] another artist's track kept the previous cover: \(downloads.started)")
+                    if app == .spotify {
+                        // A failed download is tried again on the next report with a link, and only then.
+                        downloads.finish("New", failing: true)
+                        reportBy("Someone else", art: false)
+                        #expect(downloads.started.filter { $0 == "New" }.count == 2, "[\(config)] retried without a link")
+                        reportBy("Someone else", art: true)
+                        #expect(downloads.started.filter { $0 == "New" }.count == 3, "[\(config)] a failed cover was never tried again")
+                    }
                 }
             }
         }
