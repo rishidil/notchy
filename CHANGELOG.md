@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.1: Music no longer redraws the notch for nothing
+
+- **Fixed: while music played, Notchy redrew the island several extra times on every check.** Every 20 seconds, and
+  each time Spotify or Music reported in, it redrew the island even when the song, artist and position hadn't changed.
+  It now redraws only when something you'd see changes. Nothing about what you see changes.
+
 ## 1.34.0: Groundwork for syncing your to-dos
 
 - **Nothing changes yet.** This prepares the To-Do tab to sync with an online task list later. It stays switched

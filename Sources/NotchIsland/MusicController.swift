@@ -183,7 +183,13 @@ final class MusicController: ObservableObject {
         }
     }
 
-    private func apply(_ s: Snapshot, from app: PlayerApp) {
+    /// How far the player's reported position may drift from the one Notchy predicts before it's corrected. Smaller
+    /// differences are just the time the AppleScript round trip took, and re-anchoring for them would redraw the island.
+    static let positionTolerance: Double = 1
+
+    /// Applies what a player reported. Writes only values that changed: each `@Published` write redraws the whole
+    /// island, and this runs on every player event and every 20-second resync while music plays.
+    func apply(_ s: Snapshot, from app: PlayerApp) {
         let isCurrent = player == app
         if s.isStopped {
             if isCurrent { clear() }
@@ -194,36 +200,42 @@ final class MusicController: ObservableObject {
 
         let now = Date()
         let trackChanged = !isCurrent || s.title != title || s.album != album
+        let playingChanged = s.isPlaying != isPlaying
         let currentPos = position(at: now)
+        // Where the player should be by now, unclamped (a player that reports no duration still keeps its position).
+        let predicted = isPlaying ? positionAnchor + now.timeIntervalSince(anchorDate) : positionAnchor
 
-        player = app
-        title = s.title
-        artist = s.artist
-        album = s.album
-        if s.duration > 0 { duration = s.duration } else if trackChanged { duration = 0 }
-        isPlaying = s.isPlaying
-        if let pos = s.position {
-            positionAnchor = pos
-        } else {
-            positionAnchor = trackChanged ? 0 : currentPos
+        if player != app { player = app }
+        if title != s.title { title = s.title }
+        if artist != s.artist { artist = s.artist }
+        if album != s.album { album = s.album }
+        let newDuration = s.duration > 0 ? s.duration : (trackChanged ? 0 : duration)
+        if duration != newDuration { duration = newDuration }
+        if playingChanged { isPlaying = s.isPlaying }
+        let newAnchor = s.position ?? (trackChanged ? 0 : currentPos)
+        // Re-anchor only when the track or play state changed, or the position really drifted.
+        if trackChanged || playingChanged || abs(newAnchor - predicted) > Self.positionTolerance {
+            if positionAnchor != newAnchor { positionAnchor = newAnchor }
+            anchorDate = now
         }
-        anchorDate = now
         updateArtwork(s, app)
     }
 
     private func clear() {
-        player = nil
-        title = ""; artist = ""; album = ""
-        isPlaying = false
-        duration = 0
-        positionAnchor = 0
+        if player != nil { player = nil }
+        if !title.isEmpty { title = "" }
+        if !artist.isEmpty { artist = "" }
+        if !album.isEmpty { album = "" }
+        if isPlaying { isPlaying = false }
+        if duration != 0 { duration = 0 }
+        if positionAnchor != 0 { positionAnchor = 0 }
         artworkKey = ""
         setArtwork(nil)
     }
 
     private func updateArtwork(_ s: Snapshot, _ app: PlayerApp) {
         let key = "\(app.rawValue)|\(s.title)|\(s.album)"
-        guard key != artworkKey else { return }
+        guard key != artworkKey, listensToPlayers else { return }
         switch app {
         case .spotify:
             guard let str = s.artURL, let url = URL(string: str) else { setArtwork(nil); return }
@@ -252,7 +264,9 @@ final class MusicController: ObservableObject {
     }
 
     private func setArtwork(_ img: NSImage?) {
+        guard img !== artwork else { return } // e.g. no artwork again: nothing to redraw
         artwork = img
-        accent = img?.vibrantAverageColor.map { Color(nsColor: $0) } ?? .white
+        let newAccent = img?.vibrantAverageColor.map { Color(nsColor: $0) } ?? .white
+        if accent != newAccent { accent = newAccent }
     }
 }
