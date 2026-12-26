@@ -255,12 +255,23 @@ struct WeekList: View {
                     }
                 }
             }
-            .onAppear {
-                if let today = days.first(where: { Calendar.current.isDateInToday($0) }), today != days.first {
-                    proxy.scrollTo(today, anchor: .top)
-                }
-            }
+            .onAppear { scrollToToday(proxy) }
+            // The list can appear while the island is still growing or shrinking: taller than the whole week, a scroll
+            // does nothing, and once it shrinks the list stayed at the top with the last day cut off. It scrolls to
+            // today again whenever its height changes, which happens only while the island resizes.
+            .background(GeometryReader { g in
+                Color.clear.onChange(of: g.size.height) { _, _ in scrollToToday(proxy) }
+            })
         }
+    }
+
+    /// Today, when it's in this week and isn't already first.
+    static func opening(_ days: [Date]) -> Date? {
+        days.first { Calendar.current.isDateInToday($0) }.flatMap { $0 == days.first ? nil : $0 }
+    }
+
+    private func scrollToToday(_ proxy: ScrollViewProxy) {
+        if let today = Self.opening(days) { proxy.scrollTo(today, anchor: .top) }
     }
 }
 
