@@ -309,7 +309,7 @@ final class NotchViewModel: ObservableObject {
         } else {
             enabledTabs = Set(NotchTab.defaultTabs)
         }
-        if isolatedForTests { minimal = MinimalConfig() }
+        if isolatedForTests { minimal = MinimalConfig(); dropActionsEnabled = true }
         // The demo always starts from the standard layout (sample data only), whatever layout this Mac has saved.
         homeLayouts = homeLayoutDefaults.map { HomeLayoutsStore.load(from: $0) } ?? .single(nil)
         homeLayout = homeLayouts.active.layout
@@ -1906,14 +1906,16 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    /// A file drag is over the island (from the pointer sampler). Opens the drop UI from whatever tab is showing.
-    func fileDragMoved(to local: CGPoint) {
+    /// A nil point means the file is approaching or crossing the camera. Show the
+    /// choices, but never keep a previous action highlighted in that area.
+    func fileDragMoved(to local: CGPoint?) {
         if !fileDragActive {
             fileDragActive = true
             if !dropActionsEnabled && isTabEnabled(.shelf) { tab = .shelf }
-            expand()
+            expand(allowBrief: false)
         }
-        updateDropHover(local)
+        if let local { updateDropHover(local) }
+        else if dropHover != nil { dropHover = nil }
     }
 
     func fileDragLeft() {
@@ -1951,6 +1953,15 @@ final class NotchViewModel: ObservableObject {
     func updateDropHover(_ location: CGPoint) {
         let hit = dropTileFrames.first { $0.value.insetBy(dx: -4, dy: -4).contains(location) }?.key
         if hit != dropHover { dropHover = hit }
+    }
+
+    /// Finder supplies a session-specific pasteboard. Resolve the URLs before
+    /// returning to AppKit, then dispatch the same action as a SwiftUI drop.
+    func performFinderDrop(_ board: NSPasteboard, at location: CGPoint) -> Bool {
+        guard acceptsDrops,
+              let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              !urls.isEmpty else { return false }
+        return performDrop(urls.map { NSItemProvider(object: $0 as NSURL) }, at: location)
     }
 
     func performDrop(_ providers: [NSItemProvider], at location: CGPoint) -> Bool {

@@ -35,7 +35,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: (
       <p>
         Yes. On a MacBook Pro with a PROLED XDR display, tap the laptop icon in the menu bar or push the pointer
-        to the very top center to open Notchy. Tap a tab or slide across adjacent icons and lift to choose one.
+        to the very top center to open Notchy. When you drag files, the choices open before you reach the camera.
+        Tap a tab or slide across adjacent icons and lift to choose one.
         Want the same big tab buttons on another Mac? Choose <strong>Settings → Features → Notch → Tab
         buttons → Large</strong>.
         Live activities sit right beside Apple&apos;s island in one slim capsule: an icon and a dot, count or score,

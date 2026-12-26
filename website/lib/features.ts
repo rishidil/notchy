@@ -194,7 +194,7 @@ export const FEATURES: Feature[] = [
     category: "mac",
     tagline: "Drag. Drop. Done.",
     description:
-      "Drag files onto the notch to ask AI about them, keep them on a shelf, AirDrop, compress or email them, or copy their path.",
+      "Drag one or more files toward the top center. Drop them on Keep on Shelf, AirDrop, Compress, Copy Path, Email or Ask AI.",
     clip: "drop",
     alt: "A PDF is dragged onto the notch, over Ask AI, and dropped on AirDrop.",
   },
