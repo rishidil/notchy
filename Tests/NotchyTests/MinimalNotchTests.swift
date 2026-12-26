@@ -382,7 +382,7 @@ struct MinimalNotchTests {
         #expect(island == all.filter { !MinimalConfig.coveredByAppleIsland.contains($0) })
         // The rest keep their order, and a plain line explains the missing rows.
         #expect(island.contains(.timer) && island.contains(.battery) && island.contains(.updates))
-        #expect(MinimalConfig.appleIslandNote(hasDynamicIsland: true) == "On this Mac, Apple's Dynamic Island shows music, volume and brightness, and AirPods or Beats connecting.")
+        #expect(MinimalConfig.appleIslandNote(hasDynamicIsland: true) == "On this Mac, Apple's Dynamic Island shows music, volume and brightness, charging, and AirPods or Beats connecting.")
         #expect(MinimalConfig.appleIslandNote(hasDynamicIsland: false) == nil)
     }
 
@@ -393,9 +393,9 @@ struct MinimalNotchTests {
         #expect(MinimalConfig.availableActivities(hasDynamicIsland: true).contains(.devices))
         // Every item Apple's island owns is named in the note, so the note can't drift from the table.
         let owned = IslandOwnership.Item.allCases.filter { IslandOwnership.owner(of: $0, hasDynamicIsland: true, native: .init()) == .apple }
-        #expect(Set(owned) == [.music, .volumeHUD, .brightnessHUD, .headphonesConnected])
+        #expect(Set(owned) == [.music, .volumeHUD, .brightnessHUD, .headphonesConnected, .battery])
         let note = MinimalConfig.appleIslandNote(hasDynamicIsland: true) ?? ""
-        for word in ["music", "volume", "brightness", "AirPods", "Beats"] { #expect(note.contains(word)) }
+        for word in ["music", "volume", "brightness", "charging", "AirPods", "Beats"] { #expect(note.contains(word)) }
         // Every kind maps to table items, so a new item can't be forgotten.
         for kind in NotchActivityKind.allCases { #expect(!kind.ownershipItems.isEmpty) }
     }
