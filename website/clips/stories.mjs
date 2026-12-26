@@ -13,8 +13,8 @@
 //   { at, drag: true | false }       a file follows the cursor (drag and drop)
 //   poster: seconds                  the still shown before the clip plays (default: halfway)
 //
-// The open panel is narrower than when most clips were made (it spans x 140–1420 now). `tab` and the hero and home
-// stories match today's frames; check every other story's coordinates against fresh frames before re-rendering it.
+// The open panel spans x 140–1420 and the tab bar sits at y 40. Every story matches today's frames; when the panel
+// changes, check each story's coordinates against fresh frames before re-rendering it.
 //
 // Zoom only into areas that fit whole (a card row, a button group, one half of a panel), so text is never cut off.
 
@@ -26,6 +26,7 @@ const notch = [780, 30]; // the collapsed notch, to hover it
 const away = [1300, 640]; // somewhere off the island, so it closes
 const tab = { home: 209, ai: 263, calendar: 317, timer: 371, weather: 425, todo: 479, lyrics: 534, agents: 588,
   bluetooth: 1006, system: 1060, screenTime: 1113, notifications: 1167 };
+const tabY = 40;
 
 /** Hover the collapsed notch at `at` and open it into `frame`. */
 const open = (at, frame) => [
@@ -46,7 +47,7 @@ export const STORIES = [
       ...open(0.6, "home"),
       { at: 1.45, cam: [780, 0, FULL], d: 0.8 },
       { at: 2.4, move: [475, 246], d: 0.8 },
-      { at: 3.3, move: [tab.ai, 40], d: 0.9 },
+      { at: 3.3, move: [tab.ai, tabY], d: 0.9 },
       { at: 4.3, click: true },
       { at: 4.45, show: "claude" },
       { at: 5.1, cam: [780, 260, 1.15], d: 1.0 },
@@ -69,7 +70,7 @@ export const STORIES = [
     steps: [
       { at: 0.3, move: [300, 420], d: 1.4 },
       { at: 1.8, show: "claude-done" },
-      { at: 2.5, move: [780, 92], d: 0.8 },
+      { at: 2.5, move: [780, 108], d: 0.8 },
       { at: 3.4, click: true },
       { at: 3.55, show: "claude" },
       { at: 3.6, cam: [780, 0, FULL], d: 0.7 },
@@ -86,10 +87,9 @@ export const STORIES = [
     cursor: [1300, 560],
     cam: [780, 0, FULL],
     steps: [
-      { at: 0.6, cam: [780, 260, 1.2], d: 1.0 },
-      { at: 0.8, move: [700, 240], d: 1.0 },
-      { at: 2.2, move: [1260, 343], d: 1.1 },
-      { at: 2.4, cam: [1060, 300, 1.6], d: 1.1 },
+      { at: 0.6, cam: [780, 290, 1.2], d: 1.0 },
+      { at: 0.8, move: [700, 250], d: 1.0 },
+      { at: 2.2, move: [1162, 360], d: 1.1 }, // Confirm
       { at: 3.8, click: true },
       { at: 4.8, cam: [780, 0, FULL], d: 1.0 },
       { at: 5.0, move: [1250, 560], d: 1.2 },
@@ -118,10 +118,10 @@ export const STORIES = [
     cam: [780, 0, TOP],
     steps: [
       ...open(0.6, "brief"),
-      { at: 1.5, cam: [780, 200, 1.12], d: 0.9 },
-      { at: 2.6, move: [400, 180], d: 0.9 },
-      { at: 3.8, move: [900, 205], d: 1.2 },
-      { at: 5.4, move: [1240, 210], d: 0.9 },
+      { at: 1.5, cam: [780, 340, 1.06], d: 0.9 },
+      { at: 2.6, move: [400, 160], d: 0.9 },
+      { at: 3.8, move: [900, 160], d: 1.2 },
+      { at: 5.4, move: [1240, 160], d: 0.9 },
       { at: 6.6, cam: [780, 0, FULL], d: 0.9 },
     ],
   },
@@ -135,8 +135,8 @@ export const STORIES = [
     steps: [
       { at: 1.0, show: "approval-live" },
       ...open(1.7, "approval"),
-      { at: 2.6, cam: [1010, 170, 1.5], d: 0.8 },
-      { at: 3.3, move: [684, 288], d: 0.8 },
+      { at: 2.6, cam: [1100, 200, 1.84], d: 0.8 },
+      { at: 3.3, move: [783, 280], d: 0.8 }, // Approve
       { at: 4.3, click: true },
       { at: 4.6, move: away, d: 0.8 },
       { at: 4.8, show: "agents-live" },
@@ -154,10 +154,10 @@ export const STORIES = [
     cam: [780, 0, TOP],
     steps: [
       ...open(0.5, "home"),
-      { at: 1.4, cam: [480, 295, 1.85], d: 0.9 },
+      { at: 1.4, cam: [392, 260, 2.04], d: 0.9 },
       { at: 1.6, move: [475, 246], d: 0.9 },
       { at: 2.7, move: [677, 357], d: 0.7 },
-      { at: 3.4, cam: [1080, 295, 1.85], d: 1.2 },
+      { at: 3.4, cam: [1168, 260, 2.04], d: 1.2 },
       { at: 3.5, move: [1229, 260], d: 1.1 },
       { at: 5.0, move: [925, 372], d: 0.8 },
       { at: 6.3, cam: [780, 0, FULL], d: 0.9 },
@@ -173,11 +173,11 @@ export const STORIES = [
     steps: [
       ...open(1.0, "home"),
       { at: 1.9, cam: [780, 0, FULL], d: 0.7 },
-      { at: 2.4, move: [tab.lyrics, 31], d: 0.9 },
+      { at: 2.4, move: [tab.lyrics, tabY], d: 0.9 },
       { at: 3.4, click: true },
       { at: 3.55, show: "lyrics" },
-      { at: 3.8, cam: [505, 200, 1.75], d: 1.0 },
-      { at: 4.0, move: [900, 330], d: 1.2 },
+      { at: 3.8, cam: [600, 200, 1.45], d: 1.0 },
+      { at: 4.0, move: [1060, 330], d: 1.2 },
     ],
   },
   {
@@ -188,20 +188,20 @@ export const STORIES = [
     cursor: [1100, 560],
     cam: [780, 0, FULL],
     steps: [
-      { at: 0.4, cam: [900, 150, 1.3], d: 1.0 },
-      { at: 0.6, move: [1392, 160], d: 1.1 },
+      { at: 0.4, cam: [1010, 200, 1.6], d: 1.0 },
+      { at: 0.6, move: [1292, 137], d: 1.1 }, // Join
       { at: 2.4, cam: [780, 0, FULL], d: 0.8 },
-      { at: 2.5, move: [248, 349], d: 0.9 }, // Week
+      { at: 2.5, move: [347, 365], d: 0.9 }, // Week
       { at: 3.5, click: true },
       { at: 3.65, show: "calendar-week" },
-      { at: 5.2, move: [352, 349], d: 0.8 }, // Month
+      { at: 5.2, move: [452, 365], d: 0.8 }, // Month
       { at: 6.1, click: true },
       { at: 6.25, show: "calendar-month" },
-      { at: 7.4, move: [tab.weather, 31], d: 1.0 },
+      { at: 7.4, move: [tab.weather, tabY], d: 1.0 },
       { at: 8.5, click: true },
       { at: 8.65, show: "weather" },
       { at: 9.0, cam: [780, 150, 1.1], d: 1.0 },
-      { at: 9.2, move: [1100, 250], d: 1.2 },
+      { at: 9.2, move: [1000, 340], d: 1.2 },
     ],
   },
   {
@@ -213,8 +213,8 @@ export const STORIES = [
     cam: [780, 0, FULL],
     steps: [
       { at: 0.4, cam: [420, 200, 1.7], d: 1.0 },
-      { at: 0.7, move: [449, 253], d: 1.1 },
-      { at: 2.6, move: [560, 253], d: 0.6 },
+      { at: 0.7, move: [551, 271], d: 1.1 }, // Pause
+      { at: 2.6, move: [697, 271], d: 0.6 }, // Skip
       { at: 3.6, move: away, d: 0.8 },
       { at: 3.9, show: "timer-live" },
       { at: 4.0, cam: [780, 0, TOP], d: 0.9 },
@@ -246,12 +246,14 @@ export const STORIES = [
     cursor: [1100, 560],
     cam: [780, 0, FULL],
     steps: [
-      { at: 0.4, cam: [420, 160, 2.0], d: 1.0 },
-      { at: 0.6, move: [312, 115], d: 1.1 },
-      { at: 2.2, click: true },
-      { at: 3.2, move: [122, 250], d: 0.9 },
-      { at: 4.8, cam: [780, 0, FULL], d: 0.9 },
-      { at: 5.0, move: [1100, 560], d: 1.0 },
+      { at: 0.4, cam: [390, 175, 2.05], d: 1.0 },
+      { at: 0.6, move: [420, 132], d: 1.1 }, // Add a to-do
+      { at: 2.0, click: true },
+      { at: 2.7, move: [736, 206], d: 0.9 }, // flag
+      { at: 3.9, cam: [1080, 175, 2.05], d: 1.1 },
+      { at: 4.0, move: [1255, 132], d: 1.0 }, // Clear Done
+      { at: 5.6, cam: [780, 0, FULL], d: 0.9 },
+      { at: 5.8, move: [1100, 560], d: 1.0 },
     ],
   },
 
@@ -281,9 +283,9 @@ export const STORIES = [
     steps: [
       { at: 0.7, show: "device-pop" },
       ...open(2.4, "bluetooth"),
-      { at: 3.4, cam: [500, 170, 1.7], d: 0.9 },
-      { at: 3.6, move: [140, 190], d: 1.0 },
-      { at: 5.0, move: [440, 190], d: 1.0 },
+      { at: 3.4, cam: [780, 190, 1.3], d: 0.9 },
+      { at: 3.6, move: [330, 220], d: 1.0 },
+      { at: 5.0, move: [930, 220], d: 1.2 },
     ],
   },
   {
@@ -313,7 +315,7 @@ export const STORIES = [
     steps: [
       ...open(0.6, "home"),
       { at: 1.5, cam: [780, 0, FULL], d: 0.7 },
-      { at: 2.0, move: [tab.screenTime, 31], d: 1.0 },
+      { at: 2.0, move: [tab.screenTime, tabY], d: 1.0 },
       { at: 3.1, click: true },
       { at: 3.25, show: "screentime" },
       { at: 3.6, cam: [780, 170, 1.1], d: 1.0 },
@@ -332,8 +334,8 @@ export const STORIES = [
       { at: 0.2, drag: true },
       { at: 0.4, move: [470, 120], d: 1.0 },
       { at: 1.3, show: "drop-claude" },
-      { at: 1.5, move: [193, 246], d: 0.8 },
-      { at: 2.6, move: [665, 246], d: 0.9 },
+      { at: 1.5, move: [278, 262], d: 0.8 }, // Ask AI
+      { at: 2.6, move: [679, 262], d: 0.9 }, // AirDrop
       { at: 3.0, show: "drop" },
       { at: 4.3, drag: false },
       { at: 4.3, click: true },
