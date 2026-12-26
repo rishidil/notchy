@@ -143,7 +143,7 @@ export const FEATURES: Feature[] = [
     tagline: "Capture it before it slips away.",
     description: "A small task list in the notch. Jot something down, flag what matters most and check it off without switching apps.",
     clip: "todo",
-    alt: "The to-do list: tasks with priority flags, high priority first, and one being checked off.",
+    alt: "The to-do list: the add field, tasks with priority flags, finished tasks crossed out and the Clear Done button.",
   },
 
   // Your Mac
