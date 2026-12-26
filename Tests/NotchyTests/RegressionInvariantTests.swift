@@ -759,11 +759,13 @@ struct IdleInvariantTests {
 
     /// Spotify can report the next track with no artwork link while the previous track's cover is still downloading.
     /// The late download then put the old cover on the new track. Sweeps both players, a next track with and without
-    /// artwork, and the old download finishing before or after the new one: the island only ever shows the cover of the
-    /// track it's playing, and a link that arrives in a later report is still fetched.
+    /// a link, and the old cover loaded or still on its way: the island only ever shows the cover of the track it's
+    /// playing (none while the next one loads), a report without a link (Spotify's own notifications, on every pause)
+    /// keeps the cover and fetches nothing again, and a link that arrives in a later report is still fetched.
     @Test @MainActor func aLateCoverForThePreviousTrackNeverShowsOnTheNextOne() {
         final class Downloads {
             var pending: [(title: String, done: (NSImage?) -> Void)] = []
+            var started: [String] = []
             func finish(_ title: String) {
                 guard let i = pending.firstIndex(where: { $0.title == title }) else { return }
                 pending.remove(at: i).done(Downloads.cover(title))
@@ -778,36 +780,43 @@ struct IdleInvariantTests {
         }
         for app in PlayerApp.allCases {
             for nextHasArt in app == .spotify ? [false, true] : [true] {
-                for oldFinishesFirst in [true, false] {
-                    let config = "\(app.name), next \(nextHasArt ? "with" : "without") art, old finishes \(oldFinishesFirst ? "first" : "last")"
+                for oldLoaded in [true, false] {
+                    let config = "\(app.name), next \(nextHasArt ? "with" : "without") a link, old cover \(oldLoaded ? "loaded" : "on its way")"
                     let music = MusicController(listensToPlayers: false)
                     let downloads = Downloads()
-                    music.artworkLoader = { _, s, done in downloads.pending.append((s.title, done)) }
-                    func report(_ title: String, art: Bool) {
-                        var s = MusicController.Snapshot(state: "playing")
+                    music.artworkLoader = { _, s, done in
+                        downloads.started.append(s.title)
+                        downloads.pending.append((s.title, done))
+                    }
+                    func report(_ title: String, art: Bool, state: String = "playing") {
+                        var s = MusicController.Snapshot(state: state)
                         s.title = title; s.album = "Album"; s.duration = 200
                         if art { s.artURL = "https://example.com/\(title).jpg" }
                         music.apply(s, from: app)
                     }
                     report("Old", art: true)
+                    if oldLoaded { downloads.finish("Old") }
+                    // Paused and played again: Spotify's notifications, with no link.
+                    report("Old", art: false, state: "paused")
+                    report("Old", art: false)
+                    #expect(music.artwork === (oldLoaded ? Downloads.cover("Old") : nil), "[\(config)] a pause changed the cover")
+                    #expect(downloads.started == ["Old"], "[\(config)] the same cover was fetched again: \(downloads.started)")
+
                     report("New", art: nextHasArt)
-                    if oldFinishesFirst {
-                        downloads.finish("Old")
-                        downloads.finish("New")
-                    } else {
-                        downloads.finish("New")
-                        downloads.finish("Old")
-                    }
                     #expect(music.title == "New", "[\(config)] the next track didn't show")
-                    if nextHasArt {
-                        #expect(music.artwork === Downloads.cover("New"), "[\(config)] the new track doesn't show its own cover")
-                    } else {
-                        #expect(music.artwork == nil, "[\(config)] the previous track's cover shows on the new one")
-                        // Spotify sends the link in a later report: it's fetched then.
+                    #expect(music.artwork == nil, "[\(config)] the previous cover still shows while the next one loads")
+                    downloads.finish("Old")
+                    #expect(music.artwork == nil, "[\(config)] the previous track's cover shows on the new one")
+                    if !nextHasArt {
+                        // Spotify sends the link in the follow-up read: it's fetched then.
                         report("New", art: true)
-                        downloads.finish("New")
-                        #expect(music.artwork === Downloads.cover("New"), "[\(config)] a link that came later was never fetched")
                     }
+                    downloads.finish("New")
+                    #expect(music.artwork === Downloads.cover("New"), "[\(config)] the new track doesn't show its own cover")
+                    report("New", art: false, state: "paused")
+                    report("New", art: true)
+                    #expect(music.artwork === Downloads.cover("New") && downloads.started.filter { $0 == "New" }.count == 1,
+                            "[\(config)] the new cover was dropped or fetched again: \(downloads.started)")
                 }
             }
         }

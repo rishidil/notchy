@@ -24,6 +24,8 @@ final class MusicController: ObservableObject {
     @Published private(set) var positionAnchor: Double = 0
     private var anchorDate = Date()
     private var artworkKey = ""
+    /// Whether the current track's artwork was asked for (it may still be on its way).
+    private var artworkRequested = false
     private var observers: [NSObjectProtocol] = []
     private var timer: Timer?
 
@@ -232,6 +234,7 @@ final class MusicController: ObservableObject {
         if duration != 0 { duration = 0 }
         if positionAnchor != 0 { positionAnchor = 0 }
         artworkKey = ""
+        artworkRequested = false
         setArtwork(nil)
     }
 
@@ -240,15 +243,19 @@ final class MusicController: ObservableObject {
     var artworkLoader: (PlayerApp, Snapshot, @escaping (NSImage?) -> Void) -> Void
 
     private func updateArtwork(_ s: Snapshot, _ app: PlayerApp) {
-        // Spotify can name a track before it has an artwork link, and send the link in a later report: that report
-        // gets a different key, so its artwork is still fetched.
+        let key = "\(app.rawValue)|\(s.title)|\(s.album)"
+        if key != artworkKey {
+            // A new track. Claim its key before anything else, so a download still running for the previous track
+            // is dropped instead of putting the old cover on this one, and take the old cover down now.
+            artworkKey = key
+            artworkRequested = false
+            setArtwork(nil)
+        }
+        // Spotify's own notifications carry no artwork link: only the follow-up read does. A report without one
+        // leaves this track's cover (loaded or on its way) alone, and the first report with one fetches it.
         let hasArtLink = app == .music || s.artURL.flatMap(URL.init(string:)) != nil
-        let key = "\(app.rawValue)|\(s.title)|\(s.album)" + (hasArtLink ? "" : "|no-art")
-        guard key != artworkKey else { return }
-        // Claim the key before anything else, even when there's nothing to fetch: a download still running for the
-        // previous track then sees the key changed and is dropped, instead of putting the old cover on this track.
-        artworkKey = key
-        guard hasArtLink else { setArtwork(nil); return }
+        guard hasArtLink, !artworkRequested else { return }
+        artworkRequested = true
         artworkLoader(app, s) { [weak self] img in
             guard let self, self.artworkKey == key else { return }
             self.setArtwork(img)
