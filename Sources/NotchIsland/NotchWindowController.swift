@@ -311,6 +311,9 @@ final class NotchWindowController {
     /// The frame the island window settles on, and the pending shrink once an animation has finished.
     private var islandTarget: CGRect = .null
     private var islandShrink: DispatchWorkItem?
+    /// The smallest window the island has headed for since the window last fit it: the spring's overshoot room is
+    /// measured from there (see `NotchViewModel.islandWindowStep`). Nil once the window fits its target.
+    private var islandSmallest: CGSize?
     /// Long enough for the island spring (response 0.42, damping 0.8) and the content transitions to finish.
     static let islandSettleDelay: TimeInterval = 0.6
 
@@ -595,17 +598,26 @@ final class NotchWindowController {
         canvasView.canvas = canvas
         if fitsIsland {
             let target = vm.islandWindowFrame(screenFrame: screenFrame)
+            let previous = islandTarget
             islandTarget = target
             if vm.spaceHold.isActive, panel.frame.maxY == target.maxY, panel.frame.midX == target.midX {
                 // Mid-switch on the same screen: never shrink the window now; the settle shrink does that afterwards.
                 let covering = panel.frame.union(target)
                 if covering != panel.frame { setPanelFrame(covering) }
-                if covering != target { scheduleIslandShrink() }
+                if covering != target {
+                    let from = islandSmallest ?? (previous.isNull ? target.size : previous.size)
+                    islandSmallest = CGSize(width: min(from.width, target.width), height: min(from.height, target.height))
+                    scheduleIslandShrink()
+                } else {
+                    islandSmallest = nil
+                }
             } else {
+                islandSmallest = nil
                 setPanelFrame(target)
             }
         } else {
             islandTarget = .null
+            islandSmallest = nil
             setPanelFrame(CGRect(x: screenFrame.midX - canvas.width / 2, y: screenFrame.maxY - canvas.height,
                                  width: canvas.width, height: canvas.height))
         }
@@ -624,8 +636,9 @@ final class NotchWindowController {
         guard fitsIsland, !screenFrame.isEmpty else { return }
         let target = vm.islandWindowFrame(screenFrame: screenFrame)
         guard let step = NotchViewModel.islandWindowStep(current: panel.frame, lastTarget: islandTarget, target: target,
-                                                         screen: screenFrame) else { return }
+                                                         screen: screenFrame, smallest: islandSmallest) else { return }
         islandTarget = target
+        islandSmallest = step.shrinkLater ? step.smallest : nil
         if let frame = step.setNow { setPanelFrame(frame, label: "grow") }
         islandShrink?.cancel()
         islandShrink = nil
@@ -647,6 +660,7 @@ final class NotchWindowController {
             if self.fitsIsland, !self.islandTarget.isNull, self.panel.frame != self.islandTarget {
                 self.setPanelFrame(self.islandTarget, label: "shrink")
             }
+            self.islandSmallest = nil // the window fits the settled island again
         }
         islandShrink = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.islandSettleDelay, execute: work)

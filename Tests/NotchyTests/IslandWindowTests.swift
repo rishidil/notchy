@@ -153,4 +153,26 @@ struct IslandWindowTests {
         let huge = NotchViewModel.islandWindowFrame(during: closed, to: widest, screen: screen)
         #expect(huge.width <= 2 * ceil(NotchViewModel.canvasWidth / 2) && huge.height <= NotchViewModel.islandCanvasHeight)
     }
+
+    /// Switching between tabs of the same width (different heights) before the window shrank added the overshoot room
+    /// again on top of the room already there, so the window grew wider with every switch (656, 670, 684…) and its
+    /// transparent edge could catch clicks. The room is measured from the target now, so it never piles up.
+    @Test func quickTabSwitchesDontKeepWideningTheWindow() {
+        let closed = frame(CGSize(width: 188, height: 38))
+        var current = closed, last = closed
+        var smallest: CGSize? = nil
+        var widths: [CGFloat] = []
+        for height in [300, 420, 260, 380, 340] as [CGFloat] {
+            let target = frame(CGSize(width: 642, height: height))
+            guard let step = NotchViewModel.islandWindowStep(current: current, lastTarget: last, target: target,
+                                                             screen: screen, smallest: smallest) else { continue }
+            if let set = step.setNow { current = set }
+            last = target
+            smallest = step.smallest // the delayed shrink never runs: every switch comes before it
+            widths.append(current.width)
+        }
+        #expect(Set(widths).count == 1, "the window's width stays put across same-width switches: \(widths)")
+        let open = frame(CGSize(width: 642, height: 300)).width
+        #expect(widths[0] <= open + 2 * ceil((open - closed.width) * NotchViewModel.overshootAllowance / 2))
+    }
 }
