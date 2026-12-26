@@ -15,8 +15,6 @@
   If it reopened taller within about half a second, its bounce could poke a few points outside its window for a
   moment.
 
-## 1.32.3: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
-
 ## 1.32.5: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
 
 - **The island stays open after you tap it with a finger.** On a touchscreen Mac it could vanish as soon as you
