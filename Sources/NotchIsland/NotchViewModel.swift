@@ -1302,6 +1302,9 @@ final class NotchViewModel: ObservableObject {
     // MARK: Hover / expand
 
     func setHovering(_ hovering: Bool, overNotch: Bool = false) {
+        if TouchLog.isOn, hovering != isHovering || hoverNeedsResync {
+            TouchLog.log("hover \(hovering ? "on" : "off") pointer=\(TouchLog.point(pointerInput.location())) resync=\(hoverNeedsResync) expanded=\(isExpanded) \(TouchLog.pointerHistory())")
+        }
         let wasOverNotch = isOverNotch
         isOverNotch = hovering && overNotch
         if hoverNeedsResync {
@@ -1332,6 +1335,9 @@ final class NotchViewModel: ObservableObject {
         aiOn ? offered : nil
     }
 
+    /// The pointer not being on the island closes it only when it isn't being used by touch.
+    static func hoverMayClose(touchActive: Bool) -> Bool { !touchActive }
+
     static func hoverOpens(transientIsInteractive: Bool, overNotch: Bool) -> Bool {
         !transientIsInteractive || overNotch
     }
@@ -1353,8 +1359,12 @@ final class NotchViewModel: ObservableObject {
                 self.expand(jumpToWaitingAgent: true, preferredThread: target)
             } else if self.keptOpenForNow {
                 self.scheduleHover(false) // a menu is open or a drag is in progress: check again shortly
+            } else if Self.hoverMayClose(touchActive: self.touch.isActive) {
+                self.collapse(reason: "pointer left")
             } else {
-                self.collapse()
+                // Opened or used by touch: a finger can't hover, so the pointer being elsewhere (or the panel losing
+                // the keyboard) isn't leaving. The close after the last touch decides.
+                TouchLog.log("hover close ignored: touch session")
             }
         }
         hoverWork = work
@@ -1373,6 +1383,7 @@ final class NotchViewModel: ObservableObject {
 
     /// One step of a finger on the island's window (see `TouchInput`). `onIsland`: it landed on the island itself.
     func handleTouch(_ sample: TouchInput.Sample, onIsland: Bool, pointer: CGPoint? = nil) {
+        TouchLog.log("touch \(sample.phase) at=\(TouchLog.point(sample.location)) onIsland=\(onIsland) list=\(sample.inScrollingContent) expanded=\(isExpanded)")
         switch sample.phase {
         case .began:
             touch.began(at: sample.location, time: sample.time)
@@ -1400,8 +1411,11 @@ final class NotchViewModel: ObservableObject {
     /// hovering, the timed close and later touches would all stop working. True when it ended one (the window
     /// controller then forgets the finger too). Called with the pointer samples, so it adds no timer of its own.
     @discardableResult
-    func endStuckTouch(now: TimeInterval) -> Bool {
-        guard touch.looksStuck(now: now, buttonDown: pointerInput.buttonDown()) else { return false }
+    /// `heldByRecognizer`: the finger pan recognizer is tracking a finger right now. It sends nothing while the
+    /// finger rests (holding a slider), so silence then doesn't mean the finger lifted.
+    func endStuckTouch(now: TimeInterval, heldByRecognizer: Bool = false) -> Bool {
+        guard !heldByRecognizer, touch.looksStuck(now: now, buttonDown: pointerInput.buttonDown()) else { return false }
+        TouchLog.log("touch stuck: treated as lifted")
         touchSwipe.cancel()
         touch.ended(pointer: pointerInput.location(), lift: touch.lastLocation)
         scheduleTouchIdleClose()
@@ -1411,7 +1425,7 @@ final class NotchViewModel: ObservableObject {
     /// Swiped up with a finger: close, like Apple's Dynamic Island on iPhone.
     private func swipedUp() {
         touchIdleWork?.cancel()
-        collapse()
+        collapse(reason: "swiped up")
     }
 
     /// The pointer sample at `point` is left over from a touch and isn't hovering (see `TouchPresence`). When it has
@@ -1419,6 +1433,7 @@ final class NotchViewModel: ObservableObject {
     func pointerParkedByTouch(at point: CGPoint) -> Bool {
         guard touch.isActive else { return false }
         if touch.holds(point) { return true }
+        TouchLog.log("pointer moved after touch: hover decides again at=\(TouchLog.point(point)) \(TouchLog.pointerHistory())")
         touchIdleWork?.cancel()
         hoverNeedsResync = true
         return false
@@ -1429,7 +1444,7 @@ final class NotchViewModel: ObservableObject {
     func pressedElsewhere() {
         guard touch.isActive, !touch.fingerDown else { return }
         touchIdleWork?.cancel()
-        collapse()
+        collapse(reason: "tap elsewhere")
     }
 
     private var touchClosePending: Bool { touchIdleWork.map { !$0.isCancelled } ?? false }
@@ -1441,7 +1456,7 @@ final class NotchViewModel: ObservableObject {
             self.touchIdleWork = nil // it has run: no close is pending any more
             switch Self.touchIdleStep(touchActive: self.touch.isActive, fingerDown: self.touch.fingerDown,
                                       openedFromMenuBar: self.openedFromMenuBar, keptOpen: self.keptOpenForNow) {
-            case .close: self.collapse()
+            case .close: self.collapse(reason: "touch timeout")
             case .wait: self.scheduleTouchIdleClose(after: 1) // typing or a menu: check again in a moment
             case .nothing: break
             }
@@ -1457,6 +1472,7 @@ final class NotchViewModel: ObservableObject {
 
     func expand(jumpToWaitingAgent: Bool = false, allowBrief: Bool = true, preferredThread: String? = nil) {
         guard !isExpanded else { return }
+        TouchLog.log("expand touchActive=\(touch.isActive) hovering=\(isHovering)")
         let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsKeptSmall || minimal.size.isMinimal, activity: activity,
                                   transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount)
         if jumped { showWaitingAgent(preferring: preferredThread) }
@@ -1496,6 +1512,7 @@ final class NotchViewModel: ObservableObject {
 
     /// The island lost keyboard focus (the user clicked another app): close it if the pointer isn't over it.
     func panelResignedKey() {
+        TouchLog.log("panel resigned key hovering=\(isHovering)")
         panelIsKey = false
         if !isHovering { scheduleHover(false) }
     }
@@ -1511,7 +1528,11 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    func collapse() {
+    /// Every close comes through here. With `NOTCHY_TOUCH_LOG` set, each one is logged with its reason and caller.
+    func collapse(reason: String = "", file: StaticString = #fileID, line: UInt = #line) {
+        if TouchLog.isOn, isExpanded {
+            TouchLog.log("collapse reason=\(reason.isEmpty ? "-" : reason) from=\(file):\(line) touchActive=\(touch.isActive) fingerDown=\(touch.fingerDown)")
+        }
         openedFromMenuBar = false
         touchIdleWork?.cancel() // a close that was waiting belongs to this opening, not the next one
         guard isExpanded else { return }
@@ -1554,7 +1575,10 @@ final class NotchViewModel: ObservableObject {
             // after a while like any touch, even if macOS didn't mark the touch as one.
             // (A mouse click on the island before the next hover sample is still a mouse: the pointer is on the island.)
             // Armed again for every opening, unless a finger is down or a touch already set this opening's close.
-            if !isHovering, !touch.fingerDown, !touchClosePending, !isExpanded, !isDemoMode, !pointerInput.onIsland() {
+            // Demo mode too: on screen it's tried with a real finger (offscreen renders and scripted states never tap).
+            let pointerOnIsland = pointerInput.onIsland()
+            TouchLog.log("tap expanded=\(isExpanded) hovering=\(isHovering) pointerOnIsland=\(pointerOnIsland) pointer=\(TouchLog.point(pointerInput.location())) touchActive=\(touch.isActive) \(TouchLog.pointerHistory())")
+            if !isHovering, !touch.fingerDown, !touchClosePending, !isExpanded, !pointerOnIsland {
                 let pointer = pointerInput.location()
                 touch.ended(pointer: pointer, lift: pointer)
                 scheduleTouchIdleClose()
