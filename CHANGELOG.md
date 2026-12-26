@@ -1,12 +1,40 @@
 # Changelog
 
-## 1.34.0: Groundwork for mail in your morning brief
+## 1.33.0: Groundwork for mail in your morning brief
 
-- **Groundwork for mail in the brief.** Nothing changes yet: this turns on when you connect a Microsoft account
-  (coming next). Then the morning brief will say how many emails are worth knowing about, with one line about them
-  written by Apple Intelligence on your Mac. Your mail is never sent to Claude, even if you picked Claude for
-  questions, and without Apple Intelligence you'll see who wrote and the subject instead. Links in mail are never
-  opened, and mail can't make Notchy do anything.
+- **Nothing changes yet.** This prepares Notchy to add mail to the morning brief later. Notchy's summary of your
+  mail is written by Apple Intelligence on your Mac and is never sent to Claude, even if you picked Claude for
+  questions. Without Apple Intelligence you'd see who wrote and the subject instead. Links in mail are never opened,
+  and mail can't make Notchy do anything.
+
+## 1.32.4: The island's edge is no longer cut off when it reopens quickly
+
+- **On a Mac with a Dynamic Island, closing the island and opening it again right away no longer clips its edge.**
+  If it reopened taller within about half a second, its bounce could poke a few points outside its window for a
+  moment.
+
+## 1.32.3: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
+
+- **The island stays open after you tap it with a finger.** On a touchscreen Mac it could vanish as soon as you
+  lifted your finger. Now it stays open while you use it and closes by itself a few seconds after your last touch,
+  or right away when you tap somewhere else.
+- **Swiping up with a finger closes it.** On some touchscreen Macs, swiping up on the open island did nothing,
+  because macOS reports a finger drag there in a different way. Notchy now sees it. Taps, buttons and dragging a
+  list work as before.
+
+## 1.32.2: No more double charging pop-up
+
+- **Fixed: plugging in showed two charging pop-ups on Macs with Apple's Dynamic Island.** Apple's island shows its own
+  charging pill, and Notchy's pop-up sat underneath it, blurred and cut off. Apple's island now shows charging on its
+  own. Low battery reminders at 20% and 10% still come from Notchy, and Macs without Apple's island keep Notchy's
+  charging pop-up.
+
+## 1.32.1: Settings → Home no longer freezes Notchy
+
+- **Fixed: opening Settings → Home could freeze Notchy.** The page kept redrawing itself in a loop. Notchy used all of one
+  processor core, and clicks, menus and the island stopped responding until you quit it. This happened most while
+  something else in Notchy was updating, like an agent at work or music playing. The page now redraws only when your
+  layout or apps actually change.
 
 ## 1.32.0: Connect Outlook calendars
 

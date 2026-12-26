@@ -200,10 +200,15 @@ export default function DocsPage() {
                 touch it closes by itself in five seconds (unless you&apos;re typing in it, a menu is open, or it was
                 opened with the menu bar button, which keeps it open until a second tap), a tap in another app closes
                 it, and swiping up on the open island closes it at once, like iPhone (not from inside a list that
-                scrolls). Fingers are read as direct <C>NSTouch</C>es in <C>NotchPanel.sendEvent</C>{" "}
-                (<Src file="TouchGestures.swift" />), and a tap that opens the island with the pointer elsewhere counts as
-                a finger too. Mouse events with the touch subtype are ignored until <C>scripts/touch-probe</C> confirms
-                trackpad clicks never carry it. A finger whose lift never arrives is let go after a second of silence
+                scrolls). Fingers are read as direct <C>NSTouch</C>es in <C>NotchPanel.sendEvent</C> and through an{" "}
+                <C>NSPanGestureRecognizer</C> limited to direct touches with no mouse buttons, on the canvas around the
+                SwiftUI view, that begins only for mostly vertical drags (on a Mac17,13 a finger drag reaches the window
+                only that way; putting it on the hosting view and allowing direct touches there took every tap from
+                SwiftUI) (<Src file="TouchGestures.swift" />). A tap that opens the island with the pointer elsewhere
+                counts as a finger too, and while the island is used by touch the pointer being elsewhere never closes
+                it. Mouse events with the touch subtype are ignored: <C>scripts/touch-probe</C> showed trackpad clicks
+                carry it. To see what fingers do, run with <C>NOTCHY_TOUCH_LOG=&lt;path&gt;</C>: it logs events,
+                recognizer states, touch phases, hover changes and every close with its reason (no personal data). A finger whose lift never arrives is let go after a second of silence
                 with no button down. One-finger sideways drags belong to sliders and rows, so they never switch tabs. The laptop button opens Notchy without hovering. Hide it in <strong>Settings → Features → Show Notchy
                 in the menu bar</strong>. See Apple’s{" "}
                 <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111456/">Design for touch on Mac</a>.

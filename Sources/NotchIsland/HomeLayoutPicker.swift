@@ -29,7 +29,8 @@ extension HomeBuilderStore {
     func carryDraft(to id: String, in set: HomeLayoutSet, dynamicIsland: Bool, weather: Bool = true, apps: [String]) {
         guard draft != nil else { return edit(id, in: set, dynamicIsland: dynamicIsland, weather: weather, apps: apps) }
         editingLayoutID = id
-        draft?.savedLayoutChanged(set.layout(id: id)?.layout, dynamicIsland: dynamicIsland, weather: weather)
+        let tiles = set.layout(id: id)?.layout
+        updateDraft { $0.savedLayoutChanged(tiles, dynamicIsland: dynamicIsland, weather: weather) }
     }
 
     /// The tiles New Layout and Duplicate copy: the editor's, unsaved changes included (nil: the standard tiles, also

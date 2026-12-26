@@ -24,7 +24,8 @@ enum IslandOwnership {
         case timerDone          // pop-up with its own buttons
         case voice              // you're talking to the notch
         case notification       // other apps' notification previews, call banners included
-        case battery
+        case battery            // the plug-in / unplug pop-up: Apple's island shows charging itself
+        case batteryReminder    // low battery (20%, 10%): Apple's island doesn't warn, so it's Notchy's
         case sports
         case meetingSoon
         case otherPopUp         // answers ready, agent finished, agent needs you, updates, reminders
@@ -56,7 +57,7 @@ enum IslandOwnership {
     static func owner(of item: Item, hasDynamicIsland: Bool, native: Native) -> Owner {
         guard hasDynamicIsland else { return .notchy }
         switch item {
-        case .music, .volumeHUD, .brightnessHUD, .headphonesConnected:
+        case .music, .volumeHUD, .brightnessHUD, .headphonesConnected, .battery:
             return .apple
         case .timer:
             return native.covers(.timer) ? .liveActivity : .notchy
@@ -64,7 +65,7 @@ enum IslandOwnership {
             return native.covers(.agents) ? .liveActivity : .notchy
         case .aiWorking:
             return native.covers(.claude) ? .liveActivity : .notchy
-        case .lyricLine, .deviceConnected, .timerDone, .voice, .notification, .battery, .sports, .meetingSoon, .otherPopUp:
+        case .lyricLine, .deviceConnected, .timerDone, .voice, .notification, .batteryReminder, .sports, .meetingSoon, .otherPopUp:
             return .notchy
         }
     }
