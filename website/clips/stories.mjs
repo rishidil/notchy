@@ -1,6 +1,6 @@
 // What each website clip shows. `node build.mjs` turns every story into a HyperFrames composition (<id>.html).
 //
-// Coordinates are in "world" units: the notch frames are 1560 × 740 (half a point each, the same as the website
+// Coordinates are in "world" units: the notch frames are 1560 × 840 (half a point each, the same as the website
 // screenshots) and the screen's top edge is y = 0. The output video is 1600 × 720; the camera zooms and pans over
 // the world, so a clip can show just the part of the notch that matters.
 //
@@ -13,6 +13,9 @@
 //   { at, drag: true | false }       a file follows the cursor (drag and drop)
 //   poster: seconds                  the still shown before the clip plays (default: halfway)
 //
+// The open panel is narrower than when most clips were made (it spans x 140–1420 now). `tab` and the hero and home
+// stories match today's frames; check every other story's coordinates against fresh frames before re-rendering it.
+//
 // Zoom only into areas that fit whole (a card row, a button group, one half of a panel), so text is never cut off.
 
 export const FULL = 1.03; // whole width of the notch frame
@@ -21,8 +24,8 @@ export const TOP = 1.9; // close-up of a collapsed notch
 // Common spots.
 const notch = [780, 30]; // the collapsed notch, to hover it
 const away = [1300, 640]; // somewhere off the island, so it closes
-const tab = { home: 109, ai: 162, calendar: 215, timer: 271, weather: 324, todo: 378, lyrics: 434, agents: 490,
-  bluetooth: 1104, system: 1158, screenTime: 1214, notifications: 1267 };
+const tab = { home: 209, ai: 263, calendar: 317, timer: 371, weather: 425, todo: 479, lyrics: 534, agents: 588,
+  bluetooth: 1006, system: 1060, screenTime: 1113, notifications: 1167 };
 
 /** Hover the collapsed notch at `at` and open it into `frame`. */
 const open = (at, frame) => [
@@ -42,8 +45,8 @@ export const STORIES = [
     steps: [
       ...open(0.6, "home"),
       { at: 1.45, cam: [780, 0, FULL], d: 0.8 },
-      { at: 2.4, move: [446, 262], d: 0.8 },
-      { at: 3.3, move: [tab.ai, 31], d: 0.9 },
+      { at: 2.4, move: [475, 246], d: 0.8 },
+      { at: 3.3, move: [tab.ai, 40], d: 0.9 },
       { at: 4.3, click: true },
       { at: 4.45, show: "claude" },
       { at: 5.1, cam: [780, 260, 1.15], d: 1.0 },
@@ -151,11 +154,12 @@ export const STORIES = [
     cam: [780, 0, TOP],
     steps: [
       ...open(0.5, "home"),
-      { at: 1.4, cam: [390, 170, 1.85], d: 0.9 },
-      { at: 1.6, move: [446, 262], d: 0.9 },
-      { at: 3.4, cam: [1080, 170, 1.85], d: 1.2 },
-      { at: 3.5, move: [1060, 232], d: 1.1 },
-      { at: 5.0, move: [1200, 296], d: 0.8 },
+      { at: 1.4, cam: [480, 295, 1.85], d: 0.9 },
+      { at: 1.6, move: [475, 246], d: 0.9 },
+      { at: 2.7, move: [677, 357], d: 0.7 },
+      { at: 3.4, cam: [1080, 295, 1.85], d: 1.2 },
+      { at: 3.5, move: [1229, 260], d: 1.1 },
+      { at: 5.0, move: [925, 372], d: 0.8 },
       { at: 6.3, cam: [780, 0, FULL], d: 0.9 },
     ],
   },

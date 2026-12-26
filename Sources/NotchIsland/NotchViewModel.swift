@@ -210,7 +210,7 @@ final class NotchViewModel: ObservableObject {
     /// Which size the notch is (Large, Medium or Small) and what Medium and Small show. See `MinimalConfig`.
     @Published var minimal = isDemoMode ? MinimalConfig() : MinimalConfig.load()
 
-    let music = MusicController()
+    let music: MusicController
     let battery = BatteryMonitor()
     let calendar = CalendarService()
     let toggles = SystemToggles()
@@ -303,6 +303,7 @@ final class NotchViewModel: ObservableObject {
         self.hasDynamicIsland = hasDynamicIsland
         self.isolatedForTests = isolatedForTests
         google = GoogleTasksSync(todos: todos)
+        music = MusicController(listensToPlayers: !isolatedForTests)
         shelf = AppShelf(persists: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode))
         let defaults = UserDefaults.standard
         homeLayoutDefaults = homeDefaults ?? (Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) ? defaults : nil)

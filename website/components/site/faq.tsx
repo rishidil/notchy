@@ -11,11 +11,11 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     q: "Is my data private?",
     a: (
       <p>
-        Everything runs on your Mac. Weather comes from Open-Meteo, lyrics from LRCLIB and sports scores from
+        Notchy runs on your Mac, with no account and no tracking. Weather comes from Open-Meteo, lyrics from LRCLIB and sports scores from
         ESPN, and none of them needs an account. Notification content and Screen Time data never leave your Mac. Quick AI
         answers from Apple&apos;s on-device model stay on your Mac too. When a question goes to Claude, your question
-        (typed, or spoken and turned into text), the files attached to it and anything it looks up on your Mac to answer
-        (like your to-dos or calendar) are sent to Anthropic, on your own account.
+        (typed, or spoken and turned into text), the chat so far, any files you attached and anything it looks up on your
+        Mac to answer (like your to-dos or calendar) are sent to Anthropic, on your own account.
       </p>
     ),
   },
@@ -26,7 +26,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         Yes — on an M1 MacBook Air, 13&Prime; MacBook Pro, iMac or external display, the island stays
         hidden until something happens (music, a timer, volume…), then appears as a slim pill at the
         top of the screen. Push your cursor to the top center to open it. Prefer something to click? Turn
-        on <strong>Always show a small Notchy logo</strong> in Settings → Features for a tiny logo at the
+        on <strong>Always show a small Notchy logo to click</strong> in Settings → Features → Notch for a tiny logo at the
         top of the screen.
       </p>
     ),
@@ -45,9 +45,9 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         your timer, AI progress or agent counts inside Apple’s island. Open the activity to return to its tab.
         If macOS needs Notchy in front, right-click Notchy and choose <strong>Show in Dynamic Island</strong>.
         To hide the laptop icon, turn
-        off <strong>Settings → Features → Show Notchy in the menu bar</strong>. If Notchy misses your
+        off <strong>Settings → Features → Notch → Show Notchy in the menu bar</strong>. If Notchy misses your
         display on macOS 27 or later, choose <strong>Settings →
-        Features → Dynamic Island → On</strong>. Choose <strong>Automatic</strong> to reset it.
+        Features → Notch → Dynamic Island → On</strong>. Choose <strong>Automatic</strong> to reset it.
       </p>
     ),
   },
@@ -108,10 +108,10 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     q: "How do updates work?",
     a: (
       <p>
-        From version 1.3, Notchy checks for new versions once a day and shows a pop-up in the notch when one is
+        Notchy checks for new versions when it starts and twice a day, and shows a pop-up in the notch when one is
         ready. Click it and Notchy updates itself in a few seconds, keeping your settings, saved sign-ins and
         permissions. Older copies left in Applications move to the Trash. It only installs updates signed by the
-        same developer certificate. You can also check in Settings → About. Early
+        same developer certificate. You can also check, or turn off <b>Check for updates automatically</b>, in Settings → About. Early
         testers in Settings → Developer can also go back to an earlier version or try betas.
       </p>
     ),
