@@ -36,7 +36,7 @@ export const FEATURES: Feature[] = [
     tagline: "Ask anything, from the top of your screen.",
     description:
       "Quick questions are answered free on your Mac. Files and harder ones go to Claude. Close the notch and it pops up when the answer is ready.",
-    note: "Free answers need macOS 26 with Apple Intelligence. Claude works through the Claude Code you already have (switch it on in Settings → Connections → AI), T3 Code or your own API key.",
+    note: "Free answers need macOS 26 with Apple Intelligence. Claude works through the Claude Code you already have (Notchy finds it on its own), T3 Code or your own API key, in Settings → Connections → AI.",
     clip: "claude",
     alt: "Claude works on a question while the notch is closed, pops up when it's done, and opens to the answer.",
   },
@@ -46,7 +46,7 @@ export const FEATURES: Feature[] = [
     category: "ai",
     tagline: "Don't just ask. Get it done.",
     description:
-      "Ask for a timer, a to-do, a calendar event or Dark Mode and it happens, with Undo. Some actions, like adding to your calendar, wait for you to confirm.",
+      "Ask for a timer, a to-do, a calendar event or Dark Mode and it happens, with Undo. When Claude Code or T3 Code answers, or files, web pages or links are involved, it waits for you to confirm.",
     clip: "actions",
     alt: "The AI starts a timer and asks before adding lunch to the calendar; Confirm is clicked.",
   },
@@ -91,7 +91,7 @@ export const FEATURES: Feature[] = [
     description:
       "Music controls, volume and brightness sliders, your next meeting, labelled switches like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more. Click Edit on Home to pick its tiles, their size and their order.",
     clip: "home",
-    note: "Build your own Home in Settings → Home: drag in tiles like weather, timer, to-dos, agents or battery, choose Small, Medium, Large, Wide or Tall (each size shows a little more), pick which switches and apps go in their rows, then click Save. Small tiles are one click, and tiles with nothing to show leave Home instead of showing an empty card. Keep a few layouts, like Work and School: add them with Layouts at the top of Settings → Home, and let a Focus switch them in System Settings → Focus → Add Filter → Notchy, or use the Set Notchy Home layout action in Shortcuts. The preview shows Home the way your notch will, and lists tiles that are hidden right now because they have nothing to show. Want less? Choose a Medium or Small notch in Settings → Notch size, then tick the live activities and tabs you want. Choose a shortcut in Settings → Features → Home → Shortcut button. On PROLED MacBooks, music stays in Apple’s Dynamic Island. In Settings → Features, use Show Notchy in the menu bar to hide the laptop icon or Dynamic Island → Automatic to reset detection (macOS 27 or later). For bigger, easier-to-click tabs on any Mac, choose Large in Settings → Features → Notch → Tab buttons (Large notch).",
+    note: "Build your own Home in Settings → Home: drag in tiles like weather, timer, to-dos, agents or battery, pick a size for each (bigger sizes show more), then click Save. Keep a few layouts, like Work and School, and let a Focus switch them in System Settings → Focus → Add Filter → Notchy. Want less? Choose a Medium or Small notch in Settings → Notch size.",
     alt: "Hovering the notch opens Home: now playing, labelled switches like Dark Mode, the next meeting, weather, a timer and Ask anything.",
   },
   {
@@ -176,7 +176,7 @@ export const FEATURES: Feature[] = [
     description:
       "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them (on Macs with Apple’s Dynamic Island, Apple’s island shows those and charging), and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
     clip: "system",
-    note: "Battery reminders are on by default; switch them off in Settings → Features → Battery reminders.",
+    note: "Battery reminders are on by default; switch them off in Settings → Features → Battery → Battery reminders.",
     alt: "Volume and brightness bars pop out of the notch, a low-battery reminder offers Low Power Mode, then the system tab shows CPU, memory, network and disk.",
   },
   {

@@ -32,7 +32,7 @@ const steps = [
     body: (
       <>
         Enter your Mac password or use Touch ID, then click <b className="font-medium text-foreground">Open Anyway</b> once more.
-        Done. You won&rsquo;t see this again, and updates install themselves.
+        Done. You won&rsquo;t see this again, and updates install with one click.
       </>
     ),
   },
@@ -42,7 +42,7 @@ const steps = [
 function DialogMock() {
   return (
     <div className="mx-auto w-full max-w-[280px] rounded-2xl border border-white/10 bg-[#1e1e22] p-4 text-center shadow-[0_20px_50px_-20px_rgb(0_0_0/0.9)]">
-      <img src={asset("/icon-96.png")} alt="" className="mx-auto size-12" />
+      <img src={asset("/icon-96.webp")} alt="" width={48} height={48} loading="lazy" decoding="async" className="mx-auto size-12" />
       <p className="mt-2 text-[13px] font-semibold">&ldquo;Notchy&rdquo; Not Opened</p>
       <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
         Apple could not verify &ldquo;Notchy&rdquo; is free of malware that may harm your Mac or compromise your privacy.
@@ -83,7 +83,7 @@ export function FirstLaunch() {
           </div>
           <h3 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Getting past the &ldquo;could not verify&rdquo; warning</h3>
           <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
-            Notchy isn&rsquo;t sold through Apple&rsquo;s paid developer program yet, so macOS asks you to confirm the first time
+            Notchy isn&rsquo;t signed through Apple&rsquo;s paid developer program yet, so macOS asks you to confirm the first time
             you open it. Nothing is wrong with the app, and its code is{" "}
             <a href="https://github.com/rishidil/notchy" target="_blank" rel="noreferrer" className="text-foreground underline-offset-4 hover:underline">
               open for anyone to inspect
