@@ -46,7 +46,7 @@ export const FEATURES: Feature[] = [
     category: "ai",
     tagline: "Don't just ask. Get it done.",
     description:
-      "Ask for a timer, a to-do, a calendar event or Dark Mode and it happens, with Undo. When files, web pages or links are involved, it waits for you to confirm.",
+      "Ask for a timer, a to-do, a calendar event or Dark Mode and it happens, with Undo. When Claude Code or T3 Code answers, or files, web pages or links are involved, it waits for you to confirm.",
     clip: "actions",
     alt: "The AI starts a timer and asks before adding lunch to the calendar; Confirm is clicked.",
   },
