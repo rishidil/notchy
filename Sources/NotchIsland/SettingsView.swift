@@ -22,8 +22,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show(vm: NotchViewModel, welcome: Bool, page: SettingsPage = .tabs, homeDemoEditing: Bool = false) {
         if isDemoMode && page == .home {
             // Each demo state shows its own draft, never one left over from the state before.
-            homeBuilder.draft = homeDemoEditing ? .demoEditing(dynamicIsland: vm.hasDynamicIsland)
-                                                : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland)
+            homeBuilder.draft = homeDemoEditing ? .demoEditing(dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather)
+                                                : HomeBuilderDraft(saved: vm.homeLayout, dynamicIsland: vm.hasDynamicIsland,
+                                                                   weather: vm.homeStandardHasWeather)
         }
         if let window {
             NotificationCenter.default.post(name: .showSettingsPage, object: page)
@@ -783,22 +784,16 @@ private struct ConnectionsContent: View {
             }
 
             group("Calendar accounts", symbol: "calendar", tint: .red) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Google Calendar").font(.system(size: 13, weight: .semibold))
-                        Text(calendar.hasGoogle ? "Connected through your Mac's Internet Accounts"
-                             : "Add your Google account to your Mac to see its calendars in Notchy")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if calendar.hasGoogle {
-                        Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 12, weight: .medium))
-                    }
-                    Button(calendar.hasGoogle ? "Add Another…" : "Connect Google…") { calendar.openInternetAccounts() }
-                }
+                calendarAccountRow("Google Calendar", connected: calendar.hasGoogle,
+                                   connect: "Connect Google…",
+                                   hint: "Add your Google account to your Mac to see its calendars in Notchy")
+                Divider()
+                calendarAccountRow("Microsoft Outlook", connected: calendar.hasMicrosoft,
+                                   connect: "Connect Microsoft…",
+                                   hint: "In Internet Accounts, choose Microsoft Exchange and sign in with your Outlook, work or school email. Work or school accounts may need your IT team to allow it.")
                 Divider()
                 HStack {
-                    Text("Outlook, iCloud, Exchange and others work the same way.").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("iCloud and others work the same way.").font(.system(size: 11)).foregroundStyle(.secondary)
                     Spacer()
                     Button("Manage Accounts…") { calendar.openInternetAccounts() }.controlSize(.small)
                 }
@@ -1017,6 +1012,22 @@ private struct ConnectionsContent: View {
         }
     }
 
+    /// One calendar account row (Google, Microsoft): connected state and a button that opens Internet Accounts.
+    private func calendarAccountRow(_ name: String, connected: Bool, connect: String, hint: String) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.system(size: 13, weight: .semibold))
+                Text(connected ? "Connected through your Mac's Internet Accounts" : hint)
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if connected {
+                Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 12, weight: .medium))
+            }
+            Button(connected ? "Add Another…" : connect) { calendar.openInternetAccounts() }
+        }
+    }
+
     private func group<Content: View>(_ title: String, symbol: String, tint: Color, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -1045,12 +1056,12 @@ private struct PermissionsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: "Permissions",
-                       subtitle: "Set everything up once and no feature will stop to ask later. Everything stays on your Mac.")
+                       subtitle: Permissions.pageSubtitle)
             allowAllCard
             TimelineView(.periodic(from: .now, by: 2)) { _ in
                 VStack(spacing: 10) {
                     row("Calendar", symbol: "calendar", tint: .red, needed: vm.isTabEnabled(.calendar) || vm.isTabEnabled(.home) || vm.isTabEnabled(.claude),
-                        purpose: "Your meetings (including Google Calendar), the daily brief, and events the AI adds", state: calendarState) {
+                        purpose: "Your meetings (including Google and Outlook calendars), the daily brief, and events the AI adds", state: calendarState) {
                         vm.calendar.requestAccess()
                     }
                     row("Microphone", symbol: "mic.fill", tint: .pink, needed: voiceOn,
@@ -1061,10 +1072,10 @@ private struct PermissionsPage: View {
                         purpose: "Turns what you say into text, on your Mac", state: perm(Permissions.speech)) {
                         if Permissions.speech == .denied { open("Privacy_SpeechRecognition") } else { SFSpeechRecognizer.requestAuthorization { _ in } }
                     }
-                    row("Location", symbol: "location.fill", tint: .blue, needed: vm.isTabEnabled(.weather),
-                        purpose: "Local weather. Or pick a city in Features instead", state: locationState) {
+                    row("Location", symbol: "location.fill", tint: .blue, needed: Permissions.needsLocation(vm),
+                        purpose: Permissions.locationPurpose, state: locationState) {
                         if vm.weather.locationStatus == .notDetermined {
-                            vm.weather.start()
+                            vm.weather.start(polls: vm.featureServices.weather == .always)
                             vm.weather.requestLocation()
                         } else {
                             open("Privacy_LocationServices")

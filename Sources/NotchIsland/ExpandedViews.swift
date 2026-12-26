@@ -247,7 +247,9 @@ struct HomeTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if vm.brief.isVisible {
-                BriefCard(brief: vm.brief).background { if vm.activeHomeLayout != nil { BriefHeightReader() } }
+                // One line while the whole card would push the grid into scrolling; only the whole card is measured.
+                let compact = vm.briefIsCompact
+                BriefCard(brief: vm.brief, compact: compact).background { if vm.activeHomeLayout != nil && !compact { BriefHeightReader() } }
             }
             if let layout = vm.activeHomeLayout {
                 VStack(alignment: .leading, spacing: NotchViewModel.homeEditRowGap) {
@@ -269,6 +271,7 @@ struct HomeEditRow: View {
 
     var body: some View {
         HStack {
+            if vm.homeLayouts.layouts.count > 1 { HomeLayoutMenu() }
             Spacer(minLength: 0)
             PillButton(title: "Edit", symbol: "square.grid.2x2") { vm.openHomeBuilder() }
                 .accessibilityLabel("Edit Home")
@@ -521,17 +524,19 @@ struct TogglesRow: View {
     @ObservedObject var toggles: SystemToggles
     @ObservedObject var volume: VolumeController
     var spacing: CGFloat = 8
+    /// The switches to show, in order (the Home layout's switches row picks them).
+    var switches: [HomeQuickToggle] = HomeQuickToggle.allCases
 
     var body: some View {
         HStack(spacing: spacing) {
-            ForEach(HomeQuickToggle.allCases) { t in
+            ForEach(switches) { t in
                 QuickToggleChip(toggle: t, toggles: toggles, volume: volume)
             }
         }
     }
 }
 
-/// One of Home's quick switches (the row, and a Small switches tile).
+/// One of Home's quick switches in the compact Home's row (Medium and Small notch sizes).
 struct QuickToggleChip: View {
     let toggle: HomeQuickToggle
     @ObservedObject var toggles: SystemToggles
@@ -539,33 +544,57 @@ struct QuickToggleChip: View {
     @EnvironmentObject var vm: NotchViewModel
 
     var body: some View {
-        switch toggle {
-        case .darkMode:
-            ToggleChip(symbol: "moon.fill", label: "Dark Mode", isOn: toggles.darkMode) { toggles.toggleDarkMode() }
-        case .keepAwake:
-            ToggleChip(symbol: "cup.and.saucer.fill",
-                       label: toggles.usesAmphetamine ? "Keep Awake (Amphetamine) — right-click for durations" : "Keep Awake",
-                       isOn: toggles.keepAwake) { toggles.toggleKeepAwake() }
-                .contextMenu {
-                    Button("Keep Awake for 1 Hour") { toggles.startKeepAwake(minutes: 60) }
-                    Button("Keep Awake for 2 Hours") { toggles.startKeepAwake(minutes: 120) }
-                    Button("Keep Awake for 4 Hours") { toggles.startKeepAwake(minutes: 240) }
-                    Button("Keep Awake Indefinitely") { toggles.startKeepAwake(minutes: 0) }
-                    if toggles.keepAwake {
-                        Divider()
-                        Button("Stop Keeping Awake") { toggles.stopKeepAwake() }
-                    }
-                }
-        case .mute:
-            ToggleChip(symbol: volume.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", label: "Mute",
-                       isOn: volume.muted) { volume.toggleMute() }
+        let face = toggle.face(isOn: toggle.isOn(toggles: toggles, volume: volume))
+        let label = toggle == .keepAwake && toggles.usesAmphetamine ? "Keep Awake (Amphetamine) — right-click for durations" : toggle.title
+        ToggleChip(symbol: face.symbol, label: label, isOn: face.isOn) { toggle.run(toggles: toggles, volume: volume, vm: vm) }
+            .modifier(KeepAwakeMenu(toggle: toggle, toggles: toggles))
+    }
+}
+
+extension HomeQuickToggle {
+    /// Whether the switch is on right now (actions never are).
+    func isOn(toggles: SystemToggles, volume: VolumeController) -> Bool {
+        switch self {
+        case .darkMode: toggles.darkMode
+        case .keepAwake: toggles.keepAwake
+        case .mute: volume.muted
+        case .screenshot, .sleepDisplay: false
+        }
+    }
+
+    /// Flips the switch, or does the action.
+    func run(toggles: SystemToggles, volume: VolumeController, vm: NotchViewModel) {
+        switch self {
+        case .darkMode: toggles.toggleDarkMode()
+        case .keepAwake: toggles.toggleKeepAwake()
+        case .mute: volume.toggleMute()
         case .screenshot:
-            ToggleChip(symbol: "camera.viewfinder", label: "Screenshot", isOn: false) {
-                vm.collapse()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { toggles.screenshot() }
+            vm.collapse()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { toggles.screenshot() }
+        case .sleepDisplay: toggles.sleepDisplay()
+        }
+    }
+}
+
+/// Keep Awake's durations, on right-click (every other switch has no menu).
+struct KeepAwakeMenu: ViewModifier {
+    let toggle: HomeQuickToggle
+    @ObservedObject var toggles: SystemToggles
+
+    func body(content: Content) -> some View {
+        if toggle == .keepAwake {
+            content.contextMenu {
+                Button("Keep Awake for 1 Hour") { toggles.startKeepAwake(minutes: 60) }
+                Button("Keep Awake for 2 Hours") { toggles.startKeepAwake(minutes: 120) }
+                Button("Keep Awake for 4 Hours") { toggles.startKeepAwake(minutes: 240) }
+                Button("Keep Awake Indefinitely") { toggles.startKeepAwake(minutes: 0) }
+                if toggles.keepAwake {
+                    Divider()
+                    Button("Stop Keeping Awake") { toggles.stopKeepAwake() }
+                }
             }
-        case .sleepDisplay:
-            ToggleChip(symbol: "lock.fill", label: "Sleep Display", isOn: false) { toggles.sleepDisplay() }
+        } else {
+            content
         }
     }
 }
@@ -594,36 +623,64 @@ struct ToggleChip: View {
 struct AppShelfRow: View {
     @ObservedObject var shelf: AppShelf
     let width: CGFloat
+    /// Rows of apps (a Large apps tile on Home has two).
+    var rows: Int = 1
     @EnvironmentObject var vm: NotchViewModel
 
     /// Each app takes 30 pt, with 6 pt between them.
     static let slot: CGFloat = 36
 
-    /// How many apps show in `width`: all of them when they fit beside the add button, otherwise as many as fit beside
-    /// the "+N" menu and the add button.
-    static func shownCount(apps: Int, width: CGFloat) -> Int {
-        let slots = max(0, Int((width + 6) / slot))
+    /// How many apps show in `rows` rows `width` wide: all of them when they fit beside the add button, otherwise as
+    /// many as fit beside the "+N" menu and the add button.
+    static func shownCount(apps: Int, width: CGFloat, rows: Int = 1) -> Int {
+        let slots = max(0, Int((width + 6) / slot)) * max(1, rows)
         return apps + 1 <= slots ? apps : max(0, slots - 2)
     }
 
     var body: some View {
-        let shown = Self.shownCount(apps: shelf.apps.count, width: width)
-        HStack(alignment: .top, spacing: 6) {
-            ForEach(shelf.apps.prefix(shown)) { app in appButton(app) }
-            if shown < shelf.apps.count { more(Array(shelf.apps.dropFirst(shown))) }
-            Button {
-                vm.collapse()
-                shelf.addApps()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .bold))
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
-                    .padding(.bottom, 5)
+        let shown = Self.shownCount(apps: shelf.apps.count, width: width, rows: rows)
+        let perRow = max(1, Int((width + 6) / Self.slot))
+        // Every button in order (apps, "+N", add), cut into rows.
+        let items: [Item] = shelf.apps.prefix(shown).map { .app($0) } + (shown < shelf.apps.count ? [.more] : []) + [.add]
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(stride(from: 0, to: items.count, by: perRow)), id: \.self) { start in
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(items[start..<min(start + perRow, items.count)]) { item in
+                        switch item {
+                        case .app(let app): appButton(app)
+                        case .more: more(Array(shelf.apps.dropFirst(shown)))
+                        case .add: addButton
+                        }
+                    }
+                }
             }
-            .buttonStyle(PressableStyle())
-            .help("Add apps")
         }
+    }
+
+    private enum Item: Identifiable {
+        case app(AppShelf.ShelfApp), more, add
+        var id: String {
+            switch self {
+            case .app(let app): app.id
+            case .more: "more"
+            case .add: "add"
+            }
+        }
+    }
+
+    private var addButton: some View {
+        Button {
+            vm.collapse()
+            shelf.addApps()
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .bold))
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
+                .padding(.bottom, 5)
+        }
+        .buttonStyle(PressableStyle())
+        .help("Add apps")
     }
 
     private func appButton(_ app: AppShelf.ShelfApp) -> some View {

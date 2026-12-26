@@ -158,12 +158,20 @@ final class NotchViewModel: ObservableObject {
     /// Medium and Small keep their own compact Home.
     /// Change it with `setHomeLayout` (saves) or `demoSetHomeLayout` (the demo, never saved).
     @Published var homeLayout: HomeLayout?
+    /// The named layouts (see `HomeLayoutSet`); `homeLayout` is the one in use. Change them with `updateHomeLayouts`.
+    @Published var homeLayouts = HomeLayoutSet.single(nil)
+    /// Where the Home layouts are saved and read back at launch: the person's settings, or nothing in tests and the
+    /// demo (tests that check saving pass their own).
+    let homeLayoutDefaults: UserDefaults?
     /// The last packed grid (see `homeGridArrangement`), so it's worked out again only when something changes.
     var homeGridCache: (key: HomeGridKey, value: HomeGridArrangement)?
     /// The open Home grid's height when a service last changed, to spring the island when tiles hide or show.
     var lastHomeGridHeight: CGFloat?
     /// The Settings page last asked for (`openSettings`), so tests can check where a button leads.
     private(set) var lastOpenedSettingsPage: SettingsPage?
+    /// Opens a link a Home tile asked for (Join), after `performHomeTileAction` checked it. Tests swap it to see what
+    /// would have opened.
+    var openHomeLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// The brief card's measured height on Home (0 until measured; see `briefSpace`).
     @Published var briefCardHeight: CGFloat = 0 // set through `setBriefCardHeight`
     @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
@@ -206,7 +214,7 @@ final class NotchViewModel: ObservableObject {
     let battery = BatteryMonitor()
     let calendar = CalendarService()
     let toggles = SystemToggles()
-    let shelf = AppShelf()
+    let shelf: AppShelf
     let volume = VolumeController()
     let brightness = BrightnessController()
     let timer = TimerService()
@@ -285,11 +293,15 @@ final class NotchViewModel: ObservableObject {
 
     /// `isolatedForTests` builds a model that reads none of the person's saved settings and starts nothing (no weather,
     /// location, Bluetooth, key tap or timers): a fixture for tests that only need the model's own logic.
-    init(hasDynamicIsland: Bool, isolatedForTests: Bool = false) {
+    /// `homeDefaults` is where the Home layout is saved (tests only; otherwise the person's settings, or nothing in tests
+    /// and the demo).
+    init(hasDynamicIsland: Bool, isolatedForTests: Bool = false, homeDefaults: UserDefaults? = nil) {
         // Set the display mode before any service decides whether to request Accessibility for media keys.
         self.hasDynamicIsland = hasDynamicIsland
         self.isolatedForTests = isolatedForTests
+        shelf = AppShelf(persists: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode))
         let defaults = UserDefaults.standard
+        homeLayoutDefaults = homeDefaults ?? (Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) ? defaults : nil)
         let savedOrder = isolatedForTests ? [] : (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
         tabOrder = savedOrder + NotchTab.allCases.filter { !savedOrder.contains($0) }
         if !isolatedForTests, let saved = defaults.stringArray(forKey: "enabledTabs") {
@@ -299,7 +311,8 @@ final class NotchViewModel: ObservableObject {
         }
         if isolatedForTests { minimal = MinimalConfig() }
         // The demo always starts from the standard layout (sample data only), whatever layout this Mac has saved.
-        homeLayout = Self.initialHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode)
+        homeLayouts = homeLayoutDefaults.map { HomeLayoutsStore.load(from: $0) } ?? .single(nil)
+        homeLayout = homeLayouts.active.layout
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
 
@@ -341,6 +354,12 @@ final class NotchViewModel: ObservableObject {
             guard !showing else { return }
             self?.agentThreadShown(self?.agents.selectedID, composerShowing: false)
         }.store(in: &bag)
+        // The display sleeps: a Home tile's service with its tab off stops checking (Home isn't on screen), and starts
+        // again on wake. (`$` publishes before the value changes: pass it on.)
+        if !isolatedForTests {
+            Efficiency.shared.$isAwake.dropFirst().removeDuplicates().receive(on: DispatchQueue.main)
+                .sink { [weak self] awake in self?.applyServiceRuns(awake: awake) }.store(in: &bag)
+        }
 
         // Look up lyrics when the track changes.
         Publishers.CombineLatest3(music.$title, music.$artist, music.$duration)
@@ -400,11 +419,13 @@ final class NotchViewModel: ObservableObject {
                 }
             }
         }
+        // Pop-ups and the sound belong to the Agents tab: an Agents tile on Home with the tab off only shows the count.
         agents.onFinished = { [weak self] t in
-            self?.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · \(t.title)", tint: .green), for: 5, tab: .agents)
+            guard let self, Self.announcesAgents(tabOn: self.isTabEnabled(.agents)) else { return }
+            self.show(.toast(symbol: "checkmark.circle.fill", text: "Agent finished · \(t.title)", tint: .green), for: 5, tab: .agents)
         }
         agents.onNeedsInput = { [weak self] t in
-            guard let self else { return }
+            guard let self, Self.announcesAgents(tabOn: self.isTabEnabled(.agents)) else { return }
             self.agentNeedsYou(t)
         }
         sports.onScore = { [weak self] text in
@@ -580,12 +601,10 @@ final class NotchViewModel: ObservableObject {
     /// Starts only the services the user's tabs need, so nothing asks for permission or uses the network unless it's wanted.
     func applyFeatureState() {
         guard !isDemoMode else { return }
-        isTabEnabled(.weather) ? weather.start() : weather.stop()
+        applyServiceRuns()
         bluetooth.pollsBatteries = isTabEnabled(.bluetooth) // the tab's battery levels; connection pop-ups need no polling
         needsBluetooth ? bluetooth.start() : bluetooth.stop()
         isTabEnabled(.screenTime) ? screenTime.start() : screenTime.stop()
-        isTabEnabled(.agents) ? agents.start() : agents.stop()
-        isTabEnabled(.sports) ? sports.start() : sports.stop()
         lyrics.isEnabled = isTabEnabled(.lyrics) || lyricsInNotch
         notifications.historyEnabled = isTabEnabled(.notifications)
         updateSystemMonitor()
@@ -602,12 +621,24 @@ final class NotchViewModel: ObservableObject {
         if !isolatedForTests { agents.setVisible(agentsShown) }
     }
 
+    /// Starts and stops the services Home tiles and their tabs need (`featureServices`). A tile's service with its tab
+    /// off keeps itself up to date only while Home is on screen, so nothing polls while the island is closed.
+    func applyServiceRuns(awake: Bool = Efficiency.shared.isAwake) {
+        guard !isDemoMode, !isolatedForTests else { return }
+        let runs = featureServices
+        let onScreen = Self.homeTilesOnScreen(expanded: isExpanded, tab: tab, awake: awake)
+        if runs.weather == .off { if weather.isRunning { weather.stop() } } else { weather.start(polls: runs.weather.polls(homeOnScreen: onScreen)) }
+        if runs.agents == .off { if agents.isRunning { agents.stop() } } else { agents.start(polls: runs.agents.polls(homeOnScreen: onScreen)) }
+        if runs.sports == .off { if sports.isRunning { sports.stop() } } else { sports.start(polls: runs.sports.polls(homeOnScreen: onScreen)) }
+    }
+
     private func tabDidChange() {
         MotionProbe.log("tab \(tab.rawValue)")
         homeGridShown()
         updateSystemMonitor()
         updateAgentsShown()
         guard !isolatedForTests else { return }
+        applyServiceRuns()
         guard isExpanded else { return }
         agentThreadShown(agents.selectedID)
         if tab == .weather { weather.refreshIfStale() }
@@ -1277,6 +1308,9 @@ final class NotchViewModel: ObservableObject {
     // MARK: Hover / expand
 
     func setHovering(_ hovering: Bool, overNotch: Bool = false) {
+        if TouchLog.isOn, hovering != isHovering || hoverNeedsResync {
+            TouchLog.log("hover \(hovering ? "on" : "off") pointer=\(TouchLog.point(pointerInput.location())) resync=\(hoverNeedsResync) expanded=\(isExpanded) \(TouchLog.pointerHistory())")
+        }
         let wasOverNotch = isOverNotch
         isOverNotch = hovering && overNotch
         if hoverNeedsResync {
@@ -1307,6 +1341,9 @@ final class NotchViewModel: ObservableObject {
         aiOn ? offered : nil
     }
 
+    /// The pointer not being on the island closes it only when it isn't being used by touch.
+    static func hoverMayClose(touchActive: Bool) -> Bool { !touchActive }
+
     static func hoverOpens(transientIsInteractive: Bool, overNotch: Bool) -> Bool {
         !transientIsInteractive || overNotch
     }
@@ -1328,8 +1365,12 @@ final class NotchViewModel: ObservableObject {
                 self.expand(jumpToWaitingAgent: true, preferredThread: target)
             } else if self.keptOpenForNow {
                 self.scheduleHover(false) // a menu is open or a drag is in progress: check again shortly
+            } else if Self.hoverMayClose(touchActive: self.touch.isActive) {
+                self.collapse(reason: "pointer left")
             } else {
-                self.collapse()
+                // Opened or used by touch: a finger can't hover, so the pointer being elsewhere (or the panel losing
+                // the keyboard) isn't leaving. The close after the last touch decides.
+                TouchLog.log("hover close ignored: touch session")
             }
         }
         hoverWork = work
@@ -1348,6 +1389,7 @@ final class NotchViewModel: ObservableObject {
 
     /// One step of a finger on the island's window (see `TouchInput`). `onIsland`: it landed on the island itself.
     func handleTouch(_ sample: TouchInput.Sample, onIsland: Bool, pointer: CGPoint? = nil) {
+        TouchLog.log("touch \(sample.phase) at=\(TouchLog.point(sample.location)) onIsland=\(onIsland) list=\(sample.inScrollingContent) expanded=\(isExpanded)")
         switch sample.phase {
         case .began:
             touch.began(at: sample.location, time: sample.time)
@@ -1375,8 +1417,11 @@ final class NotchViewModel: ObservableObject {
     /// hovering, the timed close and later touches would all stop working. True when it ended one (the window
     /// controller then forgets the finger too). Called with the pointer samples, so it adds no timer of its own.
     @discardableResult
-    func endStuckTouch(now: TimeInterval) -> Bool {
-        guard touch.looksStuck(now: now, buttonDown: pointerInput.buttonDown()) else { return false }
+    /// `heldByRecognizer`: the finger pan recognizer is tracking a finger right now. It sends nothing while the
+    /// finger rests (holding a slider), so silence then doesn't mean the finger lifted.
+    func endStuckTouch(now: TimeInterval, heldByRecognizer: Bool = false) -> Bool {
+        guard !heldByRecognizer, touch.looksStuck(now: now, buttonDown: pointerInput.buttonDown()) else { return false }
+        TouchLog.log("touch stuck: treated as lifted")
         touchSwipe.cancel()
         touch.ended(pointer: pointerInput.location(), lift: touch.lastLocation)
         scheduleTouchIdleClose()
@@ -1386,7 +1431,7 @@ final class NotchViewModel: ObservableObject {
     /// Swiped up with a finger: close, like Apple's Dynamic Island on iPhone.
     private func swipedUp() {
         touchIdleWork?.cancel()
-        collapse()
+        collapse(reason: "swiped up")
     }
 
     /// The pointer sample at `point` is left over from a touch and isn't hovering (see `TouchPresence`). When it has
@@ -1394,6 +1439,7 @@ final class NotchViewModel: ObservableObject {
     func pointerParkedByTouch(at point: CGPoint) -> Bool {
         guard touch.isActive else { return false }
         if touch.holds(point) { return true }
+        TouchLog.log("pointer moved after touch: hover decides again at=\(TouchLog.point(point)) \(TouchLog.pointerHistory())")
         touchIdleWork?.cancel()
         hoverNeedsResync = true
         return false
@@ -1404,7 +1450,7 @@ final class NotchViewModel: ObservableObject {
     func pressedElsewhere() {
         guard touch.isActive, !touch.fingerDown else { return }
         touchIdleWork?.cancel()
-        collapse()
+        collapse(reason: "tap elsewhere")
     }
 
     private var touchClosePending: Bool { touchIdleWork.map { !$0.isCancelled } ?? false }
@@ -1416,7 +1462,7 @@ final class NotchViewModel: ObservableObject {
             self.touchIdleWork = nil // it has run: no close is pending any more
             switch Self.touchIdleStep(touchActive: self.touch.isActive, fingerDown: self.touch.fingerDown,
                                       openedFromMenuBar: self.openedFromMenuBar, keptOpen: self.keptOpenForNow) {
-            case .close: self.collapse()
+            case .close: self.collapse(reason: "touch timeout")
             case .wait: self.scheduleTouchIdleClose(after: 1) // typing or a menu: check again in a moment
             case .nothing: break
             }
@@ -1432,6 +1478,7 @@ final class NotchViewModel: ObservableObject {
 
     func expand(jumpToWaitingAgent: Bool = false, allowBrief: Bool = true, preferredThread: String? = nil) {
         guard !isExpanded else { return }
+        TouchLog.log("expand touchActive=\(touch.isActive) hovering=\(isHovering)")
         let jumped = jumpToWaitingAgent && Self.opensAgentsOnOpen(compact: agentsKeptSmall || minimal.size.isMinimal, activity: activity,
                                   transientTab: transient == nil ? nil : tabForTransient, attention: agents.attentionCount)
         if jumped { showWaitingAgent(preferring: preferredThread) }
@@ -1471,6 +1518,7 @@ final class NotchViewModel: ObservableObject {
 
     /// The island lost keyboard focus (the user clicked another app): close it if the pointer isn't over it.
     func panelResignedKey() {
+        TouchLog.log("panel resigned key hovering=\(isHovering)")
         panelIsKey = false
         if !isHovering { scheduleHover(false) }
     }
@@ -1486,13 +1534,18 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    func collapse() {
+    /// Every close comes through here. With `NOTCHY_TOUCH_LOG` set, each one is logged with its reason and caller.
+    func collapse(reason: String = "", file: StaticString = #fileID, line: UInt = #line) {
+        if TouchLog.isOn, isExpanded {
+            TouchLog.log("collapse reason=\(reason.isEmpty ? "-" : reason) from=\(file):\(line) touchActive=\(touch.isActive) fingerDown=\(touch.fingerDown)")
+        }
         openedFromMenuBar = false
         touchIdleWork?.cancel() // a close that was waiting belongs to this opening, not the next one
         guard isExpanded else { return }
         withAnimation(Self.spring) { isExpanded = false }
         updateSystemMonitor()
         updateAgentsShown() // closed: the agents service slows its checks again (every close comes through here)
+        applyServiceRuns() // closed: a Home tile's service with its tab off stops checking
         releaseHeldBatteryReminder()
     }
 
@@ -1528,7 +1581,10 @@ final class NotchViewModel: ObservableObject {
             // after a while like any touch, even if macOS didn't mark the touch as one.
             // (A mouse click on the island before the next hover sample is still a mouse: the pointer is on the island.)
             // Armed again for every opening, unless a finger is down or a touch already set this opening's close.
-            if !isHovering, !touch.fingerDown, !touchClosePending, !isExpanded, !isDemoMode, !pointerInput.onIsland() {
+            // Demo mode too: on screen it's tried with a real finger (offscreen renders and scripted states never tap).
+            let pointerOnIsland = pointerInput.onIsland()
+            TouchLog.log("tap expanded=\(isExpanded) hovering=\(isHovering) pointerOnIsland=\(pointerOnIsland) pointer=\(TouchLog.point(pointerInput.location())) touchActive=\(touch.isActive) \(TouchLog.pointerHistory())")
+            if !isHovering, !touch.fingerDown, !touchClosePending, !isExpanded, !pointerOnIsland {
                 let pointer = pointerInput.location()
                 touch.ended(pointer: pointer, lift: pointer)
                 scheduleTouchIdleClose()

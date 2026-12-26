@@ -218,13 +218,26 @@ enum DemoData {
             vm.selectTab(.claude)
             vm.expand()
         case "home":
-            vm.demoSetHomeLayout(nil) // the standard layout (`home-custom` shows a custom one)
+            vm.demoSetHomeLayouts(.single(nil)) // one layout, the standard tiles (`home-custom` shows a custom one)
             vm.dropPreview = false
             vm.selectTab(.home)
             vm.expand()
         case "home-custom":
             // Home from a saved layout (`HomeLayout.demoSample`): tiles of every size on the grid, no brief. Not saved.
-            vm.demoSetHomeLayout(HomeLayout.demoSample)
+            // Three sample layouts with "Work" in use, so the Edit row shows the layout menu.
+            var layouts = HomeLayoutSet.demoSample
+            layouts.activate("demo-work")
+            vm.demoSetHomeLayouts(layouts)
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
+            vm.tab = .home
+            vm.expand()
+        case let s where s.hasPrefix("home-gallery-"):
+            // Every tile at every size, a page at a time (`HomeLayout.demoGallery`), sample data only. Not saved.
+            let pages = HomeLayout.demoGallery(width: vm.largeHomeGridWidth)
+            guard let n = Int(s.dropFirst("home-gallery-".count)), pages.indices.contains(n) else { break }
+            vm.demoSetHomeLayout(pages[n])
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()
@@ -242,7 +255,7 @@ enum DemoData {
             }
         case "home-default-tabs":
             // Home with only the default tabs on (so they fit beside a Dynamic Island), and no brief.
-            vm.demoSetHomeLayout(nil)
+            vm.demoSetHomeLayouts(.single(nil))
             vm.setDemoTabs(NotchTab.defaultTabs)
             vm.brief.dismiss()
             vm.dropPreview = false
@@ -360,6 +373,18 @@ enum DemoData {
                        away: side("nyy", "NYY", "Yankees", "5"), home: side("bos", "BOS", "Red Sox", "3"), detail: "Final"),
         ]
         vm.sports.applyDemo(followed: followed, games: games)
+    }
+
+    /// Two sample games for Settings → Home's preview: one live, one later today (made-up scores).
+    static var sampleGames: [SportsGame] {
+        let side = { (id: String, abbr: String, name: String, score: String) in SportsGame.Side(teamID: id, abbreviation: abbr, name: name, score: score) }
+        let now = Date()
+        return [
+            SportsGame(id: "sample:1", leagueID: "hockey/nhl", state: .live, start: now.addingTimeInterval(-75 * 60),
+                       away: side("bos", "BOS", "Bruins", "3"), home: side("nyr", "NYR", "Rangers", "2"), detail: "2nd 12:41"),
+            SportsGame(id: "sample:2", leagueID: "basketball/nba", state: .upcoming, start: now.addingTimeInterval(3 * 3600),
+                       away: side("lal", "LAL", "Lakers", ""), home: side("gsw", "GSW", "Warriors", "")),
+        ]
     }
 
     private static func demoFiles() -> [URL] {
