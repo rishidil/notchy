@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.5: The Screen Time demo shows sample apps
+
+- **Fixed: demo mode's Screen Time tab showed an app from your Mac.** The sample used a real app's ID, so its name and
+  icon came from whatever was installed (one Mac showed "Grok Build"). The demo now lists sample apps with fixed names
+  and icons on every Mac.
+
 ## 1.34.4: Album art always matches the song
 
 - **Fixed: the previous song's album art could show on the next one.** When Spotify moved to a song without artwork
