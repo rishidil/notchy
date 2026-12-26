@@ -288,6 +288,24 @@ struct DemoSwitchesInvariantTests {
         #expect(fake.scripts.isEmpty && fake.created.isEmpty && fake.released.isEmpty,
                 "the demo reached the Mac: \(fake.scripts.map(\.source)), assertions \(fake.created)")
     }
+
+    /// The Screen Time demo used a real app's bundle ID and looked up its name and icon on whatever Mac ran it: on
+    /// one Mac the top app read "Grok Build". Every app the demo lists, on every day of its week, is a fixed sample
+    /// with its own name and symbol, and none resolves to an app installed on this Mac.
+    @Test @MainActor func theScreenTimeDemoShowsOnlySampleApps() {
+        let tracker = ScreenTimeTracker()
+        tracker.applyDemo()
+        let week = (0..<7).map { Calendar.current.date(byAdding: .day, value: -$0, to: Date())! }
+        #expect(!tracker.usage().isEmpty, "the demo shows no apps today")
+        for day in week {
+            for app in tracker.usage(for: day) {
+                let sample = ScreenTimeTracker.sampleApps[app.bundleID]
+                #expect(sample != nil, "\(app.bundleID) on \(day) isn't a sample app")
+                #expect(app.appURL == nil && app.icon == nil, "\(app.bundleID) resolved to an installed app")
+                #expect(app.name == sample?.name && app.symbol == sample?.symbol, "\(app.bundleID) shows \(app.name)")
+            }
+        }
+    }
 }
 
 /// One failure found by a sweep, with enough to reproduce it.
