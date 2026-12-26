@@ -497,12 +497,19 @@ struct OpeningScrollInvariantTests {
                     }
                 }
                 let (window, host) = await Self.host(list, start: height, end: height)
-                scrolled.value = personScrolled
+                if personScrolled { Self.personScrolls(host, to: 20); scrolled.value = true }
                 opening.scrollToTop(unless: scrolled)
                 await drainMainQueue(after: 0) // the scroll it queued has run (or been skipped)
-                let expected = personScrolled ? 0 : min(CGFloat(marked) * (rowHeight + spacing), content - height)
+                let expected = personScrolled ? 20 : min(CGFloat(marked) * (rowHeight + spacing), content - height)
                 let landed = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == [expected] }
                 #expect(landed, "[row \(marked)\(personScrolled ? ", after the person scrolled" : "")] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
+                // Another layout pass (the island settling by a point) doesn't undo it.
+                host.frame.size.height = height - 1
+                host.layoutSubtreeIfNeeded()
+                host.frame.size.height = height
+                host.layoutSubtreeIfNeeded()
+                await drainMainQueue(after: 0)
+                #expect(Self.scrollOffsets(host) == [expected], "[row \(marked)] a layout pass moved it to \(Self.scrollOffsets(host))")
                 window.close()
             }
         }
@@ -1211,7 +1218,7 @@ struct DemoReaderInvariantTests {
         vm.demoReadIsland(from: { DynamicIsland.Measurement(width: 80, bottom: 35) }, real: vm.demoRealReader, for: 0.15)
         #expect(vm.measureIsland?()?.width == 80)
         // Both hand back on the main queue at their deadlines; once a later block has run, both have had their turn.
-        await drainMainQueue(after: 0)
+        await drainMainQueue(after: 0.3)
         #expect(vm.measureIsland?()?.width == 200, "still reading a demo script after both ended")
     }
 }

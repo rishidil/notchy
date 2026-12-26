@@ -264,11 +264,11 @@ struct WeekList: View {
                     }
                 }
                 .notesPersonScrolling(scrolled)
-                .settlesAsContentGrows(unless: scrolled) { scrollToToday(proxy) }
+                .settlesAsContentGrows(unless: scrolled) { scrollTo(today, proxy) }
             }
             // Opens on today. It can appear while the island is still resizing: taller than the whole week, a scroll
             // does nothing, and once it shrank the list stayed at the top with the last day cut off.
-            .settlesWhileResizing(unless: scrolled) { scrollToToday(proxy) }
+            .settlesWhileResizing(unless: scrolled) { scrollTo(today, proxy) }
         }
     }
 
@@ -277,8 +277,9 @@ struct WeekList: View {
         days.first { Calendar.current.isDateInToday($0) }.flatMap { $0 == days.first ? nil : $0 }
     }
 
-    private func scrollToToday(_ proxy: ScrollViewProxy) {
-        guard let today = Self.opening(days) else { return }
+    /// `today` is the day whose row carries the marker, so SwiftUI and AppKit always aim at the same row.
+    private func scrollTo(_ today: Date?, _ proxy: ScrollViewProxy) {
+        guard let today else { return }
         proxy.scrollTo(today, anchor: .top)
         todayRow.scrollToTop(unless: scrolled) // lands even where nothing draws the window (see `OpeningRow`)
     }
