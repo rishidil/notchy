@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 @testable import NotchIsland
 
@@ -368,6 +369,107 @@ func runJourney(_ snapshots: [(step: String, target: IslandTarget)], fitsIsland:
                                                    offsetX: CGFloat(offX.value(at: t)), offsetY: CGFloat(offY.value(at: t)))
             check(step, t, island, window.frame, next, end - t <= dt + 1e-9)
             t += dt
+        }
+    }
+}
+
+// MARK: - Scrolled lists
+
+/// Scrolled lists that open somewhere other than their top (the week at today)
+/// must land there whatever size they first appear at: they appear while the island is still growing or shrinking, and
+/// the demo's frames for the website must come out the same every time.
+@Suite("Regression net: scrolled lists open where they should", .serialized)
+struct OpeningScrollInvariantTests {
+    /// Every scroll view's vertical offset inside `root`.
+    @MainActor static func scrollOffsets(_ root: NSView) -> [CGFloat] {
+        var out: [CGFloat] = []
+        func walk(_ v: NSView) {
+            if let s = v as? NSScrollView { out.append(s.contentView.bounds.origin.y) }
+            v.subviews.forEach(walk)
+        }
+        walk(root)
+        return out
+    }
+
+    /// Hosts `view` in a window at `start` points tall, then resizes it to `end` the way the island's spring does.
+    @MainActor static func host<V: View>(_ view: V, width: CGFloat = 600, start: CGFloat, end: CGFloat) async -> (NSWindow, NSView) {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: max(start, end)), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false // the test owns it
+        let container = NSView(frame: window.contentLayoutRect)
+        window.contentView = container
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(x: 0, y: 0, width: width, height: start)
+        container.addSubview(host)
+        host.layoutSubtreeIfNeeded()
+        let step: CGFloat = start < end ? 40 : -40
+        for h in stride(from: start, through: end, by: step) {
+            host.frame.size.height = h
+            host.layoutSubtreeIfNeeded()
+            await drainMainQueue(after: 0) // what the resize queued (SwiftUI's onChange) has run
+        }
+        host.frame.size.height = end
+        host.layoutSubtreeIfNeeded()
+        await drainMainQueue(after: 0)
+        return (window, host)
+    }
+
+    /// The first scroll view inside `root`.
+    @MainActor static func scrollView(in root: NSView) -> NSScrollView? {
+        if let s = root as? NSScrollView { return s }
+        for v in root.subviews { if let s = scrollView(in: v) { return s } }
+        return nil
+    }
+
+    /// Scrolls like a person does. With a trackpad AppKit announces a live scroll; a mouse wheel just turns over the
+    /// list (the watcher's wheel monitor sees it). Then the clip view moves the way the scroll would.
+    @MainActor static func personScrolls(_ root: NSView, to y: CGFloat, wheel: Bool = false) {
+        guard let s = scrollView(in: root) else { return }
+        if wheel, let window = s.window {
+            // A wheel turn over the middle of the list, through AppKit's event dispatch (and so the app's monitors).
+            let center = window.convertPoint(toScreen: s.convert(CGPoint(x: s.bounds.midX, y: s.bounds.midY), to: nil))
+            let top = NSScreen.screens.first?.frame.maxY ?? 0
+            if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 10, wheel2: 0, wheel3: 0) {
+                cg.location = CGPoint(x: center.x, y: top - center.y) // Quartz counts down from the top
+                if let event = NSEvent(cgEvent: cg) { NSApp.sendEvent(event) }
+            }
+        } else {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: s)
+        }
+        s.contentView.scroll(to: CGPoint(x: 0, y: y))
+        s.reflectScrolledClipView(s.contentView)
+    }
+
+    /// The website's week frame sometimes showed Monday at the top with the last day cut off: the list scrolled to
+    /// today only when it appeared, and when it appeared taller than the whole week (mid-resize) that scroll did
+    /// nothing. Sweeps today at every position in the week and every height the list can first appear at: it always
+    /// settles exactly where it does when it opens at its final size.
+    @Test @MainActor func theWeekListAlwaysSettlesOnToday() async {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let events = DemoData.demoEvents(now: Date())
+        for todayIndex in 1..<7 {
+            let days = (0..<7).map { cal.date(byAdding: .day, value: $0 - todayIndex, to: today)! }
+            let byDay = CalendarRange.group(events, days: days)
+            let list = { WeekList(days: days, byDay: byDay, loaded: true, calendar: CalendarService()) }
+            let (refWindow, reference) = await Self.host(list(), start: 200, end: 200)
+            await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } }
+            let expected = Self.scrollOffsets(reference)
+            #expect(expected.count == 1 && expected[0] > 0, "[today is day \(todayIndex + 1)] the week didn't scroll to today")
+            for start: CGFloat in [0, 30, 120, 260, 400, 800] {
+                let (window, host) = await Self.host(list(), start: start, end: 200)
+                let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
+                #expect(settled, "[today is day \(todayIndex + 1), appeared \(Int(start)) pt tall] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
+                // Once the person scrolls (trackpad or mouse wheel), a later resize (Apple's island growing for the
+                // volume) leaves it alone.
+                Self.personScrolls(host, to: 0, wheel: start >= 120)
+                host.frame.size.height = 180
+                host.layoutSubtreeIfNeeded()
+                await drainMainQueue(after: 0)
+                #expect(Self.scrollOffsets(host) == [0], "[today is day \(todayIndex + 1), appeared \(Int(start)) pt tall] a resize undid the person's scroll: \(Self.scrollOffsets(host))")
+                window.close()
+            }
+            refWindow.close()
         }
     }
 }

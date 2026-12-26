@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.6: The week view always opens on today
+
+- **Fixed: the Calendar's week view could open at Monday with the last day cut off.** If the week appeared while the
+  notch was still opening, it didn't scroll to today. It now settles on today every time.
+
 ## 1.34.5: The Screen Time demo shows sample apps
 
 - **Fixed: demo mode's Screen Time tab showed an app from your Mac.** The sample used a real app's ID, so its name and

@@ -244,6 +244,7 @@ struct WeekList: View {
     let byDay: [Date: [CalendarService.EventInfo]]
     let loaded: Bool
     let calendar: CalendarService
+    @State private var scrolled = PersonScrolled()
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -254,13 +255,21 @@ struct WeekList: View {
                             .id(day)
                     }
                 }
+                .notesPersonScrolling(scrolled)
             }
-            .onAppear {
-                if let today = days.first(where: { Calendar.current.isDateInToday($0) }), today != days.first {
-                    proxy.scrollTo(today, anchor: .top)
-                }
-            }
+            // Opens on today. It can appear while the island is still resizing: taller than the whole week, a scroll
+            // does nothing, and once it shrank the list stayed at the top with the last day cut off.
+            .settlesWhileResizing(unless: scrolled) { scrollToToday(proxy) }
         }
+    }
+
+    /// Today, when it's in this week and isn't already first.
+    static func opening(_ days: [Date]) -> Date? {
+        days.first { Calendar.current.isDateInToday($0) }.flatMap { $0 == days.first ? nil : $0 }
+    }
+
+    private func scrollToToday(_ proxy: ScrollViewProxy) {
+        if let today = Self.opening(days) { proxy.scrollTo(today, anchor: .top) }
     }
 }
 
