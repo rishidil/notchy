@@ -25,7 +25,14 @@ final class VolumeController: ObservableObject {
     private lazy var valueListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.valuesChanged() }
     private lazy var deviceListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.attach() }
 
-    init() {
+    /// `readsMac: false` (demo mode, test fixtures): a fixed sample level that the HUD and sliders change in memory only;
+    /// the Mac's volume is never read or set.
+    private let readsMac: Bool
+    static let sample: Float = 0.6
+
+    init(readsMac: Bool = true) {
+        self.readsMac = readsMac
+        guard readsMac else { volume = Self.sample; return }
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &defaultDeviceAddr, .main, deviceListener)
         attach()
     }
@@ -60,20 +67,21 @@ final class VolumeController: ObservableObject {
     }
 
     var canSetVolume: Bool {
+        guard readsMac else { return true }
         var settable: DarwinBoolean = false
         return AudioObjectIsPropertySettable(device, &volumeAddr, &settable) == noErr && settable.boolValue
     }
 
     func setVolume(_ v: Float) {
         var value = Float32(min(max(v, 0), 1))
-        AudioObjectSetPropertyData(device, &volumeAddr, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
+        if readsMac { AudioObjectSetPropertyData(device, &volumeAddr, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) }
         volume = value
         if muted && value > 0 { setMuted(false) }
     }
 
     func setMuted(_ m: Bool) {
         var value = UInt32(m ? 1 : 0)
-        AudioObjectSetPropertyData(device, &muteAddr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
+        if readsMac { AudioObjectSetPropertyData(device, &muteAddr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) }
         muted = m
     }
 
@@ -107,9 +115,21 @@ final class BrightnessController: ObservableObject {
     private var unregister: (@convention(c) (UInt32, UnsafeRawPointer?) -> Int32)?
     private var step = BrightnessStep()
 
-    var canSet: Bool { setFn != nil && read() != nil }
+    var canSet: Bool { !readsMac || (setFn != nil && read() != nil) }
 
-    init() {
+    /// `readsMac: false` (demo mode, test fixtures): a fixed sample level that sliders change in memory only; the
+    /// display's brightness is never read, polled or set.
+    private let readsMac: Bool
+    static let sample: Float = 0.7
+
+    init(readsMac: Bool = true) {
+        self.readsMac = readsMac
+        guard readsMac else {
+            getFn = nil
+            setFn = nil
+            level = Self.sample
+            return
+        }
         let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
         getFn = handle.flatMap { dlsym($0, "DisplayServicesGetBrightness") }.map { unsafeBitCast($0, to: GetFn.self) }
         setFn = handle.flatMap { dlsym($0, "DisplayServicesSetBrightness") }.map { unsafeBitCast($0, to: SetFn.self) }
@@ -167,6 +187,7 @@ final class BrightnessController: ObservableObject {
     /// How often to re-read brightness. Fast (0.5s) only when we rely on it to notice key presses;
     /// slow (2s) when our key tap already handles the keys and this only keeps the slider in sync.
     func setPollInterval(_ seconds: TimeInterval) {
+        guard readsMac else { return }
         timer?.invalidate()
         timer = Timer.every(notified ? max(seconds, 2) : seconds) { [weak self] _ in self?.poll() }
     }
@@ -186,18 +207,20 @@ final class BrightnessController: ObservableObject {
     }
 
     func set(_ value: Float) {
-        guard let setFn else { return }
         let v = min(max(value, 0), 1)
+        guard readsMac else { level = v; return }
+        guard let setFn else { return }
         _ = setFn(displayID, v)
         level = v
         history = [v]
     }
 
     func step(up: Bool, fine: Bool) {
-        guard let setFn else { return }
         let s: Float = fine ? 1 / 64 : 1 / 16
         let current = read() ?? level
         let target = min(max(((current / s).rounded() + (up ? 1 : -1)) * s, 0), 1)
+        guard readsMac else { level = target; return }
+        guard let setFn else { return }
         _ = setFn(displayID, target)
         level = target
         history = [target]

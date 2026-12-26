@@ -15,13 +15,13 @@
   questions. Without Apple Intelligence you'd see who wrote and the subject instead. Links in mail are never opened,
   and mail can't make Notchy do anything.
 
-## 1.32.6: The island's edge is no longer cut off when it reopens quickly
+## 1.32.7: The island's edge is no longer cut off when it reopens quickly
 
 - **On a Mac with a Dynamic Island, closing the island and opening it again right away no longer clips its edge.**
   If it reopened taller within about half a second, its bounce could poke a few points outside its window for a
   moment.
 
-## 1.32.5: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
+## 1.32.6: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
 
 - **The island stays open after you tap it with a finger.** On a touchscreen Mac it could vanish as soon as you
   lifted your finger. Now it stays open while you use it and closes by itself a few seconds after your last touch,
@@ -29,6 +29,12 @@
 - **Swiping up with a finger closes it.** On some touchscreen Macs, swiping up on the open island did nothing,
   because macOS reports a finger drag there in a different way. Notchy now sees it. Taps, buttons and dragging a
   list work as before.
+
+## 1.32.5: Demo mode shows only sample data
+
+- **Fixed: demo mode showed your Mac's real battery, volume and brightness.** The battery level on the website's clips
+  changed from one frame to the next. Demo mode now shows the same sample readings every time, never takes your
+  volume and brightness keys, and never changes your real volume or brightness when you move a slider.
 
 ## 1.32.4: No idle redraws without calendar access
 

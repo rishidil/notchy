@@ -211,12 +211,12 @@ final class NotchViewModel: ObservableObject {
     @Published var minimal = isDemoMode ? MinimalConfig() : MinimalConfig.load()
 
     let music: MusicController
-    let battery = BatteryMonitor()
+    let battery: BatteryMonitor
     let calendar = CalendarService()
     let toggles = SystemToggles()
     let shelf: AppShelf
-    let volume = VolumeController()
-    let brightness = BrightnessController()
+    let volume: VolumeController
+    let brightness: BrightnessController
     let timer = TimerService()
     let notifications = NotificationWatcher()
     let files = FileShelf()
@@ -290,6 +290,10 @@ final class NotchViewModel: ObservableObject {
     /// Frames of the drop-action tiles, in the island's coordinate space.
     var dropTileFrames: [DropAction: CGRect] = [:]
 
+    /// Whether the model reads this Mac's battery, volume and brightness. The demo (`--demo`, `--snapshots`) and test
+    /// fixtures show fixed sample readings instead.
+    static func readsMac(demo: Bool, isolatedForTests: Bool) -> Bool { !demo && !isolatedForTests }
+
     /// A test fixture (see `init`): opening the island or switching tabs refreshes no services (calendar, music,
     /// weather, T3 Code, Bluetooth), so tests can sweep every tab without touching the Mac they run on.
     let isolatedForTests: Bool
@@ -304,6 +308,11 @@ final class NotchViewModel: ObservableObject {
         self.isolatedForTests = isolatedForTests
         google = GoogleTasksSync(todos: todos)
         music = MusicController(listensToPlayers: !isolatedForTests)
+        // The demo and test fixtures show sample readings, never this Mac's battery, volume or brightness.
+        let readsMac = Self.readsMac(demo: isDemoMode, isolatedForTests: isolatedForTests)
+        battery = BatteryMonitor(readsMac: readsMac)
+        volume = VolumeController(readsMac: readsMac)
+        brightness = BrightnessController(readsMac: readsMac)
         shelf = AppShelf(persists: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode))
         let defaults = UserDefaults.standard
         homeLayoutDefaults = homeDefaults ?? (Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) ? defaults : nil)
@@ -2190,6 +2199,8 @@ final class NotchViewModel: ObservableObject {
     /// Starts intercepting volume/brightness keys. Needs Accessibility permission: if it's missing,
     /// shows the system prompt and starts the tap as soon as permission is granted.
     private func enableKeyTap() {
+        // The demo and test fixtures never take the Mac's volume and brightness keys (they show sample readings).
+        guard Self.readsMac(demo: isDemoMode, isolatedForTests: isolatedForTests) else { return }
         trustTimer?.invalidate()
         trustTimer = nil
         if keyTap.start() {
