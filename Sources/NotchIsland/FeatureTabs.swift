@@ -647,7 +647,11 @@ struct ScreenTimeTab: View {
     private func appRow(_ app: ScreenTimeTracker.Usage, max: Double) -> some View {
         HStack(spacing: 8) {
             Group {
-                if let icon = app.icon { Image(nsImage: icon).resizable() } else { Image(systemName: "app.fill").resizable() }
+                if let icon = app.icon {
+                    Image(nsImage: icon).resizable()
+                } else {
+                    Image(systemName: app.symbol).resizable().scaledToFit().foregroundStyle(.white.opacity(0.6))
+                }
             }
             .frame(width: 20, height: 20)
             Text(app.name).font(.system(size: 11.5, weight: .medium)).lineLimit(1).frame(width: 110, alignment: .leading)
