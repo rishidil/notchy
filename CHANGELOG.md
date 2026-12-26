@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.32.3: Agents stop redrawing the notch while nothing happens
+
+- **Fixed: with the Agents tab on, Notchy redrew the whole island every few seconds while your agents sat idle.** If
+  T3 Code isn't installed, this happened on every check. Each check now changes the island only when something about
+  your agents actually changed, so Notchy stays idle. Nothing about what you see changes.
+
 ## 1.32.2: No more double charging pop-up
 
 - **Fixed: plugging in showed two charging pop-ups on Macs with Apple's Dynamic Island.** Apple's island shows its own

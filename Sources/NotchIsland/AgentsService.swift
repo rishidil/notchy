@@ -576,7 +576,9 @@ final class AgentsService: ObservableObject {
     }
 
     /// Publishes a new thread list: announces transitions, tracks run times, keeps the selection valid.
-    private func publish(_ list: [AgentThread]) {
+    /// Unchanged values aren't written again: this runs on every check while T3 Code is idle, and each publish redraws
+    /// the island. (Internal for tests.)
+    func publish(_ list: [AgentThread]) {
         let all = list.sorted { Self.rank($0) != Self.rank($1) ? Self.rank($0) < Self.rank($1) : $0.updatedAt > $1.updatedAt }
         detectTransitions(from: threads, to: all)
         for t in all where t.isRunning && runningSince[t.id] == nil {
@@ -584,8 +586,8 @@ final class AgentsService: ObservableObject {
         }
         runningSince = runningSince.filter { id, _ in all.contains { $0.id == id && ($0.isRunning || $0.needsAttention) } }
         if threads != all { threads = all }
-        loaded = true
-        if selectedID == nil || !all.contains(where: { $0.id == selectedID }) { selectedID = all.first?.id }
+        if !loaded { loaded = true }
+        if selectedID == nil || !all.contains(where: { $0.id == selectedID }), selectedID != all.first?.id { selectedID = all.first?.id }
     }
 
     /// Latest modification time of T3 Code's database files (the write-ahead log changes while agents work).
@@ -600,8 +602,9 @@ final class AgentsService: ObservableObject {
     func refresh(force: Bool) {
         guard !isDemoMode else { return }
         // Started before T3 Code was installed: look for it again (a few file checks), so it shows up once installed.
-        if cliPath == nil, isRunning { cliPath = locateCLI() }
-        guard let cli = cliPath, !refreshing else { if cliPath == nil { loaded = true }; return }
+        // Only real changes publish: without T3 Code this runs every few seconds, and each publish redraws the island.
+        if cliPath == nil, isRunning, let found = locateCLI() { cliPath = found }
+        guard let cli = cliPath, !refreshing else { if cliPath == nil, !loaded { loaded = true }; return }
         refreshing = true
         lastRefresh = Date()
         let extras = extraFolders
