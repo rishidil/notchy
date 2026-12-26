@@ -252,6 +252,44 @@ struct DemoReadingsInvariantTests {
     }
 }
 
+/// In demo mode the Dark Mode and Keep Awake switches showed this Mac's real appearance and Keep Awake session, and
+/// flipping them changed the real Mac (its appearance, a power assertion, Amphetamine). Every demo state now shows the
+/// sample switches, and flipping them changes only the sample.
+@Suite("Regression net: the demo's switches never read or change the Mac", .serialized)
+struct DemoSwitchesInvariantTests {
+    @Test @MainActor func demoSwitchesShowAndChangeOnlyTheSample() async {
+        for config in IslandConfig.all where config.look == .black && config.screen != .offscreen {
+            try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+            #expect(!vm.toggles.readsMac, "[\(config)] the demo's switches read the Mac")
+            for state in IslandSweep.journey {
+                IslandSweep.show(state, on: vm)
+                #expect(vm.toggles.darkMode == SystemToggles.sample.darkMode && vm.toggles.keepAwake == SystemToggles.sample.keepAwake,
+                        "[\(config)] \(state): Dark Mode \(vm.toggles.darkMode), Keep Awake \(vm.toggles.keepAwake), not the sample")
+            }
+        }
+        // Flipping them changes the sample and nothing else: no script, no power assertion, no Amphetamine.
+        let fake = FakeKeepAwake()
+        fake.installed = true
+        let toggles = SystemToggles(readsMac: false, backend: fake.backend)
+        #expect(!toggles.usesAmphetamine, "the demo looked for Amphetamine on the Mac")
+        toggles.toggleDarkMode()
+        #expect(toggles.darkMode == !SystemToggles.sample.darkMode, "the demo's Dark Mode switch didn't flip")
+        toggles.toggleKeepAwake()
+        #expect(toggles.keepAwake, "the demo's Keep Awake switch didn't turn on")
+        toggles.startKeepAwake(minutes: 30, now: Date(timeIntervalSince1970: 0))
+        #expect(toggles.keepAwakeUntil == Date(timeIntervalSince1970: 1800), "the demo's Keep Awake shows no time left")
+        toggles.keepAwakeDurationEnded()
+        #expect(!toggles.keepAwake, "the demo's Keep Awake didn't end with its time")
+        toggles.toggleKeepAwake(); toggles.toggleKeepAwake()
+        toggles.refreshKeepAwake()
+        #expect(!toggles.keepAwake && toggles.assertionID == nil)
+        #expect(fake.scripts.isEmpty && fake.created.isEmpty && fake.released.isEmpty,
+                "the demo reached the Mac: \(fake.scripts.map(\.source)), assertions \(fake.created)")
+    }
+}
+
 /// One failure found by a sweep, with enough to reproduce it.
 struct SweepFailure: CustomStringConvertible {
     var config: String

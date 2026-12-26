@@ -346,14 +346,21 @@ final class SystemToggles: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var keepAwakeTimer: Timer?
     private let backend: KeepAwakeBackend
+    /// `readsMac: false` (demo mode, test fixtures): Dark Mode and Keep Awake start at the sample values below and their
+    /// switches change only those. Nothing reads or changes the Mac's appearance, sleep or Amphetamine, and the Sleep
+    /// display and Screenshot buttons do nothing.
+    let readsMac: Bool
+    static let sample = (darkMode: false, keepAwake: false)
 
     private static let amphetamineID = KeepAwakeBackend.amphetamineID
     /// Keep Awake drives Amphetamine when it's installed, otherwise a built-in power assertion.
-    var usesAmphetamine: Bool { backend.amphetamineInstalled() }
+    var usesAmphetamine: Bool { readsMac && backend.amphetamineInstalled() } // the demo never looks for it
     private var amphetamineRunning: Bool { backend.amphetamineRunning() }
 
-    init(backend: KeepAwakeBackend = .live) {
+    init(readsMac: Bool = true, backend: KeepAwakeBackend = .live) {
         self.backend = backend
+        self.readsMac = readsMac
+        guard readsMac else { darkMode = Self.sample.darkMode; keepAwake = Self.sample.keepAwake; return }
         readDarkMode()
         observers.append(DistributedNotificationCenter.default().addObserver(
             forName: .init("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main
@@ -373,7 +380,7 @@ final class SystemToggles: ObservableObject {
 
     func refreshKeepAwake() {
         // Notchy's own assertion is the session while it's held: Amphetamine knows nothing about it.
-        guard assertionID == nil, usesAmphetamine, amphetamineRunning else { return }
+        guard readsMac, assertionID == nil, usesAmphetamine, amphetamineRunning else { return }
         let asked = keepAwakeGeneration
         backend.runScript("tell application id \"\(Self.amphetamineID)\" to session is active") { [weak self] active in
             guard let self, let active, asked == self.keepAwakeGeneration else { return } // a start or stop came since
@@ -385,6 +392,11 @@ final class SystemToggles: ObservableObject {
     /// A duration ends on its own (Amphetamine ends its session; the built-in one is released then).
     func startKeepAwake(minutes: Int? = nil, now: Date = Date()) {
         keepAwakeGeneration += 1
+        guard readsMac else { // the sample only
+            if !keepAwake { keepAwake = true }
+            setKeepAwakeUntil(Self.keepAwakeEnd(minutes: minutes, now: now))
+            return
+        }
         guard assertionID == nil, usesAmphetamine else {
             if assertionID == nil { holdAssertion() }
             if keepAwake { setKeepAwakeUntil(Self.keepAwakeEnd(minutes: minutes, now: now)) }
@@ -419,6 +431,7 @@ final class SystemToggles: ObservableObject {
     func keepAwakeDurationEnded() {
         keepAwakeEnd = nil
         if keepAwakeUntil != nil { keepAwakeUntil = nil }
+        guard readsMac else { if keepAwake { keepAwake = false }; return }
         if assertionID != nil { releaseAssertion() } else if usesAmphetamine { refreshKeepAwake() }
     }
 
@@ -436,6 +449,7 @@ final class SystemToggles: ObservableObject {
 
     func stopKeepAwake() {
         keepAwakeGeneration += 1
+        guard readsMac else { if keepAwake { keepAwake = false }; return }
         if assertionID != nil { return releaseAssertion() }
         guard usesAmphetamine else { return }
         keepAwake = false
@@ -446,13 +460,15 @@ final class SystemToggles: ObservableObject {
     }
 
     private func readDarkMode() {
+        guard readsMac else { return }
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
         let v = CFPreferencesCopyAppValue("AppleInterfaceStyle" as CFString, kCFPreferencesAnyApplication) as? String
         darkMode = v == "Dark"
     }
 
     func toggleDarkMode() {
-        darkMode.toggle() // optimistic
+        darkMode.toggle() // optimistic (the demo's sample: only this)
+        guard readsMac else { return }
         AppleScript.run("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode") { [weak self] _ in
             self?.readDarkMode()
         }
@@ -474,11 +490,13 @@ final class SystemToggles: ObservableObject {
     }
 
     func screenshot() {
+        guard readsMac else { return }
         let url = URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app")
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
     func sleepDisplay() {
+        guard readsMac else { return }
         Shell.run("/usr/bin/pmset", ["displaysleepnow"])
     }
 }

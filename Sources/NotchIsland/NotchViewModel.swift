@@ -213,7 +213,7 @@ final class NotchViewModel: ObservableObject {
     let music: MusicController
     let battery: BatteryMonitor
     let calendar = CalendarService()
-    let toggles = SystemToggles()
+    let toggles: SystemToggles
     let shelf: AppShelf
     let volume: VolumeController
     let brightness: BrightnessController
@@ -290,7 +290,7 @@ final class NotchViewModel: ObservableObject {
     /// Frames of the drop-action tiles, in the island's coordinate space.
     var dropTileFrames: [DropAction: CGRect] = [:]
 
-    /// Whether the model reads this Mac's battery, volume and brightness. The demo (`--demo`, `--snapshots`) and test
+    /// Whether the model reads this Mac's battery, volume, brightness, Dark Mode and Keep Awake. The demo (`--demo`, `--snapshots`) and test
     /// fixtures show fixed sample readings instead.
     static func readsMac(demo: Bool, isolatedForTests: Bool) -> Bool { !demo && !isolatedForTests }
 
@@ -313,6 +313,7 @@ final class NotchViewModel: ObservableObject {
         battery = BatteryMonitor(readsMac: readsMac)
         volume = VolumeController(readsMac: readsMac)
         brightness = BrightnessController(readsMac: readsMac)
+        toggles = SystemToggles(readsMac: readsMac) // Dark Mode and Keep Awake: sample switches in the demo
         shelf = AppShelf(persists: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode))
         let defaults = UserDefaults.standard
         homeLayoutDefaults = homeDefaults ?? (Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) ? defaults : nil)

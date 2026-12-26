@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.3: Demo mode's switches leave your Mac alone
+
+- **Fixed: in demo mode, the Dark Mode and Keep Awake switches showed and changed your real Mac.** Demo mode now shows
+  sample switches, and flipping them changes only the demo, never your Mac's appearance or sleep settings. The Sleep
+  display and Screenshot buttons do nothing in demo mode either.
+
 ## 1.34.2: The System tab redraws once a second
 
 - **Fixed: with the System tab open, Notchy redrew the island about ten times a second.** Each new reading of your
