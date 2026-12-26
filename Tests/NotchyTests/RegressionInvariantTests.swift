@@ -757,6 +757,62 @@ struct IdleInvariantTests {
         }
     }
 
+    /// Spotify can report the next track with no artwork link while the previous track's cover is still downloading.
+    /// The late download then put the old cover on the new track. Sweeps both players, a next track with and without
+    /// artwork, and the old download finishing before or after the new one: the island only ever shows the cover of the
+    /// track it's playing, and a link that arrives in a later report is still fetched.
+    @Test @MainActor func aLateCoverForThePreviousTrackNeverShowsOnTheNextOne() {
+        final class Downloads {
+            var pending: [(title: String, done: (NSImage?) -> Void)] = []
+            func finish(_ title: String) {
+                guard let i = pending.firstIndex(where: { $0.title == title }) else { return }
+                pending.remove(at: i).done(Downloads.cover(title))
+            }
+            static var covers: [String: NSImage] = [:]
+            static func cover(_ title: String) -> NSImage {
+                if let c = covers[title] { return c }
+                let c = NSImage(size: NSSize(width: 4, height: 4))
+                covers[title] = c
+                return c
+            }
+        }
+        for app in PlayerApp.allCases {
+            for nextHasArt in app == .spotify ? [false, true] : [true] {
+                for oldFinishesFirst in [true, false] {
+                    let config = "\(app.name), next \(nextHasArt ? "with" : "without") art, old finishes \(oldFinishesFirst ? "first" : "last")"
+                    let music = MusicController(listensToPlayers: false)
+                    let downloads = Downloads()
+                    music.artworkLoader = { _, s, done in downloads.pending.append((s.title, done)) }
+                    func report(_ title: String, art: Bool) {
+                        var s = MusicController.Snapshot(state: "playing")
+                        s.title = title; s.album = "Album"; s.duration = 200
+                        if art { s.artURL = "https://example.com/\(title).jpg" }
+                        music.apply(s, from: app)
+                    }
+                    report("Old", art: true)
+                    report("New", art: nextHasArt)
+                    if oldFinishesFirst {
+                        downloads.finish("Old")
+                        downloads.finish("New")
+                    } else {
+                        downloads.finish("New")
+                        downloads.finish("Old")
+                    }
+                    #expect(music.title == "New", "[\(config)] the next track didn't show")
+                    if nextHasArt {
+                        #expect(music.artwork === Downloads.cover("New"), "[\(config)] the new track doesn't show its own cover")
+                    } else {
+                        #expect(music.artwork == nil, "[\(config)] the previous track's cover shows on the new one")
+                        // Spotify sends the link in a later report: it's fetched then.
+                        report("New", art: true)
+                        downloads.finish("New")
+                        #expect(music.artwork === Downloads.cover("New"), "[\(config)] a link that came later was never fetched")
+                    }
+                }
+            }
+        }
+    }
+
     /// With the System tab open, each one-second sample published CPU, memory, network, disk and thermal readings and
     /// their graphs one by one: about ten redraws of the whole island a second. A sample now redraws at most once, and a
     /// reading that's already shown (the demo's, set again) redraws nothing.

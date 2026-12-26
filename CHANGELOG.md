@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.4: Album art always matches the song
+
+- **Fixed: the previous song's album art could show on the next one.** When Spotify moved to a song without artwork
+  while the last cover was still loading, that old cover appeared on the new song. Now a late cover is dropped.
+
 ## 1.34.3: Demo mode's switches leave your Mac alone
 
 - **Fixed: in demo mode, the Dark Mode and Keep Awake switches showed and changed your real Mac.** Demo mode now shows

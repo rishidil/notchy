@@ -46,6 +46,8 @@ final class MusicController: ObservableObject {
 
     init(listensToPlayers: Bool = true) {
         self.listensToPlayers = listensToPlayers
+        // Test fixtures fetch nothing until a test gives them a fake loader.
+        artworkLoader = listensToPlayers ? Self.fetchArtwork : { _, _, _ in }
         guard listensToPlayers else { return }
         let dnc = DistributedNotificationCenter.default()
         observers.append(dnc.addObserver(forName: .init("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main) { [weak self] n in
@@ -233,22 +235,36 @@ final class MusicController: ObservableObject {
         setArtwork(nil)
     }
 
+    /// Fetches a track's artwork and calls back on the main queue. Tests swap in a fake that holds each download until
+    /// the test releases it, so they can finish downloads out of order.
+    var artworkLoader: (PlayerApp, Snapshot, @escaping (NSImage?) -> Void) -> Void
+
     private func updateArtwork(_ s: Snapshot, _ app: PlayerApp) {
-        let key = "\(app.rawValue)|\(s.title)|\(s.album)"
-        guard key != artworkKey, listensToPlayers else { return }
+        // Spotify can name a track before it has an artwork link, and send the link in a later report: that report
+        // gets a different key, so its artwork is still fetched.
+        let hasArtLink = app == .music || s.artURL.flatMap(URL.init(string:)) != nil
+        let key = "\(app.rawValue)|\(s.title)|\(s.album)" + (hasArtLink ? "" : "|no-art")
+        guard key != artworkKey else { return }
+        // Claim the key before anything else, even when there's nothing to fetch: a download still running for the
+        // previous track then sees the key changed and is dropped, instead of putting the old cover on this track.
+        artworkKey = key
+        guard hasArtLink else { setArtwork(nil); return }
+        artworkLoader(app, s) { [weak self] img in
+            guard let self, self.artworkKey == key else { return }
+            self.setArtwork(img)
+        }
+    }
+
+    /// The real artwork: Spotify's cover link, or Music's current track over AppleScript.
+    static func fetchArtwork(_ app: PlayerApp, _ s: Snapshot, done: @escaping (NSImage?) -> Void) {
         switch app {
         case .spotify:
-            guard let str = s.artURL, let url = URL(string: str) else { setArtwork(nil); return }
-            artworkKey = key
+            guard let url = s.artURL.flatMap(URL.init(string:)) else { done(nil); return }
             URLSession.shared.dataTask(with: url) { data, _, _ in
                 let img = data.flatMap { NSImage(data: $0) }
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.artworkKey == key else { return }
-                    self.setArtwork(img)
-                }
+                DispatchQueue.main.async { done(img) }
             }.resume()
         case .music:
-            artworkKey = key
             let script = """
             tell application id "com.apple.Music"
                 try
@@ -256,10 +272,7 @@ final class MusicController: ObservableObject {
                 end try
             end tell
             """
-            AppleScript.run(script) { [weak self] d in
-                guard let self, self.artworkKey == key else { return }
-                self.setArtwork(d.flatMap { NSImage(data: $0.data) })
-            }
+            AppleScript.run(script) { d in done(d.flatMap { NSImage(data: $0.data) }) }
         }
     }
 
