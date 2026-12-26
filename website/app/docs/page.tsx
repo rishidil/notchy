@@ -458,6 +458,24 @@ export default function DocsPage() {
               rain the brief doesn&apos;t have; then, as without Apple Intelligence, a plain summary is used. Nothing is sent
               anywhere.
             </P>
+            <P>
+              <strong className="text-foreground">Mail in the brief</strong> (<Src file="MailModels.swift" />,{" "}
+              <Src file="MailDigestService.swift" />) is groundwork: no mail source ships yet (Microsoft and a Clawtrate
+              export come next), so outside <C>--demo</C> nothing about mail shows or runs. A source implements{" "}
+              <C>MailSource</C> (<C>recentMail(since:limit:)</C> and whether it&apos;s connected). Every field is untrusted
+              and cleaned on import: control and invisible formatting characters removed, snippets cut to 300 characters,
+              at most 50 messages, newest first. <C>MailDigestService</C> has no timer: it fetches only when Home opens or
+              the brief is made, at most once every 10 minutes, never while no source is connected or the display sleeps,
+              off the main thread, publishing only real changes. The brief shows how many unread, important emails there
+              are and one line about them. <strong className="text-foreground">That line is written on-device only</strong>:{" "}
+              <C>MailSummarizer.engine</C> returns Apple&apos;s model or nothing, whatever AI the person picked, and the
+              model runs with no tools on the mail quoted as untrusted data; its answer is display-only, with links
+              removed. Without Apple Intelligence the brief lists sender and subject instead, and never falls back to
+              Claude. Mail stays out of the brief text the AI reads (<C>get_daily_brief</C>), it&apos;s drawn verbatim
+              so links are never clickable. Before a source lets mail into a chat it must call{" "}
+              <C>AssistantService.markMailInChat</C>: that chat is then answered only on-device, with every action
+              needing Confirm. Try it with <C>--demo --show brief-mail</C>.
+            </P>
 
             <P>
               <strong className="text-foreground">Permissions, once.</strong> <Src file="Permissions.swift" /> checks and
@@ -478,6 +496,7 @@ export default function DocsPage() {
               <li><strong className="text-foreground">Untrusted content means confirm.</strong> Actions become proposals when dropped files are attached, after the Claude API has read web pages in that answer, and for anything in a T3 Code or Claude Code reply.</li>
               <li><strong className="text-foreground">Claude Code runs with nothing to act with.</strong> No tools, no MCP servers, an empty folder, no saved session, the question on stdin, and a stop if it reports a tool that could act. Notchy never reads or stores its sign-in.</li>
               <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
+              <li><strong className="text-foreground">Mail stays on the Mac.</strong> Mail is summarized only by Apple&apos;s on-device model, never sent to Claude, never acted on, and a chat that reads it needs Confirm for every action.</li>
               <li><strong className="text-foreground">Model output is data.</strong> Tool arguments are validated; links in answers only open <C>http</C>, <C>https</C> and <C>mailto</C>.</li>
               <li><strong className="text-foreground">Least privilege for secrets.</strong> The T3 Code token has only <C>orchestration:read</C> and <C>orchestration:operate</C>, expires after 30 days, is only sent to loopback addresses, and is revocable. Keys live in the keychain.</li>
               <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component. The one exception is a fixed string: <C>LowPowerMode.script</C> asks macOS for administrator rights to run <C>/usr/bin/pmset -a lowpowermode 1</C> (the standard password prompt). Nothing typed, read or generated is ever part of it.</li>

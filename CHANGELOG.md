@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.33.0: Groundwork for mail in your morning brief
+
+- **Nothing changes yet.** This prepares Notchy to add mail to the morning brief later. Notchy's summary of your
+  mail is written by Apple Intelligence on your Mac and is never sent to Claude, even if you picked Claude for
+  questions. Without Apple Intelligence you'd see who wrote and the subject instead. Links in mail are never opened,
+  and mail can't make Notchy do anything.
+
 ## 1.32.7: The island's edge is no longer cut off when it reopens quickly
 
 - **On a Mac with a Dynamic Island, closing the island and opening it again right away no longer clips its edge.**

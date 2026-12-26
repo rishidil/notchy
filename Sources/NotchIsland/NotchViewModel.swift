@@ -237,6 +237,8 @@ final class NotchViewModel: ObservableObject {
     }()
     let updater = UpdateService()
     let brief = BriefService()
+    /// Mail for the brief. No source exists yet outside the demo, so it stays hidden and idle (real sources come later).
+    let mail = MailDigestService(sources: isDemoMode ? [DemoMailSource()] : [])
     let voice = VoiceService()
     /// Something to do when the user clicks the current pop-up (e.g. open the update screen).
     private var actionForTransient: (() -> Void)?
@@ -519,6 +521,7 @@ final class NotchViewModel: ObservableObject {
     func showBrief() {
         if isTabEnabled(.home) { tab = .home }
         brief.show(briefInputs(), markShown: false)
+        if !isolatedForTests { mail.refreshIfDue(.briefShown) }
     }
 
     /// Once, for people updating from 1.3: point at the new Claude tab.
@@ -652,6 +655,7 @@ final class NotchViewModel: ObservableObject {
         guard isExpanded else { return }
         agentThreadShown(agents.selectedID)
         if tab == .weather { weather.refreshIfStale() }
+        if tab == .home { mail.refreshIfDue(.homeOpened) }
         if tab == .sports { sports.refreshIfStale() }
         if tab == .claude { assistant.refreshAvailability() }
         if tab == .bluetooth { bluetooth.refreshDetails() }
@@ -1521,6 +1525,7 @@ final class NotchViewModel: ObservableObject {
                         self.tab = .home
                         self.brief.show(self.briefInputs())
                     }
+                    self.mail.refreshIfDue(.briefShown)
                 }
             }
         }
