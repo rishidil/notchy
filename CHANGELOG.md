@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.32.4: No idle redraws without calendar access
+
+- **Fixed: without calendar access, Notchy redrew the island every 30 seconds for nothing.** This happened if you said no
+  to calendar access or hadn't answered yet. It now checks quietly and changes the island only when your calendar
+  does. Nothing about what you see changes.
+
 ## 1.32.3: Agents stop redrawing the notch while nothing happens
 
 - **Fixed: with the Agents tab on, Notchy redrew the whole island every few seconds while your agents sat idle.** If
