@@ -93,12 +93,12 @@ final class MusicController: ObservableObject {
     }
 
     func openPlayer() {
-        guard let url = (player ?? installedPlayers.first)?.appURL else { return }
+        guard listensToPlayers, let url = (player ?? installedPlayers.first)?.appURL else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
     func launch(_ app: PlayerApp) {
-        guard let url = app.appURL else { return }
+        guard listensToPlayers, let url = app.appURL else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
