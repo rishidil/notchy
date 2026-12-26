@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.32.5: Demo mode shows only sample data
+
+- **Fixed: demo mode showed your Mac's real battery, volume and brightness.** The battery level on the website's clips
+  changed from one frame to the next. Demo mode now shows the same sample readings every time, never takes your
+  volume and brightness keys, and never changes your real volume or brightness when you move a slider.
+
 ## 1.32.4: No idle redraws without calendar access
 
 - **Fixed: without calendar access, Notchy redrew the island every 30 seconds for nothing.** This happened if you said no
