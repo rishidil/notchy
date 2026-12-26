@@ -92,7 +92,7 @@ export const FEATURES: Feature[] = [
       "Music controls, volume and brightness sliders, your next meeting, labelled switches like Dark Mode and Keep Awake, your favorite apps, and one shortcut button you choose: ask AI, start a focus timer, add a to-do and more. Click Edit on Home to pick its tiles, their size and their order.",
     clip: "home",
     note: "Build your own Home in Settings → Home: drag in tiles like weather, timer, to-dos, agents or battery, pick a size for each (bigger sizes show more), then click Save. Keep a few layouts, like Work and School, and let a Focus switch them in System Settings → Focus → Add Filter → Notchy. Want less? Choose a Medium or Small notch in Settings → Notch size.",
-    alt: "Hovering the notch opens Home: music controls, the next meeting, quick toggles and apps.",
+    alt: "Hovering the notch opens Home: now playing, labelled switches like Dark Mode, the next meeting, weather, a timer and Ask anything.",
   },
   {
     id: "music",
@@ -174,7 +174,7 @@ export const FEATURES: Feature[] = [
     category: "mac",
     tagline: "Your Mac's vitals, and a volume bar that fits.",
     description:
-      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them (on Macs with Apple’s Dynamic Island, Apple’s island shows those), and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
+      "CPU, memory, network, disk and battery at a glance. Volume and brightness pop out of the notch when you change them (on Macs with Apple’s Dynamic Island, Apple’s island shows those and charging), and a low battery pops up at 20% and 10% with a click to turn on Low Power Mode.",
     clip: "system",
     note: "Battery reminders are on by default; switch them off in Settings → Features → Battery → Battery reminders.",
     alt: "Volume and brightness bars pop out of the notch, a low-battery reminder offers Low Power Mode, then the system tab shows CPU, memory, network and disk.",
