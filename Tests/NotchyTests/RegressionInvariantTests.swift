@@ -613,6 +613,20 @@ struct IdleInvariantTests {
         }
     }
 
+    /// Without calendar access (denied, or not answered yet), every 30-second calendar check cleared the next event and
+    /// the agenda again, and each clear redrew the whole island. Checks that find nothing new now publish nothing.
+    /// (Runs where the test runner has no calendar access, as on CI; with access the denied path can't be reached.)
+    @Test @MainActor func aCalendarCheckWithoutAccessRedrawsNothing() {
+        let calendar = CalendarService()
+        guard !calendar.authorized else { return }
+        calendar.refresh()
+        var changes = 0
+        let sub = calendar.objectWillChange.sink { changes += 1 }
+        defer { sub.cancel() }
+        for _ in 0..<5 { calendar.refresh() }
+        #expect(changes == 0, "\(changes) redraws from calendar checks without access")
+    }
+
     @Test @MainActor func theHookSeesTimersAndForgetsStoppedOnes() {
         let t = Timer.every(3600) { _ in }
         #expect(RepeatingTimers.active.contains { $0 === t })
