@@ -11,40 +11,52 @@ const geistSans = Geist({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  // Only a few small labels and the docs' code use it, so it doesn't compete with the headline for bandwidth.
+  preload: false,
 });
+
+const TITLE = "Notchy — The AI notch for your Mac";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
-  title: "Notchy — The AI notch for your Mac",
+  title: TITLE,
   description: SITE.description,
   applicationName: SITE.name,
+  alternates: { canonical: SITE.url },
   // Paths in /public are not basePath-aware in metadata, so prefix them.
   icons: {
-    // Small files for the tab icon and home-screen icon; the big icon.png is only for link previews.
-    icon: [{ url: asset("/icon-128.png"), type: "image/png", sizes: "128x128" }],
+    // Small files for the tab and home-screen icons; the big icon.png is for link previews and the web manifest.
+    icon: [
+      { url: asset("/icon-32.png"), type: "image/png", sizes: "32x32" },
+      { url: asset("/icon-192.png"), type: "image/png", sizes: "192x192" },
+    ],
     apple: [{ url: asset("/apple-icon-180.png"), sizes: "180x180" }],
   },
+  manifest: asset("/manifest.webmanifest"),
   keywords: [
     "MacBook notch",
-    "Dynamic Island",
+    "Dynamic Island for Mac",
+    "AI notch",
+    "Claude",
     "macOS",
-    "menu bar",
     "now playing",
+    "free",
     "open source",
   ],
   openGraph: {
     type: "website",
     url: SITE.url,
     siteName: SITE.name,
-    title: "Notchy — The AI notch for your Mac",
+    locale: "en_US",
+    title: TITLE,
     description: SITE.description,
-    images: [{ url: `${SITE.url}icon.png`, width: 512, height: 512 }],
+    images: [{ url: SITE.shareImage, width: 1200, height: 630, alt: SITE.shareImageAlt }],
   },
   twitter: {
-    card: "summary",
-    title: "Notchy",
+    card: "summary_large_image",
+    title: TITLE,
     description: SITE.description,
-    images: [`${SITE.url}icon.png`],
+    images: [{ url: SITE.shareImage, alt: SITE.shareImageAlt }],
   },
 };
 
