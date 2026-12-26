@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.32.2: No more double charging pop-up
+
+- **Fixed: plugging in showed two charging pop-ups on Macs with Apple's Dynamic Island.** Apple's island shows its own
+  charging pill, and Notchy's pop-up sat underneath it, blurred and cut off. Apple's island now shows charging on its
+  own. Low battery reminders at 20% and 10% still come from Notchy, and Macs without Apple's island keep Notchy's
+  charging pop-up.
+
 ## 1.32.1: Settings → Home no longer freezes Notchy
 
 - **Fixed: opening Settings → Home could freeze Notchy.** The page kept redrawing itself in a loop. Notchy used all of one

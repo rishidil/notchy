@@ -216,16 +216,27 @@ struct IslandOwnershipTests {
     }
 
     @Test func notchysOwnMomentsStayNotchys() {
-        for item in [Item.timerDone, .voice, .notification, .battery, .sports, .meetingSoon, .otherPopUp, .deviceConnected, .lyricLine] {
+        for item in [Item.timerDone, .voice, .notification, .batteryReminder, .sports, .meetingSoon, .otherPopUp, .deviceConnected, .lyricLine] {
             #expect(owner(item, native: .init(live: .timer, pending: .agents)) == .notchy)
             #expect(owner(item) == .notchy)
         }
     }
 
+    @Test func theChargerPopUpNeverSitsUnderApplesChargingIsland() {
+        // Apple's island shows its own charging pill when the charger goes in; Notchy's pop-up drew under it
+        // (two batteries, one blurred and cut off). Apple's island owns it; Macs without one keep Notchy's.
+        #expect(owner(.battery) == .apple)
+        #expect(owner(.battery, native: .init(live: .timer, pending: .agents)) == .apple)
+        #expect(!NotchViewModel.admits(.battery, hasDynamicIsland: true, native: .init()))
+        #expect(NotchViewModel.admits(.battery, hasDynamicIsland: false, native: .init()))
+        #expect(activity { $0.transient = .battery } == .none)
+        #expect(activity { $0.hasDynamicIsland = false; $0.transient = .battery } == .battery(level: 100, onAC: false))
+    }
+
     @Test func everyItemHasADecision() {
         // A new item must be placed deliberately: this fails to compile in `owner(of:)` if it isn't, and this keeps the
         // count in step with the table.
-        #expect(Item.allCases.count == 17)
+        #expect(Item.allCases.count == 18)
     }
 
     @Test func popUpsMapToTheirOwner() {
@@ -284,7 +295,6 @@ struct IslandOwnershipTests {
         let live = Native(live: .timer)
         #expect(activity { $0.native = live; $0.listening = true; $0.timerActive = true } == .listening)
         #expect(activity { $0.native = live; $0.transient = .timerDone } == .timerDone)
-        #expect(activity { $0.native = live; $0.transient = .battery } == .battery(level: 100, onAC: false))
         let line = SportsLine(symbol: "s", text: "t")
         #expect(activity { $0.native = live; $0.timerActive = true; $0.sports = line } == .sports(line))
         #expect(activity { $0.native = live; $0.timerActive = true; $0.eventMinutes = 5 } == .event(minutes: 5))
