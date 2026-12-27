@@ -41,6 +41,44 @@ jobs:
         run: ./scripts/test.sh
       - name: Release build (catches optimizer-only problems)
         run: ./build.sh
+      - name: The app runs on every Mac the website promises
+        run: |
+          # The README and website say "Apple silicon, macOS 14 or later". The binary must be arm64 and built for the
+          # same minimum macOS as Info.plist's LSMinimumSystemVersion, or some of those Macs couldn't open it.
+          BIN=build/Notchy.app/Contents/MacOS/Notchy
+          ARCHS=$(lipo -archs "$BIN")
+          MINOS=$(xcrun vtool -show-build "$BIN" | awk '/minos/ {print $2; exit}')
+          PLIST=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" Resources/Info.plist)
+          echo "Architectures: $ARCHS · minimum macOS: $MINOS · Info.plist: $PLIST"
+          [[ " $ARCHS " == *" arm64 "* ]] || { echo "::error::The app isn't built for Apple silicon ($ARCHS)."; exit 1; }
+          [ "$MINOS" = "$PLIST" ] || { echo "::error::The binary needs macOS $MINOS but Info.plist says $PLIST."; exit 1; }
+
+  app-older-macos:
+    name: App · tests on macOS 15
+    # The app supports macOS 14 and later and weak-links newer APIs (Liquid Glass, Apple's on-device model, Live
+    # Activities). This builds with the same new SDK as the job above and runs the tests on an older macOS, so a newer
+    # API called without an availability check fails here instead of crashing for someone on Sequoia. (GitHub's macOS 14
+    # images have no Xcode 26, so macOS 15 is the oldest that can build the app.) macOS 15 runners are also the ones
+    # GitHub assigns most reliably.
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Xcode 26 or newer
+        run: |
+          XCODE=$(find /Applications -maxdepth 1 -type d -name 'Xcode_*.app' | grep -E '/Xcode_(26|27)\.[0-9.]+\.app$' | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then echo "::error::This runner image has no Xcode 26 or newer."; exit 1; fi
+          sudo xcode-select -s "$XCODE"
+          sw_vers
+          xcodebuild -version
+      - name: Cache SwiftPM build
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: spm-macos15-${{ runner.os }}-${{ hashFiles('Package.swift', 'Sources/**/*.swift', 'Tests/**/*.swift') }}
+          restore-keys: spm-macos15-${{ runner.os }}-
+      - name: Unit tests
+        run: ./scripts/test.sh
 
   website:
     name: Website · lint, build & performance
