@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.12: Timers finish on time after your Mac sleeps
+
+- **Fixed: a timer that ended while your Mac was asleep stayed at 0:00 after it woke.** It then finished minutes late.
+  Now it finishes as soon as the Mac wakes, and a Pomodoro moves on to its next phase.
+
 ## 1.34.11: "Meeting soon" shows even during a longer event
 
 - **Fixed: the notch didn't count down to a meeting while another event was still going.** A long event already under
