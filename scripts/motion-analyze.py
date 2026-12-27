@@ -405,13 +405,16 @@ def under_apple(log, grace=0.3):
             p = line.split()
             if len(p) < 2:
                 continue
-            if p[1] == "apple" and len(p) >= 4:
+            if p[1] == "apple" and len(p) >= 3 and p[2] == "end":
+                events.append((float(p[0]), "apple", None))  # the script is over: the real reading is back
+            elif p[1] == "apple" and len(p) >= 4:
                 events.append((float(p[0]), "apple", (float(p[2]), float(p[3]))))
             elif p[1] == "island":
                 kv = dict(zip(p[6::2], p[7::2]))
                 if "gap" in kv:
                     events.append((float(p[0]), "island", (kv.get("visible") == "1", float(kv["gap"]),
-                                                            kv.get("floating") == "1", float(kv.get("top", "0")))))
+                                                            kv.get("floating") == "1", float(kv.get("top", "0")),
+                                                            float(kv.get("band", "0")), float(p[5]))))
     events.sort(key=lambda e: e[0])
     apple, island, since, found = None, None, None, []
 
@@ -419,10 +422,15 @@ def under_apple(log, grace=0.3):
         if not apple or not island or not island[0]:
             return None
         width, bottom = apple
-        visible, gap, floating, top = island
+        visible, gap, floating, top, band, height = island
         if floating:
             return "Notchy floats %d pt down but Apple's island reaches %d pt" % (top, bottom) if top < bottom - 2 else None
-        return "Apple's island is %d pt wide but Notchy leaves it %d pt" % (width, gap) if width > gap + 4 else None
+        if width > gap + 4:
+            return "Apple's island is %d pt wide but Notchy leaves it %d pt" % (width, gap)
+        # Not floating, with something below its band (open, or a taller activity): Apple's island must end in the band.
+        if band and height > band + 2 and bottom > band + 2:
+            return "Apple's island reaches %d pt but Notchy's band ends at %d pt, over what's below it" % (bottom, band)
+        return None
 
     for t, kind, value in events + [(float("inf"), "end", None)]:
         if since is not None:
@@ -590,9 +598,9 @@ def self_test(log, region, out):
         got = bool(under_apple(path))
         print("  under-apple %-32s %s" % (name, "ok" if got == want else "WRONG (found=%s)" % got))
         return got == want
-    isl = lambda t, gap, floating=0, top=0, visible=1: (
-        "%.2f island 0 0 300 40 visible %d expanded 0 top %d tab home look black rtop 6 rbottom 14 gap %d floating %d"
-        % (t, visible, top, gap, floating))
+    isl = lambda t, gap, floating=0, top=0, visible=1, height=40, band=38: (
+        "%.2f island 0 0 300 %d visible %d expanded 0 top %d tab home look black rtop 6 rbottom 14 gap %d floating %d band %d"
+        % (t, height, visible, top, gap, floating, band))
     ok &= under_case("makes-room", [isl(0, 210), "0.10 apple 200 32", "1.00 apple 310 32", isl(1.2, 320),
                                     "3.00 apple 200 32", isl(3.1, 210)], False)
     ok &= under_case("keeps-old-gap", [isl(0, 210), "0.10 apple 200 32", "1.00 apple 310 32",
@@ -602,6 +610,12 @@ def self_test(log, region, out):
                                          "3.00 apple 200 32"], True)
     ok &= under_case("floats-below", [isl(0, 210), "1.00 apple 350 78", isl(1.1, 210, floating=1, top=84),
                                       "3.00 apple 200 32", isl(3.1, 210)], False)
+    ok &= under_case("open-panel-not-floating", [isl(0, 400, height=300), "1.00 apple 350 78", "3.00 apple 200 32"], True)
+    ok &= under_case("closed-band-grows", [isl(0, 400), "1.00 apple 350 78", isl(1.1, 400, height=80, band=80),
+                                           "3.00 apple 200 32"], False)
+    # A reading left over from the script (the shrink sampled halfway) is cleared by its end line.
+    ok &= under_case("ends-cleanly", [isl(0, 210), "0.10 apple 200 32", "1.00 apple 260 32", "1.05 apple end",
+                                      isl(5, 210)], False)
     # With a real motion log: the journey as logged passes, and the AI-tab drop is caught.
     if log:
         for jerk in (False, True):

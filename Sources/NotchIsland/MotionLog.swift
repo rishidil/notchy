@@ -57,9 +57,9 @@ enum MotionLog {
     /// Tests only: record the ease marker even though the log is off, so they can see which changes ease.
     nonisolated(unsafe) static var recordsEaseForTests = false
 
-    private static func write(_ line: String) {
+    private static func write(_ line: String, at time: Date = Date()) {
         guard let handle else { return }
-        let stamped = String(format: "%.4f ", Date().timeIntervalSince1970) + line + "\n"
+        let stamped = String(format: "%.4f ", time.timeIntervalSince1970) + line + "\n"
         queue.async { handle.write(Data(stamped.utf8)) }
     }
 
@@ -108,7 +108,7 @@ enum MotionLog {
         return "island \(rect(r)) visible \(vm.isHiddenIdle ? 0 : 1) expanded \(vm.isExpanded ? 1 : 0) top \(vm.panelOffsetY + insets.top)"
             + " tab \(vm.tab.rawValue) look \(vm.islandLook.rawValue) rtop \(vm.topRadius) rbottom \(vm.bottomRadius)"
             // Beside Apple's island: the room Notchy leaves for it, and whether Notchy floats below it instead.
-            + (vm.hasDynamicIsland ? " gap \(vm.centerGap) floating \(vm.isFloating ? 1 : 0)" : "")
+            + (vm.hasDynamicIsland ? " gap \(vm.centerGap) floating \(vm.isFloating ? 1 : 0) band \(vm.bandHeight)" : "")
     }
 
     /// The next island change eases in and out over `duration` instead of springing (`NotchViewModel.selectTab`).
@@ -124,16 +124,18 @@ enum MotionLog {
         return p.duration
     }
 
-    /// Apple's island as the demo scripts it (`demoScriptAppleIsland`): its width, centered on the screen, and its
-    /// bottom edge, down from the top of the screen. Only changes are written.
-    static func apple(_ m: DynamicIsland.Measurement) {
+    /// Apple's island as the demo scripts it (`demoScriptAppleIsland`), stamped with when it looks like that: its width,
+    /// centered on the screen, and its bottom edge, down from the top of the screen. `apple end`: the script is over
+    /// (the real reading is back), so the analyzer stops comparing against it.
+    static func apple(_ m: DynamicIsland.Measurement, at time: Date) {
         guard isOn else { return }
-        let line = String(format: "apple %.1f %.1f", m.width, m.bottom)
-        guard line != lastApple else { return }
-        lastApple = line
-        write(line)
+        write(String(format: "apple %.1f %.1f", m.width, m.bottom), at: time)
     }
-    nonisolated(unsafe) private static var lastApple = ""
+
+    static func appleEnd(at time: Date) {
+        guard isOn else { return }
+        write("apple end", at: time)
+    }
 
     static func state(_ name: String) {
         guard isOn else { return }

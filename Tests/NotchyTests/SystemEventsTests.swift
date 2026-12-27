@@ -63,8 +63,25 @@ struct SystemEventsTests {
         #expect(vm.measureIslandChanges == before)
     }
 
-    /// Plugging in through the journey, in every size, look and screen: with Apple's island the charging pop-up is
-    /// Apple's (Notchy shows none), without it Notchy shows its own, and every state of the journey is one the demo knows.
+    /// Apple's island as the demo scripts it, every frame: it starts at rest, is fully grown 0.25 s in, holds, and is
+    /// back at rest 0.25 s after the hold, never smaller than at rest and never past its peak; its top never moves.
+    @Test func theScriptedAppleIslandGrowsHoldsAndComesBack() {
+        let rest = DynamicIsland.Measurement(width: 200, bottom: 32, top: 4)
+        for (widen, lower, hold) in [(CGFloat(150), CGFloat(46), 1.2), (110, 0, 1.5)] {
+            let curve = NotchViewModel.scriptedAppleIsland(rest: rest, widen: widen, lower: lower, hold: hold)
+            #expect(curve(0) == rest && curve(0.5 + hold) == rest && curve(3) == rest)
+            #expect(curve(0.25) == .init(width: 200 + widen, bottom: 32 + lower, top: 4))
+            #expect(curve(0.25 + hold) == .init(width: 200 + widen, bottom: 32 + lower, top: 4))
+            for frame in 0...180 {
+                let m = curve(Double(frame) / 60)
+                #expect(m.width >= 200 && m.width <= 200 + widen && m.bottom >= 32 && m.bottom <= 32 + lower && m.top == 4)
+            }
+        }
+    }
+
+    /// Plugging in through the journey, in every size, look and screen: on a Mac with Apple's island the charger pop-up
+    /// is Apple's, so Notchy's pop-up decision never shows its own; without it, Notchy shows its own. (Apple's island
+    /// itself is scripted only in the real demo, which `motion-check.sh --events` checks on screen.)
     @Test @MainActor func theChargerPopUpBelongsToWhoeverShowsCharging() {
         for config in IslandConfig.all where config.look == .black {
             let vm = IslandSweep.model(config)
