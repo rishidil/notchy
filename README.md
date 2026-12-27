@@ -431,7 +431,7 @@ Full Disk Access and Accessibility are switched on in System Settings: Notchy op
 | Calendar tab, Home, daily brief, AI calendar events | Calendars | Asked on first launch (also in **Allow All**) |
 | Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on, or a Weather tile is on Home (also in **Settings → Permissions → Allow All**). Your approximate location goes to Open-Meteo for the forecast |
 | Bluetooth tab, or Devices connecting | Bluetooth | Asked when you press **Allow Bluetooth** in the Bluetooth tab, **Settings → Permissions**, or **Allow All** (needed when the Bluetooth tab is on, or Devices connecting is on at Medium or Small) |
-| Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Asked by **Allow All** (Music and Spotify only while they're open), or on first use |
+| Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Asked by **Allow All** (Music, Spotify and Amphetamine only while they're open), or on first use |
 | Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews (Full Disk Access)…* or **Settings → Permissions**, then add **Notchy** with `+` |
 | Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it (not on Macs with a Dynamic Island) |
 | Low Power Mode (from the battery reminder) | Your Mac password, asked each time you click the reminder to turn Low Power Mode on (not when it's already on). Not a permission, so it isn't in Allow All | Click the reminder; if you cancel, Notchy opens System Settings → Battery |

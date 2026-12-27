@@ -160,7 +160,7 @@ export default function DocsPage() {
             </P>
             <UL>
               <li>Requires Apple silicon and macOS 14+. The on-device AI engine needs macOS 26 with Apple Intelligence.</li>
-              <li>Each feature only starts the services it needs, and only asks for the permissions the features you turned on need.</li>
+              <li>Each feature starts only the services it needs, and Notchy asks only for the permissions your features need.</li>
               <li>
                 <Src file="IslandDisplay.swift" /> checks the built-in display first, even when another screen has
                 focus. It recognizes the <a className="underline" href="https://support.apple.com/en-us/108052">PROLED XDR
