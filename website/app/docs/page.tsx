@@ -160,7 +160,7 @@ export default function DocsPage() {
             </P>
             <UL>
               <li>Requires Apple silicon and macOS 14+. The on-device AI engine needs macOS 26 with Apple Intelligence.</li>
-              <li>Each feature only starts the services it needs, and only asks for permissions when you turn it on.</li>
+              <li>Each feature only starts the services it needs, and only asks for the permissions the features you turned on need.</li>
               <li>
                 <Src file="IslandDisplay.swift" /> checks the built-in display first, even when another screen has
                 focus. It recognizes the <a className="underline" href="https://support.apple.com/en-us/108052">PROLED XDR
@@ -421,8 +421,8 @@ export default function DocsPage() {
             <P>
               <Src file="AssistantActions.swift" /> defines one list of tools that every engine shares: actions (start_timer,
               start_pomodoro, stop_timer, add_todo (with an optional priority: high, medium or low), complete_todo, create_event, set_dark_mode, set_keep_awake) and
-              read-only look-ups (get_agenda, get_todos, get_weather, get_daily_brief). Each engine receives them in its
-              own format:
+              read-only look-ups (get_agenda, get_todos, get_weather, get_daily_brief). Claude Code and Claude via T3 Code
+              get the actions only, not the look-ups. Each engine receives them in its own format:
             </P>
             <Table
               head={["Engine", "How tools are offered"]}
@@ -461,8 +461,7 @@ export default function DocsPage() {
             </P>
             <P>
               <strong className="text-foreground">Mail in the brief</strong> (<Src file="MailModels.swift" />,{" "}
-              <Src file="MailDigestService.swift" />) is groundwork: no mail source ships yet (Microsoft and a Clawtrate
-              export come next), so outside <C>--demo</C> nothing about mail shows or runs. A source implements{" "}
+              <Src file="MailDigestService.swift" />) is groundwork: no mail source ships yet, so outside <C>--demo</C> nothing about mail shows or runs. A source implements{" "}
               <C>MailSource</C> (<C>recentMail(since:limit:)</C> and whether it&apos;s connected). Every field is untrusted
               and cleaned on import: control and invisible formatting characters removed, snippets cut to 300 characters,
               at most 50 messages, newest first. <C>MailDigestService</C> has no timer: it fetches only when Home opens or
@@ -472,7 +471,7 @@ export default function DocsPage() {
               <C>MailSummarizer.engine</C> returns Apple&apos;s model or nothing, whatever AI the person picked, and the
               model runs with no tools on the mail quoted as untrusted data; its answer is display-only, with links
               removed. Without Apple Intelligence the brief lists sender and subject instead, and never falls back to
-              Claude. Mail stays out of the brief text the AI reads (<C>get_daily_brief</C>), it&apos;s drawn verbatim
+              Claude. Mail stays out of the brief text the AI reads (<C>get_daily_brief</C>), and it&apos;s drawn verbatim
               so links are never clickable. Before a source lets mail into a chat it must call{" "}
               <C>AssistantService.markMailInChat</C>: that chat is then answered only on-device, with every action
               needing Confirm. Try it with <C>--demo --show brief-mail</C>.
@@ -497,7 +496,7 @@ export default function DocsPage() {
               <li><strong className="text-foreground">Untrusted content means confirm.</strong> Actions become proposals when dropped files are attached, after the Claude API has read web pages in that answer, and for anything in a T3 Code or Claude Code reply.</li>
               <li><strong className="text-foreground">Claude Code runs with nothing to act with.</strong> No tools, no MCP servers, an empty folder, no saved session, the question on stdin, and a stop if it reports a tool that could act. Notchy never reads or stores its sign-in.</li>
               <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
-              <li><strong className="text-foreground">Mail stays on the Mac.</strong> Mail is summarized only by Apple&apos;s on-device model, never sent to Claude, never acted on, and a chat that reads it needs Confirm for every action.</li>
+              <li><strong className="text-foreground">Mail stays on the Mac (groundwork, not shipped).</strong> When a mail source ships, mail is summarized only by Apple&apos;s on-device model, never sent to Claude, never acted on, and a chat that reads it needs Confirm for every action.</li>
               <li><strong className="text-foreground">Model output is data.</strong> Tool arguments are validated; links in answers only open <C>http</C>, <C>https</C> and <C>mailto</C>.</li>
               <li><strong className="text-foreground">Least privilege for secrets.</strong> The T3 Code token has only <C>orchestration:read</C> and <C>orchestration:operate</C>, expires after 30 days, is only sent to loopback addresses, and is revocable. Keys live in the keychain.</li>
               <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component. The one exception is a fixed string: <C>LowPowerMode.script</C> asks macOS for administrator rights to run <C>/usr/bin/pmset -a lowpowermode 1</C> (the standard password prompt). Nothing typed, read or generated is ever part of it.</li>
@@ -552,7 +551,7 @@ export default function DocsPage() {
                 ["Speech framework & microphone", "Voice (while the talk key is held, or after you click the mic until you stop it, 60 s at most)", "On-device recognition where supported"],
                 ["claude (the user's Claude Code, run locally)", "Claude Code engine", "The question and the chat so far go to the app on stdin; it talks to Anthropic through the user's own Claude Code sign-in (a cloud-provider setting in Notchy's environment is removed first, so it doesn't go to Bedrock, Vertex or Foundry). Notchy sends nothing itself"],
                 ["T3 Code CLI, database & local server (127.0.0.1)", "Agents tab, approvals, Claude chats", "Stays on the Mac; Claude Code inside T3 Code then talks to Anthropic on the user's plan"],
-                ["api.anthropic.com", "Claude API engine", "The question, the chat so far and attached files, with the user's key or ant CLI sign-in"],
+                ["api.anthropic.com", "Claude API engine", "The question, the chat so far, attached files and the results of look-ups it asks for (agenda, to-dos, weather, the daily brief), with the user's key or ant CLI sign-in"],
                 ["api.open-meteo.com (and its geocoding API)", "Weather: the Weather tab, or a Weather tile on Home (even with the tab off)", "Your location's coordinates (rounded), or the city you pick in Settings instead. Settings → Permissions → Location says so"],
                 ["site.api.espn.com", "Sports: scores once you follow a team; team lists when you open Settings → Features → Sports → Choose Teams…", "The league and day being asked about; nothing about you. Schedules every few hours, a check at each start time, and about every 45 s only while a followed game is live"],
                 ["lrclib.net", "Lyrics", "Song title, artist, album and duration"],
