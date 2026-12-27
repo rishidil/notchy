@@ -1606,6 +1606,8 @@ struct DemoSettingsInvariantTests {
             }
         }
     }
+}
+
 /// Controls in the demo reached the real Mac: play drove the real Spotify (and then showed its track), a question went
 /// to a real AI that could add calendar events or start T3 Code chats, Check Now could replace the app, and Launch at
 /// login, Allow All, the mic, Bluetooth, Join and file drops all acted for real. Every action that reaches outside
