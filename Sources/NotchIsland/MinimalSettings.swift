@@ -29,7 +29,7 @@ struct NotchSizePage: View {
                 TabChecklist(size: editing)
                 HStack {
                     Spacer()
-                    Button("Reset \(editing.title) to Defaults") { vm.resetMinimal(editing) }.controlSize(.small)
+                    Button("Reset \(editing.title) to defaults") { vm.resetMinimal(editing) }.controlSize(.small)
                 }
             }
         }

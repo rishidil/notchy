@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.34.32: Clearer words everywhere
+
+- **Every error now says what to do next.** Messages about Claude, T3 Code, updates, voice and Google Tasks tell you
+  the next step (like "Open T3 Code, then try again") instead of only what went wrong, and no longer show codes.
+- **Buttons, menus and settings use plain sentence case.** For example **Allow all**, **New chat** and **Launch at
+  login**, and the right-click menu now uses the same names as Settings.
+- **Settings paths are exact.** Hints point to the right page, like **Settings → Features → Weather**.
+
 ## 1.34.31: Same-name devices both show their battery
 
 - **Fixed: two Bluetooth devices with the same name, like two pairs of AirPods, could show as one on the Battery

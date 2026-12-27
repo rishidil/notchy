@@ -509,7 +509,7 @@ final class ClaudeCodeRun: @unchecked Sendable {
             case .unsafeTools: "This version of Claude Code wouldn't turn its tools off, so Notchy didn't use it. Open Terminal and run claude update."
             case .blockedByPolicy: "Your organization's Claude Code settings don't let Notchy turn its tools off, so Notchy can't use it. Pick another answer source in Settings → Connections → AI, or turn Claude Code off there."
             case .cli(let why): "Claude Code couldn't answer: \(why)"
-            case .exited(let code): "Claude Code stopped unexpectedly (code \(code)). Open Terminal and run claude to see what's wrong."
+            case .exited(let code): "Claude Code stopped unexpectedly. Open Terminal and run claude to see what's wrong."
             case .empty: "Claude Code didn't send an answer. Try again."
             }
         }

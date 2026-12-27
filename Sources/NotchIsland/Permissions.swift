@@ -5,7 +5,7 @@ import EventKit
 import Speech
 
 /// Every permission Notchy can use, checked and requested in one place, so setup can ask for everything once
-/// (Settings → Permissions → Allow All) instead of each feature asking the first time it's used.
+/// (Settings → Permissions → Allow all) instead of each feature asking the first time it's used.
 enum Permissions {
     enum State: Equatable { case granted, missing, denied, notApplicable }
 

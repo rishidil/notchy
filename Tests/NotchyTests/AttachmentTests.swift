@@ -50,7 +50,7 @@ struct AttachmentTests {
         #expect(ClaudeAttachment.classify(t.file("data.json", #"{"a":1}"#)) == .text)
         #expect(ClaudeAttachment.classify(t.file("Makefile", "all:\n\techo hi")) == .text)
         #expect(ClaudeAttachment.classify(t.file("blob.bin", Data([0, 1, 2, 0, 255]))) == .unsupported("Claude can't read .bin files"))
-        #expect(ClaudeAttachment.classify(t.url.appendingPathComponent("missing.txt")) == .unsupported("File not found"))
+        #expect(ClaudeAttachment.classify(t.url.appendingPathComponent("missing.txt")) == .unsupported("This file was moved or deleted. Add it again."))
         let folder = t.url.appendingPathComponent("project", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         #expect(ClaudeAttachment.classify(folder) == .folder)

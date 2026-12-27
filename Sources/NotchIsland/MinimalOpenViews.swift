@@ -226,7 +226,7 @@ struct MinimalAgendaTab: View {
         if !calendar.authorized {
             EmptyTabMessage(symbol: "calendar.badge.exclamationmark",
                             title: calendar.denied ? "Calendar access was denied" : "Notchy needs calendar access",
-                            button: calendar.denied ? "Open System Settings" : "Allow Access") { calendar.requestAccess() }
+                            button: calendar.denied ? "Open System Settings" : "Allow access") { calendar.requestAccess() }
         } else {
             // One clock reading for the whole list: an event that ended since the last refresh is gone before the first three
             // are taken, and the rows say "Now" or "In 5 min" by that same reading.

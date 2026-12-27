@@ -24,7 +24,7 @@ Each PR that changes what Notchy does must answer this in its description and ma
 3. **Did a claim become untrue or a requirement change?** Fix the description, `note`, FAQ and docs. Every claim must
    be true for the shipped version.
 4. **New setting, permission or setup step?** Name it exactly as the app does, with its path
-   (**Settings → Permissions → Allow All**), in the feature's `note`, the FAQ if people will ask, the README and the
+   (**Settings → Permissions → Allow all**), in the feature's `note`, the FAQ if people will ask, the README and the
    docs.
 5. **Nothing visible changed?** Say "No website or docs change needed" in the PR description.
 

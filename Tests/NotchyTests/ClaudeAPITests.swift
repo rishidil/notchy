@@ -81,10 +81,11 @@ struct ClaudeRequestTests {
     @Test(arguments: [
         (401, #"{"error":{"type":"authentication_error","message":"invalid x-api-key"}}"#, "didn't accept your API key"),
         (400, #"{"error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}"#, "out of credits"),
-        (429, #"{"error":{"type":"rate_limit_error","message":"slow down"}}"#, "Rate limited"),
+        (429, #"{"error":{"type":"rate_limit_error","message":"slow down"}}"#, "busy right now"),
         (529, #"{"error":{"type":"overloaded_error","message":"Overloaded"}}"#, "overloaded"),
-        (400, #"{"error":{"type":"invalid_request_error","message":"messages: text content blocks must be non-empty"}}"#, "must be non-empty"),
-        (418, "not json", "(418)"),
+        (400, #"{"error":{"type":"invalid_request_error","message":"messages: text content blocks must be non-empty"}}"#, "couldn't take this request"),
+        (418, "not json", "couldn't answer right now"),
+        (403, #"{"error":{"type":"permission_error","message":"nope"}}"#, "Settings → Connections → AI"),
     ])
     func errorMessages(status: Int, body: String, expected: String) {
         #expect(ClaudeAPI.errorMessage(status: status, body: Data(body.utf8)).contains(expected))

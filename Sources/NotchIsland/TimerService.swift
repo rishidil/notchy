@@ -7,8 +7,8 @@ enum PomodoroPhase: String, Equatable {
     var title: String {
         switch self {
         case .focus: "Focus"
-        case .shortBreak: "Short Break"
-        case .longBreak: "Long Break"
+        case .shortBreak: "Short break"
+        case .longBreak: "Long break"
         }
     }
 
