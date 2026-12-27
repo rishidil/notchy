@@ -52,7 +52,7 @@ const toc = [
 
 function H2({ id, children }: { id: string; children: React.ReactNode }) {
   return (
-    <h2 id={id} className="scroll-mt-24 border-t border-white/[0.06] pt-10 text-2xl font-semibold tracking-tight first:border-0 first:pt-0">
+    <h2 id={id} className="border-t border-white/[0.06] pt-10 text-2xl font-semibold tracking-tight first:border-0 first:pt-0">
       {children}
     </h2>
   );
@@ -67,7 +67,7 @@ function P({ children }: { children: React.ReactNode }) {
 }
 
 function C({ children }: { children: React.ReactNode }) {
-  return <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[0.85em] text-foreground">{children}</code>;
+  return <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[0.85em] text-foreground [overflow-wrap:anywhere]">{children}</code>;
 }
 
 function Pre({ children }: { children: string }) {
@@ -101,7 +101,7 @@ function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
 
 function Src({ file }: { file: string }) {
   return (
-    <a href={src(file)} target="_blank" rel="noreferrer" className="font-mono text-[0.85em] text-foreground underline-offset-4 hover:underline">
+    <a href={src(file)} target="_blank" rel="noreferrer" className="font-mono text-[0.85em] text-foreground underline decoration-white/30 underline-offset-4 [overflow-wrap:anywhere] hover:decoration-white">
       {file}
     </a>
   );
@@ -113,7 +113,7 @@ function Flow({ steps }: { steps: string[] }) {
       {steps.map((s, i) => (
         <li key={s} className="flex gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 text-sm text-muted-foreground">
           <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-xs font-semibold text-foreground">{i + 1}</span>
-          <span>{s}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{s}</span>
         </li>
       ))}
     </ol>
