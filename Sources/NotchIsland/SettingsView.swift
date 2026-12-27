@@ -840,7 +840,8 @@ private struct ConnectionsContent: View {
                     HStack {
                         Text(p == .spotify ? "Spotify" : "Apple Music").font(.system(size: 13, weight: .semibold))
                         Spacer()
-                        if p.appURL == nil {
+                        // The demo shows both as ready: it never looks up which apps this Mac has.
+                        if !isDemoMode && p.appURL == nil {
                             Text("Not installed").font(.system(size: 11)).foregroundStyle(.secondary)
                             if p == .spotify {
                                 Link("Get Spotify", destination: URL(string: "https://www.spotify.com/download/mac/")!).font(.system(size: 12))
@@ -1180,9 +1181,11 @@ private struct PermissionsPage: View {
         }
     }
 
-    private func row(_ title: String, symbol: String, tint: Color, needed: Bool, purpose: String, state: PermState,
+    /// `state` is only read outside the demo, which shows every permission as allowed (and reads none of the Mac's).
+    private func row(_ title: String, symbol: String, tint: Color, needed: Bool, purpose: String, state realState: @autoclosure () -> PermState,
                      action: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
+        let state = isDemoMode ? .granted : realState()
+        return HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: 32, height: 32)

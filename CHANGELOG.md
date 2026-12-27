@@ -1,10 +1,22 @@
 # Changelog
 
-## 1.34.21: Drop files on the Dynamic Island from Finder
+## 1.34.23: Drop files on the Dynamic Island from Finder
 
 - **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
   the camera and the drop choices open. Keep holding until **Keep on Shelf**, **AirDrop** or another choice lights up,
   then let go. Thanks to Hanson Wen (@Hilo-Hilo) for the fix.
+
+## 1.34.22: The demo's buttons stay in the demo
+
+- **Fixed: buttons in Notchy's demo could act on your Mac.** Play could control your real Spotify, a question could
+  go to a real AI (which can add calendar events or start T3 Code chats), and Check now, Launch at login, Allow all,
+  the microphone, Bluetooth, Join and file drops all did the real thing. In the demo they now change only sample
+  data, and the Permissions page shows sample permissions instead of your Mac's.
+
+## 1.34.21: A paused timer rests
+
+- **Fixed: a paused timer kept redrawing the Timer tab four times a second, and the notch once a second.** Nothing
+  moves while it's paused, so now nothing redraws until you resume it.
 
 ## 1.34.20: Far-away cities show the right days
 
