@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.29: Pomodoro lengths match everywhere
+
+- **Fixed: the Timer tab let you set Pomodoro lengths that Settings doesn't allow, like a 1-minute focus.** Both now
+  use the same limits: focus 5–120 minutes, short break 1–30, long break 5–60.
+
 ## 1.34.28: The Bluetooth tab on managed Macs
 
 - **Fixed: on a Mac where a school, company or Screen Time blocks Bluetooth, the Bluetooth tab said Bluetooth was off.** It
