@@ -68,8 +68,8 @@ struct WeatherReplyTests {
         }
     }
 
-    /// A reply missing a whole block shows the rest; one with nothing to show for right now still fails, so the tab
-    /// offers Try Again instead of waiting forever.
+    /// A reply missing a whole block or list shows the rest; one with nothing to show for right now still fails, so the
+    /// tab offers Try Again instead of waiting forever.
     @Test @MainActor func aMissingBlockStillShowsTheRest() async throws {
         let cases: [(String, [String], ready: Bool, hours: Int, days: Int)] = [
             ("no current", ["current"], true, 4, 3),
@@ -79,6 +79,22 @@ struct WeatherReplyTests {
             ("no current or hourly", ["current", "hourly"], false, 0, 0),
             ("empty", ["current", "hourly", "daily", "utc_offset_seconds"], false, 0, 0),
         ]
+        // A list missing inside a block skips only what needs it.
+        let lists: [(String, String, String, hours: Int, days: Int)] = [
+            ("no hourly codes", "hourly", "weather_code", 0, 3), ("no hourly times", "hourly", "time", 0, 3),
+            ("no hourly temperatures", "hourly", "temperature_2m", 0, 3), ("a null hourly time", "hourly", "time-null", 3, 3),
+            ("no daily highs", "daily", "temperature_2m_max", 4, 0), ("no daily times", "daily", "time", 4, 0),
+        ]
+        for (name, block, key, hours, days) in lists {
+            let weather = try await Self.load(Self.reply { json in
+                var b = json[block] as! [String: Any]
+                if key == "time-null" { var times = b["time"] as! [Any]; times[0] = NSNull(); b["time"] = times } else { b[key] = nil }
+                json[block] = b
+            })
+            #expect(weather.status == .ready && weather.current != nil, "[\(name)] \(weather.status)")
+            #expect(weather.hours.count == hours && weather.days.count == days,
+                    "[\(name)] \(weather.hours.count) hours, \(weather.days.count) days")
+        }
         for (name, removed, ready, hours, days) in cases {
             let weather = try await Self.load(Self.reply { json in for key in removed { json[key] = nil } })
             if ready {
@@ -89,5 +105,30 @@ struct WeatherReplyTests {
             #expect(weather.hours.count == hours && weather.days.count == days,
                     "[\(name)] \(weather.hours.count) hours, \(weather.days.count) days")
         }
+    }
+}
+
+extension WeatherReplyTests {
+    /// A later reply with nothing for right now counts as failed: the last forecast stays whole (its hours aren't
+    /// cleared under an old "now"), and it doesn't count as a fresh forecast.
+    @Test @MainActor func aLaterEmptyReplyKeepsTheLastForecastAndAsksAgain() async throws {
+        let suite = "notchy.tests.weather.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let boston = WeatherService.Place(name: "Boston", detail: "MA", latitude: 42.36, longitude: -71.06)
+        defaults.set(try JSONEncoder().encode(boston), forKey: "weatherPlace")
+        let weather = WeatherService(defaults: defaults)
+        defer { weather.stop() }
+        var replies = [Self.reply(), Self.reply { json in json["current"] = nil; json["hourly"] = nil }]
+        var sent = 0
+        weather.send = { _, done in sent += 1; done(replies.removeFirst(), nil) }
+        weather.start(polls: false)
+        await drainMainQueue(after: 0)
+        let first = weather.current
+        #expect(first != nil && weather.hours.count == 4)
+        weather.refresh()
+        await drainMainQueue(after: 0)
+        #expect(weather.current == first && weather.hours.count == 4 && weather.days.count == 3, "the last forecast stays")
+        #expect(sent == 2 && weather.status == .ready)
     }
 }
