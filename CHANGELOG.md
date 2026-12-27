@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.24: Notification previews work on macOS Sonoma
+
+- **Fixed: on macOS 14 Sonoma, notification previews and the Notifications tab never worked.** Settings kept asking
+  for Full Disk Access even after you turned it on. Notchy now reads notifications on every supported macOS.
+
 ## 1.34.23: Updates always run on your Mac
 
 - **Fixed: a future update could need a newer macOS than your Mac has, and Notchy would still install it.** It then
