@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.34.25: Settings → Permissions turns green
+
+- **Fixed: Settings → Permissions → Automation stayed on Allow unless Music and Spotify were open.** macOS can only
+  answer for apps that are open, so the row never turned green. Apps that aren't open no longer hold it back: Music
+  and Spotify are asked when you open them.
+- **Fixed: Allow all skipped the calendar when Notchy could only add events.** It now asks for full access, as the
+  Calendar row's Allow button does, so your meetings can show.
+
 ## 1.34.24: Notification previews work on macOS Sonoma
 
 - **Fixed: on macOS 14 Sonoma, notification previews and the Notifications tab never worked.** Settings kept asking
