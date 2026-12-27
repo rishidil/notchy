@@ -87,14 +87,13 @@ final class UpdateService: ObservableObject {
         // Betas are pre-releases, which /releases/latest never returns, so read the list instead.
         let betas = includeBetas && DeveloperMode.shared.isMember
         let path = betas ? "releases?per_page=15" : "releases/latest"
-        URLSession.shared.dataTask(with: request(path)) { [weak self] data, _, error in
+        fetch(request(path)) { [weak self] data, error in
             let release = data.flatMap { betas ? Self.parseList($0).first : Self.parse($0) }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.lastChecked = Date()
                 // Betas were turned off (or Developer mode left) while this check ran: don't offer one.
                 if let release, !Self.offerAllowed(release, betasAllowed: self.betasAllowed) {
-                    self.installWhenFound = false // a later check mustn't install without a new request
                     self.state = .idle
                     return
                 }
@@ -106,7 +105,6 @@ final class UpdateService: ObservableObject {
                     let isNew = self.latest?.version != release.version
                     self.latest = release
                     self.state = .available
-                    if self.installWhenFound { self.installWhenFound = false; self.installUpdate(); return }
                     let announced = UserDefaults.standard.string(forKey: "announcedUpdateVersion")
                     if isNew && (userInitiated || announced != release.version) {
                         UserDefaults.standard.set(release.version, forKey: "announcedUpdateVersion")
@@ -117,7 +115,12 @@ final class UpdateService: ObservableObject {
                     self.state = .upToDate
                 }
             }
-        }.resume()
+        }
+    }
+
+    /// Reads a GitHub API answer for `check`. Replaceable in tests, so they never go online.
+    var fetch: (URLRequest, @escaping (Data?, Error?) -> Void) -> Void = { request, done in
+        URLSession.shared.dataTask(with: request) { data, _, error in done(data, error) }.resume()
     }
 
     private func request(_ path: String) -> URLRequest {
@@ -371,12 +374,6 @@ final class UpdateService: ObservableObject {
         return true
     }
 
-    /// Checks, and installs straight away if there's a newer version (notchy://update?install=1).
-    func checkAndInstall() {
-        installWhenFound = true
-        check(userInitiated: true)
-    }
-    private var installWhenFound = false
 
     func openReleasePage() {
         NSWorkspace.shared.open(latest?.pageURL ?? URL(string: "https://github.com/\(Self.repo)/releases/latest")!)
