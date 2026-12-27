@@ -143,7 +143,8 @@ text, calendar text, T3 Code data, and `notchy://` URLs (any website can open th
 - **Least privilege:** T3 token scoped to orchestration read/operate, 30-day lifetime, loopback only, revocable.
   Notchy's T3 chats run in `approval-required` mode and fail closed.
 - **Links in AI answers** open only http(s)/mailto. Never open `file://` or app schemes from model output.
-- **Updates** install only if signed like the running app (`UpdateService.isSignedLikeMe`).
+- **Updates** install only if signed like the running app (`UpdateService.isSignedLikeMe`) and only if this Mac's
+  macOS can run them (the hidden minimum-macOS line `release.yml` adds to the notes, then the app's `Info.plist`).
 - **No claude.ai login.** Anthropic doesn't allow third-party apps to use Claude.ai credentials; use T3 Code, the user's own Claude Code (Notchy only runs it, with all tools off, and never touches its sign-in) or an API key.
 
 **Reviewing for vulnerabilities:** for any change touching input handling, AI, URLs, processes, files, tokens or
@@ -160,8 +161,11 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
   `testFix42`) that fails before the fix and passes after it. Prefer a property-style check that sweeps every state
   over one example: `RegressionInvariantTests` sweeps every demo state, tab, size, look and screen through every
   120 Hz step of the island's spring (the window holds the island, never more than it, top edge pinned), keyboard
-  focus across every tab, idle timers, one-line live activities, the volume hand-over and desktop switches. A bug in
-  one of those classes gets a case there. An invariant that fails on `main` is a real bug: file it and mark that test
+  focus across every tab, idle timers, one-line live activities, the volume hand-over and desktop switches.
+  `IslandCombinationInvariantTests` sweeps every pop-up over every live activity (ownership by Apple's island, then the
+  size, then the priority), and `MacModelInvariantTests` a table of real Macs (every notch at every scaling, Apple's
+  island, no notch, clamshell, several displays, plug and unplug, macOS 14 to 27). A bug in one of those classes gets
+  a case there; a new Mac or display setup gets a row in `MacTable`. An invariant that fails on `main` is a real bug: file it and mark that test
   `.disabled("tracked: <bug>")` until it's fixed.
 - **Window, motion or focus changes also run `./scripts/motion-check.sh`** on a Mac with a notch or Dynamic Island
   and attach its result (the PASS/FAIL lines and the contact sheet) to the PR. It plays the demo journey on screen,
@@ -169,7 +173,9 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
   `--keep`), and flags the island's top edge leaving the screen's top, jumps faster than its animation (the spring, or a tab switch's ease), blank frames and
   a settled island in the wrong place. It needs Screen Recording permission for the app you run it from and an
   unlocked screen. `--self-test` checks the detector itself without recording, but still shows a demo Notchy on
-  screen for about a minute. CI can't run it (no notch).
+  screen for about a minute. CI can't run it (no notch). `--events` plays what macOS and Apple's island do on their
+  own instead (the charger plugged in and out, the volume key, a notification, a desktop switch) through demo-only
+  hooks, and also flags UNDER: Notchy drawn under Apple's island. Run it for anything that reacts to system events.
 - Tests never sleep for a fixed time or depend on how fast the machine is: CI runners are slow and can freeze for
   seconds. Wait on the condition (`waitUntil`, `waitUntilIdle`, `drainMainQueue` in `Waiting.swift`), inject the
   clock, or make fakes hold each step until the test releases it (`FakeT3.release`), so no intermediate state can be skipped.

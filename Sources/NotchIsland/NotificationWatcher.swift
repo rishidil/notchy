@@ -33,7 +33,25 @@ final class NotificationWatcher: ObservableObject {
     var historyEnabled = false { didSet { if historyEnabled && !oldValue { poll() } } }
     var onNotification: ((NotificationItem) -> Void)?
 
-    private static let dbPath = NSHomeDirectory() + "/Library/Group Containers/group.com.apple.usernoted/db2/db"
+    private static let dbPath = databasePath(macOSMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+                                             home: NSHomeDirectory(), userDir: darwinUserDir())
+
+    /// Where Notification Center keeps its database. macOS 15 moved it into a group container; on macOS 14 it's in the
+    /// per-user folder under /var/folders. (Notifications never worked on macOS 14: Notchy only looked in the new place,
+    /// so it reported no Full Disk Access even with it on.) Chosen by version, not by which file exists: a Mac that was
+    /// upgraded can keep the old, no longer updated file.
+    static func databasePath(macOSMajor: Int, home: String, userDir: String) -> String {
+        if macOSMajor >= 15 { return home + "/Library/Group Containers/group.com.apple.usernoted/db2/db" }
+        let dir = userDir.hasSuffix("/") ? userDir : userDir + "/"
+        return dir + "com.apple.notificationcenter/db2/db"
+    }
+
+    /// The per-user folder under /var/folders (`getconf DARWIN_USER_DIR`), ending in "/".
+    private static func darwinUserDir() -> String {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard confstr(_CS_DARWIN_USER_DIR, &buffer, buffer.count) > 0 else { return NSTemporaryDirectory() + "../0/" }
+        return String(cString: buffer)
+    }
     private let queue = DispatchQueue(label: "notchisland.notifications")
     private var db: OpaquePointer? // only touched on `queue`
     private var lastID: Int64 = -1

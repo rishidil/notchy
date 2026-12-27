@@ -16,12 +16,14 @@ final class BatteryMonitor: ObservableObject {
     /// Fired when the level or the power source really changed (IOKit reports often; most of it is the same reading).
     var onReading: (() -> Void)?
     private var source: CFRunLoopSource?
+    private let readsMac: Bool
 
     /// The demo's fixed reading (`readsMac: false`): the demo and test fixtures never show the Mac's real battery.
     static let sample = (level: 82, charging: false, onAC: false)
 
     /// `readsMac: false` (demo mode, test fixtures): a fixed sample reading, and no power-source notifications.
     init(readsMac: Bool = true) {
+        self.readsMac = readsMac
         guard readsMac else {
             (level, isCharging, onAC, hasBattery) = (Self.sample.level, Self.sample.charging, Self.sample.onAC, true)
             return
@@ -55,20 +57,31 @@ final class BatteryMonitor: ObservableObject {
             let cur = desc[kIOPSCurrentCapacityKey] as? Int ?? 0
             let max = desc[kIOPSMaxCapacityKey] as? Int ?? 100
             let ac = (desc[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
-            let wasAC = onAC
             let newLevel = max > 0 ? Int((Double(cur) / Double(max) * 100).rounded()) : cur
             let charging = desc[kIOPSIsChargingKey] as? Bool ?? false
-            // Publish only real changes, so a repeated reading doesn't redraw the island.
-            let changed = !hasBattery || level != newLevel || isCharging != charging || onAC != ac
-            guard changed else { return }
-            if !hasBattery { hasBattery = true }
-            if level != newLevel { level = newLevel }
-            if isCharging != charging { isCharging = charging }
-            if onAC != ac { onAC = ac }
-            if !initial && wasAC != ac { onPowerSourceChange?() }
-            if !initial { onReading?() }
+            apply(level: newLevel, charging: charging, onAC: ac, initial: initial)
             return
         }
+    }
+
+    private func apply(level newLevel: Int, charging: Bool, onAC ac: Bool, initial: Bool) {
+        let wasAC = onAC
+        // Publish only real changes, so a repeated reading doesn't redraw the island.
+        let changed = !hasBattery || level != newLevel || isCharging != charging || onAC != ac
+        guard changed else { return }
+        if !hasBattery { hasBattery = true }
+        if level != newLevel { level = newLevel }
+        if isCharging != charging { isCharging = charging }
+        if onAC != ac { onAC = ac }
+        if !initial && wasAC != ac { onPowerSourceChange?() }
+        if !initial { onReading?() }
+    }
+
+    /// Demo and tests only (a monitor that doesn't read the Mac): plugs the charger in or out through the same path a
+    /// real IOKit reading takes, so `scripts/motion-check.sh --events` can play what macOS does when you plug in.
+    func demoPowerSource(onAC ac: Bool) {
+        guard !readsMac else { return }
+        apply(level: level, charging: ac && level < 100, onAC: ac, initial: false)
     }
 }
 
@@ -170,6 +183,7 @@ final class CalendarService: ObservableObject {
     }
 
     func requestAccess() {
+        guard !isDemoMode else { return } // the demo asks for nothing
         if denied {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
                 NSWorkspace.shared.open(url)
@@ -293,6 +307,12 @@ final class CalendarService: ObservableObject {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    /// Opens an event's video call. Not in the demo: its sample links could be someone's real room.
+    static func join(_ url: URL) {
+        guard !isDemoMode else { return }
+        NSWorkspace.shared.open(url)
     }
 
     /// Finds a Meet / Zoom / Teams link in the event's URL, location or notes.

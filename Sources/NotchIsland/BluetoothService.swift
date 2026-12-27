@@ -205,6 +205,7 @@ final class BluetoothService: NSObject, ObservableObject {
     }
 
     func toggleConnection(_ device: Device) {
+        guard !isDemoMode else { return } // sample devices: nothing to connect, and no reading the real ones
         guard !busy.contains(device.id) else { return }
         busy.insert(device.id)
         queue.async { [weak self] in
