@@ -35,7 +35,9 @@ struct MacFixture: CustomStringConvertible {
 
 enum MacTable {
     /// A notched built-in screen at a "looks like" size. The camera housing is a fixed number of pixels, so in points
-    /// it grows as the scaling gives more space and shrinks for larger text (measured at the default: 185 × 32 pt).
+    /// it grows as the scaling gives more space and shrinks for larger text. Measured on a 14" MacBook Pro at its
+    /// default (185 × 32 pt); the other models and scalings are estimated from that, which is why the checks below are
+    /// relations ("the closed island covers whatever notch the screen reports"), not fixed numbers.
     static func notched(width: CGFloat, height: CGFloat, defaultWidth: CGFloat, at origin: CGPoint = .zero) -> ScreenFixture {
         let scale = width / defaultWidth
         let safeTop = (32 * scale).rounded()
@@ -46,7 +48,7 @@ enum MacTable {
 
     /// A Mac with Apple's Dynamic Island (measured on a 14" M5 Pro: 40 pt band, 59 pt pill, 45 pt menu bar). Some
     /// scalings report only the lens (24 pt) or nothing.
-    static func island(width: CGFloat, height: CGFloat, cameraWidth: CGFloat = 59, touch: Bool = true,
+    static func island(width: CGFloat, height: CGFloat, cameraWidth: CGFloat = 59, touch: Bool = false,
                        at origin: CGPoint = .zero) -> ScreenFixture {
         ScreenFixture(frame: CGRect(origin: origin, size: CGSize(width: width, height: height)),
                       display: .init(builtIn: true, multiTouch: touch, safeTop: cameraWidth > 0 ? 40 : 0,
@@ -105,9 +107,11 @@ enum MacTable {
             add("\(name) in clamshell on a Studio Display", model: model, [studio], index: 0, notch: false)
         }
         // Apple's Dynamic Island (macOS 27 only).
-        for (name, model, w, h) in [("MacBook Pro 14\" M5 Pro", "Mac17,13", 1512.0, 993.0), ("MacBook Pro 16\" M5 Max", "Mac17,11", 1728, 1128)] {
+        // (The 16" frame is the one DynamicIslandTests measures against; More Space is the 14"'s 1800 pt width.)
+        for (name, model, w, h, more) in [("MacBook Pro 14\" M5 Pro", "Mac17,13", 1512.0, 993.0, CGSize(width: 1800, height: 1182)),
+                                          ("MacBook Pro 16\" M5 Max", "Mac17,11", 1736, 1133, CGSize(width: 2056, height: 1342))] {
             add("\(name)", model: model, [island(width: w, height: h)], index: 0, notch: true, island: true, oses: [27])
-            add("\(name) at More Space (lens only)", model: model, [island(width: w * 1.19, height: h * 1.19, cameraWidth: 24)],
+            add("\(name) at More Space (lens only)", model: model, [island(width: more.width, height: more.height, cameraWidth: 24)],
                 index: 0, notch: true, island: true, oses: [27])
             add("\(name) reporting no camera area", model: model, [island(width: w, height: h, cameraWidth: 0)],
                 index: 0, notch: true, island: true, oses: [27])
@@ -116,6 +120,12 @@ enum MacTable {
                 oses: [27])
             add("\(name) in clamshell", model: model, [studio], index: 0, notch: false, oses: [27])
         }
+        // A future Mac with Apple's island that isn't in the model list yet: a built-in touchscreen with a camera band.
+        add("Unlisted Mac with a touchscreen and a camera band", model: "Mac99,1", [island(width: 1512, height: 993, cameraWidth: 24, touch: true)],
+            index: 0, notch: true, island: true, oses: [27])
+        // The M5 MacBook Pros without Apple's island have a regular notch.
+        add("MacBook Pro 14\" M5 (notch)", model: "Mac17,6", [notched(width: 1512, height: 982, defaultWidth: 1512)],
+            index: 0, notch: true, oses: [26, 27])
         // No notch at all: older MacBooks, iMac, and desktops on external displays (with and without an auto-hidden
         // menu bar, and with two displays where the focused one isn't the primary).
         add("MacBook Air 13\" (2020)", model: "MacBookAir10,1", [plain(1440, 900, builtIn: true)], index: 0, notch: false)
@@ -142,8 +152,8 @@ struct MacModelInvariantTests {
     }
 
     /// Every row picks the screen the island belongs on (the notch or Apple's island over the primary or the focused
-    /// screen), finds a notch or Apple's island exactly where there is one, and never claims Apple's island on a macOS
-    /// that can't have it.
+    /// screen) and finds a notch or Apple's island exactly where there is one. (Apple's island rows run only on macOS 27:
+    /// those Macs ship with it, so placement doesn't need the version.)
     @Test func everyMacPicksTheRightScreenAndShape() throws {
         let d = cleanDefaults()
         for mac in MacTable.all {
@@ -178,12 +188,16 @@ struct MacModelInvariantTests {
             let sequence: [[ScreenFixture]] = [[builtIn], [builtIn, MacTable.studio], [MacTable.studio, builtIn],
                                                [MacTable.studio, builtIn, tv], [MacTable.studio, tv], [tv], [builtIn]]
             for screens in sequence {
-                for main in screens.indices {
+                // Focus on each screen, on none (AppKit has no main screen for a moment), and on one just unplugged.
+                for main in screens.indices.map(Optional.some) + [nil, screens.count] {
                     let p = try #require(DynamicIsland.placement(displays: screens.map(\.display), mainIndex: main, model: model,
                                                                  defaults: d))
                     let builtInIndex = screens.firstIndex { $0.display.builtIn }
-                    #expect(p.index == builtInIndex ?? main, "[\(model) \(screens.count) screens, focus \(main)] screen \(p.index)")
-                    #expect(p.hasNotch == (builtInIndex != nil))
+                    let focused = main.flatMap { screens.indices.contains($0) ? $0 : nil } ?? 0
+                    let label = "[\(model) \(screens.count) screens, focus \(String(describing: main))]"
+                    #expect(p.index == builtInIndex ?? focused, "\(label) screen \(p.index)")
+                    #expect(p.hasNotch == (builtInIndex != nil), "\(label) notch \(p.hasNotch)")
+                    #expect(p.hasDynamicIsland == (builtInIndex != nil && model == "Mac17,13"), "\(label) island \(p.hasDynamicIsland)")
                 }
             }
         }

@@ -110,11 +110,29 @@ struct PopUpOverActivityInvariantTests {
         return out
     }
 
+    /// What Apple's island shows, written out by hand from Apple's announcement and macOS 27 itself (see
+    /// `IslandOwnership`), not read from that table: Now Playing, volume, brightness, AirPods and Beats headphones
+    /// and the charger are Apple's; the timer, agents and the AI are Apple's only while it has Notchy's Live Activity
+    /// for them (or is being handed it). Everything else is Notchy's.
+    static func specShows(_ item: IslandOwnership.Item, dynamicIsland: Bool, native: IslandOwnership.Native) -> Bool {
+        guard dynamicIsland else { return true }
+        let inApple = { (d: IslandStatus.Destination) in native.live == d || native.pending == d }
+        switch item {
+        case .music, .volumeHUD, .brightnessHUD, .headphonesConnected, .battery: return false
+        case .timer: return !inApple(.timer)
+        case .agentsNeedYou, .agentsRunning: return !inApple(.agents)
+        case .aiWorking: return !inApple(.claude)
+        default: return true
+        }
+    }
+
     /// CLAUDE.md's priority for the closed island, first wins: pop-ups, voice, timer, an agent that needs you, the AI
-    /// working, agents running, a followed game, music, a meeting soon.
-    static func expectedOngoing(_ i: NotchViewModel.ActivityInputs, shows: (IslandOwnership.Item) -> Bool,
-                                sizeAllows: (NotchActivityKind) -> Bool) -> LiveActivity {
-        if i.listening && shows(.voice) { return .listening }
+    /// working, agents running, a followed game, music, a meeting soon (within 10 minutes). With Apple's island, music
+    /// is only the lyric under it, and Small has no row for that. Ownership comes from `specShows`; the size's choices
+    /// are an input (the person's).
+    static func expectedOngoing(_ i: NotchViewModel.ActivityInputs, sizeAllows: (NotchActivityKind) -> Bool) -> LiveActivity {
+        let shows = { specShows($0, dynamicIsland: i.hasDynamicIsland, native: i.native) }
+        if i.listening { return .listening }
         if !i.hasNotch && !i.showMenuBarActivities { return .none }
         if i.timerActive && shows(.timer) && sizeAllows(.timer) { return .timer }
         let waiting = shows(.agentsNeedYou) && sizeAllows(.agentsNeedYou) ? i.agentsWaiting : 0
@@ -122,12 +140,10 @@ struct PopUpOverActivityInvariantTests {
         if waiting > 0 { return .agents(running: running, waiting: waiting) }
         if i.claudeWorking && shows(.aiWorking) && sizeAllows(.ai) { return .claude }
         if running > 0 { return .agents(running: running, waiting: 0) }
-        if let line = i.sports, shows(.sports), sizeAllows(.sports) { return .sports(line) }
-        let music = NotchViewModel.showsMusicActivity(playing: i.musicPlaying, dynamicIsland: i.hasDynamicIsland,
-                                                      lyricsInNotch: i.lyricsInNotch, lyricSynced: i.lyricSynced)
-        let musicHere = music && sizeAllows(.music) && !(i.minimal.size == .small && !shows(.music))
-        if musicHere { return .music }
-        if let m = i.eventMinutes, (0...10).contains(m), shows(.meetingSoon), sizeAllows(.meeting) { return .event(minutes: m) }
+        if let line = i.sports, sizeAllows(.sports) { return .sports(line) }
+        let music = i.musicPlaying && (!i.hasDynamicIsland || (i.lyricsInNotch && i.lyricSynced && i.minimal.size != .small))
+        if music && sizeAllows(.music) { return .music }
+        if let m = i.eventMinutes, m >= 0, m <= 10, sizeAllows(.meeting) { return .event(minutes: m) }
         return .none
     }
 
@@ -151,12 +167,24 @@ struct PopUpOverActivityInvariantTests {
                             i.minimal = minimal
                             i.lyricsInNotch = lyrics
                             i.lyricSynced = lyrics
-                            let shows = { IslandOwnership.shows($0, hasDynamicIsland: dynamicIsland, native: native) }
+                            let shows = { Self.specShows($0, dynamicIsland: dynamicIsland, native: native) }
                             let sizeAllows = { minimal.allows($0, largeTabs: nil, hasDynamicIsland: dynamicIsland) }
                             let ongoing = NotchViewModel.activity(i)
                             let label = "[\(dynamicIsland ? "DI \(native)" : "notch") \(sizeName) lyrics \(lyrics)]"
-                            let expected = Self.expectedOngoing(i, shows: shows, sizeAllows: sizeAllows)
+                            let expected = Self.expectedOngoing(i, sizeAllows: sizeAllows)
                             if ongoing != expected { fail("\(label) ongoing \(ongoing), expected \(expected) for \(base)") }
+                            // The edges of "a meeting soon", no notch with menu bar activities on and off, and Notchy
+                            // replacing Apple's volume pop-up: what's going on beneath the pop-ups.
+                            for (hasNotch, menuBar) in [(true, true), (false, true), (false, false)] {
+                                for minutes in [nil, -1, 0, 10, 11] as [Int?] where !(hasNotch && minutes == nil) {
+                                    var k = i
+                                    k.hasNotch = hasNotch
+                                    k.showMenuBarActivities = menuBar
+                                    if i.eventMinutes != nil { k.eventMinutes = minutes }
+                                    let got = NotchViewModel.activity(k), want = Self.expectedOngoing(k, sizeAllows: sizeAllows)
+                                    if got != want { fail("\(label) notch \(hasNotch) menu bar \(menuBar) meeting \(String(describing: minutes)): \(got), expected \(want)") }
+                                }
+                            }
                             for item in ownershipItems(of: ongoing) where !shows(item) {
                                 // With Apple's island, music is only ever the lyric under it.
                                 if item == .music, dynamicIsland, lyrics { continue }
@@ -175,9 +203,8 @@ struct PopUpOverActivityInvariantTests {
                                     if item == .music, dynamicIsland, lyrics { continue }
                                     fail("\(label) \(popUp): Notchy shows \(shown) while Apple's island owns \(item)")
                                 }
-                                if outcome == .ownedByAppleIsland,
-                                   IslandOwnership.admits(popUp.transient, hasDynamicIsland: dynamicIsland, native: native) {
-                                    fail("\(label) \(popUp): owned by Apple's island but admitted")
+                                if (outcome == .ownedByAppleIsland) == shows(IslandOwnership.item(for: popUp.transient)) {
+                                    fail("\(label) \(popUp): \(outcome), but Apple's island \(shows(IslandOwnership.item(for: popUp.transient)) ? "doesn't show" : "shows") it")
                                 }
                                 if outcome == .shown {
                                     if ownershipItems(of: shown) != [IslandOwnership.item(for: popUp.transient)] {
