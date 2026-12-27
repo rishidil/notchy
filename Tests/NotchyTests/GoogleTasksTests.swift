@@ -291,6 +291,31 @@ struct GoogleMergeTests {
         #expect(plan.inserts.isEmpty && plan.imports.isEmpty)
     }
 
+    /// The first sync linked a to-do here with any Google task of the same name, then the newer one's notes, due date
+    /// and done state overwrote the other's. Sweeps each field that can differ: two tasks that share only a name stay
+    /// two tasks (the one here is added to Google, the Google one comes in if it isn't finished), and nothing is lost.
+    @Test func theFirstSyncNeverLinksTwoUnrelatedTasksThatShareAName() {
+        let differences: [(String, TodoStore.Item, GoogleTask)] = [
+            ("done in Google", TodoStore.Item(title: "Call mom"), task("g", "Call mom", done: true)),
+            ("done here", TodoStore.Item(title: "Call mom", done: true), task("g", "Call mom")),
+            ("other due date", TodoStore.Item(title: "Call mom", due: "2026-12-01"), task("g", "Call mom", due: "2026-12-20")),
+            ("due only here", TodoStore.Item(title: "Call mom", due: "2026-12-01"), task("g", "Call mom")),
+            ("due only there", TodoStore.Item(title: "Call mom"), task("g", "Call mom", due: "2026-12-20")),
+            ("other notes", TodoStore.Item(title: "Call mom", notes: "Birthday"), task("g", "Call mom", notes: "Flights")),
+            ("notes only there", TodoStore.Item(title: "Call mom"), task("g", "Call mom", notes: "Flights")),
+        ]
+        for (name, mine, theirs) in differences {
+            let plan = TodoSyncPlan.make(local: [mine], remote: [theirs], pendingDeletes: [])
+            #expect(plan.links.isEmpty && plan.pushes.isEmpty && plan.pulls.isEmpty, "[\(name)] two tasks were linked")
+            #expect(plan.inserts == [mine.id], "[\(name)] the to-do here didn't go to Google")
+            #expect(plan.imports.map(\.id) == (theirs.done ? [] : ["g"]), "[\(name)] the Google task didn't come in")
+        }
+        // The same to-do on both sides (Google trims spaces, drops empty notes and the time of day) is still one.
+        let mine = TodoStore.Item(title: " Call Mom", due: "2026-12-01", notes: "  ")
+        let plan = TodoSyncPlan.make(local: [mine], remote: [task("g", "call mom ", due: "2026-12-01T00:00:00.000Z")], pendingDeletes: [])
+        #expect(plan.links == [mine.id: "g"] && plan.inserts.isEmpty && plan.imports.isEmpty)
+    }
+
     @Test func oneSidedChangesFollow() {
         // Changed here only: push.
         var a = linked("A", gid: "a"); a.done = true; a.updated = later(5)

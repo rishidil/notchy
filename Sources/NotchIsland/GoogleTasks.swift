@@ -269,14 +269,14 @@ struct TodoSyncPlan: Equatable {
         }
 
         // Tasks nobody here points at (and that we aren't deleting): either the same to-do from before syncing was set
-        // up (same title), or new.
+        // up, or new.
         var free = remote.filter { !claimed.contains($0.id) && !pending.contains($0.id) }
-        // Matching by title is only for the first sync, when nothing is linked yet. After that, two tasks that happen to
-        // share a name (one made here, one in Google) are two tasks.
+        // Matching is only for the first sync, when nothing is linked yet. After that, two tasks that happen to share a
+        // name (one made here, one in Google) are two tasks.
         let firstSync = local.allSatisfy { $0.googleID == nil }
         for item in unlinked {
-            let key = item.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if firstSync, let i = free.firstIndex(where: { $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key }) {
+            let key = Self.sameTaskKey(item.fields)
+            if firstSync, let i = free.firstIndex(where: { Self.sameTaskKey($0.fields) == key }) {
                 let task = free.remove(at: i)
                 plan.links[item.id] = task.id
                 pairs.append((item, task))
@@ -303,5 +303,14 @@ struct TodoSyncPlan: Equatable {
             }
         }
         return plan
+    }
+
+    /// What must match for a to-do here and a task in Google to count as the same one on the first sync: everything
+    /// Google keeps, with the title's case and spaces ignored. A shared name alone isn't enough: linking two unrelated
+    /// tasks ("Call mom", one finished last year) would overwrite one with the other, while two tasks can be tidied up.
+    static func sameTaskKey(_ fields: TodoFields) -> TodoFields {
+        var key = fields.normalized
+        key.title = key.title.lowercased()
+        return key
     }
 }
