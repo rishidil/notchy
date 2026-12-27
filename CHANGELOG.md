@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.23: Updates always run on your Mac
+
+- **Fixed: a future update could need a newer macOS than your Mac has, and Notchy would still install it.** It then
+  wouldn't open, and the version that worked was gone. Notchy now offers only versions your macOS can run. When a
+  newer one needs a newer macOS, Settings → About says so and keeps your current version.
+
 ## 1.34.22: The demo's buttons stay in the demo
 
 - **Fixed: buttons in Notchy's demo could act on your Mac.** Play could control your real Spotify, a question could

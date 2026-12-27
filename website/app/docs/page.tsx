@@ -619,13 +619,17 @@ NOTCHY_LIVE_SPORTS=1 ./scripts/test.sh --filter Live       # ESPN's real scorebo
             <P>
               <C>--demo</C> launches with sample data and never saves anything; <C>./website/scripts/make-clips.sh</C>{" "}
               uses it to render the website&apos;s feature clips (see <C>website/WEBSITE.md</C>). Releases are DMG and ZIP files on GitHub Releases; the in-app updater
-              downloads the ZIP and only installs it if it&apos;s signed with the same certificate as the running app.
+              downloads the ZIP and only installs it if it&apos;s signed with the same certificate as the running app
+              and runs on this Mac&apos;s macOS. The release workflow adds a hidden{" "}
+              <C>{"<!-- notchy-minimum-macos: 14.0 -->"}</C> line (from <C>LSMinimumSystemVersion</C>) to the notes, so a
+              version that needs a newer macOS is never offered; the downloaded app&apos;s own <C>Info.plist</C> is
+              checked again before installing.
             </P>
             <P>
               <strong>Developer mode</strong> (Settings → Developer) is a password-protected members area for early
               testers: install any earlier version (automatic updates pause so it stays) and get betas. A beta is a
               release with <C>NotchyBeta</C> set to true in <C>Info.plist</C>; it&apos;s published as a GitHub
-              pre-release, which the regular updater (<C>/releases/latest</C>) never offers. The password is checked
+              pre-release, which the regular updater never offers. The password is checked
               against a salted PBKDF2 hash in <C>DeveloperMode.swift</C> (change it with{" "}
               <C>scripts/developer-password.sh</C>). It keeps the area out of the way and isn&apos;t a security boundary:
               every install still has to be signed like the running app.

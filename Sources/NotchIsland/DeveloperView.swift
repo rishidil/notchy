@@ -192,6 +192,7 @@ private struct VersionRow: View {
             Text(release.version).font(.system(size: 12.5, weight: .medium)).monospacedDigit()
             if release.prerelease { Tag(text: "Beta", color: .purple) }
             if isCurrent { Tag(text: "Installed", color: .green) }
+            if !runsHere, let minimum = release.minimumOS { Tag(text: "Needs macOS \(minimum)", color: .orange) }
             if let d = release.published {
                 Text(d.formatted(date: .abbreviated, time: .omitted)).font(.system(size: 11)).foregroundStyle(.secondary)
             }
@@ -199,13 +200,14 @@ private struct VersionRow: View {
             Button("Notes") { NSWorkspace.shared.open(release.pageURL) }.buttonStyle(.link).font(.system(size: 11.5))
             if !isCurrent {
                 Button(UpdateService.compare(release.version, current) < 0 ? "Go Back" : "Install", action: install)
-                    .controlSize(.small).disabled(busy)
+                    .controlSize(.small).disabled(busy || !runsHere)
             }
         }
         .frame(minHeight: 24)
     }
 
     private var isCurrent: Bool { UpdateService.compare(release.version, current) == 0 }
+    private var runsHere: Bool { UpdateService.runs(release, on: UpdateService.runningOS) }
 }
 
 private struct Tag: View {

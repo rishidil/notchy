@@ -143,7 +143,8 @@ text, calendar text, T3 Code data, and `notchy://` URLs (any website can open th
 - **Least privilege:** T3 token scoped to orchestration read/operate, 30-day lifetime, loopback only, revocable.
   Notchy's T3 chats run in `approval-required` mode and fail closed.
 - **Links in AI answers** open only http(s)/mailto. Never open `file://` or app schemes from model output.
-- **Updates** install only if signed like the running app (`UpdateService.isSignedLikeMe`).
+- **Updates** install only if signed like the running app (`UpdateService.isSignedLikeMe`) and only if this Mac's
+  macOS can run them (the hidden minimum-macOS line `release.yml` adds to the notes, then the app's `Info.plist`).
 - **No claude.ai login.** Anthropic doesn't allow third-party apps to use Claude.ai credentials; use T3 Code, the user's own Claude Code (Notchy only runs it, with all tools off, and never touches its sign-in) or an API key.
 
 **Reviewing for vulnerabilities:** for any change touching input handling, AI, URLs, processes, files, tokens or
