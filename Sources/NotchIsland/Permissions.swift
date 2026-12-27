@@ -105,7 +105,7 @@ enum Permissions {
 
     /// Under Allow All. Full Disk Access and Accessibility can only be turned on in System Settings (each row's button
     /// opens its pane); it used to say Full Disk Access was the only one, so people waited for Accessibility to turn on.
-    static let allowAllNote = "macOS shows its prompts one after another. Two you turn on in System Settings yourself: Full Disk Access (notification previews) and Accessibility (the volume and brightness pop-up, hold-to-talk). Their buttons below open the right page."
+    static let allowAllNote = "macOS shows its prompts one after another. Two you turn on in System Settings yourself: Full Disk Access (notification previews) and Accessibility (the volume and brightness pop-up, hold-to-talk)."
 
     /// What Location is for, and where it goes (the forecast comes from Open-Meteo, for the Weather tab or tile).
     static let locationPurpose = "Weather where you are: your rough location goes to Open-Meteo for the forecast. Or pick a city in Settings → Features → Weather"

@@ -482,7 +482,8 @@ export default function DocsPage() {
               requests every permission in one place. The welcome window ends on Settings → Permissions, whose Allow all
               asks for whatever the enabled features need in a row (calendar, microphone and speech recognition for
               voice, location, Bluetooth, Apple Events for System Events, Music, Spotify and Amphetamine, and
-              Accessibility). Full Disk Access can only be granted in System Settings, so that pane is opened. Anything
+              Accessibility, which shows Apple&apos;s prompt). Full Disk Access and Accessibility can only be switched on in System
+              Settings, so each has a row button that opens its pane. Anything
               skipped is still asked the first time a feature needs it. Bluetooth is the exception: IOBluetooth waits on
               the main thread while its prompt is open, so <Src file="BluetoothService.swift" /> only starts once the
               permission is decided, and asks through CoreBluetooth (which doesn&apos;t block) when you press Allow
