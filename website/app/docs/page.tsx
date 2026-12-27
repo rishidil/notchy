@@ -52,7 +52,7 @@ const toc = [
 
 function H2({ id, children }: { id: string; children: React.ReactNode }) {
   return (
-    <h2 id={id} className="scroll-mt-24 border-t border-white/[0.06] pt-10 text-2xl font-semibold tracking-tight first:border-0 first:pt-0">
+    <h2 id={id} className="border-t border-white/[0.06] pt-10 text-2xl font-semibold tracking-tight first:border-0 first:pt-0">
       {children}
     </h2>
   );
@@ -67,7 +67,7 @@ function P({ children }: { children: React.ReactNode }) {
 }
 
 function C({ children }: { children: React.ReactNode }) {
-  return <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[0.85em] text-foreground">{children}</code>;
+  return <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[0.85em] text-foreground [overflow-wrap:anywhere]">{children}</code>;
 }
 
 function Pre({ children }: { children: string }) {
@@ -101,7 +101,7 @@ function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
 
 function Src({ file }: { file: string }) {
   return (
-    <a href={src(file)} target="_blank" rel="noreferrer" className="font-mono text-[0.85em] text-foreground underline-offset-4 hover:underline">
+    <a href={src(file)} target="_blank" rel="noreferrer" className="font-mono text-[0.85em] text-foreground underline decoration-white/30 underline-offset-4 [overflow-wrap:anywhere] hover:decoration-white">
       {file}
     </a>
   );
@@ -113,7 +113,7 @@ function Flow({ steps }: { steps: string[] }) {
       {steps.map((s, i) => (
         <li key={s} className="flex gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 text-sm text-muted-foreground">
           <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-xs font-semibold text-foreground">{i + 1}</span>
-          <span>{s}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{s}</span>
         </li>
       ))}
     </ol>
@@ -160,7 +160,7 @@ export default function DocsPage() {
             </P>
             <UL>
               <li>Requires Apple silicon and macOS 14+. The on-device AI engine needs macOS 26 with Apple Intelligence.</li>
-              <li>Each feature only starts the services it needs, and only asks for permissions when you turn it on.</li>
+              <li>Each feature starts only the services it needs, and Notchy asks only for the permissions your features need.</li>
               <li>
                 <Src file="IslandDisplay.swift" /> checks the built-in display first, even when another screen has
                 focus. It recognizes the <a className="underline" href="https://support.apple.com/en-us/108052">PROLED XDR
@@ -174,7 +174,8 @@ export default function DocsPage() {
               <li>
                 Apple’s <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111467/">Live
                 Activities APIs</a> let Mac apps publish an activity on macOS 27.3 and later. With the 27.3 SDK
-                or newer, <C>./build.sh</C> signs and embeds a WidgetKit extension. <Src file="NativeIsland.swift" />{" "}
+                or newer, <C>./build.sh</C> signs and embeds a WidgetKit extension. Releases so far are built without it (the release
+                runner hasn&apos;t had the 27.3 SDK; <C>release.yml</C> picks it up once it does), so they use the local layout. <Src file="NativeIsland.swift" />{" "}
                 publishes one status at a time. A timer comes first, then agents waiting for you, AI progress and
                 running agents. Only a deadline, paused time, phase or counts reach the extension. Opening the
                 activity takes you to the matching tab. If a background start fails, right-click Notchy and choose{" "}
@@ -262,8 +263,8 @@ export default function DocsPage() {
             <Table
               head={["Layer", "What it does", "Key files"]}
               rows={[
-                ["Window", "A borderless, non-activating panel above the menu bar. Samples the pointer on a light timer (not every mouse event), passes clicks through outside the island, detects file drags. It takes the keyboard only while open on a tab with a text field, and lets go by ordering out and back in (resignKey() alone does nothing).", <Src key="w" file="NotchWindowController.swift" />],
-                ["Focus", "Notchy is an accessory app. While Settings is open it switches to a regular app with a standard menu (Notchy, Edit, Window). Whenever it is active with nothing on screen (Settings, a file picker or AirDrop finished, or 1.5 s after Show in Island unless another app took over), it hands activation back to the last app you used. Minimized Settings still counts as open. Event-driven: app-switch, window-close and sharing callbacks only, no polling. Quit only acts while Notchy is in front; Close and Minimize never act on the island.", <Src key="f" file="AppFocus.swift" />],
+                ["Window", "A borderless, non-activating panel above the menu bar. Samples the pointer on a light timer (not every mouse event), passes clicks through outside the island and detects file drags. While a press moves near the top center (and the drag pasteboard hasn't changed, as with Finder), a temporary AppKit drop target arms there, follows the expanding panel and reads the files from the drag session on release; it comes down on mouse-up, when the drag leaves, or for any other kind of drag. It takes the keyboard only while open on a tab with a text field, and lets go by ordering out and back in (resignKey() alone does nothing).", <Src key="w" file="NotchWindowController.swift" />],
+                ["Focus", "Notchy is an accessory app. While Settings is open it switches to a regular app with a standard menu (Notchy, Edit, Window). Whenever it is active with nothing on screen (Settings, a file picker or AirDrop finished, or 1.5 s after Show in Dynamic Island in Live Activities builds, unless another app took over), it hands activation back to the last app you used. Minimized Settings still counts as open. Event-driven: app-switch, window-close and sharing callbacks only, no polling. Quit only acts while Notchy is in front; Close and Minimize never act on the island.", <Src key="f" file="AppFocus.swift" />],
                 ["View model", "One ObservableObject: expanded/collapsed state, which live activity wins, tabs, sizes, drop actions, URL commands. Merges every service's changes into one publisher.", <Src key="v" file="NotchViewModel.swift" />],
                 ["Views", "The notch shape, collapsed live activities, the expanded tabs and Settings.", <span key="s"><Src file="NotchViews.swift" />, <Src file="ExpandedViews.swift" />, <Src file="HomeShortcut.swift" /> (the Home button; set in Settings → Features → Home → Shortcut button), <Src file="TabStyle.swift" /> (tab button size; set in Settings → Features → Notch → Tab buttons), <Src file="IslandLook.swift" /> (Black or Liquid Glass; set in Settings → Features → Notch → Look. <C>IslandSurface</C> draws Apple&apos;s glass on macOS 26 and later, keeps the strip around the camera black and falls back to black with Reduce transparency; while glass is drawn the panel keeps an active appearance, or macOS would draw the glass flat and gray; this changes only how it&apos;s drawn, not keyboard focus), <Src file="FeatureTabs.swift" />, <Src file="AssistantTab.swift" />, <Src file="SettingsView.swift" /></span>],
                 ["Home tiles", "Home is a list of tiles (now playing, calendar, switches, weather, agents…), each at a size it supports: Small (1×1), Medium (2×1), Large (2×2), Wide (a full row) or Tall (a full row, two rows high, only where a tile needs it), packed on a 4-column grid. Packing is dense first fit: each tile, in order, takes the first free spot that fits it, rows top to bottom, columns left to right. A row is as tall as its tallest tile: 48 pt for cards and the labelled switches, less for rows of bare controls (28 pt sliders, the apps); rows and columns are 8 pt apart, cards pad 10 pt and every control is at least 28 × 28 pt (HomeControls.swift: HomeSwitchButton, whose label never clips because each tile measures it and puts the disc above the label when it doesn't fit beside it, and FillSlider, which also follows up-and-down scrolls over it through a local scroll monitor that exists only while it's on screen and reads each trackpad gesture once from its first few points (FillSliderGesture): an up-and-down one sets the level and is kept from the Home grid, momentum included, and a sideways one passes on untouched, so tab swipes still work). While the morning brief shows and the whole card would leave the grid too little room (a notch Mac's standard layout), the brief is drawn as one 34 pt line (briefIsCompact); a grid that still scrolls fades its bottom 16 pt. While Home is open, only four things redraw on a clock: the calendar tile each minute (TimelineView .everyMinute, so the countdown and Join keep up), a running timer each second (never while paused), now playing's progress bar each second while music plays, and Keep Awake's time left each minute it changes. Layouts are saved as versioned JSON and validated tile by tile on load (unknown tiles, sizes and duplicates are dropped; unreadable data means the standard layout). Each kind lists the sizes it offers (HomeTileKind.sizes), and a saved tile at a size it no longer offers snaps to the nearest one (in every saved layout, since each is read through HomeLayout.decode). What a tile shows at each size lives in HomeTileFaces.swift: pure views fed by plain models (no services), so the island (HomeTileView, models built from the services) and the builder's preview (HomeSampleTile, fixed samples) draw the same faces. Their buttons send a HomeTileAction through the environment; NotchViewModel.performHomeTileAction checks and runs it (tabs only if enabled, Join only for http(s) links, timer lengths clamped). A Small tile is one button. Cards are always their cell's size: content that needs more height takes some of the padding (HomeCardInset), and a test checks every face at every size fits. Tiles that would be empty either hide (the default where empty is common) or say something useful: Calendar's free day and Allow Calendar, the timer's quick starts, To-dos' All done. With nothing saved (or a layout saved as the standard one), Home shows the standard layout (HomeLayout.standard: Calendar, weather and timer, switches and Ask AI, the sliders, apps; plus now playing on notch Macs; weather only while the Weather tab is on, so nobody who never asked for weather is asked for Location). Try every tile at every size with --demo --show home-gallery-0 (then -1, -2 and so on). Medium and Small keep their compact Home. Try a custom one with --demo --show home-custom. Settings → Home (the Home builder, also opened by Home's Edit button) edits a draft: pure value edits through the same validation, so the draft is always drawable; Save hands it to Home (the standard layout is saved as nothing, so a better default still arrives), Revert and Reset to default only change the draft. Its preview is the island's real width at Large, drawn with fixed sample data (no services, no timers), with a line where Home starts to scroll. It packs only the tiles the notch shows right now (the same HomeGrid.visibleTiles filter, fed by NotchViewModel.homeTilesNow), and lists the hidden ones with a plain reason, so after Save the notch looks like the preview. A Weather, Agents or Sports tile on Home runs its service even with its tab off (featureServices): with the tab on it keeps itself up to date as always; for the tile alone it loads once, then polls only while Home is on screen and stops when the island closes, so idle stays idle. Location counts as needed in Settings → Permissions by the same rule. The switches row is a container: it saves which switches it holds, in order (layout version 2; version 1 rows hold every switch), a Small switch tile dropped on it joins it (its own tile goes), and a switch dragged out gets a Small tile. Each switch is in one place: HomeLayout.validated takes a switch with its own Small tile out of the row, and edits that put one in the row remove its Small tile first. The apps tile's apps are the app shelf's own list (AppShelf), edited in the draft and written on Save (HomeBuilderStore.save writes only the parts that changed). Adding stops at 40 apps (HomeAppList.maxApps) and says how many didn't fit; a longer list from an older Notchy is kept whole. Drags are read strictly (notchy.home.* text only), so text dropped from other apps is ignored. The draft lives in the Settings window's controller, so unsaved edits survive switching pages and closing Settings until Notchy quits. --demo --snapshots renders it offscreen as settings-home and settings-home-editing. Several named layouts (HomeLayoutSet: at most 8, names cleaned, unique and at most 30 characters, ids letters, digits and dashes) are saved as versioned JSON under homeLayouts, each layout's tiles in the same format as a single layout (version 2) and read back through HomeLayout.decode, so the same validation applies; the first read moves an older single saved layout into \"Everyday\" (fixed id everyday), and every save also writes the layout in use to the old key so a downgrade still shows it (and a layout edited there is adopted back into the layout in use). The builder edits the layout picked above it (Save, the hidden-tile list and the switches row all act on it; the apps tile's apps are the app shelf's, shared by every layout); switching the layout in use from anywhere saves through homeLayoutDefaults and re-runs applyFeatureState, so a layout's Weather, Agents or Sports tile starts its service; Home's Edit row shows a layout menu when there are two or more. Two App Intents switch the layout in use: Set Notchy Home layout (Shortcuts) and a SetFocusFilterIntent (System Settings → Focus → Add Filter). Both take a HomeLayoutEntity whose query lists only the saved layouts, refuse unknown ids, and can't edit anything; the Focus filter remembers the layout from before and restores it when the Focus ends, unless the person picked one meanwhile. Without Xcode there's no metadata processor, so build.sh runs scripts/appintents-metadata.sh: swiftc -typecheck -emit-const-values-path dumps the App Intents types, and scripts/appintents_metadata.py checks them against what it expects (exact type set, mangled names, literal titles, entity parameters only) and writes Contents/Resources/Metadata.appintents, failing the build on any mismatch. There's no public, permission-free way to read which Focus is on (INFocusStatus only says on or off and needs an entitlement), so Focus works through the filter and Shortcuts, not by polling.", <span key="h"><Src file="HomeTiles.swift" /> (model, packing, validation), <Src file="HomeTileViews.swift" />, <Src file="NotchViewModel+Home.swift" />, <Src file="HomeBuilder.swift" /> (the draft), <Src file="HomeBuilderPage.swift" /> (Settings → Home), <Src file="HomeLayoutSet.swift" /> (layouts), <Src file="HomeLayoutIntents.swift" /> (Shortcuts and Focus)</span>],
@@ -420,8 +421,8 @@ export default function DocsPage() {
             <P>
               <Src file="AssistantActions.swift" /> defines one list of tools that every engine shares: actions (start_timer,
               start_pomodoro, stop_timer, add_todo (with an optional priority: high, medium or low), complete_todo, create_event, set_dark_mode, set_keep_awake) and
-              read-only look-ups (get_agenda, get_todos, get_weather, get_daily_brief). Each engine receives them in its
-              own format:
+              read-only look-ups (get_agenda, get_todos, get_weather, get_daily_brief). Claude Code and Claude via T3 Code
+              get the actions only, not the look-ups. Each engine receives them in its own format:
             </P>
             <Table
               head={["Engine", "How tools are offered"]}
@@ -460,8 +461,7 @@ export default function DocsPage() {
             </P>
             <P>
               <strong className="text-foreground">Mail in the brief</strong> (<Src file="MailModels.swift" />,{" "}
-              <Src file="MailDigestService.swift" />) is groundwork: no mail source ships yet (Microsoft and a Clawtrate
-              export come next), so outside <C>--demo</C> nothing about mail shows or runs. A source implements{" "}
+              <Src file="MailDigestService.swift" />) is groundwork: no mail source ships yet, so outside <C>--demo</C> nothing about mail shows or runs. A source implements{" "}
               <C>MailSource</C> (<C>recentMail(since:limit:)</C> and whether it&apos;s connected). Every field is untrusted
               and cleaned on import: control and invisible formatting characters removed, snippets cut to 300 characters,
               at most 50 messages, newest first. <C>MailDigestService</C> has no timer: it fetches only when Home opens or
@@ -471,7 +471,7 @@ export default function DocsPage() {
               <C>MailSummarizer.engine</C> returns Apple&apos;s model or nothing, whatever AI the person picked, and the
               model runs with no tools on the mail quoted as untrusted data; its answer is display-only, with links
               removed. Without Apple Intelligence the brief lists sender and subject instead, and never falls back to
-              Claude. Mail stays out of the brief text the AI reads (<C>get_daily_brief</C>), it&apos;s drawn verbatim
+              Claude. Mail stays out of the brief text the AI reads (<C>get_daily_brief</C>), and it&apos;s drawn verbatim
               so links are never clickable. Before a source lets mail into a chat it must call{" "}
               <C>AssistantService.markMailInChat</C>: that chat is then answered only on-device, with every action
               needing Confirm. Try it with <C>--demo --show brief-mail</C>.
@@ -496,7 +496,7 @@ export default function DocsPage() {
               <li><strong className="text-foreground">Untrusted content means confirm.</strong> Actions become proposals when dropped files are attached, after the Claude API has read web pages in that answer, and for anything in a T3 Code or Claude Code reply.</li>
               <li><strong className="text-foreground">Claude Code runs with nothing to act with.</strong> No tools, no MCP servers, an empty folder, no saved session, the question on stdin, and a stop if it reports a tool that could act. Notchy never reads or stores its sign-in.</li>
               <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
-              <li><strong className="text-foreground">Mail stays on the Mac.</strong> Mail is summarized only by Apple&apos;s on-device model, never sent to Claude, never acted on, and a chat that reads it needs Confirm for every action.</li>
+              <li><strong className="text-foreground">Mail stays on the Mac (groundwork, not shipped).</strong> When a mail source ships, mail is summarized only by Apple&apos;s on-device model, never sent to Claude, never acted on, and a chat that reads it needs Confirm for every action.</li>
               <li><strong className="text-foreground">Model output is data.</strong> Tool arguments are validated; links in answers only open <C>http</C>, <C>https</C> and <C>mailto</C>.</li>
               <li><strong className="text-foreground">Least privilege for secrets.</strong> The T3 Code token has only <C>orchestration:read</C> and <C>orchestration:operate</C>, expires after 30 days, is only sent to loopback addresses, and is revocable. Keys live in the keychain.</li>
               <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component. The one exception is a fixed string: <C>LowPowerMode.script</C> asks macOS for administrator rights to run <C>/usr/bin/pmset -a lowpowermode 1</C> (the standard password prompt). Nothing typed, read or generated is ever part of it.</li>
@@ -551,7 +551,7 @@ export default function DocsPage() {
                 ["Speech framework & microphone", "Voice (while the talk key is held, or after you click the mic until you stop it, 60 s at most)", "On-device recognition where supported"],
                 ["claude (the user's Claude Code, run locally)", "Claude Code engine", "The question and the chat so far go to the app on stdin; it talks to Anthropic through the user's own Claude Code sign-in (a cloud-provider setting in Notchy's environment is removed first, so it doesn't go to Bedrock, Vertex or Foundry). Notchy sends nothing itself"],
                 ["T3 Code CLI, database & local server (127.0.0.1)", "Agents tab, approvals, Claude chats", "Stays on the Mac; Claude Code inside T3 Code then talks to Anthropic on the user's plan"],
-                ["api.anthropic.com", "Claude API engine", "The question, the chat so far and attached files, with the user's key or ant CLI sign-in"],
+                ["api.anthropic.com", "Claude API engine", "The question, the chat so far, attached files and the results of look-ups it asks for (agenda, to-dos, weather, the daily brief), with the user's key or ant CLI sign-in"],
                 ["api.open-meteo.com (and its geocoding API)", "Weather: the Weather tab, or a Weather tile on Home (even with the tab off)", "Your location's coordinates (rounded), or the city you pick in Settings instead. Settings → Permissions → Location says so"],
                 ["site.api.espn.com", "Sports: scores once you follow a team; team lists when you open Settings → Features → Sports → Choose Teams…", "The league and day being asked about; nothing about you. Schedules every few hours, a check at each start time, and about every 45 s only while a followed game is live"],
                 ["lrclib.net", "Lyrics", "Song title, artist, album and duration"],
@@ -619,13 +619,17 @@ NOTCHY_LIVE_SPORTS=1 ./scripts/test.sh --filter Live       # ESPN's real scorebo
             <P>
               <C>--demo</C> launches with sample data and never saves anything; <C>./website/scripts/make-clips.sh</C>{" "}
               uses it to render the website&apos;s feature clips (see <C>website/WEBSITE.md</C>). Releases are DMG and ZIP files on GitHub Releases; the in-app updater
-              downloads the ZIP and only installs it if it&apos;s signed with the same certificate as the running app.
+              downloads the ZIP and only installs it if it&apos;s signed with the same certificate as the running app
+              and runs on this Mac&apos;s macOS. The release workflow adds a hidden{" "}
+              <C>{"<!-- notchy-minimum-macos: 14.0 -->"}</C> line (from <C>LSMinimumSystemVersion</C>) to the notes, so a
+              version that needs a newer macOS is never offered; the downloaded app&apos;s own <C>Info.plist</C> is
+              checked again before installing.
             </P>
             <P>
               <strong>Developer mode</strong> (Settings → Developer) is a password-protected members area for early
               testers: install any earlier version (automatic updates pause so it stays) and get betas. A beta is a
               release with <C>NotchyBeta</C> set to true in <C>Info.plist</C>; it&apos;s published as a GitHub
-              pre-release, which the regular updater (<C>/releases/latest</C>) never offers. The password is checked
+              pre-release, which the regular updater never offers. The password is checked
               against a salted PBKDF2 hash in <C>DeveloperMode.swift</C> (change it with{" "}
               <C>scripts/developer-password.sh</C>). It keeps the area out of the way and isn&apos;t a security boundary:
               every install still has to be signed like the running app.

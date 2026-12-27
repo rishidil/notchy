@@ -39,10 +39,12 @@ final class FileShelf: ObservableObject {
         save()
     }
 
-    func open(_ item: Item) { NSWorkspace.shared.open(item.url) }
-    func reveal(_ item: Item) { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+    // The demo's sample files are empty placeholders: nothing opens, shows in Finder or goes over AirDrop.
+    func open(_ item: Item) { if !isDemoMode { NSWorkspace.shared.open(item.url) } }
+    func reveal(_ item: Item) { if !isDemoMode { NSWorkspace.shared.activateFileViewerSelecting([item.url]) } }
 
     func airDrop(_ selection: [Item]) {
+        guard !isDemoMode else { return }
         AppFocus.shared.share(.sendViaAirDrop, items: selection.map(\.url))
     }
 

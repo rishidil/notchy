@@ -257,6 +257,7 @@ final class MediaKeyTap {
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
     static func requestTrust() {
+        guard !isDemoMode else { return } // the demo asks for nothing
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
     }

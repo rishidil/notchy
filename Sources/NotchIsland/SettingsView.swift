@@ -840,7 +840,8 @@ private struct ConnectionsContent: View {
                     HStack {
                         Text(p == .spotify ? "Spotify" : "Apple Music").font(.system(size: 13, weight: .semibold))
                         Spacer()
-                        if p.appURL == nil {
+                        // The demo shows both as ready: it never looks up which apps this Mac has.
+                        if !isDemoMode && p.appURL == nil {
                             Text("Not installed").font(.system(size: 11)).foregroundStyle(.secondary)
                             if p == .spotify {
                                 Link("Get Spotify", destination: URL(string: "https://www.spotify.com/download/mac/")!).font(.system(size: 12))
@@ -1149,13 +1150,7 @@ private struct PermissionsPage: View {
         Permissions.requestAll(vm: vm) { requesting = false }
     }
 
-    private var calendarState: PermState {
-        switch EKEventStore.authorizationStatus(for: .event) {
-        case .fullAccess: .granted
-        case .denied, .restricted: .denied
-        default: .missing
-        }
-    }
+    private var calendarState: PermState { perm(Permissions.calendar) }
 
     private var locationState: PermState {
         if vm.weather.manualPlace != nil { return .granted }
@@ -1180,9 +1175,11 @@ private struct PermissionsPage: View {
         }
     }
 
-    private func row(_ title: String, symbol: String, tint: Color, needed: Bool, purpose: String, state: PermState,
+    /// `state` is only read outside the demo, which shows every permission as allowed (and reads none of the Mac's).
+    private func row(_ title: String, symbol: String, tint: Color, needed: Bool, purpose: String, state realState: @autoclosure () -> PermState,
                      action: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
+        let state = isDemoMode ? .granted : realState()
+        return HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: 32, height: 32)
@@ -1297,7 +1294,7 @@ private struct UpdatesSection: View {
         case .downloading: "Downloading update…"
         case .installing: "Installing… Notchy will reopen"
         case .checking: "Checking for updates…"
-        case .upToDate: "You're up to date"
+        case .upToDate: updater.needsNewerMacOS == nil ? "You're up to date" : "You have the newest version for this Mac"
         case .failed: "Update problem"
         case .idle: "Notchy \(updater.currentVersion)"
         }
@@ -1307,6 +1304,8 @@ private struct UpdatesSection: View {
         switch updater.state {
         case .failed(let msg): msg
         case .available: "You have \(updater.currentVersion). Updating takes a few seconds and keeps your settings and permissions."
+        case .upToDate where updater.needsNewerMacOS != nil:
+            "Notchy \(updater.needsNewerMacOS?.version ?? "") needs macOS \(updater.needsNewerMacOS?.minimumOS ?? "") or later. To get it, update macOS in System Settings → General → Software Update."
         default:
             if let d = updater.lastChecked { "Version \(updater.currentVersion) · checked \(d.formatted(.relative(presentation: .named)))" }
             else { "Version \(updater.currentVersion)" }

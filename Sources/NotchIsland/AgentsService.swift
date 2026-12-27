@@ -703,6 +703,7 @@ final class AgentsService: ObservableObject {
     /// ended without a clear answer, so T3 Code may have taken it.
     func send(_ text: String, to threadID: String, completion: ((Bool) -> Void)? = nil, unconfirmed: (() -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isDemoMode else { completion?(!message.isEmpty); return } // the demo never reaches T3 Code
         guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
         sending = true
         lastError = nil
@@ -854,6 +855,7 @@ final class AgentsService: ObservableObject {
     /// `unconfirmed` works as in `send`.
     func startThread(_ text: String, in project: Project, completion: ((Bool) -> Void)? = nil, unconfirmed: (() -> Void)? = nil) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isDemoMode else { completion?(!message.isEmpty); return }
         guard let cli = cliPath, !message.isEmpty else { completion?(false); return }
         let picks = selectionPicks
         let selectedAtStart = selectedID
@@ -889,6 +891,7 @@ final class AgentsService: ObservableObject {
 
     /// Opens the thread's project in the T3 Code desktop app.
     func openInT3(_ thread: AgentThread?) {
+        guard !isDemoMode else { return }
         if let cli = cliPath, let path = thread?.projectPath {
             queue.async { _ = Self.run(cli, ["app", path]) }
         } else if let app = Self.appURL() {
@@ -1047,6 +1050,7 @@ final class AgentsService: ObservableObject {
     // MARK: Settings
 
     func addFolder() {
+        guard !isDemoMode else { return } // the picker would show this Mac's folders
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false

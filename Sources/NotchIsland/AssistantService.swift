@@ -338,7 +338,11 @@ final class AssistantService: ObservableObject {
 
     // MARK: API key
 
+    /// What the demo answers instead of asking a real AI.
+    static let demoAnswer = "This is a sample answer. In Notchy, your question goes to the AI you choose."
+
     func saveKey(_ key: String) {
+        guard !isDemoMode else { return } // the demo never touches the Keychain
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
         testResult = nil
@@ -369,6 +373,7 @@ final class AssistantService: ObservableObject {
     static let keyQueue = DispatchQueue(label: "dev.notchisland.api-key", qos: .userInitiated)
 
     func removeKey() {
+        guard !isDemoMode else { return }
         testResult = nil
         hasSavedKey = false
         keyWillChange()
@@ -383,6 +388,7 @@ final class AssistantService: ObservableObject {
 
     /// Lists one model: free, and proves the credential works.
     func testConnection() {
+        guard !isDemoMode else { return }
         testResult = nil
         let resolver = self.resolver, session = self.session
         Task { @MainActor in
@@ -512,6 +518,8 @@ final class AssistantService: ObservableObject {
         isStreaming = true
         activity = .thinking
         pending = nil
+        // The demo never asks a real AI: engines act (calendar events, T3 Code chats) and read accounts.
+        if isDemoMode { finish(text: Self.demoAnswer, sources: [], note: nil); return }
 
         task = Task { @MainActor [weak self] in
             guard let self else { return }
