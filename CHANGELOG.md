@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.11: "Meeting soon" shows even during a longer event
+
+- **Fixed: the notch didn't count down to a meeting while another event was still going.** A long event already under
+  way, like a focus block or a timed "Out of office", hid the meeting starting in a few minutes. Now the countdown is
+  always for the next event to start.
+
 ## 1.34.10: Google Tasks never merges two different to-dos
 
 - **Fixed: the first Google Tasks sync could merge two unrelated to-dos that had the same name.** One of them could

@@ -102,7 +102,7 @@ struct MinimalLeading: View {
         case .agents(_, let waiting): agentsIcon(waiting: waiting)
         case .claude: symbol("sparkle", style.icon, Color.claude).symbolEffect(.pulse, options: .repeating)
         case .listening: symbol("mic.fill", style.icon, .red).symbolEffect(.pulse, options: .repeating)
-        case .event: symbol("calendar", style.icon, Color(nsColor: vm.calendar.nextEvent?.color ?? .systemOrange))
+        case .event: symbol("calendar", style.icon, Color(nsColor: vm.calendar.startingNext?.color ?? .systemOrange))
         case .sports(let line): symbol(line.symbol, style.icon, NotchTab.sports.tint)
         case .battery(_, let onAC): symbol(onAC ? "bolt.fill" : "bolt.slash.fill", style.icon, onAC ? .green : .white.opacity(0.8))
         case .hud(let kind): symbol(vm.hudSymbol(kind), style.icon, .white).contentTransition(.symbolEffect(.replace))
@@ -172,7 +172,7 @@ struct MinimalTrailing: View {
         switch activity {
         case .timer: timerText
         case .timerDone: if !small { number("0:00", style.text, .orange) }
-        case .event(let minutes): number(minutes == 0 ? "now" : "\(minutes)m", style.text, Color(nsColor: vm.calendar.nextEvent?.color ?? .systemOrange))
+        case .event(let minutes): number(minutes == 0 ? "now" : "\(minutes)m", style.text, Color(nsColor: vm.calendar.startingNext?.color ?? .systemOrange))
         case .music: if !small && !vm.hasDynamicIsland { EqualizerView(color: vm.music.accent).frame(width: 14, height: 11) }
         case .agents(let running, let waiting): agentsCount(running: running, waiting: waiting)
         case .claude: if !small { claudeState }

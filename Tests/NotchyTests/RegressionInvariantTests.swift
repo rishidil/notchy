@@ -961,6 +961,49 @@ struct IdleInvariantTests {
         #expect(changes == 0, "\(changes) redraws from calendar checks without access")
     }
 
+    /// "Meeting soon" counted down to the first timed event that hadn't ended, which could be one already under way:
+    /// a long focus block or a timed "Out of office" hid the meeting starting in five minutes (it was "-90 minutes"
+    /// away). Sweeps an earlier event that started minutes, an hour or days ago, with and without an all-day event,
+    /// and every minute before the meeting: the countdown is always the meeting's.
+    @Test @MainActor func aMeetingSoonStillShowsWhileALongerEventIsUnderWay() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func event(_ id: String, start: TimeInterval, length: TimeInterval, allDay: Bool = false) -> CalendarService.EventInfo {
+            CalendarService.EventInfo(id: id, title: id, start: now.addingTimeInterval(start), end: now.addingTimeInterval(start + length),
+                                      isAllDay: allDay, color: nil, location: nil, meetingURL: nil)
+        }
+        for runningSince: TimeInterval in [-90, -3600, -3 * 86400] {
+            for withAllDay in [false, true] {
+                for minutes in 0...12 {
+                    let meeting = event("Meeting", start: TimeInterval(minutes * 60 - (minutes == 0 ? 20 : 0)), length: 1800)
+                    var agenda = [event("Running", start: runningSince, length: 5 * 86400), meeting]
+                    if withAllDay { agenda.insert(event("Holiday", start: -3600 * 5, length: 86400, allDay: true), at: 0) }
+                    agenda.sort { $0.start < $1.start }
+                    let config = "running since \(Int(runningSince)) s, all-day \(withAllDay), meeting in \(minutes) min"
+                    let found = CalendarService.minutesToNextStart(agenda, now: now)
+                    #expect(found == minutes, "[\(config)] counted down to \(found.map(String.init) ?? "nothing")")
+                    var inputs = NotchViewModel.ActivityInputs()
+                    inputs.eventMinutes = found
+                    let expected: LiveActivity = minutes <= 10 ? .event(minutes: minutes) : .none
+                    #expect(NotchViewModel.activity(inputs) == expected, "[\(config)] the island showed the wrong thing")
+                }
+            }
+        }
+        #expect(CalendarService.minutesToNextStart([event("Running", start: -60, length: 3600)], now: now) == nil)
+
+        // Through the island itself: the countdown and its color are the meeting's.
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        let real = Date()
+        let running = CalendarService.EventInfo(id: "Running", title: "Focus", start: real.addingTimeInterval(-3600),
+                                                end: real.addingTimeInterval(7200), isAllDay: false, color: .systemBlue,
+                                                location: nil, meetingURL: nil)
+        let meeting = CalendarService.EventInfo(id: "Meeting", title: "Standup", start: real.addingTimeInterval(5 * 60 - 30),
+                                                end: real.addingTimeInterval(1800), isAllDay: false, color: .systemRed,
+                                                location: nil, meetingURL: nil)
+        vm.calendar.applyDemo([running, meeting])
+        #expect(vm.activity == .event(minutes: 5), "the island showed \(vm.activity)")
+        #expect(vm.calendar.startingNext?.color == .systemRed, "the countdown isn't in the meeting's color")
+    }
+
     /// While music played, every player event and every 20-second resync wrote the title, artist, album, duration,
     /// play state, position and artwork again, about six extra redraws of the whole island each time. A report that
     /// says what the island already shows now publishes nothing, playing or paused, from either player.

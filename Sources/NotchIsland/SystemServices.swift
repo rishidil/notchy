@@ -251,6 +251,23 @@ final class CalendarService: ObservableObject {
         }
     }
 
+    /// The next timed event to start (or in its first minute), for the "meeting soon" live activity. An event already
+    /// under way doesn't count: a long one (a focus block, a timed "Out of office") would otherwise hide the meeting
+    /// that starts in five minutes. `agenda` is sorted by start.
+    static func nextToStart(_ agenda: [EventInfo], now: Date) -> EventInfo? {
+        agenda.first { !$0.isAllDay && minutes(until: $0, from: now) >= 0 }
+    }
+
+    /// Minutes until the next timed event starts (0 in its first minute).
+    static func minutesToNextStart(_ agenda: [EventInfo], now: Date) -> Int? {
+        nextToStart(agenda, now: now).map { minutes(until: $0, from: now) }
+    }
+
+    private static func minutes(until e: EventInfo, from now: Date) -> Int { Int(ceil(e.start.timeIntervalSince(now) / 60)) }
+
+    /// The event "meeting soon" counts down to, so the island tints the countdown with its color.
+    var startingNext: EventInfo? { Self.nextToStart(agenda, now: Date()) }
+
     static func info(_ e: EKEvent) -> EventInfo {
         EventInfo(id: (e.eventIdentifier ?? UUID().uuidString) + "\(e.startDate.timeIntervalSince1970)",
                   title: e.title ?? "Untitled", start: e.startDate, end: e.endDate, isAllDay: e.isAllDay,
