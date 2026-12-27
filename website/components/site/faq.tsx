@@ -20,36 +20,36 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
-    q: "Does it work on Macs without a notch?",
+    q: "Does it work on my Mac?",
     a: (
-      <p>
-        Yes — on an M1 MacBook Air, 13&Prime; MacBook Pro, iMac or external display, the island stays
-        hidden until something happens (music, a timer, volume…), then appears as a slim pill at the
-        top of the screen. Push your cursor to the top center to open it. Prefer something to click? Turn
-        on <strong>Always show a small Notchy logo to click</strong> in Settings → Features → Notch for a tiny logo at the
-        top of the screen.
-      </p>
-    ),
-  },
-  {
-    q: "Does it work on a MacBook Pro with a Dynamic Island?",
-    a: (
-      <p>
-        Yes. On a MacBook Pro with a PROLED XDR display, tap the laptop icon in the menu bar or push the pointer
-        to the very top center to open Notchy. When you drag files, the choices open before you reach the camera.
-        Tap a tab or slide across adjacent icons and lift to choose one.
-        Want the same big tab buttons on another Mac? Choose <strong>Settings → Features → Notch → Tab
-        buttons → Large</strong>.
-        Live activities sit right beside Apple&apos;s island in one slim capsule: an icon and a dot, count or score,
-        with the details one hover away. Notchy moves below an expanded card, and moves aside as Apple’s island grows
-        to show the volume or brightness. On macOS 27.3 or later, builds with Live Activities can show
-        your timer, AI progress or agent counts inside Apple’s island. Open the activity to return to its tab.
-        If macOS needs Notchy in front, right-click Notchy and choose <strong>Show in Dynamic Island</strong>.
-        To hide the laptop icon, turn
-        off <strong>Settings → Features → Notch → Show Notchy in the menu bar</strong>. If Notchy misses your
-        display on macOS 27 or later, choose <strong>Settings →
-        Features → Notch → Dynamic Island → On</strong>. Choose <strong>Automatic</strong> to reset it.
-      </p>
+      <>
+        <p>
+          Notchy works on any Mac with Apple silicon (M1 or newer) and macOS 14 Sonoma or later. Intel Macs aren&apos;t
+          supported.
+        </p>
+        <ul className="list-disc space-y-2 pl-5">
+          <li>
+            <b>MacBook with a notch:</b> Notchy grows out of the notch.
+          </li>
+          <li>
+            <b>Mac without a notch</b> (an M1 MacBook Air or 13&Prime; MacBook Pro, an iMac, or an external display):
+            Notchy appears as a slim pill at the top center of the screen when something happens, like music, a timer
+            or a volume change. Push your cursor to the top center to open it, or turn on{" "}
+            <b>Always show a small Notchy logo to click</b> in Settings → Features → Notch.
+          </li>
+          <li>
+            <b>MacBook Pro with Apple&apos;s Dynamic Island</b> (macOS 27): tap the laptop icon in the menu bar or push
+            the pointer to the very top center to open Notchy. Apple&apos;s island shows music, volume, brightness and
+            charging, and Notchy&apos;s live activities sit right beside it. Drag files toward the camera and the drop
+            choices open before you reach it. If Notchy misses your island, choose{" "}
+            <b>Settings → Features → Notch → Dynamic Island → On</b>.
+          </li>
+          <li>
+            <b>macOS 14 Sonoma and 15 Sequoia:</b> everything works except Liquid Glass and the free answers on your
+            Mac, which need macOS 26.
+          </li>
+        </ul>
+      </>
     ),
   },
   {
@@ -144,7 +144,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: (
       <p>
         Right-click the island, or click the ⚙︎ in the expanded view and choose{" "}
-        <b>Settings</b>. Turn on <b>Launch at Login</b> there so it starts with your Mac. While Settings is open,
+        <b>Settings</b>. Turn on <b>Launch at login</b> in Settings → Features → Notch so it starts with your Mac. While Settings is open,
         Notchy appears in the Dock with its own menus (<b>Notchy → Quit Notchy</b> quits it); when you close Settings,
         your menu bar and keyboard go straight back to the app you were using.
       </p>
@@ -154,7 +154,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
 
 export function Faq() {
   return (
-    <section id="faq" className="relative py-20 sm:py-28">
+    <section id="faq" className="relative py-20 [contain-intrinsic-size:auto_1100px] [content-visibility:auto] sm:py-28">
       <div className="mx-auto max-w-3xl px-4 sm:px-6">
         <SectionHeading eyebrow="FAQ" title="Questions, answered." />
         <Accordion

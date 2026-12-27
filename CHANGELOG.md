@@ -1,6 +1,6 @@
 # Changelog
 
-## VERSION: Drop files on the Dynamic Island from Finder
+## 1.34.17: Drop files on the Dynamic Island from Finder
 
 - **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
   the camera and the drop choices open. Keep holding until **Keep on Shelf**, **AirDrop** or another choice lights up,
