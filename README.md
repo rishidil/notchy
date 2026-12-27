@@ -226,7 +226,8 @@ Ask the AI to do things and it does them:
 Every action shows up in the chat with **Undo**. By default the AI acts right away; switch on **Ask before acting** in
 **Settings → Connections → AI actions, voice & daily brief** to get a **Confirm** button instead, or turn actions off
 there. Actions always ask first when the request involves content from outside (files you dropped, web pages Claude
-read, a `notchy://` link, or a reply from T3 Code), so a document or web page can't make the AI act on its own.
+read, a `notchy://` link, a reply from T3 Code, or your calendar and synced to-dos, which other people can write to), so
+a document, web page or calendar invite can't make the AI act on its own.
 
 ### Voice
 
@@ -339,8 +340,8 @@ Good to know:
 
 - **Links can't make the AI do things.** `notchy://ask` only fills in the question; a person has to press Send. Text
   from a link never goes to Claude via T3 Code, and any action it leads to needs confirming.
-- **Outside content can't either.** When files you dropped, web pages Claude read, or a T3 Code reply are involved,
-  actions become proposals you confirm.
+- **Outside content can't either.** When files you dropped, web pages Claude read, a T3 Code reply, or calendar events
+  and synced to-dos the AI looked up are involved, actions become proposals you confirm.
 - **Claude Code can only talk.** Notchy starts your `claude` with all tools off, no MCP servers, nothing saved and an
   empty working folder, sends your question through standard input, and stops the run if it reports a tool that could act. It
   never reads or stores its sign-in.
