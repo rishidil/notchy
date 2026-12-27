@@ -381,11 +381,7 @@ struct CollapsedView: View {
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(Color(nsColor: vm.calendar.startingNext?.color ?? .systemOrange))
         case .timer:
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                Text(TimerService.shortFormat(vm.timer.remaining(at: ctx.date)))
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(timerColor.opacity(vm.timer.isRunning ? 1 : 0.5))
-            }
+            ClosedTimerTime(timer: vm.timer, color: timerColor)
         case .timerDone:
             Text("0:00").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.orange)
         case .hud(let kind):
@@ -891,5 +887,20 @@ struct PressableStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.75 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
             .contentShape(Rectangle())
+    }
+}
+
+/// The time left on the closed island's timer. Ticks once a second while it runs; paused, it's a fixed value, so
+/// nothing ticks until it resumes.
+struct ClosedTimerTime: View {
+    @ObservedObject var timer: TimerService
+    let color: Color
+
+    var body: some View {
+        TimerClock(running: timer.isRunning, every: 1) { date in
+            Text(TimerService.shortFormat(timer.remaining(at: date)))
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(color.opacity(timer.isRunning ? 1 : 0.5))
+        }
     }
 }
