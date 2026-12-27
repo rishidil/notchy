@@ -337,7 +337,7 @@ struct WeekEventRow: View {
             Spacer(minLength: 0)
             if let url = event.meetingURL {
                 Button {
-                    NSWorkspace.shared.open(url)
+                    CalendarService.join(url)
                     vm.collapse()
                 } label: {
                     Image(systemName: "video.fill").font(.system(size: 9.5, weight: .semibold))

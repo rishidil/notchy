@@ -389,7 +389,73 @@ def analyze(video, log, region, out, crop=None, offset=None, verbose=True):
         else:
             prev_bottom = None
 
+    flags += [(kind, max(0, int(round((t - t0 - offset) * FPS))), t, detail) for kind, t, detail in under_apple(log)]
+    flags.sort(key=lambda f: f[1])
     return report(flags, rows, video, out, offset, states, t0, crop, (rw, rh), verbose)
+
+
+def under_apple(log, grace=0.3):
+    """UNDER: Notchy drawn under Apple's island (`--events`, Macs with Apple's island). From the log alone: while the
+    demo scripts Apple's island (`apple <width> <bottom>` lines), Notchy's visible island must leave Apple's pill room
+    beside it (`gap` at least its width) or, floating below it, start below its bottom edge (`top`). Apple's own
+    animation and Notchy's hand-over get `grace` seconds; anything longer is a finding, once per episode."""
+    events = []
+    with open(log) as f:
+        for line in f:
+            p = line.split()
+            if len(p) < 2:
+                continue
+            if p[1] == "apple" and len(p) >= 3:
+                # `apple <w> <bottom> script <n>` or `apple end script <n>`: a newer script replaces an older one's
+                # reading, so the older one's later lines (logged ahead, on its own clock) no longer count.
+                script = int(p[p.index("script") + 1]) if "script" in p else 0
+                reading = None if p[2] == "end" else (float(p[2]), float(p[3]))
+                events.append((float(p[0]), "apple", (script, reading)))
+            elif p[1] == "island":
+                kv = dict(zip(p[6::2], p[7::2]))
+                if "gap" in kv:
+                    events.append((float(p[0]), "island", (kv.get("visible") == "1", float(kv["gap"]),
+                                                            kv.get("floating") == "1", float(kv.get("top", "0")),
+                                                            float(kv.get("band", "0")), float(p[5]))))
+    events.sort(key=lambda e: e[0])
+    apple, island, since, found, current = None, None, None, [], -1
+
+    def violation():
+        if not apple or not island or not island[0]:
+            return None
+        width, bottom = apple
+        visible, gap, floating, top, band, height = island
+        if floating:
+            return "Notchy floats %d pt down but Apple's island reaches %d pt" % (top, bottom) if top < bottom - 2 else None
+        if width > gap + 4:
+            return "Apple's island is %d pt wide but Notchy leaves it %d pt" % (width, gap)
+        # Not floating, with something below its band (open, or a taller activity): Apple's island must end in the band.
+        if band and height > band + 2 and bottom > band + 2:
+            return "Apple's island reaches %d pt but Notchy's band ends at %d pt, over what's below it" % (bottom, band)
+        return None
+
+    # The log's last line ends any episode still open: only what was observed counts.
+    last = events[-1][0] if events else 0.0
+    for t, kind, value in events + [(last, "end", None)]:
+        if since is not None:
+            start, detail = since
+            if t - start > grace:
+                found.append(("UNDER", start, "%s for at least %.2f s" % (detail, t - start)))
+                since = (float("inf"), detail)  # one finding per episode
+        if kind == "apple":
+            script, reading = value
+            if script > current:
+                current = script
+            if script == current:
+                apple = reading
+        elif kind == "island":
+            island = value
+        v = violation()
+        if v is None:
+            since = None
+        elif since is None:
+            since = (t, v)
+    return [f for f in found if f[1] != float("inf")]
 
 
 def report(flags, rows, video, out, offset, states, t0, crop, size, verbose):
@@ -531,6 +597,41 @@ def self_test(log, region, out):
     caught = any(g[0] == "JUMP" and int(g[4].split(" moved ")[1].split()[0]) >= 80 for g in groups)
     print("  -> the 90 pt snap was %s" % ("caught" if caught else "MISSED"))
     ok &= caught
+    # UNDER (from the log alone): Notchy making room for Apple's charging pill within the grace passes; keeping its
+    # old gap while the pill is wider fails, and so does floating above the bottom of Apple's volume HUD.
+    def under_case(name, lines, want):
+        path = os.path.join(out, "synthetic-%s.log" % name)
+        with open(path, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        got = bool(under_apple(path))
+        print("  under-apple %-32s %s" % (name, "ok" if got == want else "WRONG (found=%s)" % got))
+        return got == want
+    isl = lambda t, gap, floating=0, top=0, visible=1, height=40, band=38: (
+        "%.2f island 0 0 300 %d visible %d expanded 0 top %d tab home look black rtop 6 rbottom 14 gap %d floating %d band %d"
+        % (t, height, visible, top, gap, floating, band))
+    ok &= under_case("makes-room", [isl(0, 210), "0.10 apple 200 32", "1.00 apple 310 32", isl(1.2, 320),
+                                    "3.00 apple 200 32", isl(3.1, 210)], False)
+    ok &= under_case("keeps-old-gap", [isl(0, 210), "0.10 apple 200 32", "1.00 apple 310 32",
+                                       "3.00 apple 200 32"], True)
+    ok &= under_case("hidden-is-fine", [isl(0, 210, visible=0), "1.00 apple 310 32", "3.00 apple 200 32"], False)
+    ok &= under_case("floats-too-high", [isl(0, 210), "1.00 apple 350 78", isl(1.1, 210, floating=1, top=40),
+                                         "3.00 apple 200 32"], True)
+    ok &= under_case("floats-below", [isl(0, 210), "1.00 apple 350 78", isl(1.1, 210, floating=1, top=84),
+                                      "3.00 apple 200 32", isl(3.1, 210)], False)
+    ok &= under_case("open-panel-not-floating", [isl(0, 400, height=300), "1.00 apple 350 78", "3.00 apple 200 32"], True)
+    ok &= under_case("closed-band-grows", [isl(0, 400), "1.00 apple 350 78", isl(1.1, 400, height=80, band=80),
+                                           "3.00 apple 200 32"], False)
+    # A reading left over from the script (the shrink sampled halfway) is cleared by its end line.
+    # Two charger scripts a second apart: the first one's shrink (logged ahead) mustn't hide the second one's overlap.
+    first = ["%.3f apple %d 32 script 1" % (t / 60, w) for t, w in
+             [(0, 200), (15, 310), (105, 310), (110, 290), (115, 260), (120, 230), (125, 210), (130, 200)]]
+    ok &= under_case("superseded-script", [isl(0, 320)] + first + ["1.000 apple 310 32 script 2", isl(1.70, 210),
+                                                                    isl(2.20, 320), "3.000 apple end script 1",
+                                                                    "4.000 apple end script 2"], True)
+    # An overlap that the log ends 0.1 s into isn't a finding (nothing longer than the grace was observed).
+    ok &= under_case("short-at-the-end", [isl(0, 210), "1.00 apple 310 32 script 1", isl(1.1, 210)], False)
+    ok &= under_case("ends-cleanly", [isl(0, 210), "0.10 apple 200 32", "1.00 apple 260 32", "1.05 apple end",
+                                      isl(5, 210)], False)
     # With a real motion log: the journey as logged passes, and the AI-tab drop is caught.
     if log:
         for jerk in (False, True):

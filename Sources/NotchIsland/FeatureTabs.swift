@@ -115,7 +115,8 @@ struct WeatherTab: View {
                 }
                 Text(WeatherService.describe(code: c.code)).font(.system(size: 12, weight: .semibold))
                 if let today = weather.days.first {
-                    Text("H \(weather.format(today.high))  L \(weather.format(today.low))  ·  Feels \(weather.format(c.feelsLike))")
+                    Text("H \(weather.format(today.high))  L \(weather.format(today.low))"
+                         + (c.feelsLike.map { "  ·  Feels \(weather.format($0))" } ?? ""))
                         .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55))
                 }
             }
@@ -137,7 +138,7 @@ struct WeatherTab: View {
                 HStack(spacing: 6) {
                     ForEach(weather.days.prefix(4)) { d in
                         HStack(spacing: 6) {
-                            Text(dayLabel(d.date)).font(.system(size: 10.5, weight: .semibold)).fixedSize()
+                            Text(weather.dayLabel(d.date)).font(.system(size: 10.5, weight: .semibold)).fixedSize()
                             Image(systemName: WeatherService.symbol(code: d.code, isDay: true))
                                 .symbolRenderingMode(.multicolor).font(.system(size: 12))
                             Text("\(weather.format(d.high)) / \(weather.format(d.low))")
@@ -153,10 +154,6 @@ struct WeatherTab: View {
 
     private func hourLabel(_ d: Date) -> String {
         Calendar.current.isDate(d, equalTo: Date(), toGranularity: .hour) ? "Now" : d.formatted(.dateTime.hour())
-    }
-
-    private func dayLabel(_ d: Date) -> String {
-        Calendar.current.isDateInToday(d) ? "Today" : d.formatted(.dateTime.weekday(.abbreviated))
     }
 }
 

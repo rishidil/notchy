@@ -258,7 +258,7 @@ struct MinimalAgendaTab: View {
             Spacer(minLength: 0)
             if let url = e.meetingURL {
                 PillButton(title: "Join", symbol: "video.fill", tint: .green.opacity(0.85)) {
-                    NSWorkspace.shared.open(url)
+                    CalendarService.join(url)
                     vm.collapse()
                 }
             }
