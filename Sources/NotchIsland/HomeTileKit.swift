@@ -367,7 +367,9 @@ enum CalendarGlance {
 /// What the weather tile shows, from the forecast Notchy already has.
 enum WeatherGlance {
     struct Hour: Equatable, Identifiable {
-        var id: String { label }
+        /// The hour itself: two hours can share a label ("1 AM" twice the night clocks go back).
+        var id: Date { time }
+        let time: Date
         let label: String
         let symbol: String
         let temperature: String
@@ -379,7 +381,7 @@ enum WeatherGlance {
     static func hours(_ hours: [WeatherService.Hour], now: Date, count: Int, format: (Double) -> String) -> [Hour] {
         let start = now.addingTimeInterval(-3600)
         return hours.filter { $0.time > start }.prefix(count).map { h in
-            Hour(label: h.time.formatted(.dateTime.hour()), symbol: WeatherService.symbol(code: h.code, isDay: h.isDay),
+            Hour(time: h.time, label: h.time.formatted(.dateTime.hour()), symbol: WeatherService.symbol(code: h.code, isDay: h.isDay),
                  temperature: format(h.temperature), rain: h.precipitation >= 30 ? h.precipitation : nil)
         }
     }

@@ -1034,7 +1034,10 @@ enum HomeSamples {
         now: .init(symbol: "cloud.sun.fill", temperature: "68°", condition: "Partly cloudy", highLow: "H 72° L 58°", place: "Cupertino", rainSoon: nil),
         hours: [("3 PM", "cloud.sun.fill", "69°", nil), ("4 PM", "cloud.fill", "68°", nil), ("5 PM", "cloud.rain.fill", "64°", 60),
                 ("6 PM", "cloud.rain.fill", "62°", 70), ("7 PM", "cloud.fill", "61°", nil), ("8 PM", "moon.fill", "59°", nil)]
-            .map { WeatherGlance.Hour(label: $0.0, symbol: $0.1, temperature: $0.2, rain: $0.3) },
+            .enumerated().map { i, h in
+                WeatherGlance.Hour(time: Date(timeIntervalSinceReferenceDate: Double(i) * 3600), label: h.0, symbol: h.1,
+                                   temperature: h.2, rain: h.3)
+            },
         days: [("Tue", "70° / 57°"), ("Wed", "66° / 55°"), ("Thu", "71° / 58°")])
 
     static let timer = TimerModel(isActive: true, isRunning: false, phase: "Focus", round: "Round 2 of 4",

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.34.30: The Weather tile never repeats an hour
+
+- **Fixed: the night the clocks go back, the Weather tile could show the same hour twice.** Each hour is now its own.
+
 ## 1.34.29: Pomodoro lengths match everywhere
 
 - **Fixed: the Timer tab let you set Pomodoro lengths that Settings doesn't allow, like a 1-minute focus.** Both now
