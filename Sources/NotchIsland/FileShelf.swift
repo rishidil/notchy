@@ -7,14 +7,17 @@ final class FileShelf: ObservableObject {
         let url: URL
         var id: URL { url }
         var name: String { url.lastPathComponent }
-        var icon: NSImage { NSWorkspace.shared.icon(forFile: url.path) }
+        /// One of the demo's sample files: its icon is a fixed one for its kind, never the icon of whichever app this
+        /// Mac opens that kind of file with.
+        var sample = false
+        var icon: NSImage { sample ? SampleApps.fileIcon(url.pathExtension) : NSWorkspace.shared.icon(forFile: url.path) }
     }
 
     @Published private(set) var items: [Item] = []
     private let key = "fileShelfPaths"
 
     init() {
-        items = (UserDefaults.standard.stringArray(forKey: key) ?? [])
+        items = (AppDefaults.store.stringArray(forKey: key) ?? [])
             .filter { FileManager.default.fileExists(atPath: $0) }
             .map { Item(url: URL(fileURLWithPath: $0)) }
     }
@@ -104,10 +107,10 @@ final class FileShelf: ObservableObject {
         }
     }
 
-    func applyDemo(_ urls: [URL]) { items = urls.map { Item(url: $0) } }
+    func applyDemo(_ urls: [URL]) { items = urls.map { Item(url: $0, sample: true) } }
 
     private func save() {
         guard !isDemoMode else { return }
-        UserDefaults.standard.set(items.map(\.url.path), forKey: key)
+        AppDefaults.store.set(items.map(\.url.path), forKey: key)
     }
 }

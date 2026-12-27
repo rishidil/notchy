@@ -258,14 +258,14 @@ struct HomeLayoutSet: Equatable, Sendable {
 enum HomeLayoutsStore {
     static let key = "homeLayouts"
 
-    static func load(from defaults: UserDefaults = .standard) -> HomeLayoutSet {
+    static func load(from defaults: UserDefaults = AppDefaults.store) -> HomeLayoutSet {
         let single = HomeLayoutStore.load(from: defaults)
         guard let data = defaults.data(forKey: key), var set = HomeLayoutSet.decode(data) else { return .single(single) }
         if single != set.active.layout { set.setTiles(single, for: set.activeID) } // edited in an older Notchy
         return set
     }
 
-    static func save(_ set: HomeLayoutSet, to defaults: UserDefaults = .standard) {
+    static func save(_ set: HomeLayoutSet, to defaults: UserDefaults = AppDefaults.store) {
         if let data = set.encoded() { defaults.set(data, forKey: key) }
         HomeLayoutStore.save(set.active.layout, to: defaults)
     }

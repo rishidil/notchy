@@ -13,9 +13,9 @@ struct AssistantTab: View {
     /// Whether the opening scroll is over: the person scrolled the conversation, or new messages came in. Then a resize
     /// leaves it where it is.
     @State private var scrolled = PersonScrolled()
-    @AppStorage("seenActionsNotice") private var seenActionsNotice = false
-    @AppStorage("aiAskBeforeActing") private var askFirst = false
-    @AppStorage("aiActions") private var actionsOn = true
+    @AppStorage("seenActionsNotice", store: AppDefaults.store) private var seenActionsNotice = false
+    @AppStorage("aiAskBeforeActing", store: AppDefaults.store) private var askFirst = false
+    @AppStorage("aiActions", store: AppDefaults.store) private var actionsOn = true
 
     /// Shown once after updating: the AI can now act on your behalf, and how to change that.
     private var actionsNotice: some View {

@@ -52,6 +52,15 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     private let manager = CLLocationManager()
     private var coordinate: CLLocationCoordinate2D?
+    /// When macOS last said where the Mac is. A MacBook travels: an older location is asked for again.
+    private var coordinateDate: Date?
+    static let locationMaxAge: TimeInterval = 30 * 60
+    /// Asks macOS where the Mac is now (tests count the asks instead).
+    var locate: (() -> Void)?
+    /// The clock (tests move it).
+    var now: () -> Date = Date.init
+    /// Whether Notchy may use Location (tests answer for macOS).
+    lazy var authorization: () -> CLAuthorizationStatus = { [unowned self] in self.manager.authorizationStatus }
     private var timer: Timer?
     private var lastFetch: Date?
     private(set) var isRunning = false
@@ -64,7 +73,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     /// `defaults` is where the unit and picked city are kept (tests pass their own).
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = AppDefaults.store) {
         self.defaults = defaults
         if let f = defaults.object(forKey: "weatherFahrenheit") as? Bool {
             useFahrenheit = f
@@ -124,9 +133,11 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         if let p = manualPlace {
             placeName = p.name
             fetch(latitude: p.latitude, longitude: p.longitude)
-        } else if let c = coordinate {
+        } else if let c = coordinate, !Self.needsFreshLocation(since: coordinateDate, now: now()) {
             fetch(latitude: c.latitude, longitude: c.longitude)
         } else {
+            // First time, or the Mac may have moved since: ask where it is (the answer fetches the forecast, and if
+            // there's no answer the last place is used).
             requestLocation()
         }
     }
@@ -172,7 +183,14 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     // MARK: Location
 
+    /// Whether the Mac's location is too old to trust (or unknown).
+    static func needsFreshLocation(since date: Date?, now: Date) -> Bool {
+        guard let date else { return true }
+        return now.timeIntervalSince(date) > locationMaxAge
+    }
+
     func requestLocation() {
+        if let locate { return locate() }
         switch manager.authorizationStatus {
         case .notDetermined:
             status = .loading
@@ -198,8 +216,13 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         // Stopped meanwhile (the Weather tab turned off, or its Home tile removed): the location goes nowhere.
         guard Self.usesLocation(running: isRunning, manualPlace: manualPlace), let loc = locations.last else { return }
+        let moved = coordinate.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude).distance(from: loc) > 1000 } ?? true
         coordinate = loc.coordinate
+        coordinateDate = now()
         fetch(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
+        // The place name is looked up again only when the Mac really moved. (Tests, which set `locate`, never call
+        // Apple's geocoder.)
+        guard moved || placeName == nil, locate == nil else { return }
         CLGeocoder().reverseGeocodeLocation(loc) { [weak self] marks, _ in
             DispatchQueue.main.async {
                 self?.placeName = marks?.first?.locality ?? marks?.first?.name
@@ -208,7 +231,14 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        guard manualPlace == nil, coordinate == nil else { return }
+        guard manualPlace == nil else { return }
+        // Location was turned off: the last place is never sent again, and the tile asks for Location.
+        if (error as? CLError)?.code == .denied || [.denied, .restricted].contains(authorization()) {
+            status = .needsLocation
+            return
+        }
+        // Asked again (the last location was old) and got no answer: the last place is better than nothing.
+        if let c = coordinate { return fetch(latitude: c.latitude, longitude: c.longitude) }
         status = manager.authorizationStatus == .denied ? .needsLocation : .failed("Couldn't find your location")
     }
 
@@ -261,17 +291,23 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         current = Current(temperature: r.current.temperature_2m, feelsLike: r.current.apparent_temperature,
                           code: r.current.weather_code, isDay: r.current.is_day == 1,
                           wind: r.current.wind_speed_10m, humidity: r.current.relative_humidity_2m)
+        // The reply is the network's: its lists can be shorter than `time` or hold gaps (null). A missing hour or day
+        // is skipped, never read past the end of a list.
         let now = Date().addingTimeInterval(-3600)
         hours = r.hourly.time.indices.compactMap { i -> Hour? in
-            guard let t = hourFmt.date(from: r.hourly.time[i]), t > now else { return nil }
-            return Hour(time: t, temperature: r.hourly.temperature_2m[i], code: r.hourly.weather_code[i],
-                        isDay: (r.hourly.is_day[safe: i] ?? 1) == 1,
+            guard let t = hourFmt.date(from: r.hourly.time[i]), t > now,
+                  let temperature = r.hourly.temperature_2m[safe: i] ?? nil,
+                  let code = r.hourly.weather_code[safe: i] ?? nil else { return nil }
+            return Hour(time: t, temperature: temperature, code: code,
+                        isDay: ((r.hourly.is_day?[safe: i] ?? nil) ?? 1) == 1,
                         precipitation: r.hourly.precipitation_probability?[safe: i].flatMap { $0 } ?? 0)
         }.prefix(8).map { $0 }
         days = r.daily.time.indices.compactMap { i -> Day? in
-            guard let d = dayFmt.date(from: r.daily.time[i]) else { return nil }
-            return Day(date: d, code: r.daily.weather_code[i], high: r.daily.temperature_2m_max[i],
-                       low: r.daily.temperature_2m_min[i],
+            guard let d = dayFmt.date(from: r.daily.time[i]),
+                  let code = r.daily.weather_code[safe: i] ?? nil,
+                  let high = r.daily.temperature_2m_max[safe: i] ?? nil,
+                  let low = r.daily.temperature_2m_min[safe: i] ?? nil else { return nil }
+            return Day(date: d, code: code, high: high, low: low,
                        precipitation: r.daily.precipitation_probability_max?[safe: i].flatMap { $0 } ?? 0)
         }
         lastFetch = Date()
@@ -343,16 +379,16 @@ private struct ForecastResponse: Decodable {
     }
     struct Hourly: Decodable {
         let time: [String]
-        let temperature_2m: [Double]
-        let weather_code: [Int]
+        let temperature_2m: [Double?]
+        let weather_code: [Int?]
         let precipitation_probability: [Int?]?
-        let is_day: [Int]
+        let is_day: [Int?]?
     }
     struct Daily: Decodable {
         let time: [String]
-        let weather_code: [Int]
-        let temperature_2m_max: [Double]
-        let temperature_2m_min: [Double]
+        let weather_code: [Int?]
+        let temperature_2m_max: [Double?]
+        let temperature_2m_min: [Double?]
         let precipitation_probability_max: [Int?]?
     }
     let utc_offset_seconds: Int

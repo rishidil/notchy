@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.34.16: The demo never touches your settings
+
+- **Fixed: Notchy's demo read your settings and could change them.** It started from your notch size, tabs and
+  saved shelf, and clicking a switch, muting an app or dropping a file in the demo saved it into your real settings.
+  The demo now has settings of its own that start fresh every time, so it shows only sample data and leaves yours
+  alone.
+
+## 1.34.15: The demo shows sample apps everywhere
+
+- **Fixed: Notchy's demo showed apps from the Mac it ran on.** The app shelf, notification icons and Settings → Home
+  in the demo (and the website's clips made from it) showed that Mac's own shelf and installed apps. The demo now
+  shows the same sample apps and icons on every Mac, and never looks up, opens or adds a real app.
+
+## 1.34.14: The weather follows your Mac
+
+- **Fixed: after you took your Mac somewhere else, the weather stayed on the place where Notchy started.** Notchy now
+  checks where your Mac is again every half hour, and uses the last place it knew if it can't tell.
+
+## 1.34.13: An odd weather reply can't crash Notchy
+
+- **Fixed: an incomplete forecast from the weather service could make Notchy quit.** A gap in the forecast also hid
+  the whole forecast. Now Notchy shows the hours and days it has, and skips the rest.
+
+## 1.34.12: Timers finish on time after your Mac sleeps
+
+- **Fixed: a timer that ended while your Mac was asleep stayed at 0:00 after it woke.** It then finished minutes late.
+  Now it finishes as soon as the Mac wakes, and a Pomodoro moves on to its next phase.
+
+## 1.34.11: "Meeting soon" shows even during a longer event
+
+- **Fixed: the notch didn't count down to a meeting while another event was still going.** A long event already under
+  way, like a focus block or a timed "Out of office", hid the meeting starting in a few minutes. Now the countdown is
+  always for the next event to start.
+
+## 1.34.10: Google Tasks never merges two different to-dos
+
+- **Fixed: the first Google Tasks sync could merge two unrelated to-dos that had the same name.** One of them could
+  lose its notes, due date or done state. Now a to-do and a Google task are only matched when everything about them is
+  the same. Otherwise both are kept. After you disconnect and connect again, each to-do goes back to its own task, so
+  what you finished in the meantime, here or on your phone, stays finished.
+
+## 1.34.9: Apple Music shows the right cover after a fast skip
+
+- **Fixed: skipping quickly in Apple Music could show the previous song's cover on the new one.** Notchy now checks
+  that the cover it read belongs to the song on screen, and reads it again if Music had already moved on.
+
 ## 1.34.8: The week view opens on today in every window
 
 - **Fixed: the week view could still open at the start of the week in Notchy's demo screenshots.** The list now moves

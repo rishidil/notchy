@@ -236,7 +236,7 @@ final class ActionCenter {
     }
 
     /// Where the "AI actions" and "ask before acting" settings are read from (tests use their own).
-    var defaults = UserDefaults.standard
+    var defaults = AppDefaults.store
     var actionsEnabled: Bool { defaults.object(forKey: "aiActions") as? Bool ?? true }
     var askFirst: Bool { defaults.bool(forKey: "aiAskBeforeActing") }
 

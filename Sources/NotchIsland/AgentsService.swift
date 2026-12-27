@@ -156,7 +156,7 @@ final class AgentsService: ObservableObject {
     @Published private(set) var remoteConnected = false
     /// Reads whether a T3 Code session is saved. Replaceable in tests, so they never touch the real Keychain.
     var remoteSessionSaved: @Sendable () -> Bool = { T3Remote.shared.isConnected }
-    @Published private(set) var extraFolders: [String] = UserDefaults.standard.stringArray(forKey: "t3ExtraFolders") ?? []
+    @Published private(set) var extraFolders: [String] = AppDefaults.store.stringArray(forKey: "t3ExtraFolders") ?? []
 
     /// Fired when a thread stops running, or starts needing input.
     var onFinished: ((AgentThread) -> Void)?
@@ -1058,13 +1058,13 @@ final class AgentsService: ObservableObject {
         AppFocus.shared.returnFocusIfIdle() // opened from the island rather than Settings: give the keyboard back
         guard response == .OK else { return }
         extraFolders = Array(Set(extraFolders + panel.urls.map(\.path))).sorted()
-        UserDefaults.standard.set(extraFolders, forKey: "t3ExtraFolders")
+        AppDefaults.store.set(extraFolders, forKey: "t3ExtraFolders")
         refresh(force: true)
     }
 
     func removeFolder(_ path: String) {
         extraFolders.removeAll { $0 == path }
-        UserDefaults.standard.set(extraFolders, forKey: "t3ExtraFolders")
+        AppDefaults.store.set(extraFolders, forKey: "t3ExtraFolders")
         refresh(force: true)
     }
 
