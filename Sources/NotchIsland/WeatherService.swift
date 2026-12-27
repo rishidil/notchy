@@ -261,17 +261,23 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         current = Current(temperature: r.current.temperature_2m, feelsLike: r.current.apparent_temperature,
                           code: r.current.weather_code, isDay: r.current.is_day == 1,
                           wind: r.current.wind_speed_10m, humidity: r.current.relative_humidity_2m)
+        // The reply is the network's: its lists can be shorter than `time` or hold gaps (null). A missing hour or day
+        // is skipped, never read past the end of a list.
         let now = Date().addingTimeInterval(-3600)
         hours = r.hourly.time.indices.compactMap { i -> Hour? in
-            guard let t = hourFmt.date(from: r.hourly.time[i]), t > now else { return nil }
-            return Hour(time: t, temperature: r.hourly.temperature_2m[i], code: r.hourly.weather_code[i],
-                        isDay: (r.hourly.is_day[safe: i] ?? 1) == 1,
+            guard let t = hourFmt.date(from: r.hourly.time[i]), t > now,
+                  let temperature = r.hourly.temperature_2m[safe: i] ?? nil,
+                  let code = r.hourly.weather_code[safe: i] ?? nil else { return nil }
+            return Hour(time: t, temperature: temperature, code: code,
+                        isDay: ((r.hourly.is_day?[safe: i] ?? nil) ?? 1) == 1,
                         precipitation: r.hourly.precipitation_probability?[safe: i].flatMap { $0 } ?? 0)
         }.prefix(8).map { $0 }
         days = r.daily.time.indices.compactMap { i -> Day? in
-            guard let d = dayFmt.date(from: r.daily.time[i]) else { return nil }
-            return Day(date: d, code: r.daily.weather_code[i], high: r.daily.temperature_2m_max[i],
-                       low: r.daily.temperature_2m_min[i],
+            guard let d = dayFmt.date(from: r.daily.time[i]),
+                  let code = r.daily.weather_code[safe: i] ?? nil,
+                  let high = r.daily.temperature_2m_max[safe: i] ?? nil,
+                  let low = r.daily.temperature_2m_min[safe: i] ?? nil else { return nil }
+            return Day(date: d, code: code, high: high, low: low,
                        precipitation: r.daily.precipitation_probability_max?[safe: i].flatMap { $0 } ?? 0)
         }
         lastFetch = Date()
@@ -343,16 +349,16 @@ private struct ForecastResponse: Decodable {
     }
     struct Hourly: Decodable {
         let time: [String]
-        let temperature_2m: [Double]
-        let weather_code: [Int]
+        let temperature_2m: [Double?]
+        let weather_code: [Int?]
         let precipitation_probability: [Int?]?
-        let is_day: [Int]
+        let is_day: [Int?]?
     }
     struct Daily: Decodable {
         let time: [String]
-        let weather_code: [Int]
-        let temperature_2m_max: [Double]
-        let temperature_2m_min: [Double]
+        let weather_code: [Int?]
+        let temperature_2m_max: [Double?]
+        let temperature_2m_min: [Double?]
         let precipitation_probability_max: [Int?]?
     }
     let utc_offset_seconds: Int

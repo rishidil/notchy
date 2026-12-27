@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.13: An odd weather reply can't crash Notchy
+
+- **Fixed: an incomplete forecast from the weather service could make Notchy quit.** A gap in the forecast also hid
+  the whole forecast. Now Notchy shows the hours and days it has, and skips the rest.
+
 ## 1.34.12: Timers finish on time after your Mac sleeps
 
 - **Fixed: a timer that ended while your Mac was asleep stayed at 0:00 after it woke.** It then finished minutes late.
