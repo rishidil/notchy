@@ -1636,14 +1636,30 @@ struct DemoControlsInvariantTests {
             let starts = lines.indices.filter { lines[$0].contains(signature) }
             #expect(starts.count == 1, "\(file): \(signature) found \(starts.count) times")
             guard let start = starts.first else { continue }
-            // The guard comes first: within the next few lines, before any real work.
-            let head = lines[start...min(start + 4, lines.count - 1)].joined(separator: "\n")
-            #expect(head.contains("isDemoMode"), "\(file): \(signature) acts in the demo")
+            // The guard comes first, as code (not a comment): within the next few lines, before any real work.
+            let head = lines[start...min(start + 4, lines.count - 1)].map { $0.components(separatedBy: "//").first ?? "" }
+            #expect(head.contains { ($0.contains("guard ") && $0.contains("!isDemoMode")) || $0.contains("if !isDemoMode") },
+                    "\(file): \(signature) acts in the demo")
+        }
+        // The rest is wired in the middle of bigger functions: the demo's music follows no real player, a question
+        // gets the sample answer before any engine is asked, and drops never act on the files.
+        let wiring: [(String, String)] = [
+            ("NotchViewModel.swift", "music = MusicController(listensToPlayers: readsMac)"),
+            ("AssistantService.swift", "if isDemoMode { finish(text: Self.demoAnswer"),
+            ("NotchViewModel.swift", "if isDemoMode, [.airDrop, .compress, .copyPath, .mail].contains(action)"),
+            ("SettingsView.swift", "let state = isDemoMode ? .granted : realState()"),
+        ]
+        for (file, snippet) in wiring {
+            let text = try String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8)
+            #expect(text.contains(snippet), "\(file) lost its demo wiring: \(snippet)")
+        }
+        let send = try String(contentsOf: dir.appendingPathComponent("AssistantService.swift"), encoding: .utf8)
+        if let demo = send.range(of: "if isDemoMode { finish(text: Self.demoAnswer"), let ask = send.range(of: "self.engine(kind).ask(") {
+            #expect(demo.lowerBound < ask.lowerBound, "a demo question reaches a real engine first")
         }
     }
 
-    /// The demo's music has no real player: play and pause change the sample track only, and nothing follows Spotify
-    /// or Music (it once took over the real Spotify and showed its track).
+    /// The demo's music has no real player (see the wiring above): play and pause change the sample track only.
     @Test @MainActor func theDemosMusicNeverReachesARealPlayer() {
         let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         DemoData.apply(to: vm)
