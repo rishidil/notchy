@@ -40,7 +40,8 @@ const faqs: { q: string; a: React.ReactNode }[] = [
           <li>
             <b>MacBook Pro with Apple&apos;s Dynamic Island</b> (macOS 27): tap the laptop icon in the menu bar or push
             the pointer to the very top center to open Notchy. Apple&apos;s island shows music, volume, brightness and
-            charging, and Notchy&apos;s live activities sit right beside it. If Notchy misses your island, choose{" "}
+            charging, and Notchy&apos;s live activities sit right beside it. Drag files toward the camera and the drop
+            choices open before you reach it. If Notchy misses your island, choose{" "}
             <b>Settings → Features → Notch → Dynamic Island → On</b>.
           </li>
           <li>

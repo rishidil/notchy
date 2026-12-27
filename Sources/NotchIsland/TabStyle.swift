@@ -140,6 +140,35 @@ enum NotchSizing {
 /// to refresh the baseline, including presses in Notchy's own panel (the global mouse monitor never sees those) and
 /// the end of a drop, or the files from the last drop would look like a new drag.
 struct DragClassifier {
+    static func approachFrame(screen: CGRect) -> CGRect {
+        CGRect(x: screen.midX - 190, y: screen.maxY - 140, width: 380, height: 140)
+    }
+
+    static func shouldArm(at point: CGPoint, screen: CGRect) -> Bool {
+        !screen.isEmpty && point.y <= screen.maxY && point.y >= screen.minY &&
+            approachFrame(screen: screen).insetBy(dx: -240, dy: -240).contains(point)
+    }
+
+    /// How far the pointer must travel with the button held before it counts as a drag. A plain click never arms the
+    /// drop receiver, so it can't be left under the pointer to swallow the second click of a double-click.
+    static let dragSlop: CGFloat = 4
+
+    /// Arm the drop receiver for a press that has become a drag near the island, never for a click held in place.
+    /// `pressedAt` is where the button went down (nil when Notchy didn't see the press). A drag whose pasteboard
+    /// changed since the press (text, a link, another app's drag) isn't Finder's: it's left to the window below.
+    static func shouldArm(at point: CGPoint, screen: CGRect, pressedAt: CGPoint?, pasteboardChanged: Bool = false) -> Bool {
+        guard !pasteboardChanged, let pressedAt,
+              hypot(point.x - pressedAt.x, point.y - pressedAt.y) >= dragSlop else { return false }
+        return shouldArm(at: point, screen: screen)
+    }
+
+    /// Open early for files only. This area never accepts a drop by itself.
+    static func approachesIsland(_ point: CGPoint, screen: CGRect, fileDrag: Bool) -> Bool {
+        guard fileDrag, !screen.isEmpty else { return false }
+        let area = approachFrame(screen: screen)
+        return point.y >= area.minY && point.y <= area.maxY && abs(point.x - area.midX) <= area.width / 2
+    }
+
     private(set) var baseline: Int
     private var classified = -1
     private var hasFiles = false

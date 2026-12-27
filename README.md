@@ -82,7 +82,7 @@ Intel Macs aren't supported.
 | **Volume & brightness** | Bars pop out of the notch. Optionally replaces Apple's pop-up (**Settings → Features → Notch → Replace Apple's volume & brightness pop-up**; on Macs with a Dynamic Island, Apple's island shows these instead) |
 | **Battery** | A charging animation when you plug in and the battery level in the header. Unplugged, a reminder pops up at 20% and 10%; click it to turn on Low Power Mode (turn reminders off in **Settings → Features → Battery → Battery reminders**) |
 | **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard, Magic Mouse…), connect and disconnect, and a pop-up when one connects (once per device every ten minutes, so a device that drops and rejoins doesn't keep popping up) |
-| **Files** | Drag files onto the notch from any tab: ask AI, keep on the shelf, AirDrop, compress, copy path or email. The **file shelf** holds them until you drag them out |
+| **Files** | Drag files onto the notch from any tab (on a Mac with a Dynamic Island, drag them toward the camera and the choices open), then let go on ask AI, keep on the shelf, AirDrop, compress, copy path or email. The **file shelf** holds them until you drag them out |
 | **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
 | **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
 | **System monitor** | CPU, memory, network and disk with live graphs |

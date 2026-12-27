@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.26: Drop files on the Dynamic Island from Finder
+
+- **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
+  the camera and the drop choices open. Keep holding until **Keep on Shelf**, **AirDrop** or another choice lights up,
+  then let go. Thanks to Hanson Wen (@Hilo-Hilo) for the fix.
+
 ## 1.34.25: Settings → Permissions turns green
 
 - **Fixed: Settings → Permissions → Automation stayed on Allow unless Music and Spotify were open.** macOS can only
