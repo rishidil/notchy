@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.34.10: Google Tasks never merges two different to-dos
+
+- **Fixed: the first Google Tasks sync could merge two unrelated to-dos that had the same name.** One of them could
+  lose its notes, due date or done state. Now a to-do and a Google task are only matched when everything about them is
+  the same. Otherwise both are kept. After you disconnect and connect again, each to-do goes back to its own task, so
+  what you finished in the meantime, here or on your phone, stays finished.
+
 ## 1.34.9: Apple Music shows the right cover after a fast skip
 
 - **Fixed: skipping quickly in Apple Music could show the previous song's cover on the new one.** Notchy now checks
