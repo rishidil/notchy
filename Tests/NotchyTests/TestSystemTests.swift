@@ -86,7 +86,9 @@ struct TestSystemTests {
         #expect(failed.status != 0, "\(failed.output)")
         // A filtered run only needs to finish, but a filter that matches nothing says so.
         #expect(try Self.check("✔ Test run with 3 tests in 1 suite passed after 1.0 seconds.\n", args: ["--filter", "Foo"]).status == 0)
-        let none = try Self.check("", args: ["--filter", "Foo"])
-        #expect(none.status != 0 && none.output.contains("no tests ran"), "\(none.output)")
+        for log in ["", "✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.\n"] {
+            let none = try Self.check(log, args: ["--filter", "Foo"])
+            #expect(none.status != 0 && none.output.contains("no tests ran"), "\(none.output)")
+        }
     }
 }

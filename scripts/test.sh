@@ -34,6 +34,10 @@ check_log() { # <log> <filtered: 0|1>
     return 1
   fi
   ran=$(echo "$summary" | sed -E 's/.*Test run with ([0-9]+) tests?.*/\1/')
+  if [ "$ran" = 0 ]; then
+    echo "error: no tests ran. Check the --filter or --skip pattern." >&2
+    return 1
+  fi
   want=$(expected_tests)
   if [ "$2" = 0 ] && [ "$ran" -lt "$want" ]; then
     echo "error: only $ran tests ran, but Tests/ has $want. The run stopped partway, so it doesn't count as a pass." >&2
