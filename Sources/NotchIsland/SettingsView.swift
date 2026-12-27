@@ -1150,13 +1150,7 @@ private struct PermissionsPage: View {
         Permissions.requestAll(vm: vm) { requesting = false }
     }
 
-    private var calendarState: PermState {
-        switch EKEventStore.authorizationStatus(for: .event) {
-        case .fullAccess: .granted
-        case .denied, .restricted: .denied
-        default: .missing
-        }
-    }
+    private var calendarState: PermState { perm(Permissions.calendar) }
 
     private var locationState: PermState {
         if vm.weather.manualPlace != nil { return .granted }
