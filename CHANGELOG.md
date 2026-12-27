@@ -1,5 +1,10 @@
 # Changelog
 
+## VERSION: Update links ask before installing
+
+- **Fixed: a link could make Notchy install an update and restart without asking.** `notchy://update` links now only
+  check for an update and open **Settings → About**, where you choose whether to install it.
+
 ## 1.34.26: Drop files on the Dynamic Island from Finder
 
 - **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
