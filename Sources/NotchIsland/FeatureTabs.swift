@@ -1,4 +1,5 @@
 import AppKit
+import CoreBluetooth
 import SwiftUI
 
 // MARK: - Shared
@@ -445,13 +446,27 @@ struct SyncedLyricsView: View {
 struct BluetoothTab: View {
     @ObservedObject var bluetooth: BluetoothService
 
+    /// Why the tab can't list devices when Bluetooth access is blocked: turned off for Notchy (you can turn it on), or
+    /// blocked by whoever manages this Mac (you can't, so no button). A managed Mac used to say "Bluetooth is off".
+    static func blockedMessage(_ authorization: CBManagerAuthorization) -> (title: String, subtitle: String, opensSettings: Bool)? {
+        switch authorization {
+        case .denied: ("Bluetooth access is off", "Allow Notchy in System Settings → Privacy & Security → Bluetooth.", true)
+        case .restricted: ("Bluetooth is managed for this Mac",
+                           "Your organization doesn't allow apps to use Bluetooth. Ask whoever manages this Mac.", false)
+        default: nil
+        }
+    }
+
     var body: some View {
-        if BluetoothService.authorization == .denied && !isDemoMode {
-            EmptyTabMessage(symbol: "lock.fill", title: "Bluetooth access is off",
-                            subtitle: "Allow Notchy in Privacy & Security → Bluetooth.", button: "Open Settings") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
-                    NSWorkspace.shared.open(url)
+        if !isDemoMode, let blocked = Self.blockedMessage(BluetoothService.authorization) {
+            if blocked.opensSettings {
+                EmptyTabMessage(symbol: "lock.fill", title: blocked.title, subtitle: blocked.subtitle, button: "Open Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
+                        NSWorkspace.shared.open(url)
+                    }
                 }
+            } else {
+                EmptyTabMessage(symbol: "lock.fill", title: blocked.title, subtitle: blocked.subtitle)
             }
         } else if bluetooth.needsPermission && !isDemoMode {
             EmptyTabMessage(symbol: "headphones", title: "See your Bluetooth devices",
