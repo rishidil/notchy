@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.21: A paused timer rests
+
+- **Fixed: a paused timer kept redrawing the Timer tab four times a second, and the notch once a second.** Nothing
+  moves while it's paused, so now nothing redraws until you resume it.
+
 ## 1.34.20: Far-away cities show the right days
 
 - **Fixed: with a city far from your time zone picked for the weather, its days could be named a day off.** The
