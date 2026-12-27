@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.27: Launch at login says what to do
+
+- **Fixed: turning on Launch at login could switch itself straight back off.** If Notchy is off in System Settings
+  → General → Login Items (or your Mac's settings need your OK), Notchy now opens Login Items and tells you to turn it
+  on there.
+
 ## 1.34.26: Drop files on the Dynamic Island from Finder
 
 - **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward

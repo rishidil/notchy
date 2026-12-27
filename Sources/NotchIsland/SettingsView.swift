@@ -3,6 +3,7 @@ import AVFoundation
 import CoreBluetooth
 import CoreLocation
 import EventKit
+import ServiceManagement
 import Speech
 import SwiftUI
 
@@ -410,6 +411,17 @@ private struct FeaturesPage: View {
                     }
                     Toggle("Drop actions when dragging files onto the notch", isOn: Binding(get: { vm.dropActionsEnabled }, set: { vm.setDropActions($0) }))
                     Toggle("Launch at login", isOn: Binding(get: { vm.launchAtLogin }, set: { _ in vm.toggleLaunchAtLogin() }))
+                        // Coming back from Login Items: show the new status (the switch and hint read it when drawn).
+                        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                            vm.objectWillChange.send()
+                        }
+                    if let hint = vm.launchAtLoginHint {
+                        HStack {
+                            Text(hint).font(.system(size: 11.5)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }.controlSize(.small)
+                        }
+                    }
                 }
                 Section {
                     Text("Swipe sideways with two fingers over the open island to switch tabs. Scrolling up and down still scrolls inside the tab.")

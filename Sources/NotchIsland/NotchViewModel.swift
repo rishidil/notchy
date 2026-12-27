@@ -2285,14 +2285,34 @@ final class NotchViewModel: ObservableObject {
 
     /// Off in the demo, which never reads or changes the Mac's login items.
     var launchAtLogin: Bool { isDemoMode ? false : SMAppService.mainApp.status == .enabled }
+    /// Set when turning Launch at login on didn't stick (it's off in Login Items, or a profile blocks it).
+    @Published private(set) var launchAtLoginFailed = false
+    /// What to do when Launch at login can't turn on by itself, for under the switch; nil when it works (and in the demo).
+    var launchAtLoginHint: String? {
+        isDemoMode ? nil : Self.launchAtLoginHint(SMAppService.mainApp.status, failed: launchAtLoginFailed)
+    }
 
+    static func launchAtLoginHint(_ status: SMAppService.Status, failed: Bool) -> String? {
+        switch status {
+        case .enabled: nil
+        case .requiresApproval: "Turn on Notchy in System Settings → General → Login Items to open it when you log in."
+        default: failed ? "Couldn't turn on Launch at login. Add Notchy in System Settings → General → Login Items." : nil
+        }
+    }
+
+    /// Turning it on can need your OK in System Settings (`requiresApproval`): it used to snap back off without a word.
+    /// Now Login Items opens and Settings says what to do.
     func toggleLaunchAtLogin() {
         guard !isDemoMode else { return }
+        let turningOn = !launchAtLogin
         do {
-            if launchAtLogin { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
+            if turningOn { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             NSLog("[NotchIsland] Launch at login failed: %@", error.localizedDescription)
         }
+        let status = SMAppService.mainApp.status
+        launchAtLoginFailed = turningOn && status != .enabled
+        if turningOn && status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
         objectWillChange.send()
     }
 
