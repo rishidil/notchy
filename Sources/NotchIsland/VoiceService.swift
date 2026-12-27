@@ -161,6 +161,7 @@ final class VoiceService: ObservableObject {
     /// Starts listening (hotkey, or the mic button in the AI tab). `stillWanted` is checked again after any permission
     /// prompt, so a press whose moment has passed (the island closed, the tab changed) doesn't start the mic later.
     func start(stillWanted: (() -> Bool)? = nil) {
+        guard !isDemoMode else { return } // the demo never turns on the microphone
         guard Self.mayStart(isListening: isListening, canListen: canListen?() ?? true) else { return }
         transcript = ""
         attempt &+= 1

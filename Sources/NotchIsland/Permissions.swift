@@ -11,10 +11,14 @@ enum Permissions {
 
     // MARK: Status
 
-    static var calendar: State {
-        switch EKEventStore.authorizationStatus(for: .event) {
+    static var calendar: State { calendarState(EKEventStore.authorizationStatus(for: .event)) }
+
+    /// Add-only access (`writeOnly`) can't read your meetings, but asking for full access offers the upgrade: it's
+    /// "Allow", the same on the Permissions page and for Allow All (Allow All used to skip it as denied).
+    static func calendarState(_ status: EKAuthorizationStatus) -> State {
+        switch status {
         case .fullAccess: .granted
-        case .denied, .restricted, .writeOnly: .denied
+        case .denied, .restricted: .denied
         default: .missing
         }
     }
@@ -65,17 +69,31 @@ enum Permissions {
         let created = data.withUnsafeBytes { AECreateDesc(typeApplicationBundleID, $0.baseAddress, data.count, &target) }
         guard created == noErr else { return .missing }
         defer { AEDisposeDesc(&target) }
-        switch AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, ask) {
-        case noErr: return .granted
-        case OSStatus(errAEEventNotPermitted): return .denied
-        default: return .missing // not decided yet, or the app isn't running
+        return automationState(AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, ask),
+                               startsOnDemand: bundleID == "com.apple.systemevents")
+    }
+
+    /// What macOS's answer means. An app that isn't open can't be asked (`procNotFound`), whatever you chose before, so
+    /// it doesn't count: Music and Spotify are asked when they're open. (Counting it as "Allow" left the Automation row
+    /// stuck on Allow for anyone who doesn't keep Music open, and Allow All couldn't fix it.) System Events is the
+    /// exception: it starts on demand and quits when idle, so "not open" says nothing, and it stays Allow until asked
+    /// (Allow All starts it and asks).
+    static func automationState(_ status: OSStatus, startsOnDemand: Bool = false) -> State {
+        switch status {
+        case noErr: .granted
+        case OSStatus(errAEEventNotPermitted): .denied
+        case OSStatus(procNotFound): startsOnDemand ? .missing : .notApplicable
+        default: .missing // not decided yet
         }
     }
 
-    static var automationState: State {
-        let states = automationTargets.map { automation($0.bundleID) }.filter { $0 != .notApplicable }
-        if states.contains(.denied) { return .denied }
-        return states.allSatisfy { $0 == .granted } ? .granted : .missing
+    static var automationState: State { overallAutomation(automationTargets.map { automation($0.bundleID) }) }
+
+    /// One state for the Automation row: denied if any app is, allowed when every app that could be asked is.
+    static func overallAutomation(_ states: [State]) -> State {
+        let asked = states.filter { $0 != .notApplicable }
+        if asked.contains(.denied) { return .denied }
+        return asked.allSatisfy { $0 == .granted } ? .granted : .missing
     }
 
     /// Location is needed when the weather service runs: for the Weather tab, or for a Weather tile on Home with the
@@ -93,6 +111,7 @@ enum Permissions {
     /// Asks for everything the user's features need, one prompt after another. Full Disk Access and Accessibility can
     /// only be turned on in System Settings, so those panes are opened (Accessibility shows Apple's own prompt).
     static func requestAll(vm: NotchViewModel, completion: @escaping () -> Void) {
+        guard !isDemoMode else { return completion() } // the demo asks for nothing
         let needsVoice = vm.isTabEnabled(.claude) && vm.voice.hotkey != .off
         let needsLocation = needsLocation(vm) && vm.weather.manualPlace == nil && vm.weather.locationStatus == .notDetermined
         let needsBluetooth = vm.needsBluetooth && bluetooth == .missing

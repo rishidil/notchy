@@ -464,7 +464,7 @@ final class ActionCenter {
 extension CalendarService {
     /// Adds an event to the default calendar. Returns its identifier, or nil without access.
     func createEvent(title: String, start: Date, minutes: Int) -> String? {
-        guard authorized, let cal = eventStoreForWriting.defaultCalendarForNewEvents else { return nil }
+        guard !isDemoMode, authorized, let cal = eventStoreForWriting.defaultCalendarForNewEvents else { return nil }
         let e = EKEvent(eventStore: eventStoreForWriting)
         e.title = title
         e.startDate = start
@@ -482,6 +482,7 @@ extension CalendarService {
     /// Removes an event Notchy added. Returns false if the calendar refused (the event is still there).
     @discardableResult
     func deleteEvent(id: String) -> Bool {
+        guard !isDemoMode else { return true } // the demo never touches the real calendar
         guard let e = eventStoreForWriting.event(withIdentifier: id) else { return true } // already gone
         do {
             try eventStoreForWriting.remove(e, span: .thisEvent)

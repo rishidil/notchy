@@ -113,3 +113,20 @@ struct NotificationDedupeTests {
         #expect(seen(&d, NotificationItem(id: 2, bundleID: "app", title: "a\u{1F}b", subtitle: "c", body: ""), now: now))
     }
 }
+
+@Suite("Notifications on every macOS")
+struct NotificationDatabaseTests {
+    /// On macOS 14 notifications never worked and Full Disk Access always looked missing: Notchy only looked where
+    /// macOS 15 and later keep Notification Center's database. Every supported macOS gets its own place, by version.
+    @Test func notificationsWorkOnSonomaAndEveryLaterMacOS() {
+        let home = "/Users/sam", userDir = "/var/folders/ab/cdef/0/"
+        let sonoma = "/var/folders/ab/cdef/0/com.apple.notificationcenter/db2/db"
+        let group = "/Users/sam/Library/Group Containers/group.com.apple.usernoted/db2/db"
+        let table: [(Int, String)] = [(14, sonoma), (15, group), (26, group), (27, group)]
+        for (major, expected) in table {
+            #expect(NotificationWatcher.databasePath(macOSMajor: major, home: home, userDir: userDir) == expected, "macOS \(major)")
+        }
+        #expect(NotificationWatcher.databasePath(macOSMajor: 14, home: home, userDir: "/var/folders/ab/cdef/0") == sonoma,
+                "a folder without its trailing slash")
+    }
+}

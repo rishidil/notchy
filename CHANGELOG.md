@@ -1,5 +1,64 @@
 # Changelog
 
+## 1.34.26: Drop files on the Dynamic Island from Finder
+
+- **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
+  the camera and the drop choices open. Keep holding until **Keep on Shelf**, **AirDrop** or another choice lights up,
+  then let go. Thanks to Hanson Wen (@Hilo-Hilo) for the fix.
+
+## 1.34.25: Settings → Permissions turns green
+
+- **Fixed: Settings → Permissions → Automation stayed on Allow unless Music and Spotify were open.** macOS can only
+  answer for apps that are open, so the row never turned green. Apps that aren't open no longer hold it back: Music
+  and Spotify are asked when you open them.
+- **Fixed: Allow all skipped the calendar when Notchy could only add events.** It now asks for full access, as the
+  Calendar row's Allow button does, so your meetings can show.
+
+## 1.34.24: Notification previews work on macOS Sonoma
+
+- **Fixed: on macOS 14 Sonoma, notification previews and the Notifications tab never worked.** Settings kept asking
+  for Full Disk Access even after you turned it on. Notchy now reads notifications on every supported macOS.
+
+## 1.34.23: Updates always run on your Mac
+
+- **Fixed: a future update could need a newer macOS than your Mac has, and Notchy would still install it.** It then
+  wouldn't open, and the version that worked was gone. Notchy now offers only versions your macOS can run. When a
+  newer one needs a newer macOS, Settings → About says so and keeps your current version.
+
+## 1.34.22: The demo's buttons stay in the demo
+
+- **Fixed: buttons in Notchy's demo could act on your Mac.** Play could control your real Spotify, a question could
+  go to a real AI (which can add calendar events or start T3 Code chats), and Check now, Launch at login, Allow all,
+  the microphone, Bluetooth, Join and file drops all did the real thing. In the demo they now change only sample
+  data, and the Permissions page shows sample permissions instead of your Mac's.
+
+## 1.34.21: A paused timer rests
+
+- **Fixed: a paused timer kept redrawing the Timer tab four times a second, and the notch once a second.** Nothing
+  moves while it's paused, so now nothing redraws until you resume it.
+
+## 1.34.20: Far-away cities show the right days
+
+- **Fixed: with a city far from your time zone picked for the weather, its days could be named a day off.** The
+  forecast's days, and "Today", now follow that city's own calendar.
+
+## 1.34.19: The forecast shows even when a value is missing
+
+- **Fixed: the weather could say "Weather unavailable" when the forecast was missing one value, like the wind.** Now
+  Notchy shows everything the forecast has and leaves out only what's missing.
+
+## 1.34.18: Screen Time no longer redraws the notch
+
+- **Fixed: with the Screen Time tab on, the notch redrew itself every 30 seconds while you used your Mac.** The closed
+  notch never shows Screen Time, and the tab now updates only when the minutes it shows change.
+
+## 1.34.17: A check for what macOS does on its own
+
+- **For contributors: `./scripts/motion-check.sh --events`** plays what macOS and Apple's Dynamic Island do by
+  themselves (plugging the charger in and out, the volume key, a notification, a desktop switch) and checks every
+  frame, including that Notchy never draws under Apple's island. It uses demo mode only and never reads your battery
+  or keys. Nothing changes in the app itself.
+
 ## 1.34.16: The demo never touches your settings
 
 - **Fixed: Notchy's demo read your settings and could change them.** It started from your notch size, tabs and

@@ -24,8 +24,9 @@ final class ScreenTimeTracker: ObservableObject {
     /// demo shows the same names and icons on every Mac (it once showed whatever app this Mac had registered for a real ID).
     static var sampleApps: [String: SampleApps.App] { SampleApps.all }
 
-    /// "yyyy-MM-dd" → bundle ID → seconds
-    @Published private(set) var days: [String: [String: Double]] = [:]
+    /// "yyyy-MM-dd" → bundle ID → seconds. Not `@Published`: the tally grows every 30 s while you're active, but what
+    /// the Screen Time tab shows (whole minutes) changes far less often, so it announces only those changes.
+    private(set) var days: [String: [String: Double]] = [:] { didSet { publishIfShownChanged() } }
     @Published private(set) var since: Date?
     private(set) var isRunning = false
 
@@ -133,9 +134,37 @@ final class ScreenTimeTracker: ObservableObject {
         defer { segmentStart = end }
         guard !paused, let app = currentApp, !Self.ignored.contains(app), let start = segmentStart, end > start else { return }
         let seconds = min(end.timeIntervalSince(start), 600) // never more than one sample's worth at once
-        let key = Self.key(for: start)
-        days[key, default: [:]][app, default: 0] += seconds
+        record(seconds, app: app, at: start)
+    }
+
+    /// Adds time to an app's tally for the day of `date`.
+    func record(_ seconds: Double, app: String, at date: Date) {
+        days[Self.key(for: date), default: [:]][app, default: 0] += seconds
         dirty = true
+    }
+
+    // MARK: Publishing
+
+    /// Everything the Screen Time tab draws, at the precision it draws it: each row's name and time, and the week's
+    /// bars by the minute. Equal values look the same on screen.
+    struct Shown: Equatable {
+        let rows: [String]
+        let week: [Int]
+    }
+
+    var shown: Shown {
+        Shown(rows: usage().map { "\($0.bundleID) \(Self.format($0.seconds))" },
+              week: week.map { Int($0.seconds / 60) })
+    }
+
+    private var lastShown: Shown?
+
+    /// Tells views about a change only when it changes what they show.
+    private func publishIfShownChanged() {
+        let now = shown
+        guard now != lastShown else { return }
+        lastShown = now
+        objectWillChange.send()
     }
 
     // MARK: Queries

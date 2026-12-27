@@ -171,7 +171,7 @@ final class NotchViewModel: ObservableObject {
     private(set) var lastOpenedSettingsPage: SettingsPage?
     /// Opens a link a Home tile asked for (Join), after `performHomeTileAction` checked it. Tests swap it to see what
     /// would have opened.
-    var openHomeLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var openHomeLink: (URL) -> Void = { CalendarService.join($0) } // a video call (nothing in the demo)
     /// The brief card's measured height on Home (0 until measured; see `briefSpace`).
     @Published var briefCardHeight: CGFloat = 0 // set through `setBriefCardHeight`
     @Published private(set) var showMenuBarActivities = AppDefaults.store.object(forKey: "showMenuBarActivities") as? Bool ?? true
@@ -307,9 +307,9 @@ final class NotchViewModel: ObservableObject {
         self.hasDynamicIsland = hasDynamicIsland
         self.isolatedForTests = isolatedForTests
         google = GoogleTasksSync(todos: todos)
-        music = MusicController(listensToPlayers: !isolatedForTests)
-        // The demo and test fixtures show sample readings, never this Mac's battery, volume or brightness.
+        // The demo and test fixtures show sample readings, never this Mac's battery, volume, brightness or music.
         let readsMac = Self.readsMac(demo: isDemoMode, isolatedForTests: isolatedForTests)
+        music = MusicController(listensToPlayers: readsMac)
         battery = BatteryMonitor(readsMac: readsMac)
         volume = VolumeController(readsMac: readsMac)
         brightness = BrightnessController(readsMac: readsMac)
@@ -324,14 +324,15 @@ final class NotchViewModel: ObservableObject {
         } else {
             enabledTabs = Set(NotchTab.defaultTabs)
         }
-        if isolatedForTests { minimal = MinimalConfig() }
+        if isolatedForTests { minimal = MinimalConfig(); dropActionsEnabled = true }
         // The demo always starts from the standard layout (sample data only), whatever layout this Mac has saved.
         homeLayouts = homeLayoutDefaults.map { HomeLayoutsStore.load(from: $0) } ?? .single(nil)
         homeLayout = homeLayouts.active.layout
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
 
-        // Re-render whenever any service changes.
+        // Re-render whenever any service changes. (Not Screen Time: only its own tab shows it, and that tab watches it
+        // directly, so its tally never redraws the closed island.)
         let services: [AnyPublisher<Void, Never>] = [
             music.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             battery.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -348,7 +349,6 @@ final class NotchViewModel: ObservableObject {
             lyrics.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             bluetooth.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             system.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
-            screenTime.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             agents.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             sports.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             assistant.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -511,7 +511,7 @@ final class NotchViewModel: ObservableObject {
 
     /// What the daily brief is made from (all local).
     func briefInputs(now: Date = Date()) -> BriefService.Inputs {
-        let day = weather.days.first { Calendar.current.isDate($0.date, inSameDayAs: now) }
+        let day = weather.day(at: now)
         return BriefService.Inputs(
             now: now, events: calendar.agenda, calendarAuthorized: calendar.authorized,
             weatherNow: weather.current.map { ($0.temperature, $0.code) },
@@ -1966,14 +1966,16 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    /// A file drag is over the island (from the pointer sampler). Opens the drop UI from whatever tab is showing.
-    func fileDragMoved(to local: CGPoint) {
+    /// A nil point means the file is approaching or crossing the camera. Show the
+    /// choices, but never keep a previous action highlighted in that area.
+    func fileDragMoved(to local: CGPoint?) {
         if !fileDragActive {
             fileDragActive = true
             if !dropActionsEnabled && isTabEnabled(.shelf) { tab = .shelf }
-            expand()
+            expand(allowBrief: false)
         }
-        updateDropHover(local)
+        if let local { updateDropHover(local) }
+        else if dropHover != nil { dropHover = nil }
     }
 
     func fileDragLeft() {
@@ -2011,6 +2013,15 @@ final class NotchViewModel: ObservableObject {
     func updateDropHover(_ location: CGPoint) {
         let hit = dropTileFrames.first { $0.value.insetBy(dx: -4, dy: -4).contains(location) }?.key
         if hit != dropHover { dropHover = hit }
+    }
+
+    /// Finder supplies a session-specific pasteboard. Resolve the URLs before
+    /// returning to AppKit, then dispatch the same action as a SwiftUI drop.
+    func performFinderDrop(_ board: NSPasteboard, at location: CGPoint) -> Bool {
+        guard acceptsDrops,
+              let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              !urls.isEmpty else { return false }
+        return performDrop(urls.map { NSItemProvider(object: $0 as NSURL) }, at: location)
     }
 
     func performDrop(_ providers: [NSItemProvider], at location: CGPoint) -> Bool {
@@ -2056,6 +2067,8 @@ final class NotchViewModel: ObservableObject {
             show(.toast(symbol: "tray.and.arrow.down.fill", text: notice, tint: .orange), for: 3, kind: .feedback)
             return
         }
+        // The demo shows where a drop goes but never acts on the files: no zip next to them, no pasteboard, no sharing.
+        if isDemoMode, [.airDrop, .compress, .copyPath, .mail].contains(action) { collapse(); return }
         switch action {
         case .askClaude:
             assistant.attach(urls)
@@ -2222,6 +2235,7 @@ final class NotchViewModel: ObservableObject {
 
     /// Opens System Settings → Privacy & Security → Accessibility.
     func openAccessibilitySettings() {
+        guard !isDemoMode else { return }
         MediaKeyTap.requestTrust()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
@@ -2269,9 +2283,11 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Settings
 
-    var launchAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+    /// Off in the demo, which never reads or changes the Mac's login items.
+    var launchAtLogin: Bool { isDemoMode ? false : SMAppService.mainApp.status == .enabled }
 
     func toggleLaunchAtLogin() {
+        guard !isDemoMode else { return }
         do {
             if launchAtLogin { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
         } catch {

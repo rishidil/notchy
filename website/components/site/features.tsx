@@ -4,7 +4,7 @@ import { FEATURES } from "@/lib/features";
 
 export function Features() {
   return (
-    <section id="features" className="relative scroll-mt-16 py-20 sm:py-28">
+    <section id="features" className="relative py-20 sm:py-28">
       <div className="mx-auto max-w-5xl px-4 sm:px-6">
         <SectionHeading
           eyebrow="Features"

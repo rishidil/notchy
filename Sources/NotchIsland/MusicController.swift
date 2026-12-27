@@ -107,6 +107,13 @@ final class MusicController: ObservableObject {
     }
 
     private func command(_ cmd: String, optimisticToggle: Bool = false) {
+        // The demo's sample track (no real player): play and pause change only the sample.
+        if !listensToPlayers, optimisticToggle, player != nil, hasTrack {
+            positionAnchor = position(at: Date())
+            anchorDate = Date()
+            isPlaying.toggle()
+            return
+        }
         guard listensToPlayers, let p = player ?? PlayerApp.allCases.first(where: \.isRunning) else { return }
         if optimisticToggle, player == p {
             positionAnchor = position(at: Date())

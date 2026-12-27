@@ -83,7 +83,7 @@ export function Hero() {
           {SITE.requirements}
           <span className="pointer-coarse:hidden">
             {" · "}
-            <a href="#first-launch" className="underline-offset-4 hover:text-foreground hover:underline">
+            <a href="#first-launch" className="underline underline-offset-4 hover:text-foreground">
               First time? How to open it
             </a>
           </span>
