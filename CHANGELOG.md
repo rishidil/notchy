@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.9: Drop files on the Dynamic Island from Finder
+
+- **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
+  the camera and the drop choices open. Keep holding until **Keep on Shelf**, **AirDrop** or another choice lights up,
+  then let go. Thanks to Hanson Wen (@Hilo-Hilo) for the fix.
+
 ## 1.34.8: The week view opens on today in every window
 
 - **Fixed: the week view could still open at the start of the week in Notchy's demo screenshots.** The list now moves

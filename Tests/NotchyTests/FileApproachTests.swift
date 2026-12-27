@@ -27,6 +27,25 @@ struct FileApproachTests {
         #expect(!DragClassifier.shouldArm(at: CGPoint(x: 0, y: screen.maxY - 50), screen: screen))
     }
 
+    /// The receiver catches clicks while it's up. A click held still near the camera, or a drag that hasn't moved
+    /// past the slop, must never arm it, or the second click of a double-click could land on it.
+    @Test func aClickHeldInPlaceNeverArmsTheDropReceiver() {
+        for frame in [screen, screen.offsetBy(dx: -1736, dy: 240)] {
+            for y in stride(from: 0, through: 360, by: 20) {
+                for x in stride(from: -400, through: 400, by: 50) {
+                    let p = CGPoint(x: frame.midX + CGFloat(x), y: frame.maxY - CGFloat(y))
+                    #expect(!DragClassifier.shouldArm(at: p, screen: frame, pressedAt: p))
+                    #expect(!DragClassifier.shouldArm(at: p, screen: frame, pressedAt: nil))
+                    let jitter = CGPoint(x: p.x + 2, y: p.y - 2)
+                    #expect(!DragClassifier.shouldArm(at: jitter, screen: frame, pressedAt: p))
+                    let dragged = CGPoint(x: p.x, y: p.y - DragClassifier.dragSlop)
+                    #expect(DragClassifier.shouldArm(at: dragged, screen: frame, pressedAt: p) ==
+                            DragClassifier.shouldArm(at: dragged, screen: frame))
+                }
+            }
+        }
+    }
+
     @Test func anotherDisplayAndOrdinaryFinderDragsStayOutside() {
         for point in [CGPoint(x: 868, y: 1134), CGPoint(x: 868, y: 900),
                       CGPoint(x: 600, y: 1120), CGPoint(x: 1190, y: 1133)] {
@@ -84,6 +103,10 @@ struct FileApproachTests {
             defer { board.releaseGlobally() }
             board.setString("text only", forType: .string)
             #expect(!vm.performFinderDrop(board, at: point))
+            // A web link dragged in is not a file: nothing is kept, shared or sent.
+            board.clearContents()
+            try #require(board.writeObjects([URL(string: "https://example.com/file.txt")! as NSURL]))
+            #expect(!vm.performFinderDrop(board, at: point))
             board.clearContents()
             try #require(board.writeObjects(urls.map { $0 as NSURL }))
             try #require(vm.performFinderDrop(board, at: point))
@@ -91,9 +114,7 @@ struct FileApproachTests {
             let providers = urls.map { NSItemProvider(object: $0 as NSURL) }
             try #require(vm.performDrop(providers, at: point))
         }
-        for _ in 0..<100 where vm.files.items.count < initial.count + urls.count {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        #expect(await waitUntil { vm.files.items.count >= initial.count + urls.count })
         #expect(Set(vm.files.items.map(\.url)) == initial.union(urls))
         #expect(vm.tab == .shelf && !vm.showsDropActions)
         #expect(urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })

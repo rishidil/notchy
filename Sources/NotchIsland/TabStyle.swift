@@ -149,6 +149,17 @@ struct DragClassifier {
             approachFrame(screen: screen).insetBy(dx: -240, dy: -240).contains(point)
     }
 
+    /// How far the pointer must travel with the button held before it counts as a drag. A plain click never arms the
+    /// drop receiver, so it can't be left under the pointer to swallow the second click of a double-click.
+    static let dragSlop: CGFloat = 4
+
+    /// Arm the drop receiver for a press that has become a drag near the island, never for a click held in place.
+    /// `pressedAt` is where the button went down (nil when Notchy didn't see the press).
+    static func shouldArm(at point: CGPoint, screen: CGRect, pressedAt: CGPoint?) -> Bool {
+        guard let pressedAt, hypot(point.x - pressedAt.x, point.y - pressedAt.y) >= dragSlop else { return false }
+        return shouldArm(at: point, screen: screen)
+    }
+
     /// Open early for files only. This area never accepts a drop by itself.
     static func approachesIsland(_ point: CGPoint, screen: CGRect, fileDrag: Bool) -> Bool {
         guard fileDrag, !screen.isEmpty else { return false }

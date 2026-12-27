@@ -752,6 +752,7 @@ final class NotchWindowController {
     private func installMouseMonitors() {
         // Clicks are rare: remember the drag pasteboard at mouse-down to tell file drags from window drags.
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
+            self?.pressOrigin = NSEvent.mouseLocation
             self?.drag.reset(to: NSPasteboard(name: .drag).changeCount)
             if self?.vm.openedFromMenuBar == true { self?.vm.collapse() }
             self?.vm.pressedElsewhere() // using the island by touch: a tap anywhere else closes it
@@ -761,6 +762,7 @@ final class NotchWindowController {
         // The global monitor never sees presses in Notchy's own panel. Without this, files from the last drop would look
         // like a new drag when you press a tab and slide across the tab bar.
         if let m = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
+            self?.pressOrigin = NSEvent.mouseLocation
             self?.drag.reset(to: NSPasteboard(name: .drag).changeCount)
             return event
         }) {
@@ -807,6 +809,8 @@ final class NotchWindowController {
     private var nativeFileDrag = false
     private var approachPanel: NSPanel?
     private var pendingDragEnd: DispatchWorkItem?
+    /// Where the left button last went down outside Notchy: a press only arms the drop receiver once it moves.
+    private var pressOrigin: CGPoint?
 
     private func endNativeDrag() {
         pendingDragEnd?.cancel()
@@ -925,7 +929,7 @@ final class NotchWindowController {
             }
         } else {
             setApproachReceiver(buttonDown && !fileDrag && !vm.isExpanded && vm.acceptsDrops &&
-                                DragClassifier.shouldArm(at: location, screen: screenFrame))
+                                DragClassifier.shouldArm(at: location, screen: screenFrame, pressedAt: pressOrigin))
         }
 
         // Finder drags can approach through the camera gap or just below it. Ordinary hover
@@ -970,6 +974,8 @@ final class NotchWindowController {
             return
         }
         vm.setHovering(trackingFile || inside || target == .passThrough, overNotch: overNotch)
-        schedulePoll(engaged: inside || vm.isExpanded || buttonDown)
+        // A held button elsewhere on screen (a window drag, a selection) keeps the idle rate.
+        let pressNearIsland = buttonDown && DragClassifier.shouldArm(at: location, screen: screenFrame)
+        schedulePoll(engaged: inside || vm.isExpanded || fileDrag || pressNearIsland || approachPanel?.isVisible == true)
     }
 }
