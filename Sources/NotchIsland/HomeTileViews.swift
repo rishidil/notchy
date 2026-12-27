@@ -331,14 +331,20 @@ struct BatteryTile: View {
     }
 
     static func devices(battery: BatteryMonitor, bluetooth: BluetoothService) -> [BatteryModel.Device] {
+        devices(mac: battery.hasBattery ? (battery.level, battery.isCharging, battery.onAC) : nil, bluetooth: bluetooth.devices)
+    }
+
+    /// This Mac (when it has a battery), then connected Bluetooth devices that report a level, lowest first.
+    static func devices(mac: (level: Int, charging: Bool, onAC: Bool)?,
+                        bluetooth: [BluetoothService.Device]) -> [BatteryModel.Device] {
         var out: [BatteryModel.Device] = []
-        if battery.hasBattery {
-            out.append(.init(name: "This Mac", symbol: "laptopcomputer", level: battery.level, charging: battery.isCharging,
-                             isThisMac: true, pluggedIn: battery.onAC))
+        if let mac {
+            out.append(.init(name: "This Mac", symbol: "laptopcomputer", level: mac.level, charging: mac.charging,
+                             isThisMac: true, pluggedIn: mac.onAC))
         }
-        let devices = bluetooth.devices.filter(\.isConnected).compactMap { d -> BatteryModel.Device? in
+        let devices = bluetooth.filter(\.isConnected).compactMap { d -> BatteryModel.Device? in
             guard let level = d.battery?.lowest ?? d.battery?.caseLevel else { return nil }
-            return .init(name: d.name, symbol: "headphones", level: level, charging: false)
+            return .init(name: d.name, symbol: "headphones", level: level, charging: false, address: d.id)
         }
         return out + devices.sorted { $0.level < $1.level }
     }

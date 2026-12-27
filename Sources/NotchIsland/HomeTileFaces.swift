@@ -940,7 +940,9 @@ private struct AgentsTall: View {
 
 struct BatteryModel {
     struct Device: Identifiable, Equatable {
-        var id: String { name }
+        /// This Mac, or the device's Bluetooth address: two devices can have the same name (two pairs of "AirPods", or
+        /// one named "This Mac"). Samples without an address go by name.
+        var id: String { isThisMac ? "this-mac" : address.map { "bt-\($0)" } ?? "name-\(name)" }
         let name: String
         let symbol: String
         let level: Int
@@ -950,6 +952,8 @@ struct BatteryModel {
         var isThisMac = false
         /// On power, whether or not it's charging (only this Mac knows).
         var pluggedIn = false
+        /// A Bluetooth device's address.
+        var address: String?
 
         /// The line under the percentage: this Mac's power state, or the device's name (never "On battery" for
         /// AirPods). "Charging" only while it really charges; plugged in and full says so.
