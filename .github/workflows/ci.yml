@@ -11,7 +11,7 @@ on:
     - cron: "17 9 * * *" # nightly: the macOS 15 tests (about 1 am Pacific)
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }} # a push to main never cancels the nightly run
   cancel-in-progress: true
 
 permissions:
