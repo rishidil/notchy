@@ -455,6 +455,12 @@ struct OpeningScrollInvariantTests {
     }
 
     /// The first scroll view inside `root`.
+    /// The whole list shows without scrolling: laid out (some content) and no taller than what's visible.
+    @MainActor static func fitsWithoutScrolling(_ root: NSView) -> Bool {
+        guard let s = scrollView(in: root), let doc = s.documentView else { return false }
+        return doc.frame.height > 0 && doc.frame.height <= s.contentView.bounds.height + 0.5
+    }
+
     @MainActor static func scrollView(in root: NSView) -> NSScrollView? {
         if let s = root as? NSScrollView { return s }
         for v in root.subviews { if let s = scrollView(in: v) { return s } }
@@ -493,12 +499,12 @@ struct OpeningScrollInvariantTests {
             let byDay = CalendarRange.group(events, days: days)
             let list = { WeekList(days: days, byDay: byDay, loaded: true, calendar: CalendarService()) }
             let (refWindow, reference) = await Self.host(list(), start: 200, end: 200)
-            await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } }
+            await waitUntil { Self.scrollOffsets(reference).contains { $0 > 0 } }
             let expected = Self.scrollOffsets(reference)
             #expect(expected.count == 1 && expected[0] > 0, "[today is day \(todayIndex + 1)] the week didn't scroll to today")
             for start: CGFloat in [0, 30, 120, 260, 400, 800] {
                 let (window, host) = await Self.host(list(), start: start, end: 200)
-                let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
+                let settled = await waitUntil { Self.scrollOffsets(host) == expected }
                 #expect(settled, "[today is day \(todayIndex + 1), appeared \(Int(start)) pt tall] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
                 // Once the person scrolls (trackpad or mouse wheel), a later resize (Apple's island growing for the
                 // volume) leaves it alone.
@@ -541,7 +547,7 @@ struct OpeningScrollInvariantTests {
                 opening.scrollToTop(unless: scrolled)
                 await drainMainQueue(after: 0) // the scroll it queued has run (or been skipped)
                 let expected = personScrolled ? 20 : min(CGFloat(marked) * (rowHeight + spacing), content - height)
-                let landed = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == [expected] }
+                let landed = await waitUntil { Self.scrollOffsets(host) == [expected] }
                 #expect(landed, "[row \(marked)\(personScrolled ? ", after the person scrolled" : "")] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
                 // Another layout pass (the island settling by a point) doesn't undo it.
                 host.frame.size.height = height - 1
@@ -582,15 +588,16 @@ struct OpeningScrollInvariantTests {
                 for end: CGFloat in [180, 260] {
                     let tab = { AssistantTab(claude: vm.assistant).environmentObject(vm) }
                     let (refWindow, reference) = await Self.host(tab(), start: end, end: end)
-                    // (Waits for the reference to scroll down to the latest question, unless it all fits.)
-                    if earlier { await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } } }
+                    // (Waits for the reference to scroll down to the latest question, unless it all fits: then it never
+                    // scrolls, and waiting for a scroll would only run out the patience.)
+                    if earlier { await waitUntil { Self.scrollOffsets(reference).contains { $0 > 0 } || Self.fitsWithoutScrolling(reference) } }
                     let expected = Self.scrollOffsets(reference)
                     if !earlier {
                         #expect(expected.allSatisfy { $0 == 0 }, "[\(config), \(Int(end)) pt] the question isn't at the top: \(expected)")
                     }
                     for start: CGFloat in [0, 60, 400, 800] {
                         let (window, host) = await Self.host(tab(), start: start, end: end)
-                        let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
+                        let settled = await waitUntil { Self.scrollOffsets(host) == expected }
                         #expect(settled, "[\(config), appeared \(Int(start)) pt, \(Int(end)) pt] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
                         window.close()
                     }
@@ -616,7 +623,7 @@ struct OpeningScrollInvariantTests {
             guard let s = Self.scrollView(in: host), let doc = s.documentView else { return 0 }
             return max(0, doc.frame.height - s.contentView.bounds.height)
         }
-        let atEnd = await waitUntil(timeout: 5) { end() > 0 && abs((Self.scrollOffsets(host).first ?? 0) - end()) < 1 }
+        let atEnd = await waitUntil { end() > 0 && abs((Self.scrollOffsets(host).first ?? 0) - end()) < 1 }
         #expect(atEnd, "opened while streaming, the tab isn't at the end (\(end())): \(Self.scrollOffsets(host))")
         let streaming = Self.scrollOffsets(host).first ?? 0
         vm.assistant.demoStopStreaming()
