@@ -7,6 +7,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch: # Actions → CI → Run workflow (runs the macOS 15 tests too)
+  schedule:
+    - cron: "17 9 * * *" # nightly: the macOS 15 tests (about 1 am Pacific)
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -61,9 +63,9 @@ jobs:
     # API called without an availability check fails here instead of crashing for someone on Sequoia. (GitHub's macOS 14
     # images have no Xcode 26, so macOS 15 is the oldest that can build the app.) macOS 15 runners are also the ones
     # GitHub assigns most reliably.
-    # Only after a merge to main (and when run by hand): the account runs few macOS jobs at once, and a second macOS
-    # job on every pull request would make the main job wait longer for a runner.
-    if: github.event_name != 'pull_request'
+    # Nightly on main and when run by hand (Actions → CI → Run workflow), not on every pull request or merge: the
+    # account runs only a few macOS jobs at once, and a second one per run would make every PR wait longer for a runner.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
