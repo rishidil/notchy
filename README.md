@@ -115,7 +115,7 @@ display scaling.
   in one black capsule exactly as tall as Apple's pill, an icon on the left and a dot, count or score (like "3–2") on
   the right, with no second line (at the Large and Medium sizes). Hover or click to see the details. Only notifications, pop-ups, "Timer finished", what you're
   saying and the lyric you asked for get a slim line of text under it.
-- If you build Notchy yourself with the macOS 27.3 SDK (the download doesn't include this yet), it can show a
+- If you build Notchy yourself with Xcode and the macOS 27.3 SDK (the download doesn't include this yet), it can show a
   timer, AI progress or agent counts inside Apple’s island on macOS 27.3 or later. Open the activity to go to the matching tab. Only one status appears at a time, with timers
   first. No prompts, answers or thread titles appear in it. Apple decides which apps share the island. While one
   is showing there, Notchy hides its own copy; anything else that needs you (an agent, while your timer is in
@@ -153,6 +153,8 @@ Intel Macs aren't supported. What's different on each Mac:
   charging, and Notchy sits beside it (see [above](#macbook-pro-with-a-dynamic-island)).
 - **macOS 14 Sonoma and 15 Sequoia:** everything works except Liquid Glass and the free answers on your Mac, which
   need macOS 26 (free answers also need Apple Intelligence). Claude works on every version.
+
+To install:
 
 1. **[Download Notchy.dmg](https://github.com/rishidil/notchy/releases/latest/download/Notchy.dmg)**
 2. Open the downloaded file and drag **Notchy** onto the **Applications** folder

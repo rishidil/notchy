@@ -45,7 +45,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
           </li>
           <li>
             <b>macOS 14 Sonoma and 15 Sequoia:</b> everything works except Liquid Glass and the free answers on your
-            Mac, which need macOS 26 (free answers also need Apple Intelligence). Claude works on every version.
+            Mac, which need macOS 26.
           </li>
         </ul>
       </>

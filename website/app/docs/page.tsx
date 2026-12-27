@@ -174,8 +174,8 @@ export default function DocsPage() {
               <li>
                 Apple’s <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111467/">Live
                 Activities APIs</a> let Mac apps publish an activity on macOS 27.3 and later. With the 27.3 SDK
-                or newer, <C>./build.sh</C> signs and embeds a WidgetKit extension. The downloadable release is built without it
-                (its CI runner has an older SDK), so it always uses the local layout. <Src file="NativeIsland.swift" />{" "}
+                or newer, <C>./build.sh</C> signs and embeds a WidgetKit extension. Releases so far are built without it (the release
+                runner hasn&apos;t had the 27.3 SDK; <C>release.yml</C> picks it up once it does), so they use the local layout. <Src file="NativeIsland.swift" />{" "}
                 publishes one status at a time. A timer comes first, then agents waiting for you, AI progress and
                 running agents. Only a deadline, paused time, phase or counts reach the extension. Opening the
                 activity takes you to the matching tab. If a background start fails, right-click Notchy and choose{" "}
