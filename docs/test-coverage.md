@@ -64,7 +64,7 @@ just one example.
 | Features → tabs on/off, Notch size checklists | `MinimalNotchTests`, `TabStyleTests` | Covered |
 | Features → Notch → Look | `IslandLookTests` | Covered |
 | Features → Notch → Dynamic Island (Auto/On/Off) | `MacProfileSweepTests`, `DynamicIslandTests` | Covered |
-| Features → Notch → idle logo, small logo, music & timer in the menu bar | none | Not covered: plain stored switches (SwiftUI bindings) |
+| Features → Notch → idle logo, small logo, music & timer in the menu bar | `NotchSwitchTests` (each switch on and off, on a notch, no-notch and Dynamic Island Mac ⟳; kept after a restart) | Covered |
 | Features → lyric under the notch | `DynamicIslandTests`, `IslandOwnershipTests`, `MinimalNotchTests` | Covered |
 | Features → Keep agents small | `AgentsCompactTests` | Covered |
 | Features → Drop actions | `MinimalNotchTests`, `ReviewRoundSevenTests` | Covered |
