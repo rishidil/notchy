@@ -166,7 +166,7 @@ private struct HomeBuilderEditor: View, Equatable {
             }
         }
         .confirmationDialog("Reset Home to the default tiles?", isPresented: $confirmingReset) {
-            Button("Reset to Default", role: .destructive) { withAnimation(NotchViewModel.spring) { store.draft?.resetToDefault() } }
+            Button("Reset to default", role: .destructive) { withAnimation(NotchViewModel.spring) { store.draft?.resetToDefault() } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Home goes back to the tiles it came with. Click Save to use them, or Revert to keep your own.")
@@ -227,7 +227,7 @@ private struct HomeBuilderToolbar: View {
         HStack(spacing: 8) {
             status
             Spacer(minLength: 8)
-            Button("Reset to Default…") { confirmingReset = true }
+            Button("Reset to default…") { confirmingReset = true }
                 .disabled(!draft.canReset)
                 .help("Go back to the tiles Home came with")
             Button("Revert") { withAnimation(NotchViewModel.spring) { draft.revert() } }
@@ -612,12 +612,12 @@ private struct HomeBuilderTileOptions: View {
     private var orderButtons: some View {
         HStack(spacing: 6) {
             Button { withAnimation(NotchViewModel.spring) { draft.move(tile.identity, by: -1) } } label: {
-                Label("Move Earlier", systemImage: "arrow.up")
+                Label("Move earlier", systemImage: "arrow.up")
             }
             .disabled(!draft.canMove(tile.identity, by: -1))
             .help("Show this tile earlier on Home")
             Button { withAnimation(NotchViewModel.spring) { draft.move(tile.identity, by: 1) } } label: {
-                Label("Move Later", systemImage: "arrow.down")
+                Label("Move later", systemImage: "arrow.down")
             }
             .disabled(!draft.canMove(tile.identity, by: 1))
             .help("Show this tile later on Home")
@@ -835,7 +835,7 @@ private struct HomeBuilderRowSwitches: View {
                         }
                     }
                 } label: {
-                    Label("Add Switch", systemImage: "plus")
+                    Label("Add switch", systemImage: "plus")
                 }
                 .fixedSize()
                 .controlSize(.small)
@@ -885,14 +885,14 @@ private struct HomeBuilderAppsList: View {
                         withAnimation(NotchViewModel.spring) { $skipped.wrappedValue = binding.wrappedValue.addApps(ids) }
                     }
                 } label: {
-                    Label("Add Apps…", systemImage: "plus")
+                    Label("Add apps…", systemImage: "plus")
                 }
                 .controlSize(.small)
                 .disabled(draft.apps.count >= HomeAppList.maxApps)
                 .help("Pick apps to show on the tile")
             }
             if draft.apps.isEmpty {
-                Text("No apps yet. Click Add Apps to pick some.").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                Text("No apps yet. Click Add apps to pick some.").font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             if skipped > 0 || draft.apps.count >= HomeAppList.maxApps {
                 let what = skipped == 1 ? "1 app wasn't added. " : skipped > 1 ? "\(skipped) apps weren't added. " : ""
@@ -1034,7 +1034,10 @@ enum HomeSamples {
         now: .init(symbol: "cloud.sun.fill", temperature: "68°", condition: "Partly cloudy", highLow: "H 72° L 58°", place: "Cupertino", rainSoon: nil),
         hours: [("3 PM", "cloud.sun.fill", "69°", nil), ("4 PM", "cloud.fill", "68°", nil), ("5 PM", "cloud.rain.fill", "64°", 60),
                 ("6 PM", "cloud.rain.fill", "62°", 70), ("7 PM", "cloud.fill", "61°", nil), ("8 PM", "moon.fill", "59°", nil)]
-            .map { WeatherGlance.Hour(label: $0.0, symbol: $0.1, temperature: $0.2, rain: $0.3) },
+            .enumerated().map { i, h in
+                WeatherGlance.Hour(time: Date(timeIntervalSinceReferenceDate: Double(i) * 3600), label: h.0, symbol: h.1,
+                                   temperature: h.2, rain: h.3)
+            },
         days: [("Tue", "70° / 57°"), ("Wed", "66° / 55°"), ("Thu", "71° / 58°")])
 
     static let timer = TimerModel(isActive: true, isRunning: false, phase: "Focus", round: "Round 2 of 4",

@@ -112,7 +112,7 @@ private struct VersionsSection: View {
         }
         .onAppear { if updater.releases.isEmpty { updater.loadReleases() } }
         .alert(confirmTitle, isPresented: confirmShown, presenting: confirm) { release in
-            Button(isOlder(release) ? "Go Back" : "Install") { updater.install(release) }
+            Button(isOlder(release) ? "Go back" : "Install") { updater.install(release) }
             Button("Cancel", role: .cancel) {}
         } message: { release in
             Text(confirmMessage(release))
@@ -128,7 +128,7 @@ private struct VersionsSection: View {
             HStack {
                 Text(msg).font(.system(size: 12)).foregroundStyle(.secondary)
                 Spacer()
-                Button("Try Again") { updater.loadReleases() }
+                Button("Try again") { updater.loadReleases() }
             }
         default:
             let shown = showAll ? updater.releases : Array(updater.releases.prefix(8))
@@ -136,7 +136,7 @@ private struct VersionsSection: View {
                 VersionRow(release: release, current: updater.currentVersion, busy: busy) { confirm = release }
             }
             if !showAll && updater.releases.count > shown.count {
-                Button("Show All \(updater.releases.count) Versions") { showAll = true }.buttonStyle(.link)
+                Button("Show all \(updater.releases.count) versions") { showAll = true }.buttonStyle(.link)
             }
         }
     }
@@ -174,7 +174,7 @@ private struct PausedBanner: View {
             Text("You went back to \(version). Automatic updates are paused.")
                 .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
             Spacer()
-            Button("Resume Updates") { updater.resumeUpdates() }
+            Button("Resume updates") { updater.resumeUpdates() }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.orange.opacity(0.1)))
@@ -199,7 +199,7 @@ private struct VersionRow: View {
             Spacer()
             Button("Notes") { NSWorkspace.shared.open(release.pageURL) }.buttonStyle(.link).font(.system(size: 11.5))
             if !isCurrent {
-                Button(UpdateService.compare(release.version, current) < 0 ? "Go Back" : "Install", action: install)
+                Button(UpdateService.compare(release.version, current) < 0 ? "Go back" : "Install", action: install)
                     .controlSize(.small).disabled(busy || !runsHere)
             }
         }

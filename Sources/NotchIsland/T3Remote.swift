@@ -20,9 +20,9 @@ final class T3Remote {
         var errorDescription: String? {
             switch self {
             case .notRunning: "T3 Code isn't running. Open it and try again."
-            case .noToken: "Couldn't get access from T3 Code. Is it up to date?"
-            case .unauthorized: "T3 Code rejected Notchy's access. Reconnect it in Settings → Connections."
-            case .timeout: "T3 Code didn't answer in time."
+            case .noToken: "Couldn't get access from T3 Code. Update T3 Code, then try again."
+            case .unauthorized: "T3 Code no longer accepts Notchy. Click Disconnect in Settings → Connections → T3 Code agents, then try again."
+            case .timeout: "T3 Code didn't answer in time. Try again in a moment."
             case .server(let m): m
             }
         }
@@ -200,7 +200,7 @@ final class T3Remote {
         let (data, status) = try blockingData(r)
         if status == 401 || status == 403 { throw RemoteError.unauthorized }
         guard status == 200, let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let ticket = obj["ticket"] as? String else { throw RemoteError.server("T3 Code answered \(status).") }
+              let ticket = obj["ticket"] as? String else { throw RemoteError.server("T3 Code couldn't take that. Try again, or review it in T3 Code.") }
         return ticket
     }
 
@@ -257,7 +257,7 @@ final class T3Remote {
         if exit?["_tag"] as? String == "Success" { return .success }
         let causes = exit?["cause"] as? [[String: Any]] ?? []
         let error = causes.compactMap { $0["error"] as? [String: Any] }.first
-        let message = error?["message"] as? String ?? error?["detail"] as? String ?? "T3 Code couldn't take that answer."
+        let message = error?["message"] as? String ?? error?["detail"] as? String ?? "T3 Code couldn't take that answer. Review it in T3 Code."
         return .failure(message)
     }
 

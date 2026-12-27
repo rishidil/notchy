@@ -19,7 +19,7 @@ struct CalendarTab: View {
             Image(systemName: "calendar.badge.exclamationmark").font(.system(size: 26))
             Text(calendar.denied ? "Calendar access was denied" : "Notchy needs calendar access")
                 .font(.system(size: 13, weight: .semibold))
-            PillButton(title: calendar.denied ? "Open System Settings" : "Allow Access") { calendar.requestAccess() }
+            PillButton(title: calendar.denied ? "Open System Settings" : "Allow access") { calendar.requestAccess() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -139,7 +139,7 @@ struct CalendarSidebar: View {
                 }
             }
             Divider()
-            Button("Add Google, Outlook or Other Account…") { calendar.openInternetAccounts() }
+            Button("Add a Google, Outlook or other account…") { calendar.openInternetAccounts() }
         } label: {
             Label("Calendars", systemImage: "line.3.horizontal.decrease.circle")
                 .font(.system(size: 10.5, weight: .medium))

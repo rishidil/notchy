@@ -114,7 +114,7 @@ galleries like Mobbin and Refero), without the generic "AI template" look.
 
 - Plain, friendly, second person. Sentence case. Say what happens and how to undo it.
 - Errors say what to do next ("Connect Claude in Settings → Connections → AI"), never just what failed.
-- Name settings exactly as they appear in the UI, with the path: **Settings → Permissions → Allow All**.
+- Name settings exactly as they appear in the UI, with the path: **Settings → Permissions → Allow all**.
 - No "Oops", no exclamation marks in errors, no emoji in the app UI.
 
 ## Performance rules
@@ -264,4 +264,4 @@ Notchy has one maintainer, so CodeRabbit is the second reviewer on every PR to `
 - **Foundation Models macros** (`@Generable`) don't work with Command Line Tools; build tool schemas in code
   (`DynamicGenerationSchema`, see `OnDeviceActionTool`). Weak-linked, so macOS 14/15 still launch.
 - `NotchViewModel` isn't `@MainActor`; classes with main-actor state use `@MainActor` on methods/lazy properties.
-- T3 Code internals (CLI, database, local API) aren't a public API: fall back gracefully ("Review in T3") if they change.
+- T3 Code internals (CLI, database, local API) aren't a public API: fall back gracefully ("Review in T3 Code") if they change.

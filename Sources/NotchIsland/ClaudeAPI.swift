@@ -66,8 +66,8 @@ enum ClaudeCredentialSource: String, Equatable {
     var title: String {
         switch self {
         case .keychain: "API key saved in Notchy"
-        case .environment: "ANTHROPIC_API_KEY"
-        case .antCLI: "Anthropic CLI sign-in (ant)"
+        case .environment: "Key from your Mac's environment"
+        case .antCLI: "Signed in with Anthropic's command-line tool"
         }
     }
 }
@@ -218,13 +218,14 @@ enum ClaudeAPI {
             return "Your Anthropic account is out of credits. Add some at platform.claude.com → Billing."
         }
         switch status {
-        case 401: return "Claude didn't accept your API key. Check it in Settings → Connections → Claude."
-        case 403: return "This API key can't use \(apiMessage.map { "that model: \($0)" } ?? "that model")."
-        case 404: return apiMessage ?? "That model isn't available on your account."
+        case 400: return "Claude couldn't take this request. Try a shorter question or fewer files, or click New chat."
+        case 401: return "Claude didn't accept your API key. Check it in Settings → Connections → AI."
+        case 403: return "This API key can't use that model. Pick another one in Settings → Connections → AI."
+        case 404: return "That model isn't available on your account. Pick another one in Settings → Connections → AI."
         case 413: return "The attached files are too large for one request. Try fewer or smaller files."
-        case 429: return "Rate limited by the Claude API. Try again in a moment."
+        case 429: return "Claude is busy right now. Wait a minute, then try again."
         case 500...599: return "Claude is overloaded right now. Try again in a moment."
-        default: return apiMessage ?? "The Claude API returned an error (\(status))."
+        default: return "Claude couldn't answer right now. Try again in a moment."
         }
     }
 }
@@ -393,7 +394,7 @@ struct ClaudeAttachment: Identifiable, Equatable {
 
     static func classify(_ url: URL) -> Kind {
         var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return .unsupported("File not found") }
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return .unsupported("This file was moved or deleted. Add it again.") }
         if isDir.boolValue {
             // Bundles like .app or .pages are directories too, but listing them isn't useful.
             return NSWorkspace.shared.isFilePackage(atPath: url.path) ? .unsupported("Claude can't read this kind of file") : .folder

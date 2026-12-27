@@ -35,12 +35,12 @@ enum NotchTab: String, CaseIterable, Identifiable, Codable {
         case .timer: "Timer & Pomodoro"
         case .weather: "Weather"
         case .sports: "Sports"
-        case .todo: "To-Do"
+        case .todo: "To-do"
         case .lyrics: "Lyrics"
         case .agents: "Agents (T3 Code)"
-        case .shelf: "File Shelf"
+        case .shelf: "File shelf"
         case .bluetooth: "Bluetooth"
-        case .system: "System Monitor"
+        case .system: "System monitor"
         case .screenTime: "Screen Time"
         case .notifications: "Notifications"
         }
@@ -94,10 +94,10 @@ enum DropAction: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .askClaude: "Ask AI"
-        case .shelf: "Keep on Shelf"
+        case .shelf: "Keep on shelf"
         case .airDrop: "AirDrop"
         case .compress: "Compress"
-        case .copyPath: "Copy Path"
+        case .copyPath: "Copy path"
         case .mail: "Email"
         }
     }

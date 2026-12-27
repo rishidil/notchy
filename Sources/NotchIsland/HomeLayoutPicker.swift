@@ -112,7 +112,7 @@ struct HomeLayoutBar: View {
         }
         .confirmationDialog("Discard your changes to \u{201C}\(edited.name)\u{201D}?",
                             isPresented: Binding(get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } })) {
-            Button("Discard Changes", role: .destructive) {
+            Button("Discard changes", role: .destructive) {
                 if let id = pendingSwitch { store.edit(id, in: all, dynamicIsland: vm.hasDynamicIsland, weather: vm.homeStandardHasWeather, apps: liveApps) }
                 pendingSwitch = nil
             }
@@ -121,7 +121,7 @@ struct HomeLayoutBar: View {
             Text("You haven't saved them. Click Cancel, then Save, to keep them.")
         }
         .confirmationDialog("Delete \u{201C}\(edited.name)\u{201D}?", isPresented: $confirmingDelete) {
-            Button("Delete Layout", role: .destructive, action: deleteEdited)
+            Button("Delete layout", role: .destructive, action: deleteEdited)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(edited.id == all.activeID
@@ -134,7 +134,7 @@ struct HomeLayoutBar: View {
 
     private var actions: some View {
         Menu {
-            Button("New Layout\u{2026}") { naming = .new }
+            Button("New layout\u{2026}") { naming = .new }
                 .disabled(!all.canAdd)
             Button("Duplicate") { store.duplicateEdited(on: vm) }
                 .disabled(!all.canAdd)
