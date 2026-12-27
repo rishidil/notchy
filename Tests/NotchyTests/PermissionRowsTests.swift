@@ -13,7 +13,7 @@ struct PermissionRowsTests {
         let answers: [OSStatus] = [noErr, OSStatus(errAEEventNotPermitted), OSStatus(procNotFound), OSStatus(errAEEventWouldRequireUserConsent)]
         #expect(Permissions.automationState(OSStatus(procNotFound)) == .notApplicable)
         for a in answers { for b in answers { for c in answers { for d in answers {
-            let states = [a, b, c, d].map(Permissions.automationState)
+            let states = [a, b, c, d].map { Permissions.automationState($0) }
             let overall = Permissions.overallAutomation(states)
             let asked = states.filter { $0 != .notApplicable }
             if asked.contains(.denied) { #expect(overall == .denied) }
@@ -22,6 +22,15 @@ struct PermissionRowsTests {
         } } } }
         // System Events allowed, Music and Spotify closed, Amphetamine not installed: allowed.
         #expect(Permissions.overallAutomation([.granted, .notApplicable, .notApplicable, .notApplicable]) == .granted)
+    }
+
+    /// System Events quits when idle, so it's usually "not open". Counting that as not needed turned the Automation row
+    /// green with nothing allowed, and Allow All stopped asking for it (Dark Mode and Keep Awake then failed).
+    @Test func systemEventsNotRunningStillNeedsAllowing() {
+        #expect(Permissions.automationState(OSStatus(procNotFound), startsOnDemand: true) == .missing)
+        let closed = Permissions.automationState(OSStatus(procNotFound), startsOnDemand: true)
+        let musicClosed = Permissions.automationState(OSStatus(procNotFound))
+        #expect(Permissions.overallAutomation([closed, musicClosed, musicClosed, .notApplicable]) == .missing)
     }
 
     /// Add-only calendar access was "denied" to Allow All (so it never asked) but "Allow" on the page. Both now read it

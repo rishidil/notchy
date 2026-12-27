@@ -69,17 +69,20 @@ enum Permissions {
         let created = data.withUnsafeBytes { AECreateDesc(typeApplicationBundleID, $0.baseAddress, data.count, &target) }
         guard created == noErr else { return .missing }
         defer { AEDisposeDesc(&target) }
-        return automationState(AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, ask))
+        return automationState(AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, ask),
+                               startsOnDemand: bundleID == "com.apple.systemevents")
     }
 
     /// What macOS's answer means. An app that isn't open can't be asked (`procNotFound`), whatever you chose before, so
     /// it doesn't count: Music and Spotify are asked when they're open. (Counting it as "Allow" left the Automation row
-    /// stuck on Allow for anyone who doesn't keep Music open, and Allow All couldn't fix it.)
-    static func automationState(_ status: OSStatus) -> State {
+    /// stuck on Allow for anyone who doesn't keep Music open, and Allow All couldn't fix it.) System Events is the
+    /// exception: it starts on demand and quits when idle, so "not open" says nothing, and it stays Allow until asked
+    /// (Allow All starts it and asks).
+    static func automationState(_ status: OSStatus, startsOnDemand: Bool = false) -> State {
         switch status {
         case noErr: .granted
         case OSStatus(errAEEventNotPermitted): .denied
-        case OSStatus(procNotFound): .notApplicable
+        case OSStatus(procNotFound): startsOnDemand ? .missing : .notApplicable
         default: .missing // not decided yet
         }
     }
