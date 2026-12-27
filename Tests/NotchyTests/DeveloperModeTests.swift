@@ -97,6 +97,9 @@ struct VersionsTests {
         let read = UpdateService.minimumOS(in: "- Fixed a thing\n\n<!-- notchy-minimum-macos: 26.0 -->\n")
         #expect(read.notes == "- Fixed a thing" && read.minimum == "26.0")
         #expect(UpdateService.minimumOS(in: "Notes").minimum == nil)
+        // Edited on GitHub's website, the notes come back with Windows line breaks.
+        let edited = UpdateService.minimumOS(in: "- Fixed a thing\r\n\r\n<!-- notchy-minimum-macos: 26.0 -->\r\n")
+        #expect(edited.minimum == "26.0" && edited.notes == "- Fixed a thing")
         #expect(UpdateService.minimumOS(in: "<!-- notchy-minimum-macos: 26; rm -->").minimum == nil)
         var obj = release("v2.0.0")
         obj["body"] = "Big release\n<!-- notchy-minimum-macos: 26.0 -->"

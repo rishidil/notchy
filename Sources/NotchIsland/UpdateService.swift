@@ -152,8 +152,9 @@ final class UpdateService: ObservableObject {
     static func minimumOS(in body: String) -> (notes: String, minimum: String?) {
         let marker = "<!-- notchy-minimum-macos:"
         var minimum: String?
-        let kept = body.components(separatedBy: "\n").filter { line in
-            let t = line.trimmingCharacters(in: .whitespaces)
+        // Notes saved in GitHub's web editor come back with "\r\n" line breaks: split on any of them.
+        let kept = body.components(separatedBy: .newlines).filter { line in
+            let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard t.hasPrefix(marker), t.hasSuffix("-->") else { return true }
             let v = t.dropFirst(marker.count).dropLast(3).trimmingCharacters(in: .whitespaces)
             if !v.isEmpty, v.allSatisfy({ $0.isNumber || $0 == "." }) { minimum = v }
@@ -243,6 +244,7 @@ final class UpdateService: ObservableObject {
 
     /// Drops an offered beta (Update Now in About) once betas aren't allowed any more. Regular offers stay.
     func withdrawBetaOffer() {
+        if needsNewerMacOS?.prerelease == true { needsNewerMacOS = nil }
         guard latest?.prerelease == true else { return }
         latest = nil
         if state == .available { state = .idle }

@@ -41,7 +41,7 @@ jobs:
           V=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
           echo "version=$V" >> "$GITHUB_OUTPUT"
           # A beta (NotchyBeta = true in Info.plist) is published as a GitHub pre-release: only Developer mode members
-          # who turned on "Get beta versions" see it. Everyone else's updater reads /releases/latest, which skips it.
+          # who turned on "Get beta versions" see it. Everyone else's updater skips pre-releases.
           BETA=$(/usr/libexec/PlistBuddy -c "Print :NotchyBeta" Resources/Info.plist 2>/dev/null || echo false)
           echo "beta=$BETA" >> "$GITHUB_OUTPUT"
           # A draft is an unfinished earlier run (it may have partial assets), not a release.
