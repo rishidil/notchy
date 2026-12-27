@@ -357,7 +357,7 @@ final class ActionCenter {
             let priority = TodoStore.Priority(ai: args["priority"]) ?? .none
             let suffix = priority == .none ? "" : " (\(priority.title.lowercased()) priority)"
             return Plan(summary: "Add “\(text)” to your to-dos\(suffix)") {
-                guard let added = s.todos.add(text, priority: priority) else { return .failed("Couldn't add the to-do.") }
+                guard let added = s.todos.add(text, priority: priority) else { return .failed("Couldn't add the to-do. Try again, or add it in the To-do tab.") }
                 return .done("Added “\(text)” to your to-dos\(suffix)", undo: {
                     guard let current = s.todos.items.first(where: { $0.id == added.id }) else { return "it was already removed" }
                     s.todos.delete(current)

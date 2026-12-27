@@ -10,8 +10,8 @@ struct SportsTab: View {
     var body: some View {
         if sports.followed.isEmpty {
             EmptyTabMessage(symbol: NotchTab.sports.symbol, title: "Follow your teams",
-                            subtitle: "Pick teams in Settings and their live scores show up here and in the notch.",
-                            button: "Choose Teams") { vm.openSportsPicker() }
+                            subtitle: "Pick teams in Settings → Features → Sports and their live scores show up here and in the notch.",
+                            button: "Choose teams") { vm.openSportsPicker() }
         } else {
             let today = sports.todaysGames()
             if !today.isEmpty {
@@ -29,7 +29,7 @@ struct SportsTab: View {
                 }
             } else if sports.status == .unavailable {
                 EmptyTabMessage(symbol: "wifi.slash", title: "Scores aren't available right now",
-                                subtitle: "Notchy will try again in a few minutes.", button: "Try Again") { sports.retry() }
+                                subtitle: "Notchy will try again in a few minutes.", button: "Try again") { sports.retry() }
             } else if sports.status == .loading {
                 VStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -127,7 +127,7 @@ struct SportsSettingsSection: View {
             LabeledContent("Following") {
                 Text(summary).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.trailing)
             }
-            Button("Choose Teams…") { showPicker = true }
+            Button("Choose teams…") { showPicker = true }
             Toggle("Pop up when a team I follow scores", isOn: Binding(get: { sports.toastsEnabled }, set: { sports.setToastsEnabled($0) }))
             Text("Scores come from ESPN, with no account. Notchy only asks for them when a team you follow is about to play or is playing.")
                 .font(.system(size: 11.5)).foregroundStyle(.secondary)
@@ -192,7 +192,7 @@ struct SportsPicker: View {
         } else if failed {
             VStack(spacing: 8) {
                 Text("Teams aren't available right now").foregroundStyle(.secondary)
-                Button("Try Again", action: load)
+                Button("Try again", action: load)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

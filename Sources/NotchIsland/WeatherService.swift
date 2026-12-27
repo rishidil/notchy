@@ -403,12 +403,12 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     static func describe(code: Int) -> String {
         switch code {
         case 0: "Clear"
-        case 1: "Mostly Clear"
-        case 2: "Partly Cloudy"
+        case 1: "Mostly clear"
+        case 2: "Partly cloudy"
         case 3: "Cloudy"
         case 45, 48: "Fog"
         case 51...57: "Drizzle"
-        case 65, 82: "Heavy Rain"
+        case 65, 82: "Heavy rain"
         case 61...67, 80...82: "Rain"
         case 71...77, 85, 86: "Snow"
         case 95...99: "Thunderstorms"

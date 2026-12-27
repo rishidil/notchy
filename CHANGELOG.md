@@ -1,10 +1,64 @@
 # Changelog
 
-## VERSION: Calendar invites can't make the AI act
+## 1.34.37: Calendar invites can't make the AI act
 
 - **Fixed: an event someone invited you to could steer the AI.** Anyone can put an event in your calendar, so once
   the AI has read your calendar or your daily brief in a chat, everything it wants to do in that chat waits for your
   **Confirm**. Start a **New Chat** to go back to your usual setting.
+
+## 1.34.36: The Music tab rests while music is paused
+
+- **Fixed: the Music tab's progress bar kept redrawing every second while the music was paused.** It now moves only
+  while music plays.
+
+## 1.34.35: Drag an app anywhere in the apps list
+
+- **Fixed: in Settings → Home, you couldn't drag an app to the end of the apps list.** A dragged app now takes the
+  place of the app you drop it on, the same way tiles move.
+
+## 1.34.34: Timer links can't crash Notchy
+
+- **Fixed: a `notchy://timer` link with a nonsense length could crash Notchy.** Any website can open these links.
+  Lengths that aren't a real number of minutes are now ignored, and timers top out at 24 hours.
+
+## 1.34.33: Allow All names both settings you switch on
+
+- **Fixed: Settings → Permissions said Full Disk Access was the only permission you turn on yourself.** Accessibility
+  (for the volume and brightness pop-up and hold-to-talk) has to be switched on in System Settings too. The note now
+  names both.
+
+## 1.34.32: Clearer words everywhere
+
+- **Every error now says what to do next.** Messages about Claude, T3 Code, updates, voice and Google Tasks tell you
+  the next step (like "Open T3 Code, then try again") instead of only what went wrong, and no longer show codes.
+- **Buttons, menus and settings use plain sentence case.** For example **Allow all**, **New chat** and **Launch at
+  login**, and the right-click menu now uses the same names as Settings.
+- **Settings paths are exact.** Hints point to the right page, like **Settings → Features → Weather**.
+
+## 1.34.31: Same-name devices both show their battery
+
+- **Fixed: two Bluetooth devices with the same name, like two pairs of AirPods, could show as one on the Battery
+  tile.** Each device now shows its own battery.
+
+## 1.34.30: The Weather tile never repeats an hour
+
+- **Fixed: the night the clocks go back, the Weather tile could show the same hour twice.** Each hour is now its own.
+
+## 1.34.29: Pomodoro lengths match everywhere
+
+- **Fixed: the Timer tab let you set Pomodoro lengths that Settings doesn't allow, like a 1-minute focus.** Both now
+  use the same limits: focus 5–120 minutes, short break 1–30, long break 5–60.
+
+## 1.34.28: The Bluetooth tab on managed Macs
+
+- **Fixed: on a Mac where a school, company or Screen Time blocks Bluetooth, the Bluetooth tab said Bluetooth was off.** It
+  now says Bluetooth is managed for this Mac and who to ask.
+
+## 1.34.27: Launch at login says what to do
+
+- **Fixed: turning on Launch at login could switch itself straight back off.** If Notchy is off in System Settings
+  → General → Login Items (or your Mac's settings need your OK), Notchy now opens Login Items and tells you to turn it
+  on there.
 
 ## 1.34.26: Drop files on the Dynamic Island from Finder
 

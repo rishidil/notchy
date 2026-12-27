@@ -3,6 +3,7 @@ import AVFoundation
 import CoreBluetooth
 import CoreLocation
 import EventKit
+import ServiceManagement
 import Speech
 import SwiftUI
 
@@ -307,7 +308,7 @@ private struct TabsPage: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             HStack {
                 Spacer()
-                Button("Reset to Defaults") { vm.resetTabs() }.controlSize(.small)
+                Button("Reset to defaults") { vm.resetTabs() }.controlSize(.small)
             }
         }
     }
@@ -410,6 +411,17 @@ private struct FeaturesPage: View {
                     }
                     Toggle("Drop actions when dragging files onto the notch", isOn: Binding(get: { vm.dropActionsEnabled }, set: { vm.setDropActions($0) }))
                     Toggle("Launch at login", isOn: Binding(get: { vm.launchAtLogin }, set: { _ in vm.toggleLaunchAtLogin() }))
+                        // Coming back from Login Items: show the new status (the switch and hint read it when drawn).
+                        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                            vm.objectWillChange.send()
+                        }
+                    if let hint = vm.launchAtLoginHint {
+                        HStack {
+                            Text(hint).font(.system(size: 11.5)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }.controlSize(.small)
+                        }
+                    }
                 }
                 Section {
                     Text("Swipe sideways with two fingers over the open island to switch tabs. Scrolling up and down still scrolls inside the tab.")
@@ -427,7 +439,7 @@ private struct FeaturesPage: View {
                             .font(.system(size: 12))
                         Button("Allow Accessibility…") { vm.openAccessibilitySettings() }
                     }
-                } header: { Text("Volume & Brightness") }
+                } header: { Text("Volume & brightness") }
                 if BatteryReminderState.isSettingVisible(hasBattery: vm.battery.hasBattery) {
                     Section("Battery") {
                         Toggle(isOn: Binding(get: { vm.batteryRemindersEnabled }, set: { vm.setBatteryReminders($0) })) {
@@ -460,13 +472,13 @@ private struct FeaturesPage: View {
                 }
                 SportsSettingsSection(sports: vm.sports)
                 Section("Pomodoro") {
-                    Stepper("Focus: \(vm.timer.focusMinutes) min", value: Binding(get: { vm.timer.focusMinutes }, set: { vm.timer.focusMinutes = $0 }), in: 5...120, step: 5)
-                    Stepper("Short break: \(vm.timer.shortBreakMinutes) min", value: Binding(get: { vm.timer.shortBreakMinutes }, set: { vm.timer.shortBreakMinutes = $0 }), in: 1...30)
-                    Stepper("Long break: \(vm.timer.longBreakMinutes) min", value: Binding(get: { vm.timer.longBreakMinutes }, set: { vm.timer.longBreakMinutes = $0 }), in: 5...60, step: 5)
-                    Stepper("Long break every \(vm.timer.cyclesBeforeLongBreak) sessions", value: Binding(get: { vm.timer.cyclesBeforeLongBreak }, set: { vm.timer.cyclesBeforeLongBreak = $0 }), in: 2...8)
+                    Stepper("Focus: \(vm.timer.focusMinutes) min", value: Binding(get: { vm.timer.focusMinutes }, set: { vm.timer.focusMinutes = $0 }), in: PomodoroSetting.focus.range, step: PomodoroSetting.focus.step)
+                    Stepper("Short break: \(vm.timer.shortBreakMinutes) min", value: Binding(get: { vm.timer.shortBreakMinutes }, set: { vm.timer.shortBreakMinutes = $0 }), in: PomodoroSetting.shortBreak.range, step: PomodoroSetting.shortBreak.step)
+                    Stepper("Long break: \(vm.timer.longBreakMinutes) min", value: Binding(get: { vm.timer.longBreakMinutes }, set: { vm.timer.longBreakMinutes = $0 }), in: PomodoroSetting.longBreak.range, step: PomodoroSetting.longBreak.step)
+                    Stepper("Long break every \(vm.timer.cyclesBeforeLongBreak) sessions", value: Binding(get: { vm.timer.cyclesBeforeLongBreak }, set: { vm.timer.cyclesBeforeLongBreak = $0 }), in: PomodoroSetting.cycles.range, step: PomodoroSetting.cycles.step)
                 }
                 Section("Screen Time") {
-                    Button("Reset Screen Time History") { vm.screenTime.reset() }
+                    Button("Reset Screen Time history") { vm.screenTime.reset() }
                         .disabled(!vm.isTabEnabled(.screenTime))
                 }
             }
@@ -747,7 +759,7 @@ private struct ConnectionsContent: View {
                         HStack {
                             Text("The Agents tab is off.").font(.system(size: 12)).foregroundStyle(.secondary)
                             Spacer()
-                            Button("Turn On Agents Tab", action: enableAgentsTab)
+                            Button("Turn on the Agents tab", action: enableAgentsTab)
                         }
                     }
                     Divider()
@@ -771,15 +783,15 @@ private struct ConnectionsContent: View {
                         Text("Projects from T3 Code show up automatically. Add a folder if one is missing.")
                             .font(.system(size: 11)).foregroundStyle(.secondary)
                         Spacer()
-                        Button("Add Folder…") { agents.addFolder() }.controlSize(.small)
+                        Button("Add folder…") { agents.addFolder() }.controlSize(.small)
                     }
                     Divider()
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Answer approvals and questions in the notch").font(.system(size: 12, weight: .semibold))
                             Text(agents.remoteConnected
-                                 ? "Notchy has its own access token from T3 Code (kept in your keychain, local only)."
-                                 : "The first time you approve or answer from the notch, T3 Code gives Notchy an access token. It stays on your Mac and you can revoke it here.")
+                                 ? "Notchy is connected to T3 Code. Its access key stays in your keychain on this Mac. Click Disconnect to remove it."
+                                 : "The first time you approve or answer from the notch, T3 Code gives Notchy an access key. It stays on your Mac, and you can remove it here.")
                                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
@@ -803,7 +815,7 @@ private struct ConnectionsContent: View {
                 HStack {
                     Text("iCloud and others work the same way.").font(.system(size: 11)).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Manage Accounts…") { calendar.openInternetAccounts() }.controlSize(.small)
+                    Button("Manage accounts…") { calendar.openInternetAccounts() }.controlSize(.small)
                 }
                 if !calendar.authorized {
                     Divider()
@@ -811,7 +823,7 @@ private struct ConnectionsContent: View {
                         Label("Notchy doesn't have calendar access yet", systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 12)).foregroundStyle(.orange)
                         Spacer()
-                        Button(calendar.denied ? "Open Settings" : "Allow Access") { calendar.requestAccess() }
+                        Button(calendar.denied ? "Open System Settings" : "Allow access") { calendar.requestAccess() }
                     }
                 } else if !calendar.calendars.isEmpty {
                     Divider()
@@ -894,8 +906,8 @@ private struct ConnectionsContent: View {
                     .padding(.top, 6)
                 }
                 HStack {
-                    Button("Add Apps…") { shelf.addApps() }
-                    Button("Reset to Defaults") { shelf.reset() }
+                    Button("Add apps…") { shelf.addApps() }
+                    Button("Reset to defaults") { shelf.reset() }
                     Spacer()
                 }
             }
@@ -906,7 +918,7 @@ private struct ConnectionsContent: View {
                          : "\(files.items.count) item\(files.items.count == 1 ? "" : "s") on the shelf")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Clear Shelf") { files.clear() }.disabled(files.items.isEmpty)
+                    Button("Clear shelf") { files.clear() }.disabled(files.items.isEmpty)
                 }
             }
         }
@@ -923,7 +935,7 @@ private struct ConnectionsContent: View {
         Divider()
         engineRow(.onDevice, detail: "Apple's built-in model. Free, private, works offline; best for short questions and short text files.")
         if !claude.available.contains(.onDevice) {
-            Button("Open Apple Intelligence Settings…") {
+            Button("Open Apple Intelligence settings…") {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension")!)
             }
             .controlSize(.small)
@@ -963,7 +975,7 @@ private struct ConnectionsContent: View {
                 }
                 HStack(spacing: 10) {
                     Link("Get an API key", destination: URL(string: "https://platform.claude.com/settings/keys")!).font(.system(size: 12))
-                    Text("Saved in your keychain. An `ant auth login` sign-in or ANTHROPIC_API_KEY also works.")
+                    Text("Saved in your keychain, on this Mac only.")
                         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     if claude.available.contains(.claudeAPI) { Button("Test") { claude.testConnection() }.controlSize(.small) }
@@ -993,7 +1005,7 @@ private struct ConnectionsContent: View {
             HStack {
                 Text("The AI tab is off.").font(.system(size: 12)).foregroundStyle(.secondary)
                 Spacer()
-                Button("Turn On AI Tab", action: enableAssistantTab)
+                Button("Turn on the AI tab", action: enableAssistantTab)
             }
         }
         Divider()
@@ -1033,7 +1045,7 @@ private struct ConnectionsContent: View {
             if connected {
                 Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 12, weight: .medium))
             }
-            Button(connected ? "Add Another…" : connect) { calendar.openInternetAccounts() }
+            Button(connected ? "Add another…" : connect) { calendar.openInternetAccounts() }
         }
     }
 
@@ -1132,12 +1144,12 @@ private struct PermissionsPage: View {
             Image(systemName: "checkmark.shield.fill").font(.system(size: 22)).foregroundStyle(.green)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Allow everything your notch needs").font(.system(size: 13, weight: .semibold))
-                Text("macOS shows its prompts one after another. Full Disk Access (notification previews) is the only one you turn on in System Settings yourself.")
+                Text(Permissions.allowAllNote)
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if requesting { ProgressView().controlSize(.small) }
-            Button("Allow All") { requestAll() }
+            Button("Allow all") { requestAll() }
                 .buttonStyle(.borderedProminent).controlSize(.large).disabled(requesting)
         }
         .padding(14)
@@ -1202,7 +1214,7 @@ private struct PermissionsPage: View {
             case .info:
                 EmptyView()
             case .missing, .denied:
-                Button(state == .denied ? "Open Settings" : "Allow", action: action).controlSize(.regular)
+                Button(state == .denied ? "Open System Settings" : "Allow", action: action).controlSize(.regular)
             }
         }
         .padding(12)
@@ -1242,7 +1254,7 @@ private struct PerformanceSection: View {
                 Text("Automatic turns it on in Low Power Mode or if Notchy ever uses too much CPU.")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                 Spacer()
-                Button(copied ? "Copied" : "Copy Diagnostics") {
+                Button(copied ? "Copied" : "Copy diagnostics") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(efficiency.diagnostics(vm: vm), forType: .string)
                     copied = true
@@ -1332,18 +1344,18 @@ private struct UpdatesSection: View {
         switch updater.state {
         case .available:
             HStack {
-                Button("Release Notes") { updater.openReleasePage() }
-                Button("Update Now") { updater.installUpdate() }.keyboardShortcut(.defaultAction)
+                Button("Release notes") { updater.openReleasePage() }
+                Button("Update now") { updater.installUpdate() }.keyboardShortcut(.defaultAction)
             }
         case .downloading, .installing, .checking:
             ProgressView().controlSize(.small)
         case .failed:
             HStack {
                 Button("Download from GitHub") { updater.openReleasePage() }
-                Button("Try Again") { updater.check(userInitiated: true) }
+                Button("Try again") { updater.check(userInitiated: true) }
             }
         default:
-            Button("Check Now") { updater.check(userInitiated: true) }
+            Button("Check now") { updater.check(userInitiated: true) }
         }
     }
 }
@@ -1371,7 +1383,7 @@ private struct AboutPage: View {
             Text("Weather by Open-Meteo · Lyrics by LRCLIB · Notification content, screen time and your files never leave your Mac.")
                 .font(.system(size: 11.5)).foregroundStyle(.secondary)
             HStack {
-                Button("Show Welcome Again") {
+                Button("Show welcome again") {
                     AppDefaults.store.set(false, forKey: "hasCompletedOnboarding")
                 }
                 Button("Quit Notchy") { NSApp.terminate(nil) }
@@ -1415,7 +1427,7 @@ private struct GoogleTasksSection: View {
             }
             .frame(maxWidth: 360)
             HStack(spacing: 10) {
-                Button("Sync Now") { google.sync(.manual) }.disabled(google.isSyncing || google.listID == nil)
+                Button("Sync now") { google.sync(.manual) }.disabled(google.isSyncing || google.listID == nil)
                 if google.isSyncing {
                     ProgressView().controlSize(.small)
                 } else if let last = google.lastSynced {
@@ -1462,7 +1474,7 @@ private struct AIExtrasSection: View {
             .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if voice.hotkeyNeedsAccessibility {
             HStack {
-                Label("The hotkey needs Accessibility permission", systemImage: "exclamationmark.triangle.fill")
+                Label("The talk key needs Accessibility permission", systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12)).foregroundStyle(.orange)
                 Spacer()
                 Button("Allow…") { MediaKeyTap.requestTrust(); voice.installMonitor() }
@@ -1472,7 +1484,7 @@ private struct AIExtrasSection: View {
             HStack {
                 Label(note, systemImage: "mic.slash.fill").font(.system(size: 12)).foregroundStyle(.orange)
                 Spacer()
-                Button("Open Settings") { voice.openPrivacySettings() }
+                Button("Open System Settings") { voice.openPrivacySettings() }
             }
         }
 

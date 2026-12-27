@@ -46,7 +46,7 @@ Intel Macs aren't supported.
    This happens because the app isn't sold through Apple, not because anything is wrong.
 4. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to *"Notchy was
    blocked"*. Confirm with your password or Touch ID. You only do this once.
-5. In the welcome window, pick your tabs, click **Next: Permissions**, then **Allow All**. macOS asks for everything
+5. In the welcome window, pick your tabs, click **Next: Permissions**, then **Allow all**. macOS asks for everything
    your tabs need in one go, so no feature stops to ask later (see [Permissions](#permissions)). Updating from an
    older version? Notchy shows a *"finish setup"* pop-up once that opens the same page.
 
@@ -59,7 +59,7 @@ Intel Macs aren't supported.
   somewhere else, but not while you're typing in it.
 - **Settings and Quit:** right-click the island, or click ⚙︎ in the open notch. With Settings open you can also
   choose **Notchy → Quit Notchy** in the menu bar or press ⌘Q.
-- **Start with your Mac:** right-click the island and turn on **Launch at Login**.
+- **Start with your Mac:** right-click the island and turn on **Launch at login**.
 
 ## Features
 
@@ -75,15 +75,15 @@ Intel Macs aren't supported.
 | **Live lyrics** | Synced lyrics for Spotify and Apple Music ([LRCLIB](https://lrclib.net)), optionally under the notch |
 | **Calendar** | Your Day, Week or Month, one-click **Join** for Meet, Zoom and Teams, with Google and Outlook calendars. [More](#calendar) |
 | **Timer & Pomodoro** | Presets, custom timers and focus/break cycles that count down in the notch |
-| **Sports** | Live scores for the teams you follow: NFL, NBA, MLB, NHL, WNBA, college football and basketball, soccer (Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League), Formula 1 and cricket. A one-line live activity while your team plays ("BOS 3 – 2 NYR · 2nd 12:41"), an optional pop-up when they score, and today's games in their own tab. Pick teams in **Settings → Features → Sports → Choose Teams…** |
+| **Sports** | Live scores for the teams you follow: NFL, NBA, MLB, NHL, WNBA, college football and basketball, soccer (Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League), Formula 1 and cricket. A one-line live activity while your team plays ("BOS 3 – 2 NYR · 2nd 12:41"), an optional pop-up when they score, and today's games in their own tab. Pick teams in **Settings → Features → Sports → Choose teams…** |
 | **Weather** | Current conditions, hourly and daily forecast for where you are or a city you choose ([Open-Meteo](https://open-meteo.com), no account) |
-| **To-Do** | A quick task list. Tap the flag on a to-do (or in the add field, before you press Return) to mark it Low, Medium or High, and the important ones rise to the top |
+| **To-do** | A quick task list. Tap the flag on a to-do (or in the add field, before you press Return) to mark it Low, Medium or High, and the important ones rise to the top |
 | **Notifications** | New notifications pop up in the notch, once each, even if an app re-sends them. Right-click one to mute that app; move past one into the notch to open it. Recent ones stay in their own tab |
 | **Volume & brightness** | Bars pop out of the notch. Optionally replaces Apple's pop-up (**Settings → Features → Notch → Replace Apple's volume & brightness pop-up**; on Macs with a Dynamic Island, Apple's island shows these instead) |
 | **Battery** | A charging animation when you plug in and the battery level in the header. Unplugged, a reminder pops up at 20% and 10%; click it to turn on Low Power Mode (turn reminders off in **Settings → Features → Battery → Battery reminders**) |
 | **Bluetooth** | Connected devices with battery levels (AirPods, Magic Keyboard, Magic Mouse…), connect and disconnect, and a pop-up when one connects (once per device every ten minutes, so a device that drops and rejoins doesn't keep popping up) |
 | **Files** | Drag files onto the notch from any tab (on a Mac with a Dynamic Island, drag them toward the camera and the choices open), then let go on ask AI, keep on the shelf, AirDrop, compress, copy path or email. The **file shelf** holds them until you drag them out |
-| **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep Display |
+| **Quick toggles** | Dark Mode, Keep Awake (uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) if installed; right-click for durations), Mute, Screenshot, Sleep display |
 | **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
 | **System monitor** | CPU, memory, network and disk with live graphs |
 | **Screen Time** | Today's usage and top apps, tracked privately on your Mac |
@@ -109,8 +109,8 @@ Pick what Home shows in **Settings → Home**, or click **Edit** on Home.
 
 - **Tiles:** drag tiles like now playing, calendar, weather, timer, to-dos, agents, switches, volume, brightness,
   apps, Ask AI, battery and scores onto a true-size preview. Choose each tile's size (Small, Medium, Large, Wide or
-  Tall; the builder says what each size adds), reorder them (drag, or **Move Earlier** / **Move Later**) and click
-  **Save**. **Revert** throws away unsaved changes and **Reset to Default** brings back the tiles Home came with.
+  Tall; the builder says what each size adds), reorder them (drag, or **Move earlier** / **Move later**) and click
+  **Save**. **Revert** throws away unsaved changes and **Reset to default** brings back the tiles Home came with.
 - **Switches and apps:** click the switches row or the apps tile to choose what's in it and in what order. Drop a
   switch tile on the switches row to add it to the row, or drag a switch out to give it a tile of its own. A Medium
   switches row holds 3 (Keep Awake, Mute and Dark Mode unless you pick others); Wide holds all five.
@@ -136,7 +136,7 @@ Weather, agents and scores tiles work even with their tab off. Home tiles show a
 | --- | --- | --- |
 | **Large** | Icons plus a line of text under the notch | Every tab you turned on |
 | **Medium** | A slim icon and a short number or word beside the notch; one slim line underneath only for notifications, pop-ups, scores and what you're saying | Narrower and denser: the tabs you pick, plus a compact Home and Timer |
-| **Small** | Barely wider than the notch: icons, dots and numbers only (a ring for the timer, a dot when an agent works or needs you). A short pop-up (like "Path copied") or "Timer finished" gets a slim line of text | A small single column with only the tabs you pick: Home, AI, Calendar, Timer, To-Do, Agents, Notifications, Sports |
+| **Small** | Barely wider than the notch: icons, dots and numbers only (a ring for the timer, a dot when an agent works or needs you). A short pop-up (like "Path copied") or "Timer finished" gets a slim line of text | A small single column with only the tabs you pick: Home, AI, Calendar, Timer, To-do, Agents, Notifications, Sports |
 
 For Medium and Small, the **Show in Medium** and **Show in Small** lists let you tick which live activities appear
 in the closed notch (timer, an agent needs you, agents working or done, AI answering, a meeting about to start, music,
@@ -189,7 +189,7 @@ Code first, then T3 Code, then the API; files go to T3 Code or the API, because 
 an answer from Apple's model, **Ask Claude instead** asks Claude. To always use one engine, pick it in
 **Settings → Connections → AI** or in the menu next to the tab title.
 
-- **Ask anything.** Type and press Return. Answers stream in; right-click one to copy it. **New Chat** starts over.
+- **Ask anything.** Type and press Return. Answers stream in; right-click one to copy it. **New chat** starts over.
 - **Ask about files.** Drop files on **Ask AI**. They appear as chips above the text box; ask your question, or just
   press Return for a summary. Claude reads images, PDFs, text and code files, and folders (it gets a list of what's
   inside). Apple's model reads short text files only.
@@ -266,20 +266,20 @@ See your [T3 Code](https://t3.codes) coding agents in the notch, and answer them
    missing, open T3 Code again, or run `t3 install` from T3 Code's terminal.
 2. **Add your projects in T3 Code** as usual.
 3. **Turn on the tab:** **Settings → Tabs** → switch on **Agents (T3 Code)** (or **Settings → Connections → T3 Code
-   agents → Turn On Agents Tab**).
+   agents → Turn on the Agents tab**).
 4. Check **Settings → Connections → T3 Code agents**: it should say *Connected* and list your projects. If a
-   project is missing, click **Add Folder…** and choose its folder.
+   project is missing, click **Add folder…** and choose its folder.
 
 What you get:
 
 - **Agents tab:** every thread across your projects, sorted by *Waiting for you*, *Working*, *Done* (not yet
   reviewed), then the rest. Click one to see its latest replies and send a message; a busy agent gets it as its next
-  turn. **+ New** starts an agent in any project. **Open in T3** jumps to the project in the desktop app.
+  turn. **+ New** starts an agent in any project. **Open in T3 Code** jumps to the project in the desktop app.
 - **Sub-agents:** helpers an agent starts show under the same project, marked *sub-agent*, and count like any other
   agent. They pop up only when they need you. To tell one something else, reply to the agent that started it.
 - **Approve and answer in the notch:** when an agent asks to run a command or change files, its request appears
-  with **Approve**, **Approve for Session** and **Decline**. When it asks a question, pick an option (or type your
-  own answer) and it carries on. **Review in T3** is always there if you'd rather decide in the app.
+  with **Approve**, **Approve for this session** and **Decline**. When it asks a question, pick an option (or type your
+  own answer) and it carries on. **Review in T3 Code** is always there if you'd rather decide in the app.
 - **Live activity:** while agents run, a small green dot sits beside the notch (with a count if several are
   working). When one needs you, the notch drops down for a moment (*"T3 has a question for you · Migrate the users
   table"*), then the dot turns orange. Click it to open that request. Prefer a full line under the notch
@@ -303,8 +303,8 @@ Teams links get a one-click **Join**.
 Notchy reads calendars through macOS, so you add your account to the Mac once. There's no separate sign-in to
 Notchy, and recurring events and Meet or Teams links work.
 
-1. **Settings → Connections → Calendar accounts** → **Connect Google…** or **Connect Microsoft…** (or ⚙︎ → **Add
-   Google, Outlook or Other Calendar Account…**). This opens **System Settings → Internet Accounts**.
+1. **Settings → Connections → Calendar accounts** → **Connect Google…** or **Connect Microsoft…** (or ⚙︎ → **Add a
+   Google, Outlook or other calendar account…**). This opens **System Settings → Internet Accounts**.
 2. Choose **Google**, or **Microsoft Exchange** for Outlook, Microsoft 365, or work or school email. Sign in and make
    sure **Calendars** is turned on.
 3. Choose which calendars appear from the Calendar tab's **Calendars** menu.
@@ -341,13 +341,13 @@ and it uses the regular external display layout.
   Island → On** or **Off**. **Automatic** resets it. Changes take effect right away.
 
 Notchy finds where macOS draws the island without clicking anything or recording your screen; if macOS doesn't say,
-it estimates the size. If something overlaps, right-click Notchy, choose **Copy Diagnostics** and paste it into an
+it estimates the size. If something overlaps, right-click Notchy, choose **Copy diagnostics** and paste it into an
 issue. The Dynamic Island lines include the detection method, display number and window sizes and positions,
 without window titles or contents.
 
 ## Permissions
 
-Set them all up once with **Settings → Permissions → Allow All** (the welcome window ends there). Anything you skip
+Set them all up once with **Settings → Permissions → Allow all** (the welcome window ends there). Anything you skip
 is asked the first time a feature needs it. Full Disk Access is the only one you turn on in System Settings yourself:
 click the button, then turn on Notchy in the list (use `+` to add it if it's missing). Accessibility shows Apple's
 own prompt.
@@ -360,10 +360,10 @@ own prompt.
 | **Location** | Weather where you are. Your rough location goes to Open-Meteo for the forecast. Or pick a city in **Settings → Features → Weather → Choose a city** | With the Weather tab or a Weather tile on Home |
 | **Bluetooth** | Lists your devices and their battery levels, and tells you when one connects | With the Bluetooth tab on, or Devices connecting on at Medium or Small. Also asked by **Allow Bluetooth** in the tab |
 | **Accessibility** | The hold-to-talk key, and replacing Apple's volume & brightness pop-up | With a talk key set, or the replacement on (not on Macs with a Dynamic Island) |
-| **Full Disk Access** | Notification previews and history (read-only) | For notification previews. Also from ⚙︎ → **Enable Notification Previews (Full Disk Access)…** |
+| **Full Disk Access** | Notification previews and history (read-only) | For notification previews. Also from ⚙︎ → **Turn on notification previews…** |
 | **Automation** | Controls Spotify, Music, Dark Mode and Amphetamine | Always. Music and Spotify are asked only while they're open |
 
-Two more things aren't permissions, so they aren't in **Allow All**:
+Two more things aren't permissions, so they aren't in **Allow all**:
 
 - **Free answers on your Mac** need Apple Intelligence turned on (macOS 26 or later) in **System Settings → Apple
   Intelligence & Siri**. **Claude** needs Claude Code or T3 Code signed in to Claude, or an API key
@@ -384,7 +384,7 @@ Nothing you didn't ask for leaves your Mac, and nothing you didn't type can make
 - **Sports:** Notchy asks ESPN's public scoreboard (`site.api.espn.com`) for the leagues of the teams you follow,
   with no account and nothing about you. It asks for the schedule every few hours, once at each start time, and
   every 45 seconds or so while your team plays, and stops when the game ends and while your Mac sleeps. With no teams
-  followed it never checks; **Choose Teams…** downloads that league's team list once.
+  followed it never checks; **Choose teams…** downloads that league's team list once.
 - **Updates:** Notchy checks GitHub for new versions.
 
 Notification content, screen time, your files and the shelf never leave your Mac unless you send them to Claude.
@@ -416,7 +416,7 @@ T3 Code runs on your Mac: Notchy talks only to it, reading its local thread data
   change or delete one. No link or website can switch it.
 - **Updates are verified.** Every version is installed only if it's signed with the same certificate as the app
   you're running.
-- **Your keyboard comes back.** The island takes typing only while it's open on a tab with a text field (AI, To-Do,
+- **Your keyboard comes back.** The island takes typing only while it's open on a tab with a text field (AI, To-do,
   Agents), and gives it back as soon as it closes. Notchy comes to the front only for something of its own:
   Settings, a file picker or AirDrop.
 
@@ -440,7 +440,7 @@ updates are automatic.
 
 **Settings → Developer** is a members area for people helping build Notchy. Ask the Notchy team for the password.
 Members can go back to any earlier version in **Versions** (Notchy reopens on it and pauses automatic updates until
-you press **Resume Updates**), and turn on **Get beta versions** to get betas as regular updates. Leave any time from
+you press **Resume updates**), and turn on **Get beta versions** to get betas as regular updates. Leave any time from
 the same page: betas turn off and automatic updates turn back on.
 
 The password keeps this area out of everyday users' way; it isn't a security boundary (Notchy is open source and
@@ -453,7 +453,7 @@ nothing in Developer mode can harm your Mac). Only a salted hash of it is in the
   pauses background work while the display is asleep or the Mac is locked. If it ever averages over 10% CPU, or your
   Mac is in Low Power Mode, it switches to **efficiency mode** and halves its background work (**Settings → About →
   Efficiency mode**).
-- **Seeing high CPU or a problem?** Right-click the island → **Copy Diagnostics** and paste it into an issue. It
+- **Seeing high CPU or a problem?** Right-click the island → **Copy diagnostics** and paste it into an issue. It
   lists your Mac model, displays, which features are on and the CPU history, with no names, titles or personal data.
 - **Music:** only Spotify and Apple Music. Since macOS 15.4, other apps can't read what's playing system-wide, so
   browser audio (YouTube and so on) can't be shown.
@@ -566,7 +566,7 @@ the island and flags the island dropping, jumping or blinking. More in the
 | `SystemServices.swift` | Battery (IOKit), Calendar (EventKit), quick toggles, app shelf |
 | `BatteryReminders.swift` | Low-battery reminder rules (pure, tested) and turning on Low Power Mode |
 | `TimerService.swift`, `FileShelf.swift` | Timer/Pomodoro, file shelf and drop-action helpers |
-| `FeatureTabs.swift` | Weather, To-Do, Lyrics, Bluetooth, System, Screen Time, Notifications tabs and drop actions |
+| `FeatureTabs.swift` | Weather, To-do, Lyrics, Bluetooth, System, Screen Time, Notifications tabs and drop actions |
 | `SportsModels.swift`, `SportsService.swift`, `SportsTab.swift` | Live scores: ESPN parsing and scheduling (pure, tested), the service that fetches only when a followed game matters, the tab and the team picker |
 | `WeatherService.swift`, `LyricsService.swift`, `BluetoothService.swift`, `SystemMonitor.swift`, `ScreenTimeTracker.swift`, `TodoStore.swift` | The services behind those tabs |
 | `SettingsView.swift` | Settings / first-launch window |

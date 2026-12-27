@@ -1,3 +1,4 @@
+import CoreBluetooth
 import Foundation
 import Testing
 @testable import NotchIsland
@@ -309,6 +310,26 @@ struct SecurityTests {
         #expect(!vm.isExpanded && vm.tab == tab && vm.transient == nil)
         #expect(vm.islandLook == IslandLook.load())
         #expect(!FileManager.default.fileExists(atPath: "/tmp/notchy-link-test.png"))
+    }
+
+    /// Any website can open notchy://timer. Odd minutes (NaN, infinity, huge, zero, negative) used to start a timer whose
+    /// countdown crashed Notchy as soon as it was drawn.
+    @Test @MainActor func aTimerLinkWithOddMinutesNeverCrashesNotchy() {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        defer { vm.timer.cancel() }
+        for minutes in ["nan", "NaN", "inf", "-inf", "infinity", "1e308", "1e18", "-5", "0", "0.001", "abc", ""] {
+            vm.handle(URL(string: "notchy://timer?minutes=\(minutes)")!)
+            let left = vm.timer.remaining(at: Date())
+            #expect(left.isFinite && left <= 24 * 3600, "minutes=\(minutes)")
+            #expect(!TimerService.format(left).isEmpty && !TimerService.shortFormat(left).isEmpty)
+            #expect(!TimerService.format(vm.timer.total).isEmpty)
+            vm.timer.cancel()
+        }
+        vm.handle(URL(string: "notchy://timer?minutes=10")!)
+        #expect(vm.timer.isRunning && vm.timer.total == 600)
+        for t in [TimeInterval.nan, .infinity, -.infinity, .greatestFiniteMagnitude, -1] {
+            #expect(!TimerService.format(t).isEmpty && !TimerService.shortFormat(t).isEmpty)
+        }
     }
 
     @Test func t3TokenOnlyGoesToThisMac() {
@@ -633,5 +654,22 @@ struct BriefGroundingTests {
         let i = BriefService.summaryInstructions.lowercased()
         #expect(!i.contains("rain)") && !i.contains("(a meeting"))
         #expect(i.contains("only the facts"))
+    }
+}
+
+@Suite("Bluetooth on managed Macs")
+struct BluetoothAccessTests {
+    /// On a Mac whose manager (a school, company or Screen Time) blocks Bluetooth (`restricted`), the tab said "Bluetooth is off" or "No devices yet".
+    /// Every blocked state now says why, and only the one you can change offers a button.
+    @Test func aManagedMacSaysBluetoothIsManagedNotOff() {
+        let all: [CBManagerAuthorization] = [.notDetermined, .restricted, .denied, .allowedAlways]
+        for a in all {
+            let message = BluetoothTab.blockedMessage(a)
+            switch a {
+            case .denied: #expect(message?.opensSettings == true && message?.subtitle.contains("System Settings →") == true)
+            case .restricted: #expect(message?.opensSettings == false && message?.title.contains("managed") == true)
+            default: #expect(message == nil, "\(a.rawValue) is blocked")
+            }
+        }
     }
 }
