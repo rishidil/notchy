@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.14: The weather follows your Mac
+
+- **Fixed: after you took your Mac somewhere else, the weather stayed on the place where Notchy started.** Notchy now
+  checks where your Mac is again every half hour, and uses the last place it knew if it can't tell.
+
 ## 1.34.13: An odd weather reply can't crash Notchy
 
 - **Fixed: an incomplete forecast from the weather service could make Notchy quit.** A gap in the forecast also hid

@@ -208,6 +208,53 @@ struct HomeTileServiceTests {
         }
     }
 
+    /// The Mac's location was asked for once and kept for as long as Notchy ran, so a MacBook taken to another city
+    /// kept showing the weather where Notchy started. A location older than half an hour is asked for again; with no
+    /// answer the last place is still used, and a new place gets its own forecast.
+    @Test @MainActor func theWeatherFollowsAMacThatMoved() throws {
+        let (defaults, name) = try Self.scratchDefaults(place: nil)
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        let weather = WeatherService(defaults: defaults)
+        defer { weather.stop() }
+        var clock = Date()
+        var asks = 0, sent: [URL] = []
+        weather.now = { clock }
+        weather.locate = { asks += 1 }
+        weather.authorization = { .authorizedAlways } // whatever this Mac allows the test runner
+        weather.send = { url, _ in sent.append(url) } // nothing leaves the Mac
+        func latitude(_ url: URL?) -> String? {
+            url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "latitude" }?.value }
+        }
+        weather.start(polls: false)
+        #expect(asks == 1 && sent.isEmpty, "the first forecast waits for the location")
+        weather.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 42.36, longitude: -71.06)])
+        #expect(sent.count == 1 && latitude(sent.last) == "42.360")
+
+        clock = clock.addingTimeInterval(10 * 60)
+        weather.refresh()
+        #expect(asks == 1 && sent.count == 2, "a recent location is used as it is")
+
+        clock = clock.addingTimeInterval(40 * 60)
+        weather.refresh()
+        #expect(asks == 2 && sent.count == 2, "an old location wasn't asked for again")
+        weather.locationManager(CLLocationManager(), didFailWithError: CLError(.locationUnknown))
+        #expect(sent.count == 3 && latitude(sent.last) == "42.360", "with no answer, the last place is used")
+        #expect(weather.status != .failed("Couldn't find your location"))
+
+        weather.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 40.71, longitude: -74.01)])
+        #expect(sent.count == 4 && latitude(sent.last) == "40.710", "the new place didn't get its forecast")
+        #expect(WeatherService.needsFreshLocation(since: nil, now: clock))
+
+        // Location turned off while asking again: the last place is never sent, and the tile asks for Location.
+        clock = clock.addingTimeInterval(40 * 60)
+        weather.refresh()
+        weather.locationManager(CLLocationManager(), didFailWithError: CLError(.denied))
+        #expect(sent.count == 4 && weather.status == .needsLocation, "a refused location was still used")
+        weather.authorization = { .denied }
+        weather.locationManager(CLLocationManager(), didFailWithError: CLError(.locationUnknown))
+        #expect(sent.count == 4, "with Location off, the last place was still sent")
+    }
+
     /// Settings → Permissions said "Everything stays on your Mac", but the weather sends a rough location to
     /// Open-Meteo (now also for a Weather tile with the tab off). The Location row says where it goes.
     @Test func thePermissionsPageSaysWhereYourLocationGoes() {

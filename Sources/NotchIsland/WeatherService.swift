@@ -52,6 +52,15 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     private let manager = CLLocationManager()
     private var coordinate: CLLocationCoordinate2D?
+    /// When macOS last said where the Mac is. A MacBook travels: an older location is asked for again.
+    private var coordinateDate: Date?
+    static let locationMaxAge: TimeInterval = 30 * 60
+    /// Asks macOS where the Mac is now (tests count the asks instead).
+    var locate: (() -> Void)?
+    /// The clock (tests move it).
+    var now: () -> Date = Date.init
+    /// Whether Notchy may use Location (tests answer for macOS).
+    lazy var authorization: () -> CLAuthorizationStatus = { [unowned self] in self.manager.authorizationStatus }
     private var timer: Timer?
     private var lastFetch: Date?
     private(set) var isRunning = false
@@ -124,9 +133,11 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         if let p = manualPlace {
             placeName = p.name
             fetch(latitude: p.latitude, longitude: p.longitude)
-        } else if let c = coordinate {
+        } else if let c = coordinate, !Self.needsFreshLocation(since: coordinateDate, now: now()) {
             fetch(latitude: c.latitude, longitude: c.longitude)
         } else {
+            // First time, or the Mac may have moved since: ask where it is (the answer fetches the forecast, and if
+            // there's no answer the last place is used).
             requestLocation()
         }
     }
@@ -172,7 +183,14 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     // MARK: Location
 
+    /// Whether the Mac's location is too old to trust (or unknown).
+    static func needsFreshLocation(since date: Date?, now: Date) -> Bool {
+        guard let date else { return true }
+        return now.timeIntervalSince(date) > locationMaxAge
+    }
+
     func requestLocation() {
+        if let locate { return locate() }
         switch manager.authorizationStatus {
         case .notDetermined:
             status = .loading
@@ -198,8 +216,13 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         // Stopped meanwhile (the Weather tab turned off, or its Home tile removed): the location goes nowhere.
         guard Self.usesLocation(running: isRunning, manualPlace: manualPlace), let loc = locations.last else { return }
+        let moved = coordinate.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude).distance(from: loc) > 1000 } ?? true
         coordinate = loc.coordinate
+        coordinateDate = now()
         fetch(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
+        // The place name is looked up again only when the Mac really moved. (Tests, which set `locate`, never call
+        // Apple's geocoder.)
+        guard moved || placeName == nil, locate == nil else { return }
         CLGeocoder().reverseGeocodeLocation(loc) { [weak self] marks, _ in
             DispatchQueue.main.async {
                 self?.placeName = marks?.first?.locality ?? marks?.first?.name
@@ -208,7 +231,14 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        guard manualPlace == nil, coordinate == nil else { return }
+        guard manualPlace == nil else { return }
+        // Location was turned off: the last place is never sent again, and the tile asks for Location.
+        if (error as? CLError)?.code == .denied || [.denied, .restricted].contains(authorization()) {
+            status = .needsLocation
+            return
+        }
+        // Asked again (the last location was old) and got no answer: the last place is better than nothing.
+        if let c = coordinate { return fetch(latitude: c.latitude, longitude: c.longitude) }
         status = manager.authorizationStatus == .denied ? .needsLocation : .failed("Couldn't find your location")
     }
 
