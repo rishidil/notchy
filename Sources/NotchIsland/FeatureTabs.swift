@@ -115,7 +115,8 @@ struct WeatherTab: View {
                 }
                 Text(WeatherService.describe(code: c.code)).font(.system(size: 12, weight: .semibold))
                 if let today = weather.days.first {
-                    Text("H \(weather.format(today.high))  L \(weather.format(today.low))  ·  Feels \(weather.format(c.feelsLike))")
+                    Text("H \(weather.format(today.high))  L \(weather.format(today.low))"
+                         + (c.feelsLike.map { "  ·  Feels \(weather.format($0))" } ?? ""))
                         .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55))
                 }
             }

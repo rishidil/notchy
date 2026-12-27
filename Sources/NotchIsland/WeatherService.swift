@@ -14,11 +14,12 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     struct Current: Equatable {
         var temperature: Double
-        var feelsLike: Double
+        /// nil when the reply left it out.
+        var feelsLike: Double?
         var code: Int
         var isDay: Bool
-        var wind: Double
-        var humidity: Double
+        var wind: Double?
+        var humidity: Double?
     }
 
     struct Hour: Identifiable, Equatable {
@@ -268,17 +269,17 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
             let parsed = data.flatMap { try? JSONDecoder().decode(ForecastResponse.self, from: $0) }
             DispatchQueue.main.async {
                 guard let self, self.isRunning, sentIn == self.activation else { return }
-                guard let parsed else {
+                guard let parsed, self.apply(parsed) else {
                     if self.current == nil { self.status = .failed(error == nil ? "Weather unavailable" : "You're offline") }
                     return
                 }
-                self.apply(parsed)
             }
         }
     }
 
-    private func apply(_ r: ForecastResponse) {
-        let tz = TimeZone(secondsFromGMT: r.utc_offset_seconds) ?? .current
+    /// Shows what the reply holds. Returns false (and changes nothing) when it holds nothing to show for right now.
+    private func apply(_ r: ForecastResponse) -> Bool {
+        let tz = r.utc_offset_seconds.flatMap { TimeZone(secondsFromGMT: $0) } ?? .current
         let hourFmt = DateFormatter()
         hourFmt.locale = Locale(identifier: "en_US_POSIX")
         hourFmt.timeZone = tz
@@ -288,30 +289,44 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         dayFmt.timeZone = tz
         dayFmt.dateFormat = "yyyy-MM-dd"
 
-        current = Current(temperature: r.current.temperature_2m, feelsLike: r.current.apparent_temperature,
-                          code: r.current.weather_code, isDay: r.current.is_day == 1,
-                          wind: r.current.wind_speed_10m, humidity: r.current.relative_humidity_2m)
-        // The reply is the network's: its lists can be shorter than `time` or hold gaps (null). A missing hour or day
-        // is skipped, never read past the end of a list.
+        // The reply is the network's: any value can be null or missing, and its lists can be shorter than `time` or hold
+        // gaps. A missing hour or day is skipped, never read past the end of a list.
         let now = Date().addingTimeInterval(-3600)
-        hours = r.hourly.time.indices.compactMap { i -> Hour? in
-            guard let t = hourFmt.date(from: r.hourly.time[i]), t > now,
-                  let temperature = r.hourly.temperature_2m[safe: i] ?? nil,
-                  let code = r.hourly.weather_code[safe: i] ?? nil else { return nil }
+        let newHours = (r.hourly.map { hourly in (hourly.time ?? []).indices.compactMap { i -> Hour? in
+            guard let text = hourly.time?[i], let t = hourFmt.date(from: text), t > now,
+                  let temperature = hourly.temperature_2m?[safe: i] ?? nil,
+                  let code = hourly.weather_code?[safe: i] ?? nil else { return nil }
             return Hour(time: t, temperature: temperature, code: code,
-                        isDay: ((r.hourly.is_day?[safe: i] ?? nil) ?? 1) == 1,
-                        precipitation: r.hourly.precipitation_probability?[safe: i].flatMap { $0 } ?? 0)
-        }.prefix(8).map { $0 }
-        days = r.daily.time.indices.compactMap { i -> Day? in
-            guard let d = dayFmt.date(from: r.daily.time[i]),
-                  let code = r.daily.weather_code[safe: i] ?? nil,
-                  let high = r.daily.temperature_2m_max[safe: i] ?? nil,
-                  let low = r.daily.temperature_2m_min[safe: i] ?? nil else { return nil }
+                        isDay: ((hourly.is_day?[safe: i] ?? nil) ?? 1) == 1,
+                        precipitation: hourly.precipitation_probability?[safe: i].flatMap { $0 } ?? 0)
+        } } ?? []).prefix(8).map { $0 }
+        let newDays = r.daily.map { daily in (daily.time ?? []).indices.compactMap { i -> Day? in
+            guard let text = daily.time?[i], let d = dayFmt.date(from: text),
+                  let code = daily.weather_code?[safe: i] ?? nil,
+                  let high = daily.temperature_2m_max?[safe: i] ?? nil,
+                  let low = daily.temperature_2m_min?[safe: i] ?? nil else { return nil }
             return Day(date: d, code: code, high: high, low: low,
-                       precipitation: r.daily.precipitation_probability_max?[safe: i].flatMap { $0 } ?? 0)
+                       precipitation: daily.precipitation_probability_max?[safe: i].flatMap { $0 } ?? 0)
+        } } ?? []
+        // Right now: what the reply says, with a missing temperature or sky taken from this hour's forecast.
+        let c = r.current
+        let thisHour = newHours.first
+        let newCurrent = (c?.temperature_2m ?? thisHour?.temperature).flatMap { temperature in
+            (c?.weather_code ?? thisHour?.code).map { code in
+                Current(temperature: temperature, feelsLike: c?.apparent_temperature, code: code,
+                        isDay: c?.is_day.map { $0 == 1 } ?? thisHour?.isDay ?? true,
+                        wind: c?.wind_speed_10m, humidity: c?.relative_humidity_2m)
+            }
         }
+        // Nothing to show for right now (no hours either): it counts as failed, so an old "now" is never shown as fresh
+        // and the next refresh asks again.
+        guard let newCurrent else { return false }
+        current = newCurrent
+        hours = newHours
+        days = newDays
         lastFetch = Date()
         status = .ready
+        return true
     }
 
     func applyDemo() {
@@ -368,33 +383,34 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 }
 
+/// Every field is optional: a null or missing value skips only that value, never the whole forecast.
 private struct ForecastResponse: Decodable {
     struct Current: Decodable {
-        let temperature_2m: Double
-        let apparent_temperature: Double
-        let weather_code: Int
-        let is_day: Int
-        let wind_speed_10m: Double
-        let relative_humidity_2m: Double
+        let temperature_2m: Double?
+        let apparent_temperature: Double?
+        let weather_code: Int?
+        let is_day: Int?
+        let wind_speed_10m: Double?
+        let relative_humidity_2m: Double?
     }
     struct Hourly: Decodable {
-        let time: [String]
-        let temperature_2m: [Double?]
-        let weather_code: [Int?]
+        let time: [String?]?
+        let temperature_2m: [Double?]?
+        let weather_code: [Int?]?
         let precipitation_probability: [Int?]?
         let is_day: [Int?]?
     }
     struct Daily: Decodable {
-        let time: [String]
-        let weather_code: [Int?]
-        let temperature_2m_max: [Double?]
-        let temperature_2m_min: [Double?]
+        let time: [String?]?
+        let weather_code: [Int?]?
+        let temperature_2m_max: [Double?]?
+        let temperature_2m_min: [Double?]?
         let precipitation_probability_max: [Int?]?
     }
-    let utc_offset_seconds: Int
-    let current: Current
-    let hourly: Hourly
-    let daily: Daily
+    let utc_offset_seconds: Int?
+    let current: Current?
+    let hourly: Hourly?
+    let daily: Daily?
 }
 
 extension Array {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.19: The forecast shows even when a value is missing
+
+- **Fixed: the weather could say "Weather unavailable" when the forecast was missing one value, like the wind.** Now
+  Notchy shows everything the forecast has and leaves out only what's missing.
+
 ## 1.34.18: Screen Time no longer redraws the notch
 
 - **Fixed: with the Screen Time tab on, the notch redrew itself every 30 seconds while you used your Mac.** The closed
