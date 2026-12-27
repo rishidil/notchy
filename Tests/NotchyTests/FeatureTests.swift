@@ -1,3 +1,4 @@
+import CoreBluetooth
 import Foundation
 import Testing
 @testable import NotchIsland
@@ -633,5 +634,22 @@ struct BriefGroundingTests {
         let i = BriefService.summaryInstructions.lowercased()
         #expect(!i.contains("rain)") && !i.contains("(a meeting"))
         #expect(i.contains("only the facts"))
+    }
+}
+
+@Suite("Bluetooth on managed Macs")
+struct BluetoothAccessTests {
+    /// On a Mac whose manager (a school, company or Screen Time) blocks Bluetooth (`restricted`), the tab said "Bluetooth is off" or "No devices yet".
+    /// Every blocked state now says why, and only the one you can change offers a button.
+    @Test func aManagedMacSaysBluetoothIsManagedNotOff() {
+        let all: [CBManagerAuthorization] = [.notDetermined, .restricted, .denied, .allowedAlways]
+        for a in all {
+            let message = BluetoothTab.blockedMessage(a)
+            switch a {
+            case .denied: #expect(message?.opensSettings == true && message?.subtitle.contains("System Settings →") == true)
+            case .restricted: #expect(message?.opensSettings == false && message?.title.contains("managed") == true)
+            default: #expect(message == nil, "\(a.rawValue) is blocked")
+            }
+        }
     }
 }
