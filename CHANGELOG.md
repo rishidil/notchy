@@ -1,10 +1,25 @@
 # Changelog
 
-## 1.34.18: Drop files on the Dynamic Island from Finder
+## 1.34.21: Drop files on the Dynamic Island from Finder
 
 - **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
   the camera and the drop choices open. Keep holding until **Keep on Shelf**, **AirDrop** or another choice lights up,
   then let go. Thanks to Hanson Wen (@Hilo-Hilo) for the fix.
+
+## 1.34.20: Far-away cities show the right days
+
+- **Fixed: with a city far from your time zone picked for the weather, its days could be named a day off.** The
+  forecast's days, and "Today", now follow that city's own calendar.
+
+## 1.34.19: The forecast shows even when a value is missing
+
+- **Fixed: the weather could say "Weather unavailable" when the forecast was missing one value, like the wind.** Now
+  Notchy shows everything the forecast has and leaves out only what's missing.
+
+## 1.34.18: Screen Time no longer redraws the notch
+
+- **Fixed: with the Screen Time tab on, the notch redrew itself every 30 seconds while you used your Mac.** The closed
+  notch never shows Screen Time, and the tab now updates only when the minutes it shows change.
 
 ## 1.34.17: A check for what macOS does on its own
 

@@ -180,7 +180,7 @@ private struct WeatherTile: View {
                              rainSoon: WeatherGlance.rainSoon(weather.hours, now: now, raining: WeatherGlance.isWet(code: c.code)))
         }
         let days = weather.days.dropFirst().prefix(3).map { d in
-            (label: d.date.formatted(.dateTime.weekday(.abbreviated)), highLow: "\(format(d.high)) / \(format(d.low))")
+            (label: weather.weekday(d.date), highLow: "\(format(d.high)) / \(format(d.low))")
         }
         return WeatherModel(now: current, hours: WeatherGlance.hours(weather.hours, now: now, count: 6, format: format), days: Array(days))
     }
