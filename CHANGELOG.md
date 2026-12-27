@@ -1,5 +1,11 @@
 # Changelog
 
+## VERSION: Clearer AI and voice messages
+
+- **Voice and on-device AI messages now say what to do next.** On a Mac without a microphone, when speech recognition
+  isn't available, or when Apple's model can't answer (a language it doesn't support yet, still getting ready, or
+  busy), Notchy says what happened and what to try, such as asking Claude instead.
+
 ## 1.34.26: Drop files on the Dynamic Island from Finder
 
 - **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
