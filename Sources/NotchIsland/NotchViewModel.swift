@@ -331,7 +331,8 @@ final class NotchViewModel: ObservableObject {
         if enabledTabs.isEmpty { enabledTabs = [.home] }
         tab = tabs.first ?? .home
 
-        // Re-render whenever any service changes.
+        // Re-render whenever any service changes. (Not Screen Time: only its own tab shows it, and that tab watches it
+        // directly, so its tally never redraws the closed island.)
         let services: [AnyPublisher<Void, Never>] = [
             music.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             battery.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -348,7 +349,6 @@ final class NotchViewModel: ObservableObject {
             lyrics.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             bluetooth.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             system.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
-            screenTime.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             agents.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             sports.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             assistant.objectWillChange.map { _ in () }.eraseToAnyPublisher(),

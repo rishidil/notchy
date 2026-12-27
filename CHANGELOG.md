@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.18: Screen Time no longer redraws the notch
+
+- **Fixed: with the Screen Time tab on, the notch redrew itself every 30 seconds while you used your Mac.** The closed
+  notch never shows Screen Time, and the tab now updates only when the minutes it shows change.
+
 ## 1.34.17: A check for what macOS does on its own
 
 - **For contributors: `./scripts/motion-check.sh --events`** plays what macOS and Apple's Dynamic Island do by
