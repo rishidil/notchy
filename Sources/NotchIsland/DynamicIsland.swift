@@ -10,9 +10,9 @@ import CoreGraphics
 /// on any Mac, and `simulateDynamicIslandExpanded -bool YES` makes it as large as an open Now Playing (330×190 pt).
 /// Both go through the same measuring path, so `--demo --snapshots` shows the slide-below layout.
 enum DynamicIsland {
-    static var isSimulated: Bool { UserDefaults.standard.bool(forKey: "simulateDynamicIsland") }
+    static var isSimulated: Bool { AppDefaults.store.bool(forKey: "simulateDynamicIsland") }
     /// The stand-in grows to the size of an open Now Playing (needs `simulateDynamicIsland` too).
-    static var isSimulatedExpanded: Bool { isSimulated && UserDefaults.standard.bool(forKey: "simulateDynamicIslandExpanded") }
+    static var isSimulatedExpanded: Bool { isSimulated && AppDefaults.store.bool(forKey: "simulateDynamicIslandExpanded") }
 
     // MARK: Apple's island, as it is right now
 

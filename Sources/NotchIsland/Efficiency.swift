@@ -23,8 +23,8 @@ final class Efficiency: ObservableObject {
     @Published private(set) var cpuPercent: Double = 0
     @Published private(set) var cpuHistory: [Double] = []
     @Published private(set) var autoTripped = false
-    @Published var mode: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: "efficiencyMode") ?? "") ?? .automatic {
-        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "efficiencyMode") }
+    @Published var mode: Mode = Mode(rawValue: AppDefaults.store.string(forKey: "efficiencyMode") ?? "") ?? .automatic {
+        didSet { AppDefaults.store.set(mode.rawValue, forKey: "efficiencyMode") }
     }
 
     /// When true, periodic work runs at half rate and optional animations are skipped.

@@ -24,17 +24,17 @@ final class TimerService: ObservableObject {
     /// Non-nil while a Pomodoro session is running.
     @Published private(set) var phase: PomodoroPhase?
     @Published private(set) var completedFocus = 0
-    @Published var focusMinutes = UserDefaults.standard.object(forKey: "pomodoroFocus") as? Int ?? 25 {
-        didSet { UserDefaults.standard.set(focusMinutes, forKey: "pomodoroFocus") }
+    @Published var focusMinutes = AppDefaults.store.object(forKey: "pomodoroFocus") as? Int ?? 25 {
+        didSet { AppDefaults.store.set(focusMinutes, forKey: "pomodoroFocus") }
     }
-    @Published var shortBreakMinutes = UserDefaults.standard.object(forKey: "pomodoroShort") as? Int ?? 5 {
-        didSet { UserDefaults.standard.set(shortBreakMinutes, forKey: "pomodoroShort") }
+    @Published var shortBreakMinutes = AppDefaults.store.object(forKey: "pomodoroShort") as? Int ?? 5 {
+        didSet { AppDefaults.store.set(shortBreakMinutes, forKey: "pomodoroShort") }
     }
-    @Published var longBreakMinutes = UserDefaults.standard.object(forKey: "pomodoroLong") as? Int ?? 15 {
-        didSet { UserDefaults.standard.set(longBreakMinutes, forKey: "pomodoroLong") }
+    @Published var longBreakMinutes = AppDefaults.store.object(forKey: "pomodoroLong") as? Int ?? 15 {
+        didSet { AppDefaults.store.set(longBreakMinutes, forKey: "pomodoroLong") }
     }
-    @Published var cyclesBeforeLongBreak = UserDefaults.standard.object(forKey: "pomodoroCycles") as? Int ?? 4 {
-        didSet { UserDefaults.standard.set(cyclesBeforeLongBreak, forKey: "pomodoroCycles") }
+    @Published var cyclesBeforeLongBreak = AppDefaults.store.object(forKey: "pomodoroCycles") as? Int ?? 4 {
+        didSet { AppDefaults.store.set(cyclesBeforeLongBreak, forKey: "pomodoroCycles") }
     }
     var onFinish: (() -> Void)?
     /// Fired when a Pomodoro phase ends and the next one begins.

@@ -526,12 +526,12 @@ struct HomeLayout: Equatable, Sendable {
 enum HomeLayoutStore {
     static let key = "homeLayout"
 
-    static func load(from defaults: UserDefaults = .standard) -> HomeLayout? {
+    static func load(from defaults: UserDefaults = AppDefaults.store) -> HomeLayout? {
         defaults.data(forKey: key).flatMap(HomeLayout.decode)
     }
 
     /// Saves `layout`, or forgets it (back to the standard layout) when nil or empty.
-    static func save(_ layout: HomeLayout?, to defaults: UserDefaults = .standard) {
+    static func save(_ layout: HomeLayout?, to defaults: UserDefaults = AppDefaults.store) {
         if let layout, !layout.isEmpty, let data = layout.encoded() { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
     }
 }

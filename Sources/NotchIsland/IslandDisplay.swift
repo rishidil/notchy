@@ -16,7 +16,7 @@ extension DynamicIsland {
     enum Mode: String {
         case auto, on, off
 
-        static func load(_ defaults: UserDefaults = .standard) -> Mode {
+        static func load(_ defaults: UserDefaults = AppDefaults.store) -> Mode {
             switch defaults.string(forKey: "dynamicIsland")?.lowercased() {
             case "on", "yes", "true", "1": return .on
             case "off", "no", "false", "0": return .off
@@ -63,7 +63,7 @@ extension DynamicIsland {
     /// Resolve the display and the layout together. The screen with keyboard focus may be an external monitor,
     /// and a known PROLED display can have no auxiliary areas (e.g. during a display mode change).
     static func placement(displays: [Display], mainIndex: Int?, model: String = modelIdentifier,
-                          defaults: UserDefaults = .standard) -> Placement? {
+                          defaults: UserDefaults = AppDefaults.store) -> Placement? {
         guard !displays.isEmpty else { return nil }
         let mode = Mode.load(defaults)
         let plain = defaults.bool(forKey: "simulateNoNotch")

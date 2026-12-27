@@ -153,7 +153,7 @@ final class CalendarService: ObservableObject {
     }
 
     init() {
-        excluded = Set(UserDefaults.standard.stringArray(forKey: "excludedCalendars") ?? [])
+        excluded = Set(AppDefaults.store.stringArray(forKey: "excludedCalendars") ?? [])
         if isDemoMode { viewMode = .standard } // demo mode shows the same thing every time and saves nothing
         updateStatus()
         observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
@@ -277,7 +277,7 @@ final class CalendarService: ObservableObject {
 
     func setCalendar(_ id: String, included: Bool) {
         if included { excluded.remove(id) } else { excluded.insert(id) }
-        UserDefaults.standard.set(Array(excluded), forKey: "excludedCalendars")
+        AppDefaults.store.set(Array(excluded), forKey: "excludedCalendars")
         invalidateRanges()
         refresh()
     }
@@ -561,7 +561,7 @@ final class AppShelf: ObservableObject {
     }
 
     private func load() {
-        if let ids = UserDefaults.standard.stringArray(forKey: key) {
+        if let ids = AppDefaults.store.stringArray(forKey: key) {
             apps = ids.compactMap(Self.makeApp)
         } else {
             apps = Array(Self.defaultIDs.compactMap(Self.makeApp).prefix(7))
@@ -570,7 +570,7 @@ final class AppShelf: ObservableObject {
 
     private func save() {
         guard persists else { return }
-        UserDefaults.standard.set(apps.map(\.id), forKey: key)
+        AppDefaults.store.set(apps.map(\.id), forKey: key)
     }
 
     private func updateRunning() {
@@ -615,7 +615,7 @@ final class AppShelf: ObservableObject {
     func reset() {
         if showsSamples { apps = SampleApps.shelf.compactMap(Self.makeApp); return }
         guard persists else { apps = Array(Self.defaultIDs.compactMap(Self.makeApp).prefix(7)); return }
-        UserDefaults.standard.removeObject(forKey: key)
+        AppDefaults.store.removeObject(forKey: key)
         load()
     }
 

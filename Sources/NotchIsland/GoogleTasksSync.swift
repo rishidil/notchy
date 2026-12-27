@@ -48,7 +48,7 @@ final class GoogleTasksSync: ObservableObject {
 
     /// `session` and `store` are replaceable so tests can answer instead of Google and keep tokens out of the Keychain.
     init(config: GoogleConfig = .current, todos: TodoStore, session: URLSession = .shared,
-         store: GoogleTokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard,
+         store: GoogleTokenStore = KeychainTokenStore(), defaults: UserDefaults = AppDefaults.store,
          openURL: @escaping @Sendable (URL) -> Void = { url in DispatchQueue.main.async { NSWorkspace.shared.open(url) } }) {
         self.config = config
         self.todos = todos
