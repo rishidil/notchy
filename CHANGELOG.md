@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.36: The Music tab rests while music is paused
+
+- **Fixed: the Music tab's progress bar kept redrawing every second while the music was paused.** It now moves only
+  while music plays.
+
 ## 1.34.35: Drag an app anywhere in the apps list
 
 - **Fixed: in Settings → Home, you couldn't drag an app to the end of the apps list.** A dragged app now takes the
