@@ -290,6 +290,8 @@ final class FileApproachView: NSView {
     var onMove: ((CGPoint) -> Bool)?
     var onDrop: ((NSPasteboard, CGPoint) -> Bool)?
     var onEnd: (() -> Void)?
+    /// The drag left this window (it may only be resizing under the pointer; the owner checks).
+    var onExit: (() -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -316,6 +318,10 @@ final class FileApproachView: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard let window else { return false }
         return onDrop?(sender.draggingPasteboard, window.convertPoint(toScreen: sender.draggingLocation)) ?? false
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onExit?()
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
@@ -759,6 +765,13 @@ final class NotchWindowController {
         }) {
             monitors.append(m)
         }
+        // Take the drop receiver down the moment a press ends, so it can't catch the next click before the next sample.
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp, handler: { [weak self] _ in
+            guard let self, !self.nativeFileDrag else { return }
+            self.setApproachReceiver(false)
+        }) {
+            monitors.append(m)
+        }
         // The global monitor never sees presses in Notchy's own panel. Without this, files from the last drop would look
         // like a new drag when you press a tab and slide across the tab bar.
         if let m = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
@@ -871,11 +884,23 @@ final class NotchWindowController {
                 self.vm.fileDragMoved(to: local)
                 return local != nil
             }
+            // Not gated on `nativeFileDrag`: a slow delivery after the fallback below ended the drag is still the
+            // person's release over a tile.
             view.onDrop = { [weak self] board, point in
-                guard let self, self.nativeFileDrag, let local = self.dropLocation(point) else { return false }
+                guard let self, let local = self.dropLocation(point) else { return false }
                 return self.vm.performFinderDrop(board, at: local)
             }
             view.onEnd = { [weak self] in self?.endNativeDrag() }
+            // Passing over the island on the way somewhere else must not keep the drop choices (and this receiver,
+            // which would take drops meant for the window below) for the rest of the drag. Checked after the event,
+            // because resizing the receiver under the pointer also reports an exit.
+            view.onExit = { [weak self] in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.nativeFileDrag, let frame = self.approachPanel?.frame,
+                          !frame.contains(NSEvent.mouseLocation) else { return }
+                    self.endNativeDrag()
+                }
+            }
             receiver.contentView = view
             approachPanel = receiver
         }
@@ -925,11 +950,15 @@ final class NotchWindowController {
                 // Let the destination finish. A cancelled drag may have exited the window.
                 let end = DispatchWorkItem { [weak self] in self?.endNativeDrag() }
                 pendingDragEnd = end
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: end)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: end)
             }
         } else {
+            // Only while the drag pasteboard hasn't changed since the press: Finder's file drags leave it alone until
+            // they reach a destination, while text, links and other apps' drags change it at once and go past.
+            let changed = NSPasteboard(name: .drag).changeCount != drag.baseline
             setApproachReceiver(buttonDown && !fileDrag && !vm.isExpanded && vm.acceptsDrops &&
-                                DragClassifier.shouldArm(at: location, screen: screenFrame, pressedAt: pressOrigin))
+                                DragClassifier.shouldArm(at: location, screen: screenFrame, pressedAt: pressOrigin,
+                                                         pasteboardChanged: changed))
         }
 
         // Finder drags can approach through the camera gap or just below it. Ordinary hover

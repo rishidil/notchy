@@ -154,9 +154,11 @@ struct DragClassifier {
     static let dragSlop: CGFloat = 4
 
     /// Arm the drop receiver for a press that has become a drag near the island, never for a click held in place.
-    /// `pressedAt` is where the button went down (nil when Notchy didn't see the press).
-    static func shouldArm(at point: CGPoint, screen: CGRect, pressedAt: CGPoint?) -> Bool {
-        guard let pressedAt, hypot(point.x - pressedAt.x, point.y - pressedAt.y) >= dragSlop else { return false }
+    /// `pressedAt` is where the button went down (nil when Notchy didn't see the press). A drag whose pasteboard
+    /// changed since the press (text, a link, another app's drag) isn't Finder's: it's left to the window below.
+    static func shouldArm(at point: CGPoint, screen: CGRect, pressedAt: CGPoint?, pasteboardChanged: Bool = false) -> Bool {
+        guard !pasteboardChanged, let pressedAt,
+              hypot(point.x - pressedAt.x, point.y - pressedAt.y) >= dragSlop else { return false }
         return shouldArm(at: point, screen: screen)
     }
 

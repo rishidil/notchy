@@ -41,6 +41,9 @@ struct FileApproachTests {
                     let dragged = CGPoint(x: p.x, y: p.y - DragClassifier.dragSlop)
                     #expect(DragClassifier.shouldArm(at: dragged, screen: frame, pressedAt: p) ==
                             DragClassifier.shouldArm(at: dragged, screen: frame))
+                    // Text, a link or another app's drag changes the drag pasteboard: the receiver stays down, so it
+                    // can't take a drop meant for the window below (a browser's address bar, a Finder toolbar).
+                    #expect(!DragClassifier.shouldArm(at: dragged, screen: frame, pressedAt: p, pasteboardChanged: true))
                 }
             }
         }
