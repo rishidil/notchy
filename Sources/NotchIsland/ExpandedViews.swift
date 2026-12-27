@@ -401,8 +401,9 @@ struct ProgressBar: View {
     @ObservedObject var music: MusicController
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let pos = music.position(at: ctx.date)
+        // Moves once a second while music plays; paused, it's a fixed value, so nothing ticks.
+        TimerClock(running: music.isPlaying, every: 1) { date in
+            let pos = music.position(at: date)
             let frac = music.duration > 0 ? pos / music.duration : 0
             VStack(spacing: 3) {
                 GeometryReader { geo in
