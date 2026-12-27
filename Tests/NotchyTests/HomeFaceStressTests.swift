@@ -33,6 +33,21 @@ struct HomeFaceStressTests {
         ("unbroken", String(repeating: "W", count: 300)),
     ]
 
+    // Split out of `faces` so the compiler type-checks each in reasonable time (CI runners are slower).
+    static func event(_ i: Int, title t: String, now: Date) -> CalendarService.EventInfo {
+        let start: Date = now.addingTimeInterval(Double(i + 1) * 120)
+        let end: Date = start.addingTimeInterval(600)
+        return CalendarService.EventInfo(id: "e\(i)", title: t, start: start, end: end, isAllDay: i % 2 == 1,
+                                         color: .systemBlue, location: t, meetingURL: URL(string: "https://zoom.us/j/1"))
+    }
+
+    static func hour(_ i: Int, huge: Bool, now: Date) -> WeatherGlance.Hour {
+        let time: Date = now.addingTimeInterval(Double(i) * 3600)
+        let rain: Int? = huge ? 100 : nil
+        return WeatherGlance.Hour(time: time, label: huge ? "12 PM" : "3 PM", symbol: "cloud.fill",
+                                  temperature: huge ? "-12°" : "8°", rain: rain)
+    }
+
     /// Outside text (titles, names, places, conditions) gets `t`; Notchy's own short words (hour labels, temperatures,
     /// Pomodoro phases) get their longest real values when `huge`.
     static func faces(_ kind: HomeTileKind, _ size: HomeTileSize, text t: String, huge: Bool) -> AnyView? {
@@ -44,16 +59,11 @@ struct HomeFaceStressTests {
                                                                  duration: huge ? 360_000 : 0, position: { _ in huge ? 359_000 : 0 },
                                                                  playerName: t), size: size))
         case .nextEvent:
-            let events = (0..<max(n, t.isEmpty ? 0 : 3)).map { i in
-                CalendarService.EventInfo(id: "e\(i)", title: t, start: now.addingTimeInterval(Double(i + 1) * 120),
-                                          end: now.addingTimeInterval(Double(i + 1) * 120 + 600), isAllDay: i % 2 == 1,
-                                          color: .systemBlue, location: t, meetingURL: URL(string: "https://zoom.us/j/1"))
-            }
+            let events: [CalendarService.EventInfo] = (0..<max(n, t.isEmpty ? 0 : 3)).map { (i: Int) in event(i, title: t, now: now) }
             return AnyView(CalendarFace(model: CalendarModel(authorized: true, denied: false, today: events,
                                                              tomorrowFirst: events.first, now: now), size: size))
         case .weather:
-            let hours = (0..<8).map { i in WeatherGlance.Hour(time: now.addingTimeInterval(Double(i) * 3600), label: huge ? "12 PM" : "3 PM",
-                                                               symbol: "cloud.fill", temperature: huge ? "-12°" : "8°", rain: huge ? 100 : nil) }
+            let hours: [WeatherGlance.Hour] = (0..<8).map { (i: Int) in hour(i, huge: huge, now: now) }
             return AnyView(WeatherFace(model: WeatherModel(
                 now: .init(symbol: "cloud.fill", temperature: huge ? "-100°" : "8°", condition: t, highLow: huge ? "H 130° L -100°" : t,
                            place: t, rainSoon: huge ? "Rain at 12 PM" : nil),
