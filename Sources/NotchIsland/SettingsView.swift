@@ -1144,7 +1144,7 @@ private struct PermissionsPage: View {
             Image(systemName: "checkmark.shield.fill").font(.system(size: 22)).foregroundStyle(.green)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Allow everything your notch needs").font(.system(size: 13, weight: .semibold))
-                Text("macOS shows its prompts one after another. Full Disk Access (notification previews) is the only one you turn on in System Settings yourself.")
+                Text(Permissions.allowAllNote)
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
