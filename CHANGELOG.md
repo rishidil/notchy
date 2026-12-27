@@ -1,5 +1,10 @@
 # Changelog
 
+## VERSION: Timer links can't crash Notchy
+
+- **Fixed: a `notchy://timer` link with a nonsense length could crash Notchy.** Any website can open these links.
+  Lengths that aren't a real number of minutes are now ignored, and timers top out at 24 hours.
+
 ## 1.34.26: Drop files on the Dynamic Island from Finder
 
 - **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
