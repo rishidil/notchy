@@ -401,8 +401,9 @@ struct ProgressBar: View {
     @ObservedObject var music: MusicController
 
     var body: some View {
-        // Moves once a second while music plays; paused, it's a fixed value, so nothing ticks.
-        TimerClock(running: music.isPlaying, every: 1) { date in
+        // Moves once a second while music plays; paused (or a stream with no length, where nothing moves), it's a fixed
+        // value, so nothing ticks.
+        TimerClock(running: music.isPlaying && music.duration > 0, every: 1) { date in
             let pos = music.position(at: date)
             let frac = music.duration > 0 ? pos / music.duration : 0
             VStack(spacing: 3) {
