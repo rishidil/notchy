@@ -452,7 +452,7 @@ struct BluetoothTab: View {
         switch authorization {
         case .denied: ("Bluetooth access is off", "Allow Notchy in System Settings → Privacy & Security → Bluetooth.", true)
         case .restricted: ("Bluetooth is managed for this Mac",
-                           "Your organization doesn't allow apps to use Bluetooth. Ask whoever manages this Mac.", false)
+                           "Whoever manages this Mac doesn't allow apps to use Bluetooth. Ask them to turn it on for Notchy.", false)
         default: nil
         }
     }

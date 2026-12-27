@@ -2,7 +2,7 @@
 
 ## 1.34.28: The Bluetooth tab on managed Macs
 
-- **Fixed: on a Mac managed by an organization that blocks Bluetooth, the Bluetooth tab said Bluetooth was off.** It
+- **Fixed: on a Mac where a school, company or Screen Time blocks Bluetooth, the Bluetooth tab said Bluetooth was off.** It
   now says Bluetooth is managed for this Mac and who to ask.
 
 ## 1.34.27: Launch at login says what to do

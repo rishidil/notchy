@@ -639,7 +639,7 @@ struct BriefGroundingTests {
 
 @Suite("Bluetooth on managed Macs")
 struct BluetoothAccessTests {
-    /// On a Mac whose organization blocks Bluetooth (`restricted`), the tab said "Bluetooth is off" or "No devices yet".
+    /// On a Mac whose manager (a school, company or Screen Time) blocks Bluetooth (`restricted`), the tab said "Bluetooth is off" or "No devices yet".
     /// Every blocked state now says why, and only the one you can change offers a button.
     @Test func aManagedMacSaysBluetoothIsManagedNotOff() {
         let all: [CBManagerAuthorization] = [.notDetermined, .restricted, .denied, .allowedAlways]
