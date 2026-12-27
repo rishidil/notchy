@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.34: Timer links can't crash Notchy
+
+- **Fixed: a `notchy://timer` link with a nonsense length could crash Notchy.** Any website can open these links.
+  Lengths that aren't a real number of minutes are now ignored, and timers top out at 24 hours.
+
 ## 1.34.33: Allow All names both settings you switch on
 
 - **Fixed: Settings → Permissions said Full Disk Access was the only permission you turn on yourself.** Accessibility
