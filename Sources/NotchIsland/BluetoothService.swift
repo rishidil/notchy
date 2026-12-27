@@ -125,7 +125,7 @@ final class BluetoothService: NSObject, ObservableObject {
 
     /// Only the CoreBluetooth manager whose creation shows the permission prompt; released once it's answered.
     private var permissionRequest: CBCentralManager?
-    /// Waiting for the answer to the Bluetooth prompt (Allow All's next step).
+    /// Waiting for the answer to the Bluetooth prompt (Allow all's next step).
     private var accessAnswered: [() -> Void] = []
 
     private func finishAccessRequest() {
@@ -135,7 +135,7 @@ final class BluetoothService: NSObject, ObservableObject {
         waiting.forEach { $0() }
     }
 
-    /// Starts if Bluetooth access has been decided; otherwise waits for `requestAccess` (the tab, Settings or Allow All).
+    /// Starts if Bluetooth access has been decided; otherwise waits for `requestAccess` (the tab, Settings or Allow all).
     func start() {
         guard !isRunning, !isDemoMode else { return }
         guard Self.startsWithoutPrompt(Self.authorization) else {
@@ -171,8 +171,8 @@ final class BluetoothService: NSObject, ObservableObject {
     }
 
     /// Shows macOS's Bluetooth prompt without blocking, then starts once it's answered. Only for something the user
-    /// did (the tab's Allow button, Settings → Permissions, Allow All).
-    /// `then` runs once the question is answered (or right away if it already was), so Allow All asks one thing after
+    /// did (the tab's Allow button, Settings → Permissions, Allow all).
+    /// `then` runs once the question is answered (or right away if it already was), so Allow all asks one thing after
     /// another without blocking the main thread.
     func requestAccess(then done: (() -> Void)? = nil) {
         guard !isDemoMode else { done?(); return }

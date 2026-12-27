@@ -29,7 +29,7 @@ extension HomeTileKind {
         case .timer: "The timer, while one is set"
         case .todos: "Your to-dos that aren't done yet"
         case .agents: "T3 Code agents at work or waiting for you"
-        case .toggles: "Keep Awake, Mute, Dark Mode, Screenshot and Sleep Display: pick which ones"
+        case .toggles: "Keep Awake, Mute, Dark Mode, Screenshot and Sleep display: pick which ones"
         case .volume: "A volume slider"
         case .brightness: "A brightness slider"
         case .apps: "Your favorite apps"

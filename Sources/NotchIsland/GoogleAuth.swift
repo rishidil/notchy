@@ -53,8 +53,8 @@ enum GoogleError: Error, Equatable {
         case .denied: "Google Tasks wasn't allowed. Click Connect and tick the box to let Notchy see your tasks."
         case .offline: "Couldn't reach Google. Notchy will try again."
         case .rateLimited: "Google is busy right now. Notchy will try again."
-        case .notAllowed: "Google said no. Try disconnecting and connecting Google Tasks again."
-        case .listGone: "That Google Tasks list is gone. Pick another one in Settings → Connections."
+        case .notAllowed: "Google didn't allow that. Disconnect and connect again in Settings → Connections → Google Tasks."
+        case .listGone: "That Google Tasks list is gone. Pick another one in Settings → Connections → Google Tasks."
         case .keychain: "Notchy couldn't save your Google sign-in in your keychain. Try connecting again."
         case .server, .badResponse, .taskGone: "Google had a problem. Notchy will try again."
         }

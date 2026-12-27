@@ -22,8 +22,8 @@ enum HomeShortcut: String, CaseIterable, Identifiable {
         case .askAI: "Ask AI"
         case .talk: "Talk to AI"
         case .focusTimer: "Focus"
-        case .newTodo: "New To-Do"
-        case .brief: "Brief Me"
+        case .newTodo: "New to-do"
+        case .brief: "Brief me"
         case .off: "None"
         }
     }

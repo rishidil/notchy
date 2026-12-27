@@ -166,7 +166,7 @@ private struct HomeBuilderEditor: View, Equatable {
             }
         }
         .confirmationDialog("Reset Home to the default tiles?", isPresented: $confirmingReset) {
-            Button("Reset to Default", role: .destructive) { withAnimation(NotchViewModel.spring) { store.draft?.resetToDefault() } }
+            Button("Reset to default", role: .destructive) { withAnimation(NotchViewModel.spring) { store.draft?.resetToDefault() } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Home goes back to the tiles it came with. Click Save to use them, or Revert to keep your own.")
@@ -227,7 +227,7 @@ private struct HomeBuilderToolbar: View {
         HStack(spacing: 8) {
             status
             Spacer(minLength: 8)
-            Button("Reset to Default…") { confirmingReset = true }
+            Button("Reset to default…") { confirmingReset = true }
                 .disabled(!draft.canReset)
                 .help("Go back to the tiles Home came with")
             Button("Revert") { withAnimation(NotchViewModel.spring) { draft.revert() } }
@@ -612,12 +612,12 @@ private struct HomeBuilderTileOptions: View {
     private var orderButtons: some View {
         HStack(spacing: 6) {
             Button { withAnimation(NotchViewModel.spring) { draft.move(tile.identity, by: -1) } } label: {
-                Label("Move Earlier", systemImage: "arrow.up")
+                Label("Move earlier", systemImage: "arrow.up")
             }
             .disabled(!draft.canMove(tile.identity, by: -1))
             .help("Show this tile earlier on Home")
             Button { withAnimation(NotchViewModel.spring) { draft.move(tile.identity, by: 1) } } label: {
-                Label("Move Later", systemImage: "arrow.down")
+                Label("Move later", systemImage: "arrow.down")
             }
             .disabled(!draft.canMove(tile.identity, by: 1))
             .help("Show this tile later on Home")
@@ -835,7 +835,7 @@ private struct HomeBuilderRowSwitches: View {
                         }
                     }
                 } label: {
-                    Label("Add Switch", systemImage: "plus")
+                    Label("Add switch", systemImage: "plus")
                 }
                 .fixedSize()
                 .controlSize(.small)
@@ -885,14 +885,14 @@ private struct HomeBuilderAppsList: View {
                         withAnimation(NotchViewModel.spring) { $skipped.wrappedValue = binding.wrappedValue.addApps(ids) }
                     }
                 } label: {
-                    Label("Add Apps…", systemImage: "plus")
+                    Label("Add apps…", systemImage: "plus")
                 }
                 .controlSize(.small)
                 .disabled(draft.apps.count >= HomeAppList.maxApps)
                 .help("Pick apps to show on the tile")
             }
             if draft.apps.isEmpty {
-                Text("No apps yet. Click Add Apps to pick some.").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                Text("No apps yet. Click Add apps to pick some.").font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             if skipped > 0 || draft.apps.count >= HomeAppList.maxApps {
                 let what = skipped == 1 ? "1 app wasn't added. " : skipped > 1 ? "\(skipped) apps weren't added. " : ""

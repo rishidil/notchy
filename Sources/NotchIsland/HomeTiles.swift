@@ -71,7 +71,7 @@ enum HomeQuickToggle: String, CaseIterable, Identifiable, Codable, Sendable {
         case .keepAwake: "Keep Awake"
         case .mute: "Mute"
         case .screenshot: "Screenshot"
-        case .sleepDisplay: "Sleep Display"
+        case .sleepDisplay: "Sleep display"
         }
     }
 

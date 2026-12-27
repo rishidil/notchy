@@ -504,7 +504,7 @@ final class NotchViewModel: ObservableObject {
         guard d.stringArray(forKey: "enabledTabs") != nil else { return } // brand-new install: the welcome window covers it
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
             // One stop for the new permissions (microphone, speech), so voice never has to ask mid-use.
-            self?.show(.toast(symbol: "wand.and.stars", text: "New: the AI acts for you, and you can talk to it · Click to finish setup", tint: .claude),
+            self?.show(.toast(symbol: "wand.and.stars", text: "New: the AI can act for you · Click to set up", tint: .claude),
                        for: 12, kind: .updates, action: { [weak self] in self?.openSettings(page: .permissions) })
         }
     }
@@ -539,7 +539,7 @@ final class NotchViewModel: ObservableObject {
         }
         d.set(true, forKey: "announcedClaude")
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            self?.show(.toast(symbol: "sparkle", text: "New: AI in your notch, with Claude · Click to set it up", tint: .claude), for: 10, kind: .updates,
+            self?.show(.toast(symbol: "sparkle", text: "New: Claude in your notch · Click to set up", tint: .claude), for: 10, kind: .updates,
                        action: { [weak self] in self?.openSettings(page: .connections) })
         }
     }
@@ -809,7 +809,7 @@ final class NotchViewModel: ObservableObject {
                 self?.show(.toast(symbol: "battery.50percent", text: "Low Power Mode is on", tint: .green), for: 3, kind: .feedback)
             } else {
                 LowPowerMode.openBatterySettings()
-                self?.show(.toast(symbol: "gearshape.fill", text: "Switch on Low Power Mode in Battery settings", tint: .white), for: 5, kind: .feedback)
+                self?.show(.toast(symbol: "gearshape.fill", text: "Turn on Low Power Mode in System Settings", tint: .white), for: 5, kind: .feedback)
             }
         }
     }

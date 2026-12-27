@@ -201,12 +201,12 @@ final class OnDeviceEngine: ChatEngine {
         } catch let error as LanguageModelSession.GenerationError {
             if case .exceededContextWindowSize = error {
                 reset() // start fresh next time; this chat is too long for the small model
-                return .failure("This chat got too long for the on-device model. Start a New Chat, or ask Claude.")
+                return .failure("This chat got too long for the on-device model. Click New chat, or ask Claude.")
             }
             if case .guardrailViolation = error { return .failure("Apple's model won't answer that one. Try asking Claude.") }
-            return .failure("The on-device model couldn't answer: \(error.localizedDescription)")
+            return .failure("Apple's on-device model couldn't answer. Try again, or ask Claude.")
         } catch {
-            return .failure("The on-device model couldn't answer: \(error.localizedDescription)")
+            return .failure("Apple's on-device model couldn't answer. Try again, or ask Claude.")
         }
         return .answer(text: text, sources: [], note: nil)
         #else
@@ -371,7 +371,7 @@ final class T3ChatEngine: ChatEngine {
 
     func ask(_ question: String, files: [ClaudeAttachment], context: String?,
              update: @escaping (EngineUpdate) -> Void) async -> EngineResult {
-        guard let cli = agents.cliPath else { return .failure("T3 Code isn't installed.") }
+        guard let cli = agents.cliPath else { return .failure("T3 Code isn't installed. Get it at t3.codes, open it once, then try again.") }
         let folder = Self.folder, chat = chatID, model = self.model, existing = threadID, actions = actionHandler != nil
         update(EngineUpdate(activity: .working("Starting Claude")))
 
@@ -384,7 +384,7 @@ final class T3ChatEngine: ChatEngine {
                     let before = T3ChatDB.latestOrdinal(threadID: thread) ?? 0
                     let text = Self.message(question, fileNames: shown, context: context, preamble: nil)
                     guard AgentsService.run(cli, ["thread", "send", thread, "-"], stdin: text) != nil else {
-                        throw EngineError("Couldn't send to T3 Code. Is it running?")
+                        throw EngineError("Couldn't send to T3 Code. Open T3 Code, then try again.")
                     }
                     return .success((thread, before))
                 }
@@ -393,28 +393,28 @@ final class T3ChatEngine: ChatEngine {
                 // Created in T3 Code's "approval-required" mode, so Claude asks before running commands or changing
                 // files (the approvals appear right in the chat). Fails closed: never falls back to full access.
                 guard let project = T3ChatDB.projectID(path: folder.path) else {
-                    throw EngineError("Couldn't find Notchy's chats project in T3 Code.")
+                    throw EngineError("Couldn't find Notchy's chats in T3 Code. Open T3 Code, then try again.")
                 }
                 let thread: String
                 do {
                     thread = try Self.createThread(cli, project, String(title), Self.providerID, model)
                 } catch {
-                    throw EngineError("Couldn't start a chat in T3 Code: \(error.localizedDescription)")
+                    throw EngineError("Couldn't start a chat in T3 Code. Open T3 Code, then try again.")
                 }
                 guard AgentsService.run(cli, ["thread", "send", thread, "-"], stdin: text) != nil else {
-                    throw EngineError("Couldn't send to T3 Code. Is it running, with Claude signed in?")
+                    throw EngineError("Couldn't send to T3 Code. Open T3 Code, check Claude is signed in there, then try again.")
                 }
                 return .success((thread, 0))
             } catch let e as EngineError {
                 return .failure(e)
             } catch {
-                return .failure(EngineError(error.localizedDescription))
+                return .failure(EngineError("Couldn't reach T3 Code. Open T3 Code, then try again."))
             }
         }.value
 
         guard case .success(let (thread, afterOrdinal)) = started else {
             if case .failure(let e) = started { return .failure(e.message) }
-            return .failure("Couldn't reach T3 Code.")
+            return .failure("Couldn't reach T3 Code. Open T3 Code, then try again.")
         }
         threadID = thread
 
@@ -467,7 +467,7 @@ final class T3ChatEngine: ChatEngine {
         if T3ChatDB.projectExists(path: folder.path) { return }
         guard AgentsService.run(cli, ["project", "add", "--title", "Notchy", folder.path]) != nil
                 || T3ChatDB.projectExists(path: folder.path) else {
-            throw EngineError("Couldn't set up Notchy's chats in T3 Code. Is it running?")
+            throw EngineError("Couldn't set up Notchy's chats in T3 Code. Open T3 Code, then try again.")
         }
     }
 
@@ -667,7 +667,7 @@ final class ClaudeAPIEngine: ChatEngine {
                 }
             } catch {
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled { return .failure("Stopped") }
-                return .failure("Lost the connection to Claude: \(error.localizedDescription)")
+                return .failure("Lost the connection to Claude. Check your internet connection and try again.")
             }
             if Task.isCancelled { return .failure("Stopped") }
             if let err = acc.errorMessage { return .failure(err) }
@@ -706,7 +706,7 @@ final class ClaudeAPIEngine: ChatEngine {
                 return .failure("Claude can't help with that one. Try rephrasing the question.")
             default:
                 var note: String?
-                if acc.stopReason == "max_tokens" { note = "Answer cut off (too long)" }
+                if acc.stopReason == "max_tokens" { note = "Answer cut off. Ask for a shorter answer." }
                 if acc.usedFallback { note = [note, "Answered by a fallback model"].compactMap { $0 }.joined(separator: " · ") }
                 return keep(userTurn, answer: shownText, sources: sources, note: note)
             }

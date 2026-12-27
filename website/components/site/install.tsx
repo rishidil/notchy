@@ -18,7 +18,7 @@ const steps = [
     .
   </>,
   <>
-    Pick your tabs, then click <b className="font-medium text-foreground">Allow All</b> so no feature stops to ask later.
+    Pick your tabs, then click <b className="font-medium text-foreground">Allow all</b> so no feature stops to ask later.
   </>,
 ];
 

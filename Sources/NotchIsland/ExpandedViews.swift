@@ -275,7 +275,7 @@ struct HomeEditRow: View {
             Spacer(minLength: 0)
             PillButton(title: "Edit", symbol: "square.grid.2x2") { vm.openHomeBuilder() }
                 .accessibilityLabel("Edit Home")
-                .help("Choose the tiles on Home in Settings")
+                .help("Choose the tiles on Home in Settings → Home")
         }
         .frame(height: NotchViewModel.homeEditRowHeight)
     }
@@ -584,13 +584,13 @@ struct KeepAwakeMenu: ViewModifier {
     func body(content: Content) -> some View {
         if toggle == .keepAwake {
             content.contextMenu {
-                Button("Keep Awake for 1 Hour") { toggles.startKeepAwake(minutes: 60) }
-                Button("Keep Awake for 2 Hours") { toggles.startKeepAwake(minutes: 120) }
-                Button("Keep Awake for 4 Hours") { toggles.startKeepAwake(minutes: 240) }
-                Button("Keep Awake Indefinitely") { toggles.startKeepAwake(minutes: 0) }
+                Button("Keep awake for 1 hour") { toggles.startKeepAwake(minutes: 60) }
+                Button("Keep awake for 2 hours") { toggles.startKeepAwake(minutes: 120) }
+                Button("Keep awake for 4 hours") { toggles.startKeepAwake(minutes: 240) }
+                Button("Keep awake until I stop it") { toggles.startKeepAwake(minutes: 0) }
                 if toggles.keepAwake {
                     Divider()
-                    Button("Stop Keeping Awake") { toggles.stopKeepAwake() }
+                    Button("Stop keeping awake") { toggles.stopKeepAwake() }
                 }
             }
         } else {
@@ -697,7 +697,7 @@ struct AppShelfRow: View {
         .buttonStyle(PressableStyle())
         .help(app.name)
         .contextMenu {
-            Button("Remove \(app.name) from Shelf") { shelf.remove(app) }
+            Button("Remove \(app.name) from shelf") { shelf.remove(app) }
         }
     }
 
@@ -711,9 +711,9 @@ struct AppShelfRow: View {
                 }
             }
             Divider()
-            Menu("Remove from Shelf") {
+            Menu("Remove from shelf") {
                 ForEach(rest) { app in
-                    Button("Remove \(app.name) from Shelf") { shelf.remove(app) }
+                    Button("Remove \(app.name) from shelf") { shelf.remove(app) }
                 }
             }
         } label: {
@@ -945,14 +945,14 @@ struct ShelfTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("File Shelf").font(.system(size: 13, weight: .semibold))
+                Text("File shelf").font(.system(size: 13, weight: .semibold))
                 if !files.items.isEmpty {
                     Text("\(files.items.count) item\(files.items.count == 1 ? "" : "s")")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
                 }
                 Spacer()
                 if !files.items.isEmpty {
-                    PillButton(title: "AirDrop All", symbol: "airplayaudio") { files.airDrop(files.items) }
+                    PillButton(title: "AirDrop all", symbol: "airplayaudio") { files.airDrop(files.items) }
                     PillButton(title: "Clear", symbol: "trash") { files.clear() }
                 }
             }
@@ -1013,7 +1013,7 @@ struct FileTile: View {
             Button("Show in Finder") { files.reveal(item) }
             Button("AirDrop") { files.airDrop([item]) }
             Divider()
-            Button("Remove from Shelf") { files.remove(item) }
+            Button("Remove from shelf") { files.remove(item) }
         }
     }
 }
