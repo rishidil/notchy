@@ -96,12 +96,13 @@ extension NotchViewModel {
         let curve = Self.scriptedAppleIsland(rest: rest, widen: widen, lower: lower, hold: hold)
         let start = ProcessInfo.processInfo.systemUptime
         if MotionLog.isOn {
-            let now = Date()
+            MotionLog.appleScripts += 1
+            let now = Date(), script = MotionLog.appleScripts
             for frame in 0...Int((0.5 + hold) * 60) + 1 {
                 let t = Double(frame) / 60
-                MotionLog.apple(curve(t), at: now.addingTimeInterval(t))
+                MotionLog.apple(curve(t), at: now.addingTimeInterval(t), script: script)
             }
-            MotionLog.appleEnd(at: now.addingTimeInterval(3))
+            MotionLog.appleEnd(at: now.addingTimeInterval(3), script: script)
         }
         demoReadIsland(from: { curve(ProcessInfo.processInfo.systemUptime - start) }, real: real, for: 3)
     }

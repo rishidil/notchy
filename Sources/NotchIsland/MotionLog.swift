@@ -125,17 +125,21 @@ enum MotionLog {
     }
 
     /// Apple's island as the demo scripts it (`demoScriptAppleIsland`), stamped with when it looks like that: its width,
-    /// centered on the screen, and its bottom edge, down from the top of the screen. `apple end`: the script is over
+    /// centered on the screen, and its bottom edge, down from the top of the screen. Each script has a number: a newer
+    /// script replaces the reading, so the analyzer ignores an older one's later lines. `apple end`: that script is over
     /// (the real reading is back), so the analyzer stops comparing against it.
-    static func apple(_ m: DynamicIsland.Measurement, at time: Date) {
+    static func apple(_ m: DynamicIsland.Measurement, at time: Date, script: Int) {
         guard isOn else { return }
-        write(String(format: "apple %.1f %.1f", m.width, m.bottom), at: time)
+        write(String(format: "apple %.1f %.1f script %d", m.width, m.bottom, script), at: time)
     }
 
-    static func appleEnd(at time: Date) {
+    static func appleEnd(at time: Date, script: Int) {
         guard isOn else { return }
-        write("apple end", at: time)
+        write("apple end script \(script)", at: time)
     }
+
+    /// Numbers the scripts in `apple` lines.
+    nonisolated(unsafe) static var appleScripts = 0
 
     static func state(_ name: String) {
         guard isOn else { return }

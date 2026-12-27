@@ -30,8 +30,13 @@ enum SystemEventsJourney {
 
 @Suite("System events: the demo hooks behind motion-check --events", .serialized)
 struct SystemEventsTests {
-    @Test func theScriptPlaysTheJourneyTheTestsCheck() throws {
+    @Test @MainActor func theScriptPlaysTheJourneyTheTestsCheck() throws {
         #expect(try SystemEventsJourney.scriptSequence() == SystemEventsJourney.states)
+        // Every state is one the demo knows (an unknown name would do nothing and still "pass" on screen).
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+        for state in Set(SystemEventsJourney.states) { #expect(DemoData.apply(state: state, on: vm), "\(state) isn't a demo state") }
+        #expect(!DemoData.apply(state: "no-such-state", on: vm) && !DemoData.apply(state: "tab-nope", on: vm))
         // The charger alternates, so every plug and unplug is a real change.
         let power = SystemEventsJourney.states.filter { $0.hasPrefix("power-") }
         #expect(power.count >= 4)
@@ -90,6 +95,8 @@ struct SystemEventsTests {
             for state in SystemEventsJourney.states {
                 IslandSweep.show(state, on: vm)
                 guard state.hasPrefix("power-") else { continue }
+                // The charger change really happened (so "no pop-up" below means Notchy held it back, not that nothing ran).
+                #expect(vm.battery.onAC == (state == "power-plug"), "[\(config)] \(state) didn't reach the battery")
                 if case .battery? = vm.transient { sawPopUp = true }
                 if config.dynamicIsland {
                     if case .battery? = vm.transient { Issue.record("[\(config)] Notchy's charger pop-up drew under Apple's after \(state)") }

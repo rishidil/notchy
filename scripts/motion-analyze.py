@@ -405,10 +405,12 @@ def under_apple(log, grace=0.3):
             p = line.split()
             if len(p) < 2:
                 continue
-            if p[1] == "apple" and len(p) >= 3 and p[2] == "end":
-                events.append((float(p[0]), "apple", None))  # the script is over: the real reading is back
-            elif p[1] == "apple" and len(p) >= 4:
-                events.append((float(p[0]), "apple", (float(p[2]), float(p[3]))))
+            if p[1] == "apple" and len(p) >= 3:
+                # `apple <w> <bottom> script <n>` or `apple end script <n>`: a newer script replaces an older one's
+                # reading, so the older one's later lines (logged ahead, on its own clock) no longer count.
+                script = int(p[p.index("script") + 1]) if "script" in p else 0
+                reading = None if p[2] == "end" else (float(p[2]), float(p[3]))
+                events.append((float(p[0]), "apple", (script, reading)))
             elif p[1] == "island":
                 kv = dict(zip(p[6::2], p[7::2]))
                 if "gap" in kv:
@@ -416,7 +418,7 @@ def under_apple(log, grace=0.3):
                                                             kv.get("floating") == "1", float(kv.get("top", "0")),
                                                             float(kv.get("band", "0")), float(p[5]))))
     events.sort(key=lambda e: e[0])
-    apple, island, since, found = None, None, None, []
+    apple, island, since, found, current = None, None, None, [], -1
 
     def violation():
         if not apple or not island or not island[0]:
@@ -432,14 +434,20 @@ def under_apple(log, grace=0.3):
             return "Apple's island reaches %d pt but Notchy's band ends at %d pt, over what's below it" % (bottom, band)
         return None
 
-    for t, kind, value in events + [(float("inf"), "end", None)]:
+    # The log's last line ends any episode still open: only what was observed counts.
+    last = events[-1][0] if events else 0.0
+    for t, kind, value in events + [(last, "end", None)]:
         if since is not None:
             start, detail = since
             if t - start > grace:
-                found.append(("UNDER", start, "%s for at least %.2f s" % (detail, min(t, start + 60) - start)))
+                found.append(("UNDER", start, "%s for at least %.2f s" % (detail, t - start)))
                 since = (float("inf"), detail)  # one finding per episode
         if kind == "apple":
-            apple = value
+            script, reading = value
+            if script > current:
+                current = script
+            if script == current:
+                apple = reading
         elif kind == "island":
             island = value
         v = violation()
@@ -614,6 +622,14 @@ def self_test(log, region, out):
     ok &= under_case("closed-band-grows", [isl(0, 400), "1.00 apple 350 78", isl(1.1, 400, height=80, band=80),
                                            "3.00 apple 200 32"], False)
     # A reading left over from the script (the shrink sampled halfway) is cleared by its end line.
+    # Two charger scripts a second apart: the first one's shrink (logged ahead) mustn't hide the second one's overlap.
+    first = ["%.3f apple %d 32 script 1" % (t / 60, w) for t, w in
+             [(0, 200), (15, 310), (105, 310), (110, 290), (115, 260), (120, 230), (125, 210), (130, 200)]]
+    ok &= under_case("superseded-script", [isl(0, 320)] + first + ["1.000 apple 310 32 script 2", isl(1.70, 210),
+                                                                    isl(2.20, 320), "3.000 apple end script 1",
+                                                                    "4.000 apple end script 2"], True)
+    # An overlap that the log ends 0.1 s into isn't a finding (nothing longer than the grace was observed).
+    ok &= under_case("short-at-the-end", [isl(0, 210), "1.00 apple 310 32 script 1", isl(1.1, 210)], False)
     ok &= under_case("ends-cleanly", [isl(0, 210), "0.10 apple 200 32", "1.00 apple 260 32", "1.05 apple end",
                                       isl(5, 210)], False)
     # With a real motion log: the journey as logged passes, and the AI-tab drop is caught.
