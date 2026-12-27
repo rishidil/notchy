@@ -160,8 +160,11 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
   `testFix42`) that fails before the fix and passes after it. Prefer a property-style check that sweeps every state
   over one example: `RegressionInvariantTests` sweeps every demo state, tab, size, look and screen through every
   120 Hz step of the island's spring (the window holds the island, never more than it, top edge pinned), keyboard
-  focus across every tab, idle timers, one-line live activities, the volume hand-over and desktop switches. A bug in
-  one of those classes gets a case there. An invariant that fails on `main` is a real bug: file it and mark that test
+  focus across every tab, idle timers, one-line live activities, the volume hand-over and desktop switches.
+  `IslandCombinationInvariantTests` sweeps every pop-up over every live activity (ownership by Apple's island, then the
+  size, then the priority), and `MacModelInvariantTests` a table of real Macs (every notch at every scaling, Apple's
+  island, no notch, clamshell, several displays, plug and unplug, macOS 14 to 27). A bug in one of those classes gets
+  a case there; a new Mac or display setup gets a row in `MacTable`. An invariant that fails on `main` is a real bug: file it and mark that test
   `.disabled("tracked: <bug>")` until it's fixed.
 - **Window, motion or focus changes also run `./scripts/motion-check.sh`** on a Mac with a notch or Dynamic Island
   and attach its result (the PASS/FAIL lines and the contact sheet) to the PR. It plays the demo journey on screen,
