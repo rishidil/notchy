@@ -358,7 +358,7 @@ struct MinimalConfig: Equatable {
     static func tabsKey(_ size: NotchSize) -> String { "minimalTabs.\(size.rawValue)" }
     static func tabsOffKey(_ size: NotchSize) -> String { "minimalTabsOff.\(size.rawValue)" }
 
-    static func load(from defaults: UserDefaults = .standard) -> MinimalConfig {
+    static func load(from defaults: UserDefaults = AppDefaults.store) -> MinimalConfig {
         var config = MinimalConfig()
         config.size = defaults.string(forKey: sizeKey).flatMap(NotchSize.init(rawValue:)) ?? .large
         for size in [NotchSize.medium, .small] {
@@ -378,7 +378,7 @@ struct MinimalConfig: Equatable {
     }
 
     /// Saves everything the user chose (and nothing they didn't).
-    func save(to defaults: UserDefaults = .standard) {
+    func save(to defaults: UserDefaults = AppDefaults.store) {
         defaults.set(size.rawValue, forKey: Self.sizeKey)
         for size in [NotchSize.medium, .small] {
             if let set = activitiesBySize[size] {

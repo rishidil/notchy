@@ -251,6 +251,46 @@ struct DemoReadingsInvariantTests {
             }
         }
     }
+
+    /// The demo's app shelf, notifications and files showed apps from the Mac that ran it (its saved shelf, Cursor's
+    /// icon, the document icons of its own apps), so the website's clips showed one Mac's apps. In every demo state,
+    /// every app and icon the demo shows is a fixed sample, and none is looked up on this Mac.
+    @Test @MainActor func everyDemoStateShowsOnlySampleApps() async {
+        for config in IslandConfig.all where config.look == .black && config.screen != .offscreen {
+            try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+            for state in IslandSweep.journey {
+                IslandSweep.show(state, on: vm)
+                #expect(vm.shelf.apps.map(\.id) == SampleApps.shelf, "[\(config)] \(state): shelf \(vm.shelf.apps.map(\.id))")
+                #expect(vm.shelf.apps.allSatisfy { $0.url == nil }, "[\(config)] \(state): a shelf app is an app on this Mac")
+                #expect(vm.shelf.running.isSubset(of: SampleApps.shelf), "[\(config)] \(state): this Mac's running apps")
+                var shown = vm.notifications.history
+                if case .notification(let item) = vm.transient { shown.append(item) }
+                for n in shown {
+                    let sample = SampleApps.app(n.bundleID) != nil && n.appURL == nil
+                    let sampleIcon = n.icon != nil && n.icon === SampleApps.icon(n.bundleID)
+                    #expect(sample && sampleIcon, "[\(config)] \(state): notification from \(n.bundleID) isn't a sample app")
+                }
+                let sampleFiles = vm.files.items.allSatisfy { $0.sample }
+                #expect(sampleFiles, "[\(config)] \(state): a file icon from this Mac's apps")
+            }
+        }
+        #expect(HomeBuilderDraft.demoApps.allSatisfy { SampleApps.app($0) != nil }, "Settings → Home's demo lists real apps")
+    }
+
+    /// A demo shelf keeps to its sample apps whatever it's asked to do: nothing on this Mac is added, opened or shown.
+    @Test @MainActor func theDemoShelfNeverReachesThisMacsApps() {
+        let shelf = AppShelf(persists: false, readsMac: false)
+        #expect(shelf.apps.isEmpty && shelf.running.isEmpty, "a shelf that doesn't read the Mac read the saved shelf")
+        shelf.applyDemo()
+        #expect(shelf.setApps(["com.apple.finder", "sample.notchy.mail"]) == ["sample.notchy.mail"])
+        shelf.reset()
+        #expect(shelf.apps.map(\.id) == SampleApps.shelf)
+        for id in SampleApps.all.keys {
+            #expect(AppShelf.makeApp(id)?.url == nil && SampleApps.icon(id) != nil, "\(id) resolved to an installed app")
+        }
+    }
 }
 
 /// In demo mode the Dark Mode and Keep Awake switches showed this Mac's real appearance and Keep Awake session, and
@@ -415,6 +455,12 @@ struct OpeningScrollInvariantTests {
     }
 
     /// The first scroll view inside `root`.
+    /// The whole list shows without scrolling: laid out (some content) and no taller than what's visible.
+    @MainActor static func fitsWithoutScrolling(_ root: NSView) -> Bool {
+        guard let s = scrollView(in: root), let doc = s.documentView else { return false }
+        return doc.frame.height > 0 && doc.frame.height <= s.contentView.bounds.height + 0.5
+    }
+
     @MainActor static func scrollView(in root: NSView) -> NSScrollView? {
         if let s = root as? NSScrollView { return s }
         for v in root.subviews { if let s = scrollView(in: v) { return s } }
@@ -453,12 +499,12 @@ struct OpeningScrollInvariantTests {
             let byDay = CalendarRange.group(events, days: days)
             let list = { WeekList(days: days, byDay: byDay, loaded: true, calendar: CalendarService()) }
             let (refWindow, reference) = await Self.host(list(), start: 200, end: 200)
-            await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } }
+            await waitUntil { Self.scrollOffsets(reference).contains { $0 > 0 } }
             let expected = Self.scrollOffsets(reference)
             #expect(expected.count == 1 && expected[0] > 0, "[today is day \(todayIndex + 1)] the week didn't scroll to today")
             for start: CGFloat in [0, 30, 120, 260, 400, 800] {
                 let (window, host) = await Self.host(list(), start: start, end: 200)
-                let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
+                let settled = await waitUntil { Self.scrollOffsets(host) == expected }
                 #expect(settled, "[today is day \(todayIndex + 1), appeared \(Int(start)) pt tall] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
                 // Once the person scrolls (trackpad or mouse wheel), a later resize (Apple's island growing for the
                 // volume) leaves it alone.
@@ -501,7 +547,7 @@ struct OpeningScrollInvariantTests {
                 opening.scrollToTop(unless: scrolled)
                 await drainMainQueue(after: 0) // the scroll it queued has run (or been skipped)
                 let expected = personScrolled ? 20 : min(CGFloat(marked) * (rowHeight + spacing), content - height)
-                let landed = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == [expected] }
+                let landed = await waitUntil { Self.scrollOffsets(host) == [expected] }
                 #expect(landed, "[row \(marked)\(personScrolled ? ", after the person scrolled" : "")] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
                 // Another layout pass (the island settling by a point) doesn't undo it.
                 host.frame.size.height = height - 1
@@ -542,15 +588,16 @@ struct OpeningScrollInvariantTests {
                 for end: CGFloat in [180, 260] {
                     let tab = { AssistantTab(claude: vm.assistant).environmentObject(vm) }
                     let (refWindow, reference) = await Self.host(tab(), start: end, end: end)
-                    // (Waits for the reference to scroll down to the latest question, unless it all fits.)
-                    if earlier { await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } } }
+                    // (Waits for the reference to scroll down to the latest question, unless it all fits: then it never
+                    // scrolls, and waiting for a scroll would only run out the patience.)
+                    if earlier { await waitUntil { Self.scrollOffsets(reference).contains { $0 > 0 } || Self.fitsWithoutScrolling(reference) } }
                     let expected = Self.scrollOffsets(reference)
                     if !earlier {
                         #expect(expected.allSatisfy { $0 == 0 }, "[\(config), \(Int(end)) pt] the question isn't at the top: \(expected)")
                     }
                     for start: CGFloat in [0, 60, 400, 800] {
                         let (window, host) = await Self.host(tab(), start: start, end: end)
-                        let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
+                        let settled = await waitUntil { Self.scrollOffsets(host) == expected }
                         #expect(settled, "[\(config), appeared \(Int(start)) pt, \(Int(end)) pt] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
                         window.close()
                     }
@@ -576,7 +623,7 @@ struct OpeningScrollInvariantTests {
             guard let s = Self.scrollView(in: host), let doc = s.documentView else { return 0 }
             return max(0, doc.frame.height - s.contentView.bounds.height)
         }
-        let atEnd = await waitUntil(timeout: 5) { end() > 0 && abs((Self.scrollOffsets(host).first ?? 0) - end()) < 1 }
+        let atEnd = await waitUntil { end() > 0 && abs((Self.scrollOffsets(host).first ?? 0) - end()) < 1 }
         #expect(atEnd, "opened while streaming, the tab isn't at the end (\(end())): \(Self.scrollOffsets(host))")
         let streaming = Self.scrollOffsets(host).first ?? 0
         vm.assistant.demoStopStreaming()
@@ -961,6 +1008,88 @@ struct IdleInvariantTests {
         #expect(changes == 0, "\(changes) redraws from calendar checks without access")
     }
 
+    /// "Meeting soon" counted down to the first timed event that hadn't ended, which could be one already under way:
+    /// a long focus block or a timed "Out of office" hid the meeting starting in five minutes (it was "-90 minutes"
+    /// away). Sweeps an earlier event that started minutes, an hour or days ago, with and without an all-day event,
+    /// and every minute before the meeting: the countdown is always the meeting's.
+    @Test @MainActor func aMeetingSoonStillShowsWhileALongerEventIsUnderWay() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func event(_ id: String, start: TimeInterval, length: TimeInterval, allDay: Bool = false) -> CalendarService.EventInfo {
+            CalendarService.EventInfo(id: id, title: id, start: now.addingTimeInterval(start), end: now.addingTimeInterval(start + length),
+                                      isAllDay: allDay, color: nil, location: nil, meetingURL: nil)
+        }
+        for runningSince: TimeInterval in [-90, -3600, -3 * 86400] {
+            for withAllDay in [false, true] {
+                for minutes in 0...12 {
+                    let meeting = event("Meeting", start: TimeInterval(minutes * 60 - (minutes == 0 ? 20 : 0)), length: 1800)
+                    var agenda = [event("Running", start: runningSince, length: 5 * 86400), meeting]
+                    if withAllDay { agenda.insert(event("Holiday", start: -3600 * 5, length: 86400, allDay: true), at: 0) }
+                    agenda.sort { $0.start < $1.start }
+                    let config = "running since \(Int(runningSince)) s, all-day \(withAllDay), meeting in \(minutes) min"
+                    let found = CalendarService.minutesToNextStart(agenda, now: now)
+                    #expect(found == minutes, "[\(config)] counted down to \(found.map(String.init) ?? "nothing")")
+                    var inputs = NotchViewModel.ActivityInputs()
+                    inputs.eventMinutes = found
+                    let expected: LiveActivity = minutes <= 10 ? .event(minutes: minutes) : .none
+                    #expect(NotchViewModel.activity(inputs) == expected, "[\(config)] the island showed the wrong thing")
+                }
+            }
+        }
+        #expect(CalendarService.minutesToNextStart([event("Running", start: -60, length: 3600)], now: now) == nil)
+
+        // Through the island itself: the countdown and its color are the meeting's.
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        let real = Date()
+        let running = CalendarService.EventInfo(id: "Running", title: "Focus", start: real.addingTimeInterval(-3600),
+                                                end: real.addingTimeInterval(7200), isAllDay: false, color: .systemBlue,
+                                                location: nil, meetingURL: nil)
+        let meeting = CalendarService.EventInfo(id: "Meeting", title: "Standup", start: real.addingTimeInterval(5 * 60 - 30),
+                                                end: real.addingTimeInterval(1800), isAllDay: false, color: .systemRed,
+                                                location: nil, meetingURL: nil)
+        vm.calendar.applyDemo([running, meeting])
+        #expect(vm.activity == .event(minutes: 5), "the island showed \(vm.activity)")
+        #expect(vm.calendar.startingNext?.color == .systemRed, "the countdown isn't in the meeting's color")
+    }
+
+    /// A run-loop timer counts only the time the Mac is awake. With the lid closed past a timer's end, the island sat
+    /// at 0:00 after waking and the timer finished minutes late (a Pomodoro phase too). Sweeps a plain timer and a
+    /// Pomodoro, running or paused, waking before or after the end: an end that passed during sleep finishes on wake,
+    /// anything else carries on, and nothing acts on a wake once no timer runs.
+    @Test @MainActor func aTimerThatEndedDuringSleepFinishesWhenTheMacWakes() {
+        for pomodoro in [false, true] {
+            for paused in [false, true] {
+                for sleptPastEnd in [false, true] {
+                    let config = "\(pomodoro ? "Pomodoro" : "timer"), \(paused ? "paused" : "running"), slept \(sleptPastEnd ? "past" : "before") the end"
+                    let center = NotificationCenter()
+                    var clock = Date()
+                    let timer = TimerService(wakeCenter: center, now: { clock })
+                    timer.chime = {}
+                    var finished = 0, phases: [PomodoroPhase] = []
+                    timer.onFinish = { finished += 1 }
+                    timer.onPhaseChange = { phases.append($0) }
+                    defer { timer.cancel() }
+                    if pomodoro { timer.startPomodoro() } else { timer.start(seconds: 25 * 60) }
+                    if paused { timer.pause() }
+                    clock = clock.addingTimeInterval(sleptPastEnd ? 4 * 60 * 60 : 60)
+                    center.post(name: NSWorkspace.didWakeNotification, object: nil)
+                    let ends = sleptPastEnd && !paused
+                    if pomodoro {
+                        #expect(phases.count == (ends ? 1 : 0), "[\(config)] phases: \(phases)")
+                        #expect(timer.isActive, "[\(config)] the Pomodoro stopped")
+                    } else {
+                        #expect(finished == (ends ? 1 : 0), "[\(config)] finished \(finished) times")
+                        #expect(timer.isActive == !ends, "[\(config)] still showing: \(timer.isActive)")
+                    }
+                    // Once nothing runs, a wake does nothing.
+                    timer.cancel()
+                    let before = (finished, phases.count)
+                    center.post(name: NSWorkspace.didWakeNotification, object: nil)
+                    #expect(before == (finished, phases.count) && !timer.isActive, "[\(config)] a wake after cancel acted")
+                }
+            }
+        }
+    }
+
     /// While music played, every player event and every 20-second resync wrote the title, artist, album, duration,
     /// play state, position and artwork again, about six extra redraws of the whole island each time. A report that
     /// says what the island already shows now publishes nothing, playing or paused, from either player.
@@ -998,11 +1127,11 @@ struct IdleInvariantTests {
     /// keeps the cover and fetches nothing again, and a link that arrives in a later report is still fetched.
     @Test @MainActor func aLateCoverForThePreviousTrackNeverShowsOnTheNextOne() {
         final class Downloads {
-            var pending: [(title: String, done: (NSImage?) -> Void)] = []
+            var pending: [(title: String, done: (MusicController.ArtworkFetch) -> Void)] = []
             var started: [String] = []
             func finish(_ title: String, failing: Bool = false) {
                 guard let i = pending.firstIndex(where: { $0.title == title }) else { return }
-                pending.remove(at: i).done(failing ? nil : Downloads.cover(title))
+                pending.remove(at: i).done(.cover(failing ? nil : Downloads.cover(title)))
             }
             static var covers: [String: NSImage] = [:]
             static func cover(_ title: String) -> NSImage {
@@ -1072,6 +1201,111 @@ struct IdleInvariantTests {
                     }
                 }
             }
+        }
+    }
+
+    /// In Apple Music the artwork read asks for the *current* track's cover. After a fast skip that read could run
+    /// once Music was already on another song (or before it had moved to the new one), and that song's cover landed
+    /// on the track the island showed. Sweeps a skip of every length and every point at which the read runs: the
+    /// island shows a cover only when it's the cover of the track it shows, and a read that found another track is
+    /// asked again on the next report, so the right cover still arrives.
+    @Test @MainActor func aFastSkipInAppleMusicNeverPutsAnotherSongsCoverOnTheTrack() {
+        final class FakeMusic {
+            var current = ""            // the song Music is on right now
+            var pending: [(asked: MusicController.Snapshot, done: (MusicController.ArtworkFetch) -> Void)] = []
+            static var covers: [String: NSImage] = [:]
+            static func cover(_ title: String) -> NSImage {
+                if let c = covers[title] { return c }
+                let c = NSImage(size: NSSize(width: 4, height: 4))
+                covers[title] = c
+                return c
+            }
+            /// A real 1 × 1 image, so the reply parses like Music's does.
+            static let pixel: Data = {
+                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1, bitsPerSample: 8,
+                                           samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                           colorSpaceName: .deviceRGB, bytesPerRow: 4, bitsPerPixel: 32)!
+                return rep.representation(using: .png, properties: [:])!
+            }()
+            /// Runs the oldest read the way the real script does: it reads whatever song Music is on now.
+            func runNextRead() {
+                guard !pending.isEmpty else { return }
+                let read = pending.removeFirst()
+                let reply = NSAppleEventDescriptor.list()
+                reply.insert(NSAppleEventDescriptor(string: current), at: 1)
+                reply.insert(NSAppleEventDescriptor(string: "Artist"), at: 2)
+                reply.insert(NSAppleEventDescriptor(string: "Album"), at: 3)
+                reply.insert(NSAppleEventDescriptor(descriptorType: typeData, data: FakeMusic.pixel)!, at: 4)
+                // The real parser decides whether this cover is the asking track's; the fake hands back the cover of
+                // the song it actually read, so the test can tell whose cover the island shows.
+                switch MusicController.musicArtwork(from: reply, for: read.asked) {
+                case .otherTrack: read.done(.otherTrack)
+                case .cover(let img): read.done(.cover(img == nil ? nil : FakeMusic.cover(current)))
+                }
+            }
+        }
+        for skips in 1...3 {
+            for readAfter in 0...skips { // how many skips happen before the first pending read runs
+                let config = "\(skips) skip(s), read runs after \(readAfter)"
+                let music = MusicController(listensToPlayers: false)
+                let fake = FakeMusic()
+                var shownCoverOf: [ObjectIdentifier: String] = [:]
+                music.artworkLoader = { _, s, done in fake.pending.append((s, done)) }
+                func report(_ title: String) {
+                    var s = MusicController.Snapshot(state: "playing")
+                    s.title = title; s.artist = "Artist"; s.album = "Album"; s.duration = 200
+                    music.apply(s, from: .music)
+                }
+                let songs = (0...skips).map { "Song \($0)" }
+                for song in songs { shownCoverOf[ObjectIdentifier(FakeMusic.cover(song))] = song }
+                func check(_ step: String) {
+                    if let art = music.artwork {
+                        #expect(shownCoverOf[ObjectIdentifier(art)] == music.title,
+                                "[\(config)] \(step): \(shownCoverOf[ObjectIdentifier(art)] ?? "?")'s cover shows on \(music.title)")
+                    }
+                }
+                fake.current = songs[0]
+                report(songs[0])
+                // Music skips ahead before (some of) the reads run; its notification for each song follows.
+                for (i, song) in songs.dropFirst().enumerated() {
+                    fake.current = song
+                    if i + 1 == readAfter { while !fake.pending.isEmpty { fake.runNextRead(); check("read mid-skip") } }
+                    // The read can also run between Music moving on and its notification arriving.
+                    fake.runNextRead(); check("read before the notification")
+                    report(song); check("notification")
+                }
+                while !fake.pending.isEmpty { fake.runNextRead(); check("late read") }
+                // The follow-up report after the notification asks again, and the right cover arrives.
+                report(songs.last!)
+                while !fake.pending.isEmpty { fake.runNextRead(); check("follow-up read") }
+                #expect(music.artwork === FakeMusic.cover(songs.last!), "[\(config)] the track never got its own cover")
+            }
+        }
+    }
+
+    /// Music's artwork reply: a match gives the cover, a track with no artwork gives none, and any difference in
+    /// name, artist or album means Music had moved on.
+    @Test func musicsArtworkReplyIsCheckedAgainstTheTrackThatAsked() {
+        var s = MusicController.Snapshot(state: "playing")
+        s.title = "A"; s.artist = "B"; s.album = "C"
+        func reply(_ items: [String], data: Data? = nil) -> NSAppleEventDescriptor {
+            let d = NSAppleEventDescriptor.list()
+            for (i, v) in items.enumerated() { d.insert(NSAppleEventDescriptor(string: v), at: i + 1) }
+            if let data { d.insert(NSAppleEventDescriptor(descriptorType: typeData, data: data)!, at: items.count + 1) }
+            return d
+        }
+        let png = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1, bitsPerSample: 8,
+                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                   bytesPerRow: 4, bitsPerPixel: 32)!.representation(using: .png, properties: [:])
+        func isCover(_ r: MusicController.ArtworkFetch) -> Bool { if case .cover(let i) = r { return i != nil }; return false }
+        func isNone(_ r: MusicController.ArtworkFetch) -> Bool { if case .cover(let i) = r { return i == nil }; return false }
+        func isOther(_ r: MusicController.ArtworkFetch) -> Bool { if case .otherTrack = r { return true }; return false }
+        #expect(isNone(MusicController.musicArtwork(from: nil, for: s)))
+        #expect(isNone(MusicController.musicArtwork(from: reply([]), for: s)))
+        #expect(isNone(MusicController.musicArtwork(from: reply(["A", "B", "C"]), for: s)))
+        #expect(isCover(MusicController.musicArtwork(from: reply(["A", "B", "C"], data: png), for: s)))
+        for other in [["X", "B", "C"], ["A", "X", "C"], ["A", "B", "X"]] {
+            #expect(isOther(MusicController.musicArtwork(from: reply(other, data: png), for: s)), "\(other)")
         }
     }
 
@@ -1327,5 +1561,49 @@ struct HomePreviewInvariantTests {
             }
         }
         #expect(failures.isEmpty, "\(failures.prefix(8))")
+    }
+}
+
+/// The demo read the person's settings (notch size, tabs, saved shelf, muted apps) and wrote to them: a click on a demo
+/// switch, a mute or a dropped file landed in the person's settings, where a running Notchy picked it up. The demo now
+/// has a settings store of its own, emptied at every start, and every setting in the app goes through `AppDefaults`.
+@Suite("Regression net: the demo never reads or changes your settings", .serialized)
+struct DemoSettingsInvariantTests {
+    @Test func theDemosSettingsShareNothingWithYours() {
+        #expect(AppDefaults.make(demo: false) === UserDefaults.standard, "the app itself must use your settings")
+        let suite = "dev.notchisland.app.demo.tests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let key = "demoSettingsProbe.\(UUID().uuidString)"
+        UserDefaults.standard.set("yours", forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let demo = AppDefaults.make(demo: true, suite: suite)
+        #expect(demo !== UserDefaults.standard)
+        #expect(demo.object(forKey: key) == nil, "the demo read your setting")
+        demo.set("demo", forKey: key + ".written")
+        #expect(UserDefaults.standard.object(forKey: key + ".written") == nil, "the demo's change reached your settings")
+        #expect(UserDefaults.standard.string(forKey: key) == "yours", "the demo changed your setting")
+        // Every start is a clean one: nothing from an earlier demo carries over.
+        #expect(AppDefaults.make(demo: true, suite: suite).object(forKey: key + ".written") == nil)
+    }
+
+    /// Every setting the app reads or writes goes through `AppDefaults.store`, so none can skip the demo's store.
+    @Test func everySettingGoesThroughTheAppsStore() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources")
+        let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" && $0.lastPathComponent != "AppDefaults.swift" }
+        #expect(files.count > 50, "found no sources at \(sources.path)")
+        for file in files {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for (n, line) in lines.enumerated() {
+                if line.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
+                let code = line.replacingOccurrences(of: " ", with: "")
+                let banned = [#"UserDefaults\??\.standard"#, #"UserDefaults\??=\.standard"#, #"UserDefaults\(\)"#,
+                              #"(defaults|from|to|store):\.standard\b"#]
+                let skipsStore = banned.contains { code.range(of: $0, options: .regularExpression) != nil }
+                    || (code.contains("@AppStorage(") && !code.contains("store:AppDefaults.store"))
+                #expect(!skipsStore, "\(file.lastPathComponent):\(n + 1) skips AppDefaults.store: \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
     }
 }

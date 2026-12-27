@@ -12,7 +12,7 @@ enum TabStyle: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// The saved choice; unknown or missing values mean Automatic.
-    static func load(_ defaults: UserDefaults = .standard) -> TabStyle {
+    static func load(_ defaults: UserDefaults = AppDefaults.store) -> TabStyle {
         defaults.string(forKey: defaultsKey).flatMap(TabStyle.init(rawValue:)) ?? fallback
     }
 

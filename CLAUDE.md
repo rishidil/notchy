@@ -152,7 +152,9 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 
 ## Tests
 
-- `./scripts/test.sh`: all unit tests, offline, about 20–30 s. Must pass before every PR.
+- `./scripts/test.sh`: all unit tests, offline, about 20–30 s. Must pass before every PR. A run that stops partway
+  fails even if `swift test` exits 0: the script checks that Swift Testing's "Test run with N tests … passed" line is
+  there and that N is at least the number of `@Test`s in `Tests/`.
 - Add tests next to the feature (`Tests/NotchyTests/*Tests.swift`). Suites that share static state are `.serialized`.
 - **Every bug fix ships with a regression test named for the symptom** (`theIslandStaysPinnedToTheScreenTop`, not
   `testFix42`) that fails before the fix and passes after it. Prefer a property-style check that sweeps every state
@@ -171,6 +173,8 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
 - Tests never sleep for a fixed time or depend on how fast the machine is: CI runners are slow and can freeze for
   seconds. Wait on the condition (`waitUntil`, `waitUntilIdle`, `drainMainQueue` in `Waiting.swift`), inject the
   clock, or make fakes hold each step until the test releases it (`FakeT3.release`), so no intermediate state can be skipped.
+  Waits live only in `Waiting.swift` (`TestSystemTests` enforces it): a second helper with the same name once won
+  Swift's overload choice everywhere and gave up after 8 s on the clock.
 - Live tests are opt-in and must clean up (tokens, keychain items, threads):
   `NOTCHY_LIVE_ONDEVICE=1`, `NOTCHY_LIVE_T3_CHAT=1`, `NOTCHY_LIVE_T3=1`, `NOTCHY_LIVE_CLAUDE=1` (+ API key),
   `NOTCHY_LIVE_CLAUDE_CLI=1` (your real `claude`), `NOTCHY_LIVE_SPORTS=1` (reads ESPN's real scoreboards; no account).

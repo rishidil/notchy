@@ -774,7 +774,7 @@ struct AgendaRow: View {
 struct TimerTab: View {
     @ObservedObject var timer: TimerService
     @State private var customMinutes = 20
-    @AppStorage("timerMode") private var pomodoroMode = false
+    @AppStorage("timerMode", store: AppDefaults.store) private var pomodoroMode = false
     private let presets = [1, 3, 5, 10, 15, 25, 30, 45]
 
     var body: some View {

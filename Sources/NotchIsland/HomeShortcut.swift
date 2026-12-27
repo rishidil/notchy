@@ -12,7 +12,7 @@ enum HomeShortcut: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// The saved choice; unknown or missing values mean the default.
-    static func load(_ defaults: UserDefaults = .standard) -> HomeShortcut {
+    static func load(_ defaults: UserDefaults = AppDefaults.store) -> HomeShortcut {
         defaults.string(forKey: defaultsKey).flatMap(HomeShortcut.init(rawValue:)) ?? fallback
     }
 

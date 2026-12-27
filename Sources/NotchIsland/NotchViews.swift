@@ -326,7 +326,7 @@ struct CollapsedView: View {
         case .event:
             Image(systemName: "calendar")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color(nsColor: vm.calendar.nextEvent?.color ?? .systemOrange))
+                .foregroundStyle(Color(nsColor: vm.calendar.startingNext?.color ?? .systemOrange))
         case .timer, .timerDone:
             Image(systemName: vm.timer.phase?.symbol ?? "timer")
                 .font(.system(size: 13, weight: .semibold))
@@ -379,7 +379,7 @@ struct CollapsedView: View {
         case .event(let minutes):
             Text(minutes == 0 ? "now" : "\(minutes)m")
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Color(nsColor: vm.calendar.nextEvent?.color ?? .systemOrange))
+                .foregroundStyle(Color(nsColor: vm.calendar.startingNext?.color ?? .systemOrange))
         case .timer:
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 Text(TimerService.shortFormat(vm.timer.remaining(at: ctx.date)))

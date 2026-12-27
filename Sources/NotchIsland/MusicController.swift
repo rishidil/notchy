@@ -238,9 +238,16 @@ final class MusicController: ObservableObject {
         setArtwork(nil)
     }
 
+    /// What an artwork fetch found: the cover (nil when the track has none), or that the player had already moved to
+    /// another track by the time it was asked (Music reads the *current* track's artwork, which a fast skip changes).
+    enum ArtworkFetch {
+        case cover(NSImage?)
+        case otherTrack
+    }
+
     /// Fetches a track's artwork and calls back on the main queue. Tests swap in a fake that holds each download until
     /// the test releases it, so they can finish downloads out of order.
-    var artworkLoader: (PlayerApp, Snapshot, @escaping (NSImage?) -> Void) -> Void
+    var artworkLoader: (PlayerApp, Snapshot, @escaping (ArtworkFetch) -> Void) -> Void
 
     private func updateArtwork(_ s: Snapshot, _ app: PlayerApp) {
         let key = "\(app.rawValue)|\(s.artist)|\(s.title)|\(s.album)"
@@ -256,33 +263,61 @@ final class MusicController: ObservableObject {
         let hasArtLink = app == .music || s.artURL.flatMap(URL.init(string:)) != nil
         guard hasArtLink, !artworkRequested else { return }
         artworkRequested = true
-        artworkLoader(app, s) { [weak self] img in
+        artworkLoader(app, s) { [weak self] result in
             guard let self, self.artworkKey == key else { return }
-            // A Spotify download that failed is tried again on the next report with a link. (For Music, nothing
-            // means the track has no artwork: asking again would only repeat the AppleScript read.)
-            if img == nil, app == .spotify { self.artworkRequested = false }
-            self.setArtwork(img)
+            switch result {
+            case .otherTrack:
+                // The player was already on another track: that cover isn't this one's. Ask again on the next report
+                // (the follow-up read after every player event, or the resync while playing).
+                self.artworkRequested = false
+            case .cover(let img):
+                // A Spotify download that failed is tried again on the next report with a link. (For Music, nothing
+                // means the track has no artwork: asking again would only repeat the AppleScript read.)
+                if img == nil, app == .spotify { self.artworkRequested = false }
+                self.setArtwork(img)
+            }
         }
     }
 
+    /// Music's artwork read. It names the track it read along with the cover, so a cover read after a fast skip can be
+    /// told apart from the cover of the track that asked for it.
+    static let musicArtworkScript = """
+    tell application id "com.apple.Music"
+        try
+            set t to current track
+        on error
+            return {}
+        end try
+        set info to {name of t, artist of t, album of t}
+        try
+            return info & {raw data of artwork 1 of t}
+        end try
+        return info
+    end tell
+    """
+
+    /// Reads the reply to `musicArtworkScript` for the track `s`: its cover, no cover, or another track's.
+    static func musicArtwork(from d: NSAppleEventDescriptor?, for s: Snapshot) -> ArtworkFetch {
+        guard let d, d.numberOfItems >= 3 else { return .cover(nil) }
+        let name = d.atIndex(1)?.stringValue ?? ""
+        let artist = d.atIndex(2)?.stringValue ?? ""
+        let album = d.atIndex(3)?.stringValue ?? ""
+        guard name == s.title, artist == s.artist, album == s.album else { return .otherTrack }
+        guard d.numberOfItems >= 4, let data = d.atIndex(4)?.data else { return .cover(nil) }
+        return .cover(NSImage(data: data))
+    }
+
     /// The real artwork: Spotify's cover link, or Music's current track over AppleScript.
-    static func fetchArtwork(_ app: PlayerApp, _ s: Snapshot, done: @escaping (NSImage?) -> Void) {
+    static func fetchArtwork(_ app: PlayerApp, _ s: Snapshot, done: @escaping (ArtworkFetch) -> Void) {
         switch app {
         case .spotify:
-            guard let url = s.artURL.flatMap(URL.init(string:)) else { done(nil); return }
+            guard let url = s.artURL.flatMap(URL.init(string:)) else { done(.cover(nil)); return }
             URLSession.shared.dataTask(with: url) { data, _, _ in
                 let img = data.flatMap { NSImage(data: $0) }
-                DispatchQueue.main.async { done(img) }
+                DispatchQueue.main.async { done(.cover(img)) }
             }.resume()
         case .music:
-            let script = """
-            tell application id "com.apple.Music"
-                try
-                    return raw data of artwork 1 of current track
-                end try
-            end tell
-            """
-            AppleScript.run(script) { d in done(d.flatMap { NSImage(data: $0.data) }) }
+            AppleScript.run(musicArtworkScript) { d in done(musicArtwork(from: d, for: s)) }
         }
     }
 
