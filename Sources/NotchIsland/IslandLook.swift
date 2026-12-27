@@ -20,7 +20,7 @@ enum IslandLook: String, CaseIterable, Identifiable {
     }
 
     /// The saved choice; unknown or missing values mean Black. `--demo` saves nothing and uses `--glass` instead.
-    static func load(_ defaults: UserDefaults = .standard, arguments: [String] = CommandLine.arguments) -> IslandLook {
+    static func load(_ defaults: UserDefaults = AppDefaults.store, arguments: [String] = CommandLine.arguments) -> IslandLook {
         if arguments.contains("--demo") { return arguments.contains("--glass") ? .glass : .black }
         return defaults.string(forKey: defaultsKey).flatMap(IslandLook.init(rawValue:)) ?? fallback
     }

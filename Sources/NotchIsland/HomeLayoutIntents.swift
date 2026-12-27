@@ -21,7 +21,7 @@ import SwiftUI
 @MainActor enum HomeLayoutIntentTarget {
     static weak var viewModel: NotchViewModel?
     /// Where layouts are read and saved while there's no view model (tests swap in their own).
-    static var defaults: UserDefaults = .standard
+    static var defaults: UserDefaults = AppDefaults.store
 
     static var layouts: HomeLayoutSet {
         if let viewModel { return viewModel.homeLayouts }

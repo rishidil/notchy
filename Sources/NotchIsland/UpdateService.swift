@@ -25,9 +25,9 @@ final class UpdateService: ObservableObject {
     @Published private(set) var state: State = .idle
     @Published private(set) var latest: Release?
     @Published private(set) var lastChecked: Date?
-    @Published var autoCheck = UserDefaults.standard.object(forKey: "autoCheckUpdates") as? Bool ?? true {
+    @Published var autoCheck = AppDefaults.store.object(forKey: "autoCheckUpdates") as? Bool ?? true {
         didSet {
-            UserDefaults.standard.set(autoCheck, forKey: "autoCheckUpdates")
+            AppDefaults.store.set(autoCheck, forKey: "autoCheckUpdates")
             if autoCheck && pausedAtVersion != nil { setPaused(nil) } // turned back on in About
             schedule()
         }
@@ -38,9 +38,9 @@ final class UpdateService: ObservableObject {
     @Published private(set) var listState: ListState = .idle
 
     /// Developer mode: also offer betas (GitHub pre-releases) as updates.
-    @Published var includeBetas = UserDefaults.standard.bool(forKey: "updateIncludeBetas") {
+    @Published var includeBetas = AppDefaults.store.bool(forKey: "updateIncludeBetas") {
         didSet {
-            UserDefaults.standard.set(includeBetas, forKey: "updateIncludeBetas")
+            AppDefaults.store.set(includeBetas, forKey: "updateIncludeBetas")
             if !includeBetas { withdrawBetaOffer() }
         }
     }
@@ -49,7 +49,7 @@ final class UpdateService: ObservableObject {
     var betasAllowed: Bool { includeBetas && DeveloperMode.shared.isMember }
 
     /// Set after installing an older version, so automatic updates don't undo the rollback. Holds that version.
-    @Published private(set) var pausedAtVersion = UserDefaults.standard.string(forKey: "updatesPausedAtVersion")
+    @Published private(set) var pausedAtVersion = AppDefaults.store.string(forKey: "updatesPausedAtVersion")
 
     /// Fired once per newly found version (to show a pop-up in the notch).
     var onUpdateAvailable: ((Release) -> Void)?
@@ -107,9 +107,9 @@ final class UpdateService: ObservableObject {
                     self.latest = release
                     self.state = .available
                     if self.installWhenFound { self.installWhenFound = false; self.installUpdate(); return }
-                    let announced = UserDefaults.standard.string(forKey: "announcedUpdateVersion")
+                    let announced = AppDefaults.store.string(forKey: "announcedUpdateVersion")
                     if isNew && (userInitiated || announced != release.version) {
-                        UserDefaults.standard.set(release.version, forKey: "announcedUpdateVersion")
+                        AppDefaults.store.set(release.version, forKey: "announcedUpdateVersion")
                         if !userInitiated { self.onUpdateAvailable?(release) }
                     }
                 } else {
@@ -198,7 +198,7 @@ final class UpdateService: ObservableObject {
 
     private func setPaused(_ version: String?) {
         pausedAtVersion = version
-        UserDefaults.standard.set(version, forKey: "updatesPausedAtVersion")
+        AppDefaults.store.set(version, forKey: "updatesPausedAtVersion")
     }
 
     /// Drops an offered beta (Update Now in About) once betas aren't allowed any more. Regular offers stay.
@@ -215,10 +215,10 @@ final class UpdateService: ObservableObject {
         guard let paused = pausedAtVersion,
               Self.pauseIsStale(paused: paused, running: currentVersion) else { return }
         pausedAtVersion = nil
-        UserDefaults.standard.removeObject(forKey: "updatesPausedAtVersion")
-        let before = UserDefaults.standard.object(forKey: "autoCheckBeforePause") as? Bool ?? true
+        AppDefaults.store.removeObject(forKey: "updatesPausedAtVersion")
+        let before = AppDefaults.store.object(forKey: "autoCheckBeforePause") as? Bool ?? true
         autoCheck = before
-        UserDefaults.standard.set(before, forKey: "autoCheckUpdates")
+        AppDefaults.store.set(before, forKey: "autoCheckUpdates")
     }
 
     /// A beta is only offered as an update while betas are allowed; regular releases always are.
@@ -314,7 +314,7 @@ final class UpdateService: ObservableObject {
             let (autoBefore, pausedBefore) = (self.autoCheck, self.pausedAtVersion)
             if DeveloperMode.shared.isMember,
                Self.shouldPause(installing: version, newestStable: newestStable, current: self.currentVersion) {
-                if self.pausedAtVersion == nil { UserDefaults.standard.set(self.autoCheck, forKey: "autoCheckBeforePause") }
+                if self.pausedAtVersion == nil { AppDefaults.store.set(self.autoCheck, forKey: "autoCheckBeforePause") }
                 self.setPaused(version)
                 self.autoCheck = false
             } else if self.pausedAtVersion != nil {

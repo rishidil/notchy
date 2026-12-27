@@ -24,22 +24,34 @@ final class TimerService: ObservableObject {
     /// Non-nil while a Pomodoro session is running.
     @Published private(set) var phase: PomodoroPhase?
     @Published private(set) var completedFocus = 0
-    @Published var focusMinutes = UserDefaults.standard.object(forKey: "pomodoroFocus") as? Int ?? 25 {
-        didSet { UserDefaults.standard.set(focusMinutes, forKey: "pomodoroFocus") }
+    @Published var focusMinutes = AppDefaults.store.object(forKey: "pomodoroFocus") as? Int ?? 25 {
+        didSet { AppDefaults.store.set(focusMinutes, forKey: "pomodoroFocus") }
     }
-    @Published var shortBreakMinutes = UserDefaults.standard.object(forKey: "pomodoroShort") as? Int ?? 5 {
-        didSet { UserDefaults.standard.set(shortBreakMinutes, forKey: "pomodoroShort") }
+    @Published var shortBreakMinutes = AppDefaults.store.object(forKey: "pomodoroShort") as? Int ?? 5 {
+        didSet { AppDefaults.store.set(shortBreakMinutes, forKey: "pomodoroShort") }
     }
-    @Published var longBreakMinutes = UserDefaults.standard.object(forKey: "pomodoroLong") as? Int ?? 15 {
-        didSet { UserDefaults.standard.set(longBreakMinutes, forKey: "pomodoroLong") }
+    @Published var longBreakMinutes = AppDefaults.store.object(forKey: "pomodoroLong") as? Int ?? 15 {
+        didSet { AppDefaults.store.set(longBreakMinutes, forKey: "pomodoroLong") }
     }
-    @Published var cyclesBeforeLongBreak = UserDefaults.standard.object(forKey: "pomodoroCycles") as? Int ?? 4 {
-        didSet { UserDefaults.standard.set(cyclesBeforeLongBreak, forKey: "pomodoroCycles") }
+    @Published var cyclesBeforeLongBreak = AppDefaults.store.object(forKey: "pomodoroCycles") as? Int ?? 4 {
+        didSet { AppDefaults.store.set(cyclesBeforeLongBreak, forKey: "pomodoroCycles") }
     }
     var onFinish: (() -> Void)?
     /// Fired when a Pomodoro phase ends and the next one begins.
     var onPhaseChange: ((PomodoroPhase) -> Void)?
+    /// The sound when a timer or phase ends (tests make it silent).
+    var chime: () -> Void = { NSSound(named: "Glass")?.play() }
     private var timer: Timer?
+    /// Watches for the Mac waking while a timer is scheduled (and only then).
+    private var wakeObserver: NSObjectProtocol?
+    /// Where wake notifications come from, and the clock. Tests pass their own, so they never touch the real ones.
+    private let wakeCenter: NotificationCenter
+    private let now: () -> Date
+
+    init(wakeCenter: NotificationCenter = NSWorkspace.shared.notificationCenter, now: @escaping () -> Date = Date.init) {
+        self.wakeCenter = wakeCenter
+        self.now = now
+    }
 
     var isActive: Bool { endDate != nil || pausedRemaining != nil }
     var isRunning: Bool { endDate != nil }
@@ -67,7 +79,7 @@ final class TimerService: ObservableObject {
         total = seconds
         lastDuration = seconds
         pausedRemaining = nil
-        endDate = Date().addingTimeInterval(seconds)
+        endDate = now().addingTimeInterval(seconds)
         schedule()
     }
 
@@ -75,14 +87,14 @@ final class TimerService: ObservableObject {
 
     func pause() {
         guard let e = endDate else { return }
-        pausedRemaining = max(0, e.timeIntervalSinceNow)
+        pausedRemaining = max(0, e.timeIntervalSince(now()))
         endDate = nil
-        timer?.invalidate()
+        unschedule()
     }
 
     func resume() {
         guard let p = pausedRemaining else { return }
-        endDate = Date().addingTimeInterval(p)
+        endDate = now().addingTimeInterval(p)
         pausedRemaining = nil
         schedule()
     }
@@ -137,27 +149,54 @@ final class TimerService: ObservableObject {
         phase = nil
         endDate = nil
         pausedRemaining = nil
-        timer?.invalidate()
+        unschedule()
     }
 
     private func schedule() {
         timer?.invalidate()
-        guard let e = endDate else { return }
+        guard let e = endDate else { return unschedule() }
         let t = Timer(fire: e, interval: 0, repeats: false) { [weak self] _ in self?.fire() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        // A run-loop timer counts only the time the Mac is awake: after the lid was closed past the end, it would fire
+        // minutes late while the island sat at 0:00. On wake, check the end time again.
+        if wakeObserver == nil {
+            wakeObserver = wakeCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.woke()
+            }
+        }
+    }
+
+    private func unschedule() {
+        timer?.invalidate()
+        timer = nil
+        if let wakeObserver { wakeCenter.removeObserver(wakeObserver) }
+        wakeObserver = nil
+    }
+
+    /// The Mac woke: a timer whose end passed during sleep finishes now; one still running is set again.
+    private func woke() {
+        guard let e = endDate else { return unschedule() }
+        if now() >= e {
+            timer?.invalidate()
+            timer = nil
+            fire()
+        } else {
+            schedule()
+        }
     }
 
     private func fire() {
         if phase != nil {
-            NSSound(named: "Glass")?.play()
+            chime()
             advance()
             return
         }
         endDate = nil
         pausedRemaining = nil
-        NSSound(named: "Glass")?.play()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { NSSound(named: "Glass")?.play() }
+        unschedule()
+        chime()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [chime] in chime() }
         onFinish?()
     }
 

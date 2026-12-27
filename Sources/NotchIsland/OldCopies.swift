@@ -82,7 +82,7 @@ enum OldCopies {
     }
 
     /// Runs the cleanup once for this version. `done` gets the number of copies moved to the Trash (on the main thread).
-    static func cleanUpOnce(defaults: UserDefaults = .standard, done: @escaping (Int) -> Void) {
+    static func cleanUpOnce(defaults: UserDefaults = AppDefaults.store, done: @escaping (Int) -> Void) {
         let running = Bundle.main.bundleURL
         guard !isDemoMode, let bundleID = Bundle.main.bundleIdentifier else { return }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"

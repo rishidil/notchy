@@ -44,8 +44,8 @@ final class BriefService: ObservableObject {
     @Published private(set) var isVisible = false
     @Published private(set) var summarizing = false
 
-    @Published var enabled: Bool = UserDefaults.standard.object(forKey: "dailyBrief") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(enabled, forKey: "dailyBrief"); if !enabled { isVisible = false } }
+    @Published var enabled: Bool = AppDefaults.store.object(forKey: "dailyBrief") as? Bool ?? true {
+        didSet { AppDefaults.store.set(enabled, forKey: "dailyBrief"); if !enabled { isVisible = false } }
     }
 
     private var summaryTask: Task<Void, Never>?
@@ -55,7 +55,7 @@ final class BriefService: ObservableObject {
     // MARK: When to show
 
     /// True the first time the notch opens on a new day, after 5am.
-    func shouldShowAutomatically(now: Date = Date(), defaults: UserDefaults = .standard) -> Bool {
+    func shouldShowAutomatically(now: Date = Date(), defaults: UserDefaults = AppDefaults.store) -> Bool {
         guard enabled else { return false }
         let cal = Calendar.current
         guard cal.component(.hour, from: now) >= Self.morningHour else { return false }
@@ -71,7 +71,7 @@ final class BriefService: ObservableObject {
         let b = Self.build(inputs)
         brief = b
         isVisible = true
-        if markShown && !isDemoMode { UserDefaults.standard.set(Self.dayKey(inputs.now), forKey: Self.shownKey) }
+        if markShown && !isDemoMode { AppDefaults.store.set(Self.dayKey(inputs.now), forKey: Self.shownKey) }
         summarize(b)
     }
 

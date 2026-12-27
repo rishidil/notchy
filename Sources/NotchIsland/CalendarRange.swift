@@ -11,11 +11,11 @@ enum CalendarViewMode: String, CaseIterable, Identifiable {
     static let standard: CalendarViewMode = .day
 
     /// The last view the person picked (Day if nothing, or something unknown, was saved).
-    static func restore(from defaults: UserDefaults = .standard) -> CalendarViewMode {
+    static func restore(from defaults: UserDefaults = AppDefaults.store) -> CalendarViewMode {
         defaults.string(forKey: defaultsKey).flatMap(CalendarViewMode.init(rawValue:)) ?? standard
     }
 
-    func save(to defaults: UserDefaults = .standard) { defaults.set(rawValue, forKey: Self.defaultsKey) }
+    func save(to defaults: UserDefaults = AppDefaults.store) { defaults.set(rawValue, forKey: Self.defaultsKey) }
 }
 
 /// Date math for the Calendar tab: which days a view covers, how to step between them, and which events fall on

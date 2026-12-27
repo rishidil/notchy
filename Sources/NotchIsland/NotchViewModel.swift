@@ -77,14 +77,14 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var dropHover: DropAction?
     /// Forces the drop-actions view on screen (used for screenshots).
     @Published var dropPreview = false
-    @Published private(set) var replaceSystemHUD = UserDefaults.standard.bool(forKey: "replaceSystemHUD")
+    @Published private(set) var replaceSystemHUD = AppDefaults.store.bool(forKey: "replaceSystemHUD")
     /// What the Home tab's shortcut button does (Settings → Features → Home).
     @Published private(set) var homeShortcut = HomeShortcut.load()
     /// How big the tab buttons are (Settings → Features → Notch → Tab buttons).
     @Published private(set) var tabStyle = isDemoMode ? TabStyle.automatic : TabStyle.load()
     /// What the island is made of: Black (default) or Liquid Glass (Settings → Features → Notch → Look).
     @Published private(set) var islandLook = IslandLook.load()
-    @Published private(set) var showIdleBadge = UserDefaults.standard.object(forKey: "showIdleBadge") as? Bool ?? true
+    @Published private(set) var showIdleBadge = AppDefaults.store.object(forKey: "showIdleBadge") as? Bool ?? true
     /// False on Macs/displays without a camera notch: the island then hides until it has something to show.
     @Published var hasNotch = true
     /// True on MacBook Pros with Apple's own Dynamic Island (PROLED XDR) when Notchy is on the built-in screen.
@@ -102,15 +102,15 @@ final class NotchViewModel: ObservableObject {
     @Published var islandMode = DynamicIsland.Mode.load() {
         didSet {
             guard islandMode != oldValue, !isDemoMode else { return }
-            UserDefaults.standard.set(islandMode.rawValue, forKey: "dynamicIsland")
+            AppDefaults.store.set(islandMode.rawValue, forKey: "dynamicIsland")
             onDisplayModeChange?()
         }
     }
     var onDisplayModeChange: (() -> Void)?
-    @Published var showIslandButton = UserDefaults.standard.object(forKey: "showIslandButton") as? Bool ?? true {
+    @Published var showIslandButton = AppDefaults.store.object(forKey: "showIslandButton") as? Bool ?? true {
         didSet {
             guard showIslandButton != oldValue, !isDemoMode else { return }
-            UserDefaults.standard.set(showIslandButton, forKey: "showIslandButton")
+            AppDefaults.store.set(showIslandButton, forKey: "showIslandButton")
             onDisplayModeChange?()
         }
     }
@@ -174,9 +174,9 @@ final class NotchViewModel: ObservableObject {
     var openHomeLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// The brief card's measured height on Home (0 until measured; see `briefSpace`).
     @Published var briefCardHeight: CGFloat = 0 // set through `setBriefCardHeight`
-    @Published private(set) var showMenuBarActivities = UserDefaults.standard.object(forKey: "showMenuBarActivities") as? Bool ?? true
+    @Published private(set) var showMenuBarActivities = AppDefaults.store.object(forKey: "showMenuBarActivities") as? Bool ?? true
     /// Macs without a notch: keep a tiny Notchy logo at the top of the screen to click (off by default, to save space).
-    @Published private(set) var showIdleLogoNoNotch = UserDefaults.standard.bool(forKey: "showIdleLogoNoNotch")
+    @Published private(set) var showIdleLogoNoNotch = AppDefaults.store.bool(forKey: "showIdleLogoNoNotch")
     /// A file is being dragged over the island (detected by Notchy itself, independent of AppKit's drop routing).
     @Published private(set) var fileDragActive = false
     private var lastDropHandled = Date.distantPast
@@ -184,12 +184,12 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var keyTapActive = false {
         didSet { brightness.setPollInterval(keyTapActive ? 2 : 0.5) }
     }
-    @Published private(set) var lyricsInNotch = UserDefaults.standard.bool(forKey: "lyricsInNotch")
+    @Published private(set) var lyricsInNotch = AppDefaults.store.bool(forKey: "lyricsInNotch")
     /// Agents at work show as a small dot beside the notch instead of a line under it (on by default).
-    @Published private(set) var agentsCompact = UserDefaults.standard.object(forKey: "agentsCompact") as? Bool ?? true
-    @Published private(set) var dropActionsEnabled = UserDefaults.standard.object(forKey: "dropActions") as? Bool ?? true
+    @Published private(set) var agentsCompact = AppDefaults.store.object(forKey: "agentsCompact") as? Bool ?? true
+    @Published private(set) var dropActionsEnabled = AppDefaults.store.object(forKey: "dropActions") as? Bool ?? true
     /// Pop-ups at 20% and 10% battery (on by default; the setting only shows on Macs with a battery).
-    @Published private(set) var batteryRemindersEnabled = UserDefaults.standard.object(forKey: "batteryReminders") as? Bool ?? true
+    @Published private(set) var batteryRemindersEnabled = AppDefaults.store.object(forKey: "batteryReminders") as? Bool ?? true
     private var batteryReminder = BatteryReminderPolicy()
     private var powerPopup = PowerPopupPolicy()
     private var lowPowerRequestPending = false
@@ -314,8 +314,8 @@ final class NotchViewModel: ObservableObject {
         volume = VolumeController(readsMac: readsMac)
         brightness = BrightnessController(readsMac: readsMac)
         toggles = SystemToggles(readsMac: readsMac) // Dark Mode and Keep Awake: sample switches in the demo
-        shelf = AppShelf(persists: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode))
-        let defaults = UserDefaults.standard
+        shelf = AppShelf(persists: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode), readsMac: readsMac)
+        let defaults = AppDefaults.store
         homeLayoutDefaults = homeDefaults ?? (Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) ? defaults : nil)
         let savedOrder = isolatedForTests ? [] : (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))
         tabOrder = savedOrder + NotchTab.allCases.filter { !savedOrder.contains($0) }
@@ -498,7 +498,7 @@ final class NotchViewModel: ObservableObject {
 
     /// Once, after updating to the version with AI actions: say the AI can act on your behalf and where to turn it off.
     private func announceActionsIfNew() {
-        let d = UserDefaults.standard
+        let d = AppDefaults.store
         guard !d.bool(forKey: "announcedActions") else { return }
         d.set(true, forKey: "announcedActions")
         guard d.stringArray(forKey: "enabledTabs") != nil else { return } // brand-new install: the welcome window covers it
@@ -532,7 +532,7 @@ final class NotchViewModel: ObservableObject {
     /// Once, for people updating from 1.3: point at the new Claude tab.
     private func announceClaudeIfNew() {
         announceActionsIfNew()
-        let d = UserDefaults.standard
+        let d = AppDefaults.store
         guard !d.bool(forKey: "announcedClaude"), d.stringArray(forKey: "enabledTabs") != nil else {
             d.set(true, forKey: "announcedClaude")
             return
@@ -608,8 +608,8 @@ final class NotchViewModel: ObservableObject {
 
     private func saveTabs() {
         guard !isDemoMode else { return }
-        UserDefaults.standard.set(tabOrder.map(\.rawValue), forKey: "tabOrder")
-        UserDefaults.standard.set(enabledTabs.map(\.rawValue), forKey: "enabledTabs")
+        AppDefaults.store.set(tabOrder.map(\.rawValue), forKey: "tabOrder")
+        AppDefaults.store.set(enabledTabs.map(\.rawValue), forKey: "enabledTabs")
     }
 
     /// The Bluetooth service runs for its tab, and at Medium and Small also for "Devices connecting" (which has no tab
@@ -671,13 +671,13 @@ final class NotchViewModel: ObservableObject {
     }
 
     func setLyricsInNotch(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: "lyricsInNotch")
+        AppDefaults.store.set(on, forKey: "lyricsInNotch")
         withAnimation(Self.spring) { lyricsInNotch = on }
         applyFeatureState()
     }
 
     func setAgentsCompact(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: "agentsCompact")
+        AppDefaults.store.set(on, forKey: "agentsCompact")
         withAnimation(Self.spring) { agentsCompact = on }
     }
 
@@ -693,7 +693,7 @@ final class NotchViewModel: ObservableObject {
     // MARK: Battery reminders
 
     func setBatteryReminders(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: "batteryReminders")
+        AppDefaults.store.set(on, forKey: "batteryReminders")
         batteryRemindersEnabled = on
         if !on { pendingBatteryReminder = nil } // turning it back on later doesn't bring back an old offer
     }
@@ -815,7 +815,7 @@ final class NotchViewModel: ObservableObject {
     }
 
     func setDropActions(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: "dropActions")
+        AppDefaults.store.set(on, forKey: "dropActions")
         dropActionsEnabled = on
     }
 
@@ -880,7 +880,7 @@ final class NotchViewModel: ObservableObject {
         i.musicPlaying = music.isPlaying && music.hasTrack
         i.lyricsInNotch = lyricsInNotch
         i.lyricSynced = lyrics.state == .synced
-        if let e = calendar.nextEvent { i.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
+        i.eventMinutes = CalendarService.minutesToNextStart(calendar.agenda, now: Date())
         return Self.activity(i)
     }
 
@@ -2105,7 +2105,7 @@ final class NotchViewModel: ObservableObject {
 
     func setReplaceSystemHUD(_ on: Bool) {
         replaceSystemHUD = on
-        UserDefaults.standard.set(on, forKey: "replaceSystemHUD")
+        AppDefaults.store.set(on, forKey: "replaceSystemHUD")
         if usesHUDReplacement { enableKeyTap() } else { stopKeyTap() }
         dropTransientIfNotAllowed() // a volume pop-up on screen that the size only shows while replacing Apple's goes with it
     }
@@ -2229,28 +2229,28 @@ final class NotchViewModel: ObservableObject {
     }
 
     func setShowMenuBarActivities(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: "showMenuBarActivities")
+        AppDefaults.store.set(on, forKey: "showMenuBarActivities")
         withAnimation(Self.spring) { showMenuBarActivities = on }
     }
 
     func setShowIdleLogoNoNotch(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: "showIdleLogoNoNotch")
+        AppDefaults.store.set(on, forKey: "showIdleLogoNoNotch")
         withAnimation(Self.spring) { showIdleLogoNoNotch = on }
     }
 
     func setHomeShortcut(_ s: HomeShortcut) {
-        UserDefaults.standard.set(s.rawValue, forKey: HomeShortcut.defaultsKey)
+        AppDefaults.store.set(s.rawValue, forKey: HomeShortcut.defaultsKey)
         withAnimation(Self.spring) { homeShortcut = s }
     }
 
     func setTabStyle(_ style: TabStyle) {
-        if !isDemoMode { UserDefaults.standard.set(style.rawValue, forKey: TabStyle.defaultsKey) }
+        if !isDemoMode { AppDefaults.store.set(style.rawValue, forKey: TabStyle.defaultsKey) }
         withAnimation(Self.spring) { tabStyle = style }
     }
 
     func setIslandLook(_ look: IslandLook) {
         guard look != islandLook else { return }
-        if !isDemoMode { UserDefaults.standard.set(look.rawValue, forKey: IslandLook.defaultsKey) }
+        if !isDemoMode { AppDefaults.store.set(look.rawValue, forKey: IslandLook.defaultsKey) }
         withAnimation(Self.spring) { islandLook = look }
     }
 
@@ -2263,7 +2263,7 @@ final class NotchViewModel: ObservableObject {
     }
 
     func setShowIdleBadge(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: "showIdleBadge")
+        AppDefaults.store.set(on, forKey: "showIdleBadge")
         withAnimation(Self.spring) { showIdleBadge = on }
     }
 

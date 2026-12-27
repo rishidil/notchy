@@ -192,9 +192,8 @@ extension HomeBuilderDraft {
         return d
     }
 
-    /// The demo's apps: apps every Mac has, never the person's own.
-    static let demoApps = ["com.apple.Safari", "com.apple.mail", "com.apple.MobileSMS", "com.apple.Music", "com.apple.Notes",
-                           "com.apple.finder", "com.apple.iCal"]
+    /// The demo's apps: the sample apps the demo's shelf shows, never an app looked up on this Mac.
+    static let demoApps = SampleApps.shelf
 }
 
 /// At Medium and Small, Home keeps its compact look: say where tiles show.
@@ -1009,7 +1008,7 @@ struct HomeSampleTile: View {
             .frame(maxHeight: .infinity)
         case .brightness: FillSlider(symbol: "sun.max.fill", value: 0.75, showsPercent: tile.size != .small, label: "Brightness") { _ in }
             .frame(maxHeight: .infinity)
-        case .apps: SampleApps(rows: tile.size == .large ? 2 : 1, count: appCount)
+        case .apps: SampleAppShapes(rows: tile.size == .large ? 2 : 1, count: appCount)
         case .askAI: AskAIFace(model: AskAIModel(shortcut: .askAI, isListening: false), size: tile.size)
         case .battery: BatteryFace(model: HomeSamples.battery, size: tile.size)
         case .sports: SportsFace(games: HomeSamples.games, size: tile.size)
@@ -1079,7 +1078,7 @@ private struct SampleToggles: View {
 }
 
 /// The app row with generic app shapes (never the person's own apps).
-private struct SampleApps: View {
+private struct SampleAppShapes: View {
     var rows = 1
     /// How many apps the tile holds (shown as these shapes, in turn): the draft's own app list's count.
     var count = 7
