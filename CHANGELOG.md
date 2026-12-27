@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.34.17: A check for what macOS does on its own
+
+- **For contributors: `./scripts/motion-check.sh --events`** plays what macOS and Apple's Dynamic Island do by
+  themselves (plugging the charger in and out, the volume key, a notification, a desktop switch) and checks every
+  frame, including that Notchy never draws under Apple's island. It uses demo mode only and never reads your battery
+  or keys. Nothing changes in the app itself.
+
 ## 1.34.16: The demo never touches your settings
 
 - **Fixed: Notchy's demo read your settings and could change them.** It started from your notch size, tabs and

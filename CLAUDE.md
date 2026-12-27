@@ -172,7 +172,9 @@ sensitive action. Add a test for each fix (see the "Security hardening" suite).
   `--keep`), and flags the island's top edge leaving the screen's top, jumps faster than its animation (the spring, or a tab switch's ease), blank frames and
   a settled island in the wrong place. It needs Screen Recording permission for the app you run it from and an
   unlocked screen. `--self-test` checks the detector itself without recording, but still shows a demo Notchy on
-  screen for about a minute. CI can't run it (no notch).
+  screen for about a minute. CI can't run it (no notch). `--events` plays what macOS and Apple's island do on their
+  own instead (the charger plugged in and out, the volume key, a notification, a desktop switch) through demo-only
+  hooks, and also flags UNDER: Notchy drawn under Apple's island. Run it for anything that reacts to system events.
 - Tests never sleep for a fixed time or depend on how fast the machine is: CI runners are slow and can freeze for
   seconds. Wait on the condition (`waitUntil`, `waitUntilIdle`, `drainMainQueue` in `Waiting.swift`), inject the
   clock, or make fakes hold each step until the test releases it (`FakeT3.release`), so no intermediate state can be skipped.
