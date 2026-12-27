@@ -12,6 +12,9 @@ final class UpdateService: ObservableObject {
         let pageURL: URL
         var prerelease = false
         var published: Date?
+        /// The oldest macOS it runs on ("14.0"), from the marker the release workflow adds to its notes. Nil for
+        /// releases made before the marker: the downloaded app's own Info.plist is checked before installing.
+        var minimumOS: String?
         var id: String { version }
     }
 
@@ -25,6 +28,14 @@ final class UpdateService: ObservableObject {
     @Published private(set) var state: State = .idle
     @Published private(set) var latest: Release?
     @Published private(set) var lastChecked: Date?
+    /// A newer version that needs a newer macOS than this Mac has (shown in About instead of offering it).
+    @Published private(set) var needsNewerMacOS: Release?
+    /// This Mac's macOS version ("15.6.1"). Tests set it.
+    var osVersion = UpdateService.runningOS
+    static let runningOS: String = {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+    }()
     @Published var autoCheck = AppDefaults.store.object(forKey: "autoCheckUpdates") as? Bool ?? true {
         didSet {
             AppDefaults.store.set(autoCheck, forKey: "autoCheckUpdates")
@@ -85,25 +96,23 @@ final class UpdateService: ObservableObject {
         if case .downloading = state { return }
         if state == .installing || state == .checking { return }
         state = .checking
-        // Betas are pre-releases, which /releases/latest never returns, so read the list instead.
-        let betas = includeBetas && DeveloperMode.shared.isMember
-        let path = betas ? "releases?per_page=15" : "releases/latest"
-        URLSession.shared.dataTask(with: request(path)) { [weak self] data, _, error in
-            let release = data.flatMap { betas ? Self.parseList($0).first : Self.parse($0) }
+        // The list, not /releases/latest: betas are pre-releases (which /latest never returns), and when the newest
+        // version needs a newer macOS, the newest one this Mac can run is still offered.
+        URLSession.shared.dataTask(with: request("releases?per_page=15")) { [weak self] data, response, error in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+            let list = ok ? data.map(Self.parseList) ?? [] : []
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.lastChecked = Date()
-                // Betas were turned off (or Developer mode left) while this check ran: don't offer one.
-                if let release, !Self.offerAllowed(release, betasAllowed: self.betasAllowed) {
-                    self.installWhenFound = false // a later check mustn't install without a new request
-                    self.state = .idle
+                guard !list.isEmpty else {
+                    self.state = userInitiated ? .failed(error == nil ? "Couldn't read the latest release. Try again in a minute."
+                                                                      : "You're offline. Connect to the internet and try again.") : .idle
                     return
                 }
-                guard let release else {
-                    self.state = userInitiated ? .failed(error == nil ? "Couldn't read the latest release" : "You're offline") : .idle
-                    return
-                }
-                if Self.compare(release.version, self.currentVersion) > 0 {
+                // Betas are judged now, not when the check started: turned off meanwhile, none is offered.
+                let pick = Self.pick(list, current: self.currentVersion, betasAllowed: self.betasAllowed, os: self.osVersion)
+                if pick.needsNewerMacOS != self.needsNewerMacOS { self.needsNewerMacOS = pick.needsNewerMacOS }
+                if let release = pick.offer {
                     let isNew = self.latest?.version != release.version
                     self.latest = release
                     self.state = .available
@@ -115,10 +124,42 @@ final class UpdateService: ObservableObject {
                     }
                 } else {
                     self.latest = nil
+                    self.installWhenFound = false // a later check mustn't install without a new request
                     self.state = .upToDate
                 }
             }
         }.resume()
+    }
+
+    /// What a check offers from the release list (newest first): the newest allowed version this Mac can run, if it's
+    /// newer than `current`; and the newest allowed version, if it's newer still but needs a newer macOS.
+    static func pick(_ list: [Release], current: String, betasAllowed: Bool, os: String)
+        -> (offer: Release?, needsNewerMacOS: Release?) {
+        let allowed = list.filter { offerAllowed($0, betasAllowed: betasAllowed) && compare($0.version, current) > 0 }
+        let offer = allowed.first { runs($0, on: os) }
+        let blocked = allowed.first.flatMap { runs($0, on: os) ? nil : $0 }
+        return (offer, blocked)
+    }
+
+    /// Whether this Mac's macOS (`os`) can run the release. A release that doesn't say counts as yes; the downloaded
+    /// app is checked again before it's installed.
+    static func runs(_ release: Release, on os: String) -> Bool {
+        release.minimumOS.map { compare($0, os) <= 0 } ?? true
+    }
+
+    /// Release notes end with `<!-- notchy-minimum-macos: 14.0 -->` (added by the release workflow; invisible on
+    /// GitHub). Hands back the notes without it, and the version it names.
+    static func minimumOS(in body: String) -> (notes: String, minimum: String?) {
+        let marker = "<!-- notchy-minimum-macos:"
+        var minimum: String?
+        let kept = body.components(separatedBy: "\n").filter { line in
+            let t = line.trimmingCharacters(in: .whitespaces)
+            guard t.hasPrefix(marker), t.hasSuffix("-->") else { return true }
+            let v = t.dropFirst(marker.count).dropLast(3).trimmingCharacters(in: .whitespaces)
+            if !v.isEmpty, v.allSatisfy({ $0.isNumber || $0 == "." }) { minimum = v }
+            return false
+        }
+        return (kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), minimum)
     }
 
     private func request(_ path: String) -> URLRequest {
@@ -126,10 +167,6 @@ final class UpdateService: ObservableObject {
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("Notchy/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         return req
-    }
-
-    static func parse(_ data: Data) -> Release? {
-        (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).flatMap(parse(object:))
     }
 
     /// A release list (GET /releases): drafts and releases without Notchy.zip are skipped; newest version first.
@@ -152,8 +189,9 @@ final class UpdateService: ObservableObject {
         let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         guard !version.isEmpty, version.allSatisfy({ $0.isNumber || $0 == "." }) else { return nil }
         let published = (obj["published_at"] as? String).flatMap { try? Date($0, strategy: .iso8601) }
-        return Release(version: version, notes: obj["body"] as? String ?? "", zipURL: zipURL, pageURL: page,
-                       prerelease: obj["prerelease"] as? Bool ?? false, published: published)
+        let body = minimumOS(in: obj["body"] as? String ?? "")
+        return Release(version: version, notes: body.notes, zipURL: zipURL, pageURL: page,
+                       prerelease: obj["prerelease"] as? Bool ?? false, published: published, minimumOS: body.minimum)
     }
 
     /// Release pages and downloads only ever come from GitHub over HTTPS.
@@ -259,6 +297,10 @@ final class UpdateService: ObservableObject {
     func install(_ release: Release) {
         guard !isDemoMode else { return }
         guard Self.canStartInstall(state) else { return }
+        if !Self.runs(release, on: osVersion), let minimum = release.minimumOS {
+            state = .failed(Self.needsMacOSMessage(release.version, minimum: minimum))
+            return
+        }
         let appURL = Bundle.main.bundleURL
         guard FileManager.default.isWritableFile(atPath: appURL.deletingLastPathComponent().path) else {
             state = .failed("Can't write to \(appURL.deletingLastPathComponent().path). Download it from GitHub instead.")
@@ -307,6 +349,10 @@ final class UpdateService: ObservableObject {
 
         // Only install an app signed by the same certificate as this one.
         guard Self.isSignedLikeMe(newApp) else { return fail("The update's signature didn't match. Not installed.") }
+        // And only one this Mac can run: the swap removes this version, so an app that won't open would leave none.
+        if let minimum = Self.minimumOS(ofApp: newApp), Self.compare(minimum, osVersion) > 0 {
+            return fail(Self.needsMacOSMessage(version, minimum: minimum))
+        }
 
         DispatchQueue.main.async {
             self.state = .installing
@@ -331,6 +377,18 @@ final class UpdateService: ObservableObject {
                 self.state = .failed("Couldn't finish installing. The new version is open in Finder: drag it into Applications.")
             }
         }
+    }
+
+    /// The oldest macOS an app bundle says it runs on (`LSMinimumSystemVersion`), or nil if it doesn't say.
+    static func minimumOS(ofApp app: URL) -> String? {
+        let plist = app.appendingPathComponent("Contents/Info.plist")
+        guard let data = try? Data(contentsOf: plist),
+              let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
+        return info["LSMinimumSystemVersion"] as? String
+    }
+
+    static func needsMacOSMessage(_ version: String, minimum: String) -> String {
+        "Notchy \(version) needs macOS \(minimum) or later, so it wasn't installed. Your current version keeps working."
     }
 
     /// True if `url` satisfies this running app's designated requirement (same bundle id and signing certificate).

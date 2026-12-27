@@ -57,6 +57,65 @@ struct VersionsTests {
         UpdateService.parseList(try! JSONSerialization.data(withJSONObject: list))
     }
 
+    /// The updater offered the newest release whatever macOS it needed: on an older macOS it downloaded an app that
+    /// can't open, and the swap removed the version that could. Across a table of macOS versions and release lists,
+    /// only a version this Mac can run is ever offered, and a newer one it can't run is named instead.
+    @Test func anUpdateThisMacCantRunIsNeverOffered() {
+        func r(_ v: String, min: String?, pre: Bool = false) -> UpdateService.Release {
+            let url = URL(string: "https://github.com/rishidil/notchy/releases/download/v\(v)/Notchy.zip")!
+            return UpdateService.Release(version: v, notes: "", zipURL: url, pageURL: url, prerelease: pre, minimumOS: min)
+        }
+        let list = [r("2.1.0", min: "14.0", pre: true), r("2.0.0", min: "26.0"), r("1.9.0", min: "14.0"), r("1.8.5", min: nil)]
+        for os in ["14.0", "14.7.1", "15.6.1", "26.0", "26.4", "27.0"] {
+            for current in ["1.8.0", "1.9.0", "2.0.0"] {
+                for betas in [false, true] {
+                    let pick = UpdateService.pick(list, current: current, betasAllowed: betas, os: os)
+                    if let offer = pick.offer {
+                        #expect(UpdateService.runs(offer, on: os), "macOS \(os): offered \(offer.version), which needs \(offer.minimumOS ?? "-")")
+                        #expect(UpdateService.compare(offer.version, current) > 0, "offered \(offer.version) over \(current)")
+                        #expect(betas || !offer.prerelease, "offered a beta with betas off")
+                    }
+                    if let blocked = pick.needsNewerMacOS {
+                        #expect(!UpdateService.runs(blocked, on: os))
+                        #expect(UpdateService.compare(blocked.version, current) > 0)
+                    }
+                }
+            }
+        }
+        // The cases that matter, by name.
+        let sequoia = UpdateService.pick(list, current: "1.8.0", betasAllowed: false, os: "15.6.1")
+        #expect(sequoia.offer?.version == "1.9.0" && sequoia.needsNewerMacOS?.version == "2.0.0")
+        let tahoe = UpdateService.pick(list, current: "1.8.0", betasAllowed: false, os: "26.4")
+        #expect(tahoe.offer?.version == "2.0.0" && tahoe.needsNewerMacOS == nil)
+        let stuck = UpdateService.pick(list, current: "1.9.0", betasAllowed: false, os: "14.7.1")
+        #expect(stuck.offer == nil && stuck.needsNewerMacOS?.version == "2.0.0")
+        #expect(UpdateService.runs(r("1.0.0", min: nil), on: "14.0"), "releases from before the marker are still offered")
+    }
+
+    /// The release workflow's hidden marker is read and kept out of the notes Settings shows; anything malformed is ignored.
+    @Test func theMinimumMacOSMarkerIsReadAndHidden() {
+        let read = UpdateService.minimumOS(in: "- Fixed a thing\n\n<!-- notchy-minimum-macos: 26.0 -->\n")
+        #expect(read.notes == "- Fixed a thing" && read.minimum == "26.0")
+        #expect(UpdateService.minimumOS(in: "Notes").minimum == nil)
+        #expect(UpdateService.minimumOS(in: "<!-- notchy-minimum-macos: 26; rm -->").minimum == nil)
+        var obj = release("v2.0.0")
+        obj["body"] = "Big release\n<!-- notchy-minimum-macos: 26.0 -->"
+        let parsed = parse([obj]).first
+        #expect(parsed?.minimumOS == "26.0" && parsed?.notes == "Big release")
+    }
+
+    /// The downloaded app's own Info.plist is checked too, for releases made before the marker.
+    @Test func theDownloadedAppsMinimumMacOSIsRead() throws {
+        let app = FileManager.default.temporaryDirectory.appendingPathComponent("NotchyMinOS-\(UUID().uuidString).app")
+        defer { try? FileManager.default.removeItem(at: app) }
+        try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        #expect(UpdateService.minimumOS(ofApp: app) == nil)
+        let data = try PropertyListSerialization.data(fromPropertyList: ["LSMinimumSystemVersion": "26.0"], format: .xml, options: 0)
+        try data.write(to: app.appendingPathComponent("Contents/Info.plist"))
+        #expect(UpdateService.minimumOS(ofApp: app) == "26.0")
+        #expect(UpdateService.compare("26.0", "15.6.1") > 0 && UpdateService.compare("14.0", "15.6.1") < 0)
+    }
+
     @Test func listIsNewestFirstAndSkipsDraftsAndMissingZips() {
         let list = parse([release("v1.9.0"), release("v1.10.0", pre: true), release("v1.9.2"),
                           release("v1.9.3", draft: true), release("v1.8.0", zip: false), release("v1.9.2")])

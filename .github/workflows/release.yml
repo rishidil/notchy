@@ -68,6 +68,9 @@ jobs:
             exit 1
           fi
           awk -v h="$HEADING" '$0==h{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          # The in-app updater reads this (hidden on GitHub) so it never offers a version this Mac's macOS can't run.
+          MIN_OS=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resources/Info.plist)
+          printf '\n<!-- notchy-minimum-macos: %s -->\n' "$MIN_OS" >> "$RUNNER_TEMP/notes.md"
           echo "title=Notchy ${HEADING#\#\# }" >> "$GITHUB_OUTPUT"
 
       - name: Check the signing certificate is set up

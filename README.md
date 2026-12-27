@@ -495,7 +495,8 @@ tab. One-time setup: export the **Notch Island Dev** certificate from Keychain A
 
 **Betas:** add `<key>NotchyBeta</key><true/>` to `Resources/Info.plist` and the release is published as a GitHub
 pre-release. Only Developer mode members with **Get beta versions** on are offered it; everyone else's updater skips
-pre-releases. Give each beta its own version number, and remove the key for the regular release that follows (a new
+pre-releases. Raising `LSMinimumSystemVersion` is safe: the release notes carry a hidden minimum-macOS line, and the
+updater never offers or installs a version the Mac's macOS can't run. Give each beta its own version number, and remove the key for the regular release that follows (a new
 version number again).
 
 ### Signed & notarized (optional)
