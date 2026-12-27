@@ -78,12 +78,12 @@ struct WeatherUnitsTests {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX"); fmt.timeZone = TimeZone(secondsFromGMT: 0)
         fmt.dateFormat = "yyyy-MM-dd'T'HH:00"
-        let offsets = Array(-3...12) // three hours ago to twelve hours from now
-        let reply = WeatherReplyTests.reply { json in
-            json["hourly"] = ["time": offsets.map { fmt.string(from: Date().addingTimeInterval(Double($0) * 3600)) },
-                              "temperature_2m": offsets.map { Double($0) }, "weather_code": offsets.map { _ in 1 },
-                              "is_day": offsets.map { _ in 1 }]
-        }
+        let offsets: [Int] = Array(-3...12) // three hours ago to twelve hours from now
+        let times: [String] = offsets.map { fmt.string(from: Date().addingTimeInterval(Double($0) * 3600)) }
+        let temperatures: [Double] = offsets.map { Double($0) }
+        let ones: [Int] = offsets.map { _ in 1 }
+        let hourly: [String: Any] = ["time": times, "temperature_2m": temperatures, "weather_code": ones, "is_day": ones]
+        let reply = WeatherReplyTests.reply { json in json["hourly"] = hourly }
         let (weather, suite) = try Self.service(fahrenheit: false, reply: reply)
         defer { weather.stop(); UserDefaults().removePersistentDomain(forName: suite) }
         weather.start(polls: false)
