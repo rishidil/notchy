@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.8: The week view opens on today in every window
+
+- **Fixed: the week view could still open at the start of the week in Notchy's demo screenshots.** The list now moves
+  itself to today as well, so it lands there even in a window nothing has drawn yet.
+
 ## 1.34.7: The AI tab opens at your latest question
 
 - **Fixed: a long answer opened scrolled to its end, hiding your question.** The AI tab now opens with your latest

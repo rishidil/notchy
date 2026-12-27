@@ -473,6 +473,48 @@ struct OpeningScrollInvariantTests {
         }
     }
 
+    /// The website's week frame still showed Sunday with Thursday cut off after the list learned to settle: the demo's
+    /// snapshots draw the island in a panel nobody sees, and there SwiftUI's `scrollTo` never landed (only the running
+    /// app shows it; `--demo --snapshots` is the end-to-end check). So the week also moves its scroll view itself, through
+    /// `OpeningRow`. Sweeps the opening row through a list with no SwiftUI scroll at all: it lands that row at the top,
+    /// stops at the end when the row is near it, and leaves the list alone once the person has scrolled.
+    @Test @MainActor func theWeekListOpensOnTodayWithoutSwiftUIScrolling() async {
+        let rowHeight: CGFloat = 30, spacing: CGFloat = 5, rows = 10, height: CGFloat = 150
+        let content = CGFloat(rows) * rowHeight + CGFloat(rows - 1) * spacing
+        for marked in 0..<rows {
+            for personScrolled in [false, true] {
+                let opening = OpeningRow()
+                let scrolled = PersonScrolled()
+                let list = ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: spacing) {
+                        ForEach(0..<rows, id: \.self) { i in
+                            if i == marked {
+                                Color.white.frame(height: rowHeight).marksOpeningRow(opening)
+                            } else {
+                                Color.gray.frame(height: rowHeight)
+                            }
+                        }
+                    }
+                }
+                let (window, host) = await Self.host(list, start: height, end: height)
+                if personScrolled { Self.personScrolls(host, to: 20); scrolled.value = true }
+                opening.scrollToTop(unless: scrolled)
+                await drainMainQueue(after: 0) // the scroll it queued has run (or been skipped)
+                let expected = personScrolled ? 20 : min(CGFloat(marked) * (rowHeight + spacing), content - height)
+                let landed = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == [expected] }
+                #expect(landed, "[row \(marked)\(personScrolled ? ", after the person scrolled" : "")] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
+                // Another layout pass (the island settling by a point) doesn't undo it.
+                host.frame.size.height = height - 1
+                host.layoutSubtreeIfNeeded()
+                host.frame.size.height = height
+                host.layoutSubtreeIfNeeded()
+                await drainMainQueue(after: 0)
+                #expect(Self.scrollOffsets(host) == [expected], "[row \(marked)] a layout pass moved it to \(Self.scrollOffsets(host))")
+                window.close()
+            }
+        }
+    }
+
     /// The website's AI frames cut off the top of the answer: the tab opened at the end of the conversation, so a long
     /// answer hid its question and the "Q3 Planning.pdf" attachment under the top edge. Sweeps every demo conversation
     /// (one exchange, and with an earlier one above it), every height the tab can first appear at and two final sizes:
