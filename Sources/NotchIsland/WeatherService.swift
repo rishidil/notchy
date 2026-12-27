@@ -50,6 +50,9 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     @Published private(set) var manualPlace: Place?
     @Published private(set) var useFahrenheit: Bool
     @Published private(set) var locationStatus: CLAuthorizationStatus = .notDetermined
+    /// The forecast place's time zone, from the reply. A day in `days` is midnight there, so its weekday and "Today"
+    /// are worked out there too: a city far from this Mac's time zone would otherwise show the neighbouring weekday.
+    @Published private(set) var placeTimeZone: TimeZone = .current
 
     private let manager = CLLocationManager()
     private var coordinate: CLLocationCoordinate2D?
@@ -279,7 +282,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     /// Shows what the reply holds. Returns false (and changes nothing) when it holds nothing to show for right now.
     private func apply(_ r: ForecastResponse) -> Bool {
-        let tz = r.utc_offset_seconds.flatMap { TimeZone(secondsFromGMT: $0) } ?? .current
+        let tz = Self.timeZone(identifier: r.timezone, offset: r.utc_offset_seconds)
         let hourFmt = DateFormatter()
         hourFmt.locale = Locale(identifier: "en_US_POSIX")
         hourFmt.timeZone = tz
@@ -324,9 +327,38 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         current = newCurrent
         hours = newHours
         days = newDays
+        if placeTimeZone != tz { placeTimeZone = tz }
         lastFetch = Date()
         status = .ready
         return true
+    }
+
+    /// The place's time zone: by name (it knows daylight saving), else by its offset from GMT, else this Mac's.
+    static func timeZone(identifier: String?, offset: Int?) -> TimeZone {
+        identifier.flatMap(TimeZone.init(identifier:)) ?? offset.flatMap(TimeZone.init(secondsFromGMT:)) ?? .current
+    }
+
+    /// The forecast place's calendar (this Mac's calendar, in the place's time zone).
+    var placeCalendar: Calendar {
+        var calendar = Calendar.current
+        calendar.timeZone = placeTimeZone
+        return calendar
+    }
+
+    /// A forecast day's short weekday ("Mon"), as it is at the place.
+    func weekday(_ day: Date) -> String {
+        day.formatted(Date.FormatStyle(timeZone: placeTimeZone).weekday(.abbreviated))
+    }
+
+    /// "Today" for the place's today, else its weekday.
+    func dayLabel(_ day: Date, now: Date = Date()) -> String {
+        placeCalendar.isDate(day, inSameDayAs: now) ? "Today" : weekday(day)
+    }
+
+    /// The forecast for the place's day that `now` falls in.
+    func day(at now: Date) -> Day? {
+        let calendar = placeCalendar
+        return days.first { calendar.isDate($0.date, inSameDayAs: now) }
     }
 
     func applyDemo() {
@@ -344,6 +376,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
                 low: dayData[$0].2, precipitation: dayData[$0].0 == 61 ? 70 : 10)
         }
         useFahrenheit = true
+        placeTimeZone = .current
         status = .ready
     }
 
@@ -408,6 +441,8 @@ private struct ForecastResponse: Decodable {
         let precipitation_probability_max: [Int?]?
     }
     let utc_offset_seconds: Int?
+    /// The place's time zone name, such as "Asia/Tokyo" (asked for with `timezone=auto`).
+    let timezone: String?
     let current: Current?
     let hourly: Hourly?
     let daily: Daily?

@@ -511,7 +511,7 @@ final class NotchViewModel: ObservableObject {
 
     /// What the daily brief is made from (all local).
     func briefInputs(now: Date = Date()) -> BriefService.Inputs {
-        let day = weather.days.first { Calendar.current.isDate($0.date, inSameDayAs: now) }
+        let day = weather.day(at: now)
         return BriefService.Inputs(
             now: now, events: calendar.agenda, calendarAuthorized: calendar.authorized,
             weatherNow: weather.current.map { ($0.temperature, $0.code) },
