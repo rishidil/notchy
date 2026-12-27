@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.20: Far-away cities show the right days
+
+- **Fixed: with a city far from your time zone picked for the weather, its days could be named a day off.** The
+  forecast's days, and "Today", now follow that city's own calendar.
+
 ## 1.34.19: The forecast shows even when a value is missing
 
 - **Fixed: the weather could say "Weather unavailable" when the forecast was missing one value, like the wind.** Now
