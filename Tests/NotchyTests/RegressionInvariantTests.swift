@@ -1004,6 +1004,45 @@ struct IdleInvariantTests {
         #expect(vm.calendar.startingNext?.color == .systemRed, "the countdown isn't in the meeting's color")
     }
 
+    /// A run-loop timer counts only the time the Mac is awake. With the lid closed past a timer's end, the island sat
+    /// at 0:00 after waking and the timer finished minutes late (a Pomodoro phase too). Sweeps a plain timer and a
+    /// Pomodoro, running or paused, waking before or after the end: an end that passed during sleep finishes on wake,
+    /// anything else carries on, and nothing acts on a wake once no timer runs.
+    @Test @MainActor func aTimerThatEndedDuringSleepFinishesWhenTheMacWakes() {
+        for pomodoro in [false, true] {
+            for paused in [false, true] {
+                for sleptPastEnd in [false, true] {
+                    let config = "\(pomodoro ? "Pomodoro" : "timer"), \(paused ? "paused" : "running"), slept \(sleptPastEnd ? "past" : "before") the end"
+                    let center = NotificationCenter()
+                    var clock = Date()
+                    let timer = TimerService(wakeCenter: center, now: { clock })
+                    timer.chime = {}
+                    var finished = 0, phases: [PomodoroPhase] = []
+                    timer.onFinish = { finished += 1 }
+                    timer.onPhaseChange = { phases.append($0) }
+                    defer { timer.cancel() }
+                    if pomodoro { timer.startPomodoro() } else { timer.start(seconds: 25 * 60) }
+                    if paused { timer.pause() }
+                    clock = clock.addingTimeInterval(sleptPastEnd ? 4 * 60 * 60 : 60)
+                    center.post(name: NSWorkspace.didWakeNotification, object: nil)
+                    let ends = sleptPastEnd && !paused
+                    if pomodoro {
+                        #expect(phases.count == (ends ? 1 : 0), "[\(config)] phases: \(phases)")
+                        #expect(timer.isActive, "[\(config)] the Pomodoro stopped")
+                    } else {
+                        #expect(finished == (ends ? 1 : 0), "[\(config)] finished \(finished) times")
+                        #expect(timer.isActive == !ends, "[\(config)] still showing: \(timer.isActive)")
+                    }
+                    // Once nothing runs, a wake does nothing.
+                    timer.cancel()
+                    let before = (finished, phases.count)
+                    center.post(name: NSWorkspace.didWakeNotification, object: nil)
+                    #expect(before == (finished, phases.count) && !timer.isActive, "[\(config)] a wake after cancel acted")
+                }
+            }
+        }
+    }
+
     /// While music played, every player event and every 20-second resync wrote the title, artist, album, duration,
     /// play state, position and artwork again, about six extra redraws of the whole island each time. A report that
     /// says what the island already shows now publishes nothing, playing or paused, from either player.
