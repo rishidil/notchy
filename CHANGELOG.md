@@ -7,8 +7,6 @@
   The demo now has settings of its own that start fresh every time, so it shows only sample data and leaves yours
   alone.
 
-## 1.34.9: The demo shows sample apps everywhere
-
 ## 1.34.15: The demo shows sample apps everywhere
 
 - **Fixed: Notchy's demo showed apps from the Mac it ran on.** The app shelf, notification icons and Settings → Home
