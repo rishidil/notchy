@@ -171,7 +171,7 @@ final class NotchViewModel: ObservableObject {
     private(set) var lastOpenedSettingsPage: SettingsPage?
     /// Opens a link a Home tile asked for (Join), after `performHomeTileAction` checked it. Tests swap it to see what
     /// would have opened.
-    var openHomeLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var openHomeLink: (URL) -> Void = { CalendarService.join($0) } // a video call (nothing in the demo)
     /// The brief card's measured height on Home (0 until measured; see `briefSpace`).
     @Published var briefCardHeight: CGFloat = 0 // set through `setBriefCardHeight`
     @Published private(set) var showMenuBarActivities = AppDefaults.store.object(forKey: "showMenuBarActivities") as? Bool ?? true
@@ -307,9 +307,9 @@ final class NotchViewModel: ObservableObject {
         self.hasDynamicIsland = hasDynamicIsland
         self.isolatedForTests = isolatedForTests
         google = GoogleTasksSync(todos: todos)
-        music = MusicController(listensToPlayers: !isolatedForTests)
-        // The demo and test fixtures show sample readings, never this Mac's battery, volume or brightness.
+        // The demo and test fixtures show sample readings, never this Mac's battery, volume, brightness or music.
         let readsMac = Self.readsMac(demo: isDemoMode, isolatedForTests: isolatedForTests)
+        music = MusicController(listensToPlayers: readsMac)
         battery = BatteryMonitor(readsMac: readsMac)
         volume = VolumeController(readsMac: readsMac)
         brightness = BrightnessController(readsMac: readsMac)
@@ -2056,6 +2056,8 @@ final class NotchViewModel: ObservableObject {
             show(.toast(symbol: "tray.and.arrow.down.fill", text: notice, tint: .orange), for: 3, kind: .feedback)
             return
         }
+        // The demo shows where a drop goes but never acts on the files: no zip next to them, no pasteboard, no sharing.
+        if isDemoMode, [.airDrop, .compress, .copyPath, .mail].contains(action) { collapse(); return }
         switch action {
         case .askClaude:
             assistant.attach(urls)
@@ -2222,6 +2224,7 @@ final class NotchViewModel: ObservableObject {
 
     /// Opens System Settings → Privacy & Security → Accessibility.
     func openAccessibilitySettings() {
+        guard !isDemoMode else { return }
         MediaKeyTap.requestTrust()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
@@ -2269,9 +2272,11 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: Settings
 
-    var launchAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+    /// Off in the demo, which never reads or changes the Mac's login items.
+    var launchAtLogin: Bool { isDemoMode ? false : SMAppService.mainApp.status == .enabled }
 
     func toggleLaunchAtLogin() {
+        guard !isDemoMode else { return }
         do {
             if launchAtLogin { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
         } catch {

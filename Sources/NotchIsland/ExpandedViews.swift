@@ -481,7 +481,7 @@ struct NextEventContent: View {
             Spacer(minLength: 0)
             if let url = calendar.nextEvent?.meetingURL {
                 PillButton(title: "Join", symbol: "video.fill", tint: .green.opacity(0.85)) {
-                    NSWorkspace.shared.open(url)
+                    CalendarService.join(url)
                     vm.collapse()
                 }
             }
@@ -752,7 +752,7 @@ struct AgendaRow: View {
             Spacer(minLength: 0)
             if let url = event.meetingURL {
                 PillButton(title: "Join", symbol: "video.fill", tint: ongoing ? .green.opacity(0.85) : .white.opacity(0.14)) {
-                    NSWorkspace.shared.open(url)
+                    CalendarService.join(url)
                     vm.collapse()
                 }
             }

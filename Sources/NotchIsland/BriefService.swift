@@ -293,7 +293,7 @@ struct BriefCard: View {
                                     Image(systemName: item.symbol).font(.system(size: 9.5)).symbolRenderingMode(.multicolor)
                                     Text(item.text).font(.system(size: 10.5, weight: .medium)).lineLimit(1)
                                     if let url = item.url {
-                                        Button("Join") { NSWorkspace.shared.open(url) }
+                                        Button("Join") { CalendarService.join(url) }
                                             .buttonStyle(.plain).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.blue)
                                     }
                                 }
