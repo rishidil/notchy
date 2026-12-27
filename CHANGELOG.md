@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.34.16: The demo never touches your settings
+
+- **Fixed: Notchy's demo read your settings and could change them.** It started from your notch size, tabs and
+  saved shelf, and clicking a switch, muting an app or dropping a file in the demo saved it into your real settings.
+  The demo now has settings of its own that start fresh every time, so it shows only sample data and leaves yours
+  alone.
+
 ## 1.34.15: The demo shows sample apps everywhere
 
 - **Fixed: Notchy's demo showed apps from the Mac it ran on.** The app shelf, notification icons and Settings → Home

@@ -104,7 +104,7 @@ final class TodoStore: ObservableObject {
     var remaining: Int { items.filter { !$0.done }.count }
 
     /// `defaults` is replaceable so tests can use a throwaway store instead of the user's to-dos.
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = AppDefaults.store) {
         self.defaults = defaults
         if let data = defaults.data(forKey: key),
            let saved = try? JSONDecoder().decode([Item].self, from: data) {

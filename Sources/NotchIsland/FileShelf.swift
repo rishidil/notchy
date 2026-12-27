@@ -17,7 +17,7 @@ final class FileShelf: ObservableObject {
     private let key = "fileShelfPaths"
 
     init() {
-        items = (UserDefaults.standard.stringArray(forKey: key) ?? [])
+        items = (AppDefaults.store.stringArray(forKey: key) ?? [])
             .filter { FileManager.default.fileExists(atPath: $0) }
             .map { Item(url: URL(fileURLWithPath: $0)) }
     }
@@ -111,6 +111,6 @@ final class FileShelf: ObservableObject {
 
     private func save() {
         guard !isDemoMode else { return }
-        UserDefaults.standard.set(items.map(\.url.path), forKey: key)
+        AppDefaults.store.set(items.map(\.url.path), forKey: key)
     }
 }

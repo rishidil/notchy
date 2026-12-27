@@ -73,7 +73,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     /// `defaults` is where the unit and picked city are kept (tests pass their own).
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = AppDefaults.store) {
         self.defaults = defaults
         if let f = defaults.object(forKey: "weatherFahrenheit") as? Bool {
             useFahrenheit = f

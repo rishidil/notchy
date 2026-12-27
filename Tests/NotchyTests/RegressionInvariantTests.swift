@@ -1563,3 +1563,47 @@ struct HomePreviewInvariantTests {
         #expect(failures.isEmpty, "\(failures.prefix(8))")
     }
 }
+
+/// The demo read the person's settings (notch size, tabs, saved shelf, muted apps) and wrote to them: a click on a demo
+/// switch, a mute or a dropped file landed in the person's settings, where a running Notchy picked it up. The demo now
+/// has a settings store of its own, emptied at every start, and every setting in the app goes through `AppDefaults`.
+@Suite("Regression net: the demo never reads or changes your settings", .serialized)
+struct DemoSettingsInvariantTests {
+    @Test func theDemosSettingsShareNothingWithYours() {
+        #expect(AppDefaults.make(demo: false) === UserDefaults.standard, "the app itself must use your settings")
+        let suite = "dev.notchisland.app.demo.tests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let key = "demoSettingsProbe.\(UUID().uuidString)"
+        UserDefaults.standard.set("yours", forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let demo = AppDefaults.make(demo: true, suite: suite)
+        #expect(demo !== UserDefaults.standard)
+        #expect(demo.object(forKey: key) == nil, "the demo read your setting")
+        demo.set("demo", forKey: key + ".written")
+        #expect(UserDefaults.standard.object(forKey: key + ".written") == nil, "the demo's change reached your settings")
+        #expect(UserDefaults.standard.string(forKey: key) == "yours", "the demo changed your setting")
+        // Every start is a clean one: nothing from an earlier demo carries over.
+        #expect(AppDefaults.make(demo: true, suite: suite).object(forKey: key + ".written") == nil)
+    }
+
+    /// Every setting the app reads or writes goes through `AppDefaults.store`, so none can skip the demo's store.
+    @Test func everySettingGoesThroughTheAppsStore() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources")
+        let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" && $0.lastPathComponent != "AppDefaults.swift" }
+        #expect(files.count > 50, "found no sources at \(sources.path)")
+        for file in files {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for (n, line) in lines.enumerated() {
+                if line.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
+                let code = line.replacingOccurrences(of: " ", with: "")
+                let banned = [#"UserDefaults\??\.standard"#, #"UserDefaults\??=\.standard"#, #"UserDefaults\(\)"#,
+                              #"(defaults|from|to|store):\.standard\b"#]
+                let skipsStore = banned.contains { code.range(of: $0, options: .regularExpression) != nil }
+                    || (code.contains("@AppStorage(") && !code.contains("store:AppDefaults.store"))
+                #expect(!skipsStore, "\(file.lastPathComponent):\(n + 1) skips AppDefaults.store: \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+    }
+}

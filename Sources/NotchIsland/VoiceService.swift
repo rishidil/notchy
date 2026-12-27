@@ -33,8 +33,8 @@ final class VoiceService: ObservableObject {
     @Published private(set) var state: State = .idle
     @Published private(set) var transcript = ""
     @Published private(set) var permissionNote: String?
-    @Published var hotkey: Hotkey = Hotkey(rawValue: UserDefaults.standard.string(forKey: "voiceHotkey") ?? "") ?? .rightCommand {
-        didSet { UserDefaults.standard.set(hotkey.rawValue, forKey: "voiceHotkey"); installMonitor() }
+    @Published var hotkey: Hotkey = Hotkey(rawValue: AppDefaults.store.string(forKey: "voiceHotkey") ?? "") ?? .rightCommand {
+        didSet { AppDefaults.store.set(hotkey.rawValue, forKey: "voiceHotkey"); installMonitor() }
     }
 
     /// Called with the final transcript when the user lets go.
