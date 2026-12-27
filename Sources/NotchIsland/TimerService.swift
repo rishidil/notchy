@@ -57,7 +57,18 @@ final class TimerService: ObservableObject {
     /// Changes whenever a new timer or Pomodoro starts (not on pause/resume), so Undo can tell it's the same one.
     private(set) var sessionID = UUID()
 
+    /// The longest countdown Notchy runs: a day. Longer requests are shortened to it.
+    static let maxSeconds: TimeInterval = 24 * 3600
+
+    /// A length that can be counted down: at least a second, at most `maxSeconds`. Nil for nonsense (NaN, infinity,
+    /// zero or negative), which can arrive from a `notchy://timer` link any website can open.
+    static func validLength(_ seconds: TimeInterval) -> TimeInterval? {
+        guard seconds.isFinite, seconds >= 1 else { return nil }
+        return min(seconds, maxSeconds)
+    }
+
     func start(seconds: TimeInterval) {
+        guard let seconds = Self.validLength(seconds) else { return }
         phase = nil
         sessionID = UUID()
         run(seconds: seconds)
@@ -161,15 +172,20 @@ final class TimerService: ObservableObject {
         onFinish?()
     }
 
+    /// Whole seconds to show. Never traps: anything that isn't a sensible length reads as 0.
+    private static func displaySeconds(_ t: TimeInterval) -> Int {
+        t.isFinite ? Int(min(max(t, 0), 100 * maxSeconds).rounded(.up)) : 0
+    }
+
     static func format(_ t: TimeInterval) -> String {
-        let s = Int(t.rounded(.up))
+        let s = displaySeconds(t)
         if s >= 3600 { return String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) }
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
     /// Compact form for the collapsed island.
     static func shortFormat(_ t: TimeInterval) -> String {
-        let s = Int(t.rounded(.up))
+        let s = displaySeconds(t)
         if s >= 3600 { return String(format: "%dh%02d", s / 3600, (s % 3600) / 60) }
         return String(format: "%d:%02d", s / 60, s % 60)
     }

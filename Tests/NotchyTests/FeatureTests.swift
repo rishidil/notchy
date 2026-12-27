@@ -311,6 +311,26 @@ struct SecurityTests {
         #expect(!FileManager.default.fileExists(atPath: "/tmp/notchy-link-test.png"))
     }
 
+    /// Any website can open notchy://timer. Odd minutes (NaN, infinity, huge, zero, negative) used to start a timer whose
+    /// countdown crashed Notchy as soon as it was drawn.
+    @Test @MainActor func aTimerLinkWithOddMinutesNeverCrashesNotchy() {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        defer { vm.timer.cancel() }
+        for minutes in ["nan", "NaN", "inf", "-inf", "infinity", "1e308", "1e18", "-5", "0", "0.001", "abc", ""] {
+            vm.handle(URL(string: "notchy://timer?minutes=\(minutes)")!)
+            let left = vm.timer.remaining(at: Date())
+            #expect(left.isFinite && left <= 24 * 3600, "minutes=\(minutes)")
+            #expect(!TimerService.format(left).isEmpty && !TimerService.shortFormat(left).isEmpty)
+            #expect(!TimerService.format(vm.timer.total).isEmpty)
+            vm.timer.cancel()
+        }
+        vm.handle(URL(string: "notchy://timer?minutes=10")!)
+        #expect(vm.timer.isRunning && vm.timer.total == 600)
+        for t in [TimeInterval.nan, .infinity, -.infinity, .greatestFiniteMagnitude, -1] {
+            #expect(!TimerService.format(t).isEmpty && !TimerService.shortFormat(t).isEmpty)
+        }
+    }
+
     @Test func t3TokenOnlyGoesToThisMac() {
         #expect(T3Remote.originFromRuntime(Data(#"{"origin":"http://127.0.0.1:3773"}"#.utf8)) != nil)
         #expect(T3Remote.originFromRuntime(Data(#"{"origin":"http://localhost:3773"}"#.utf8)) != nil)
