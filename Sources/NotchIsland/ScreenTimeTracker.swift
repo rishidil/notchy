@@ -8,12 +8,31 @@ final class ScreenTimeTracker: ObservableObject {
         let bundleID: String
         let seconds: Double
         var id: String { bundleID }
-        var appURL: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) }
+        /// The demo's sample app, with a fixed name and symbol. Never looked up on this Mac.
+        var sample: SampleApp? { ScreenTimeTracker.sampleApps[bundleID] }
+        var appURL: URL? { sample == nil ? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) : nil }
         var name: String {
-            appURL.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID
+            if let sample { return sample.name }
+            return appURL.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID
         }
         var icon: NSImage? { appURL.map { NSWorkspace.shared.icon(forFile: $0.path) } }
+        /// Shown when there's no app icon: the sample's symbol, or a plain app.
+        var symbol: String { sample?.symbol ?? "app.fill" }
     }
+
+    struct SampleApp {
+        let name: String
+        let symbol: String
+    }
+
+    /// The demo's apps. Their IDs aren't real bundle IDs, so no installed app can stand in for them: the demo shows the
+    /// same names and icons on every Mac (it once showed whatever app this Mac had registered for a real ID).
+    static let sampleApps: [String: SampleApp] = [
+        "sample.notchy.editor": SampleApp(name: "Code Editor", symbol: "chevron.left.forwardslash.chevron.right"),
+        "sample.notchy.browser": SampleApp(name: "Browser", symbol: "globe"),
+        "sample.notchy.chat": SampleApp(name: "Team Chat", symbol: "bubble.left.and.bubble.right.fill"),
+        "sample.notchy.music": SampleApp(name: "Music", symbol: "music.note"),
+    ]
 
     /// "yyyy-MM-dd" → bundle ID → seconds
     @Published private(set) var days: [String: [String: Double]] = [:]
@@ -189,12 +208,12 @@ final class ScreenTimeTracker: ObservableObject {
 
     func applyDemo() {
         let today = Self.key(for: Date())
-        days[today] = ["com.todesktop.230313mzl4w4u92": 9840, "com.google.Chrome": 6120, "com.tinyspeck.slackmacgap": 3300,
-                       "com.spotify.client": 1500]
+        days[today] = ["sample.notchy.editor": 9840, "sample.notchy.browser": 6120, "sample.notchy.chat": 3300,
+                       "sample.notchy.music": 1500]
         let totals: [Double] = [6.1, 7.4, 5.2, 8.0, 6.6, 3.1]
         for (i, h) in totals.enumerated() {
             let d = Calendar.current.date(byAdding: .day, value: -(6 - i), to: Date())!
-            days[Self.key(for: d)] = ["com.google.Chrome": h * 3600]
+            days[Self.key(for: d)] = ["sample.notchy.browser": h * 3600]
         }
         since = Date().addingTimeInterval(-14 * 86400)
     }

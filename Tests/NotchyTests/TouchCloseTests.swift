@@ -423,4 +423,239 @@ import Testing
         clock.advance(vm.touchCloseDelay)
         #expect(!vm.isExpanded)
     }
+
+    // MARK: Finger seen only by the pan recognizer (bug on 1.25.4, Mac17,13 on macOS 27.2)
+
+    /// One recognizer callback: its state, where the finger is and how far it has come (window coordinates).
+    private typealias PanStep = (state: NSGestureRecognizer.State, x: CGFloat, y: CGFloat, dx: CGFloat, dy: CGFloat, t: TimeInterval)
+
+    /// Feeds recognizer callbacks through the same path as the panel: `panSamples`, the one-finger stream, the view
+    /// model. The window sits at (400, 800) on the screen; `scrollsAt` says where a list that scrolls is.
+    private func pan(_ vm: NotchViewModel, _ steps: [PanStep], stream: inout TouchStream,
+                     scrollsAt: @escaping (CGPoint) -> Bool = { _ in false }) {
+        for step in steps {
+            let samples = TouchInput.panSamples(state: step.state, location: CGPoint(x: step.x, y: step.y),
+                                                translation: CGPoint(x: step.dx, y: step.dy), time: step.t,
+                                                toScreen: { CGPoint(x: $0.x + 400, y: $0.y + 800) },
+                                                scrollsVertically: scrollsAt)
+            for sample in samples where stream.accept(sample.phase, from: .panRecognizer) {
+                vm.handleTouch(sample, onIsland: true)
+            }
+        }
+    }
+
+    @Test func swipingUpWithAFingerSeenOnlyByThePanRecognizerClosesTheIsland() {
+        // The real hardware sends no touch or mouse events for a finger drag: only the recognizer sees it.
+        let (vm, _) = touchVM()
+        vm.expand()
+        var stream = TouchStream()
+        pan(vm, [(.began, 100, 60, 1, 10, 0.05), (.changed, 102, 80, 2, 30, 0.1)], stream: &stream)
+        #expect(vm.isExpanded)
+        pan(vm, [(.changed, 103, 105, 3, 55, 0.15)], stream: &stream) // 45 pt up from where the recognizer began
+        #expect(!vm.isExpanded)
+    }
+
+    @Test func aQuickFlickUpSeenByThePanRecognizerClosesTheIsland() {
+        let (vm, _) = touchVM()
+        vm.expand()
+        var stream = TouchStream()
+        pan(vm, [(.began, 100, 60, 0, 10, 0.0), (.changed, 100, 70, 0, 20, 0.03), (.ended, 100, 80, 0, 30, 0.05)],
+            stream: &stream) // 20 pt in 0.05 s: 400 pt/s
+        #expect(!vm.isExpanded)
+    }
+
+    @Test func aSidewaysPanDoesNotCloseTheIsland() {
+        let (vm, _) = touchVM()
+        vm.expand()
+        var stream = TouchStream()
+        pan(vm, [(.began, 130, 52, 30, 2, 0), (.changed, 200, 70, 100, 20, 0.1), (.ended, 220, 110, 120, 60, 0.2)],
+            stream: &stream)
+        #expect(vm.isExpanded)
+    }
+
+    @Test func aPanUpThatStartsInAListThatScrollsDoesNotClose() {
+        let (vm, _) = touchVM()
+        vm.expand()
+        var stream = TouchStream()
+        var askedAt: CGPoint?
+        pan(vm, [(.began, 100, 60, 0, 10, 0), (.changed, 100, 150, 0, 100, 0.2), (.ended, 100, 150, 0, 100, 0.3)],
+            stream: &stream, scrollsAt: { askedAt = $0; return true })
+        #expect(vm.isExpanded)
+        #expect(askedAt == CGPoint(x: 100, y: 50)) // where the finger landed, not where the recognizer began
+    }
+
+    @Test func aFingerPanningHoldsTheIslandOpenAndLiftingRearmsTheClose() {
+        let (vm, clock) = touchVM()
+        tapOpen(vm)
+        var stream = TouchStream()
+        pan(vm, [(.began, 100, 50, 30, 0, 1)], stream: &stream) // sideways: a slider
+        clock.advance(30)
+        #expect(vm.isExpanded) // still down
+        pan(vm, [(.ended, 130, 50, 30, 0, 2)], stream: &stream)
+        clock.advance(vm.touchCloseDelay - 0.01)
+        #expect(vm.isExpanded)
+        clock.advance(0.02)
+        #expect(!vm.isExpanded)
+    }
+
+    @Test func panStatesMapToFingerSteps() {
+        let id: (CGPoint) -> CGPoint = { $0 }
+        let began = TouchInput.panSamples(state: .began, location: CGPoint(x: 10, y: 20), translation: CGPoint(x: 4, y: 6),
+                                          time: 1, toScreen: id, scrollsVertically: { _ in false })
+        var askedAt: CGPoint?
+        let landing = TouchInput.panSamples(state: .began, location: CGPoint(x: 10, y: 20), translation: CGPoint(x: 4, y: 6),
+                                            time: 1, toScreen: id, scrollsVertically: { askedAt = $0; return true })
+        #expect(began.map(\.phase) == [.began])
+        #expect(began.first?.location == CGPoint(x: 10, y: 20)) // measured from where the recognizer began
+        #expect(askedAt == CGPoint(x: 6, y: 14))                  // the list check uses where the finger landed
+        #expect(landing.first?.inScrollingContent == true)
+        for (state, phase) in [(NSGestureRecognizer.State.changed, TouchInput.Phase.moved), (.ended, .ended),
+                               (.cancelled, .cancelled)] {
+            let out = TouchInput.panSamples(state: state, location: .zero, translation: .zero, time: 0,
+                                            toScreen: id, scrollsVertically: { _ in Issue.record("asked"); return false })
+            #expect(out.map(\.phase) == [phase])
+        }
+        #expect(TouchInput.panSamples(state: .possible, location: .zero, translation: .zero, time: 0,
+                                      toScreen: id, scrollsVertically: { _ in false }).isEmpty)
+    }
+
+    @Test func aFingerAlreadyReportedAsDirectTouchIsNotCountedAgainByThePan() {
+        var s = TouchStream()
+        var r = s.accept(.began, from: .directTouch, finger: 1); #expect(r)
+        r = s.accept(.began, from: .panRecognizer); #expect(!r)
+        r = s.accept(.moved, from: .panRecognizer); #expect(!r)
+        r = s.accept(.ended, from: .panRecognizer); #expect(!r)
+        r = s.accept(.ended, from: .directTouch, finger: 1); #expect(r)
+        r = s.accept(.began, from: .panRecognizer); #expect(r)
+    }
+
+    @Test func theFingerPanIgnoresTrackpadAndMouseDragsAndDelaysNothing() throws {
+        // Trackpad drags arrive as left-button mouse events marked `.touch`: no mouse button may start the recognizer.
+        #expect(!TouchInput.pointerSubtypeMeansFinger)
+        let panel = NotchPanel(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless],
+                               backing: .buffered, defer: true)
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        panel.installFingerPan(on: host)
+        let pan: NSPanGestureRecognizer? = try #require(host.gestureRecognizers.compactMap { $0 as? NSPanGestureRecognizer }.first)
+        #expect(pan?.allowedTouchTypes == [.direct])
+        #expect(pan?.buttonMask == 0)
+        #expect(pan?.delaysPrimaryMouseButtonEvents == false)
+        #expect(pan?.delaysSecondaryMouseButtonEvents == false)
+        #expect(pan?.delaysOtherMouseButtonEvents == false)
+        #expect(pan?.delaysKeyEvents == false)
+        #expect(pan?.delegate?.gestureRecognizer?(pan!, shouldRecognizeSimultaneouslyWith: NSClickGestureRecognizer()) == true)
+        #expect(host.allowedTouchTypes == NSView().allowedTouchTypes) // left alone (see the next test)
+    }
+
+    @Test func aSlowCreepUpThenAShortLiftDoesNotClose() {
+        // The recognizer begins after the finger has crept 10 pt; 17 pt more over a second is no flick.
+        let (vm, _) = touchVM()
+        vm.expand()
+        var stream = TouchStream()
+        pan(vm, [(.began, 100, 60, 0, 10, 0), (.changed, 100, 66, 0, 16, 0.5), (.changed, 100, 72, 0, 22, 0.9),
+                 (.ended, 100, 77, 0, 27, 1.0)], stream: &stream)
+        #expect(vm.isExpanded)
+    }
+
+    @Test func holdingASliderStillWithAFingerDoesNotCloseTheIslandUnderIt() {
+        // A pan sends nothing while the finger rests. That silence isn't a lost lift while the recognizer holds it.
+        let (vm, clock) = touchVM()
+        tapOpen(vm)
+        var stream = TouchStream()
+        pan(vm, [(.began, 100, 50, 30, 0, 10)], stream: &stream) // sideways: a slider
+        #expect(!vm.endStuckTouch(now: 20, heldByRecognizer: true))
+        clock.advance(30)
+        #expect(vm.isExpanded)
+        #expect(vm.touch.fingerDown)
+        pan(vm, [(.changed, 140, 50, 70, 0, 20), (.ended, 140, 50, 70, 0, 20.1)], stream: &stream)
+        #expect(!vm.touch.fingerDown) // the lift still arrives: the finger was never dropped
+        clock.advance(vm.touchCloseDelay)
+        #expect(!vm.isExpanded)
+    }
+
+    @Test func theIslandWindowWatchesForFingerDragsAndSwipingUpClosesIt() throws {
+        // Wired exactly as the window controller wires it: deleting the recognizer or its wiring fails here.
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        vm.pointerInput = .init(location: { CGPoint(x: 900, y: 900) }, buttonDown: { false }, onIsland: { false })
+        vm.scheduleTouchWork = { _, _ in }
+        let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+                               defer: true)
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        let canvas = NSView(frame: host.frame)
+        let touchTypes = host.allowedTouchTypes
+        NotchWindowController.installIsland(host, in: canvas, on: panel)
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        NotchWindowController.wireTouch(panel: panel, vm: vm, screenFrame: { screen })
+        let pans = canvas.gestureRecognizers.compactMap { $0 as? NSPanGestureRecognizer }
+        #expect(pans.count == 1)
+        // Never on the SwiftUI view itself, and its touch types untouched: that took finger taps from SwiftUI.
+        #expect(host.gestureRecognizers.isEmpty)
+        #expect(host.allowedTouchTypes == touchTypes)
+        #expect(canvas.allowedTouchTypes == NSView().allowedTouchTypes)
+        let pan = try #require(pans.first)
+        #expect(pan.allowedTouchTypes == [.direct])
+        #expect(pan.buttonMask == 0)
+        #expect(!panel.fingerPanHolding) // nothing is touching it
+
+        vm.expand()
+        let rect = vm.interactiveRect(screenFrame: screen)
+        let start = panel.convertPoint(fromScreen: CGPoint(x: rect.midX, y: rect.minY + 20))
+        panel.handleFingerPan(state: .began, location: start, translation: CGPoint(x: 0, y: 10), time: 0)
+        #expect(vm.isExpanded)
+        panel.handleFingerPan(state: .changed, location: CGPoint(x: start.x, y: start.y + 50),
+                              translation: CGPoint(x: 0, y: 60), time: 0.1)
+        #expect(!vm.isExpanded)
+    }
+
+    // MARK: Touchscreen hand test of 1.25.7's first build and main
+
+    @Test func fingerTapsStillReachTheIslandWithTheFingerPanInstalled() {
+        // The first build allowed direct touches on the hosting view and put the pan there: no tap or button worked.
+        let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+        let host = NSView(), canvas = NSView()
+        let before = host.allowedTouchTypes
+        NotchWindowController.installIsland(host, in: canvas, on: panel)
+        #expect(host.allowedTouchTypes == before)
+        #expect(host.gestureRecognizers.isEmpty)
+        // It only begins for a mostly vertical drag, so a tap (no movement) or a sideways drag is never its business.
+        #expect(!TouchInput.panMayBegin(velocity: .zero, translation: .zero))
+        #expect(!TouchInput.panMayBegin(velocity: CGPoint(x: 300, y: 40), translation: CGPoint(x: 12, y: 2)))
+        #expect(TouchInput.panMayBegin(velocity: CGPoint(x: 20, y: 400), translation: CGPoint(x: 1, y: 10)))
+        #expect(TouchInput.panMayBegin(velocity: CGPoint(x: 0, y: -300), translation: .zero))
+        #expect(TouchInput.panMayBegin(velocity: .zero, translation: CGPoint(x: 2, y: 9)))
+    }
+
+    @Test func aFingerTapLeavesTheIslandOpenUntilTheTouchTimeout() async {
+        // On the touchscreen the island vanished as the finger lifted. Whatever hover or keyboard focus does after a
+        // finger opened it (the pointer reported off the island, the panel losing the keyboard), only the touch
+        // timeout, a tap elsewhere or a swipe up closes it.
+        let nudges: [(String, (NotchViewModel) -> Void)] = [
+            ("nothing", { _ in }),
+            ("pointer reported off the island", { $0.setHovering(false) }),
+            ("pointer on then off the island", { $0.setHovering(true); $0.setHovering(false) }),
+            ("panel lost the keyboard", { $0.panelResignedKey() }),
+        ]
+        for (name, nudge) in nudges {
+            let (vm, clock) = touchVM()
+            vm.handleTap() // a finger: the pointer is elsewhere
+            #expect(vm.isExpanded, "\(name)")
+            nudge(vm)
+            try? await Task.sleep(for: .milliseconds(500)) // well past hover's own close delay (0.12–0.3 s)
+            #expect(vm.isExpanded, "\(name): closed before the touch timeout")
+            clock.advance(vm.touchCloseDelay)
+            #expect(!vm.isExpanded, "\(name): still open after the touch timeout")
+        }
+    }
+
+    @Test func thePointerLeavingStillClosesAnIslandOpenedByTheMouse() async {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        vm.pointerInput = .init(location: { CGPoint(x: 900, y: 900) }, buttonDown: { false }, onIsland: { false })
+        vm.scheduleTouchWork = { _, _ in }
+        vm.setHovering(true)
+        #expect(await eventually { vm.isExpanded })
+        vm.setHovering(false)
+        #expect(await eventually { !vm.isExpanded })
+        #expect(NotchViewModel.hoverMayClose(touchActive: false))
+        #expect(!NotchViewModel.hoverMayClose(touchActive: true))
+    }
 }

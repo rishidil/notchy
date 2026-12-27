@@ -45,8 +45,8 @@ const html = files.filter((f) => extname(f) === ".html");
 check("JavaScript (gzipped, total)", sum(js.map(gz)), BUDGETS.jsGzipTotal);
 check("CSS (gzipped, total)", sum(css.map(gz)), BUDGETS.cssGzipTotal);
 check("Images (total)", sum(images.map((f) => statSync(f).size)), BUDGETS.imagesTotal);
-// Link-preview image: fetched by social sites, never by browsers visiting the page.
-const PREVIEW_ONLY = ["icon.png"];
+// Link-preview images: fetched by social sites (and icon.png by the web manifest), never by the page itself.
+const PREVIEW_ONLY = ["icon.png", "og.png"];
 for (const f of images) {
   if (PREVIEW_ONLY.includes(f.replace(OUT, ""))) continue;
   const size = statSync(f).size;

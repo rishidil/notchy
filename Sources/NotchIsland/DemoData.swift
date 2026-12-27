@@ -295,6 +295,14 @@ enum DemoData {
             vm.selectTab(.claude)
             vm.expand()
         case "brief":
+            vm.mail.clearDemo()
+            vm.brief.applyDemo()
+            vm.dropPreview = false
+            vm.selectTab(.home)
+        case "brief-mail":
+            // The brief with sample mail (fictional senders), summarized on the Mac. Not in the website's clips yet:
+            // mail turns on only once a real source ships.
+            vm.mail.applyDemo()
             vm.brief.applyDemo()
             vm.dropPreview = false
             vm.selectTab(.home)

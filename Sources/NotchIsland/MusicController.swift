@@ -24,6 +24,8 @@ final class MusicController: ObservableObject {
     @Published private(set) var positionAnchor: Double = 0
     private var anchorDate = Date()
     private var artworkKey = ""
+    /// Whether the current track's artwork was asked for (it may still be on its way).
+    private var artworkRequested = false
     private var observers: [NSObjectProtocol] = []
     private var timer: Timer?
 
@@ -40,7 +42,15 @@ final class MusicController: ObservableObject {
         var isStopped: Bool { state == "stopped" || title.isEmpty }
     }
 
-    init() {
+    /// Whether it follows Spotify and Music (their notifications, a resync timer, AppleScript reads). Off for test
+    /// fixtures: tests must never read or control the person's music, and AppleScript from a test process can crash it.
+    let listensToPlayers: Bool
+
+    init(listensToPlayers: Bool = true) {
+        self.listensToPlayers = listensToPlayers
+        // Test fixtures fetch nothing until a test gives them a fake loader.
+        artworkLoader = listensToPlayers ? Self.fetchArtwork : { _, _, _ in }
+        guard listensToPlayers else { return }
         let dnc = DistributedNotificationCenter.default()
         observers.append(dnc.addObserver(forName: .init("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main) { [weak self] n in
             self?.handle(n, from: .spotify)
@@ -80,24 +90,24 @@ final class MusicController: ObservableObject {
     func previous() { command("previous track") }
 
     func seek(to seconds: Double) {
-        guard let p = player else { return }
+        guard listensToPlayers, let p = player else { return }
         positionAnchor = seconds
         anchorDate = Date()
         AppleScript.run("tell application id \"\(p.rawValue)\" to set player position to \(seconds)")
     }
 
     func openPlayer() {
-        guard let url = (player ?? installedPlayers.first)?.appURL else { return }
+        guard listensToPlayers, let url = (player ?? installedPlayers.first)?.appURL else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
     func launch(_ app: PlayerApp) {
-        guard let url = app.appURL else { return }
+        guard listensToPlayers, let url = app.appURL else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
     private func command(_ cmd: String, optimisticToggle: Bool = false) {
-        guard let p = player ?? PlayerApp.allCases.first(where: \.isRunning) else { return }
+        guard listensToPlayers, let p = player ?? PlayerApp.allCases.first(where: \.isRunning) else { return }
         if optimisticToggle, player == p {
             positionAnchor = position(at: Date())
             anchorDate = Date()
@@ -123,7 +133,7 @@ final class MusicController: ObservableObject {
     }
 
     func refresh() {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, listensToPlayers else { return }
         if let p = player { fetch(p) } else { refreshAll() }
     }
 
@@ -177,7 +187,13 @@ final class MusicController: ObservableObject {
         }
     }
 
-    private func apply(_ s: Snapshot, from app: PlayerApp) {
+    /// How far the player's reported position may drift from the one Notchy predicts before it's corrected. Smaller
+    /// differences are just the time the AppleScript round trip took, and re-anchoring for them would redraw the island.
+    static let positionTolerance: Double = 1
+
+    /// Applies what a player reported. Writes only values that changed: each `@Published` write redraws the whole
+    /// island, and this runs on every player event and every 20-second resync while music plays.
+    func apply(_ s: Snapshot, from app: PlayerApp) {
         let isCurrent = player == app
         if s.isStopped {
             if isCurrent { clear() }
@@ -188,49 +204,77 @@ final class MusicController: ObservableObject {
 
         let now = Date()
         let trackChanged = !isCurrent || s.title != title || s.album != album
+        let playingChanged = s.isPlaying != isPlaying
         let currentPos = position(at: now)
+        // Where the player should be by now, unclamped (a player that reports no duration still keeps its position).
+        let predicted = isPlaying ? positionAnchor + now.timeIntervalSince(anchorDate) : positionAnchor
 
-        player = app
-        title = s.title
-        artist = s.artist
-        album = s.album
-        if s.duration > 0 { duration = s.duration } else if trackChanged { duration = 0 }
-        isPlaying = s.isPlaying
-        if let pos = s.position {
-            positionAnchor = pos
-        } else {
-            positionAnchor = trackChanged ? 0 : currentPos
+        if player != app { player = app }
+        if title != s.title { title = s.title }
+        if artist != s.artist { artist = s.artist }
+        if album != s.album { album = s.album }
+        let newDuration = s.duration > 0 ? s.duration : (trackChanged ? 0 : duration)
+        if duration != newDuration { duration = newDuration }
+        if playingChanged { isPlaying = s.isPlaying }
+        let newAnchor = s.position ?? (trackChanged ? 0 : currentPos)
+        // Re-anchor only when the track or play state changed, or the position really drifted.
+        if trackChanged || playingChanged || abs(newAnchor - predicted) > Self.positionTolerance {
+            if positionAnchor != newAnchor { positionAnchor = newAnchor }
+            anchorDate = now
         }
-        anchorDate = now
         updateArtwork(s, app)
     }
 
     private func clear() {
-        player = nil
-        title = ""; artist = ""; album = ""
-        isPlaying = false
-        duration = 0
-        positionAnchor = 0
+        if player != nil { player = nil }
+        if !title.isEmpty { title = "" }
+        if !artist.isEmpty { artist = "" }
+        if !album.isEmpty { album = "" }
+        if isPlaying { isPlaying = false }
+        if duration != 0 { duration = 0 }
+        if positionAnchor != 0 { positionAnchor = 0 }
         artworkKey = ""
+        artworkRequested = false
         setArtwork(nil)
     }
 
+    /// Fetches a track's artwork and calls back on the main queue. Tests swap in a fake that holds each download until
+    /// the test releases it, so they can finish downloads out of order.
+    var artworkLoader: (PlayerApp, Snapshot, @escaping (NSImage?) -> Void) -> Void
+
     private func updateArtwork(_ s: Snapshot, _ app: PlayerApp) {
-        let key = "\(app.rawValue)|\(s.title)|\(s.album)"
-        guard key != artworkKey else { return }
+        let key = "\(app.rawValue)|\(s.artist)|\(s.title)|\(s.album)"
+        if key != artworkKey {
+            // A new track. Claim its key before anything else, so a download still running for the previous track
+            // is dropped instead of putting the old cover on this one, and take the old cover down now.
+            artworkKey = key
+            artworkRequested = false
+            setArtwork(nil)
+        }
+        // Spotify's own notifications carry no artwork link: only the follow-up read does. A report without one
+        // leaves this track's cover (loaded or on its way) alone, and the first report with one fetches it.
+        let hasArtLink = app == .music || s.artURL.flatMap(URL.init(string:)) != nil
+        guard hasArtLink, !artworkRequested else { return }
+        artworkRequested = true
+        artworkLoader(app, s) { [weak self] img in
+            guard let self, self.artworkKey == key else { return }
+            // A Spotify download that failed is tried again on the next report with a link. (For Music, nothing
+            // means the track has no artwork: asking again would only repeat the AppleScript read.)
+            if img == nil, app == .spotify { self.artworkRequested = false }
+            self.setArtwork(img)
+        }
+    }
+
+    /// The real artwork: Spotify's cover link, or Music's current track over AppleScript.
+    static func fetchArtwork(_ app: PlayerApp, _ s: Snapshot, done: @escaping (NSImage?) -> Void) {
         switch app {
         case .spotify:
-            guard let str = s.artURL, let url = URL(string: str) else { setArtwork(nil); return }
-            artworkKey = key
+            guard let url = s.artURL.flatMap(URL.init(string:)) else { done(nil); return }
             URLSession.shared.dataTask(with: url) { data, _, _ in
                 let img = data.flatMap { NSImage(data: $0) }
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.artworkKey == key else { return }
-                    self.setArtwork(img)
-                }
+                DispatchQueue.main.async { done(img) }
             }.resume()
         case .music:
-            artworkKey = key
             let script = """
             tell application id "com.apple.Music"
                 try
@@ -238,15 +282,14 @@ final class MusicController: ObservableObject {
                 end try
             end tell
             """
-            AppleScript.run(script) { [weak self] d in
-                guard let self, self.artworkKey == key else { return }
-                self.setArtwork(d.flatMap { NSImage(data: $0.data) })
-            }
+            AppleScript.run(script) { d in done(d.flatMap { NSImage(data: $0.data) }) }
         }
     }
 
     private func setArtwork(_ img: NSImage?) {
+        guard img !== artwork else { return } // e.g. no artwork again: nothing to redraw
         artwork = img
-        accent = img?.vibrantAverageColor.map { Color(nsColor: $0) } ?? .white
+        let newAccent = img?.vibrantAverageColor.map { Color(nsColor: $0) } ?? .white
+        if accent != newAccent { accent = newAccent }
     }
 }

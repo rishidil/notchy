@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 @testable import NotchIsland
 
@@ -61,6 +62,7 @@ struct WindowModel {
     private(set) var frame: CGRect = .zero
     private var lastTarget: CGRect = .null
     private var shrinkAt: Double?
+    private var smallest: CGSize?
 
     init(screen: CGRect, fitsIsland: Bool) {
         self.screen = screen
@@ -73,9 +75,11 @@ struct WindowModel {
             frame = target // the canvas: `layout()` sets it straight away
             return
         }
-        guard let step = NotchViewModel.islandWindowStep(current: frame, lastTarget: lastTarget, target: target, screen: screen)
+        guard let step = NotchViewModel.islandWindowStep(current: frame, lastTarget: lastTarget, target: target, screen: screen,
+                                                         smallest: smallest)
         else { return }
         lastTarget = target
+        smallest = step.shrinkLater ? step.smallest : nil
         if let now = step.setNow { frame = now }
         shrinkAt = step.shrinkLater ? t + NotchWindowController.islandSettleDelay : nil
     }
@@ -84,6 +88,7 @@ struct WindowModel {
     mutating func advance(to t: Double) {
         guard let due = shrinkAt, t >= due else { return }
         shrinkAt = nil
+        smallest = nil
         if !lastTarget.isNull, frame != lastTarget { frame = lastTarget }
     }
 }
@@ -145,7 +150,7 @@ enum IslandSweep {
                                "approval-compact", "agents-needs-you", "timer-live", "battery-low", "battery-critical"]
     static let openStates = ["home", "claude", "action", "brief", "ai-quick", "pomodoro", "lyrics", "approval", "question",
                              "hud-open", "drop", "drop-claude", "calendar-week", "calendar-month", "home-custom",
-                             "home-gallery-0", "home-gallery-2"] // every tile at every size, a page at a time
+                             "home-gallery-0", "home-gallery-2", "brief-mail"] // every tile at every size, a page at a time
     static var tabStates: [String] { NotchTab.allCases.map { "tab-\($0.rawValue)" } }
 
     /// A view model laid out like `config`, with `measureIsland` set the way `NotchWindowController.layout` sets it.
@@ -219,6 +224,91 @@ enum IslandSweep {
     }
 }
 
+/// Demo mode (`--demo`, `--snapshots`) showed this Mac's real battery (65% in one website frame, 66% in the next), and
+/// its real volume and brightness in the HUD. The demo and test fixtures now read none of them: every demo state, in
+/// every configuration, shows the same sample readings, and sample calendars only.
+@Suite("Regression net: the demo never shows this Mac's real readings", .serialized)
+struct DemoReadingsInvariantTests {
+    @Test @MainActor func everyDemoStateShowsOnlySampleReadings() async {
+        #expect(!NotchViewModel.readsMac(demo: true, isolatedForTests: false), "the demo reads the Mac's battery, volume, brightness")
+        #expect(!NotchViewModel.readsMac(demo: false, isolatedForTests: true), "test fixtures read the Mac's battery, volume, brightness")
+        #expect(NotchViewModel.readsMac(demo: false, isolatedForTests: false), "the app itself must still read them")
+        for config in IslandConfig.all where config.look == .black && config.screen != .offscreen {
+            try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+            for state in IslandSweep.journey {
+                IslandSweep.show(state, on: vm)
+                let b = vm.battery
+                #expect(b.hasBattery && b.level == BatteryMonitor.sample.level && b.isCharging == BatteryMonitor.sample.charging
+                        && b.onAC == BatteryMonitor.sample.onAC,
+                        "[\(config)] \(state): battery \(b.level)% charging \(b.isCharging) on AC \(b.onAC), not the sample")
+                #expect(vm.volume.volume == VolumeController.sample && !vm.volume.muted,
+                        "[\(config)] \(state): volume \(vm.volume.volume), not the sample")
+                #expect(vm.brightness.level == BrightnessController.sample,
+                        "[\(config)] \(state): brightness \(vm.brightness.level), not the sample")
+                #expect(vm.calendar.calendars.allSatisfy { $0.id == "demo" }, "[\(config)] \(state): a real calendar")
+            }
+        }
+    }
+}
+
+/// In demo mode the Dark Mode and Keep Awake switches showed this Mac's real appearance and Keep Awake session, and
+/// flipping them changed the real Mac (its appearance, a power assertion, Amphetamine). Every demo state now shows the
+/// sample switches, and flipping them changes only the sample.
+@Suite("Regression net: the demo's switches never read or change the Mac", .serialized)
+struct DemoSwitchesInvariantTests {
+    @Test @MainActor func demoSwitchesShowAndChangeOnlyTheSample() async {
+        for config in IslandConfig.all where config.look == .black && config.screen != .offscreen {
+            try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+            #expect(!vm.toggles.readsMac, "[\(config)] the demo's switches read the Mac")
+            for state in IslandSweep.journey {
+                IslandSweep.show(state, on: vm)
+                #expect(vm.toggles.darkMode == SystemToggles.sample.darkMode && vm.toggles.keepAwake == SystemToggles.sample.keepAwake,
+                        "[\(config)] \(state): Dark Mode \(vm.toggles.darkMode), Keep Awake \(vm.toggles.keepAwake), not the sample")
+            }
+        }
+        // Flipping them changes the sample and nothing else: no script, no power assertion, no Amphetamine.
+        let fake = FakeKeepAwake()
+        fake.installed = true
+        let toggles = SystemToggles(readsMac: false, backend: fake.backend)
+        #expect(!toggles.usesAmphetamine, "the demo looked for Amphetamine on the Mac")
+        toggles.toggleDarkMode()
+        #expect(toggles.darkMode == !SystemToggles.sample.darkMode, "the demo's Dark Mode switch didn't flip")
+        toggles.toggleKeepAwake()
+        #expect(toggles.keepAwake, "the demo's Keep Awake switch didn't turn on")
+        toggles.startKeepAwake(minutes: 30, now: Date(timeIntervalSince1970: 0))
+        #expect(toggles.keepAwakeUntil == Date(timeIntervalSince1970: 1800), "the demo's Keep Awake shows no time left")
+        toggles.keepAwakeDurationEnded()
+        #expect(!toggles.keepAwake, "the demo's Keep Awake didn't end with its time")
+        toggles.toggleKeepAwake(); toggles.toggleKeepAwake()
+        toggles.refreshKeepAwake()
+        #expect(!toggles.keepAwake && toggles.assertionID == nil)
+        #expect(fake.scripts.isEmpty && fake.created.isEmpty && fake.released.isEmpty,
+                "the demo reached the Mac: \(fake.scripts.map(\.source)), assertions \(fake.created)")
+    }
+
+    /// The Screen Time demo used a real app's bundle ID and looked up its name and icon on whatever Mac ran it: on
+    /// one Mac the top app read "Grok Build". Every app the demo lists, on every day of its week, is a fixed sample
+    /// with its own name and symbol, and none resolves to an app installed on this Mac.
+    @Test @MainActor func theScreenTimeDemoShowsOnlySampleApps() {
+        let tracker = ScreenTimeTracker()
+        tracker.applyDemo()
+        let week = (0..<7).map { Calendar.current.date(byAdding: .day, value: -$0, to: Date())! }
+        #expect(!tracker.usage().isEmpty, "the demo shows no apps today")
+        for day in week {
+            for app in tracker.usage(for: day) {
+                let sample = ScreenTimeTracker.sampleApps[app.bundleID]
+                #expect(sample != nil, "\(app.bundleID) on \(day) isn't a sample app")
+                #expect(app.appURL == nil && app.icon == nil, "\(app.bundleID) resolved to an installed app")
+                #expect(app.name == sample?.name && app.symbol == sample?.symbol, "\(app.bundleID) shows \(app.name)")
+            }
+        }
+    }
+}
+
 /// One failure found by a sweep, with enough to reproduce it.
 struct SweepFailure: CustomStringConvertible {
     var config: String
@@ -283,12 +373,228 @@ func runJourney(_ snapshots: [(step: String, target: IslandTarget)], fitsIsland:
     }
 }
 
+// MARK: - Scrolled lists
+
+/// Scrolled lists that open somewhere other than their top (the week at today, the AI tab at the latest question)
+/// must land there whatever size they first appear at: they appear while the island is still growing or shrinking, and
+/// the demo's frames for the website must come out the same every time.
+@Suite("Regression net: scrolled lists open where they should", .serialized)
+struct OpeningScrollInvariantTests {
+    /// Every scroll view's vertical offset inside `root`.
+    @MainActor static func scrollOffsets(_ root: NSView) -> [CGFloat] {
+        var out: [CGFloat] = []
+        func walk(_ v: NSView) {
+            if let s = v as? NSScrollView { out.append(s.contentView.bounds.origin.y) }
+            v.subviews.forEach(walk)
+        }
+        walk(root)
+        return out
+    }
+
+    /// Hosts `view` in a window at `start` points tall, then resizes it to `end` the way the island's spring does.
+    @MainActor static func host<V: View>(_ view: V, width: CGFloat = 600, start: CGFloat, end: CGFloat) async -> (NSWindow, NSView) {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: max(start, end)), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false // the test owns it
+        let container = NSView(frame: window.contentLayoutRect)
+        window.contentView = container
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(x: 0, y: 0, width: width, height: start)
+        container.addSubview(host)
+        host.layoutSubtreeIfNeeded()
+        let step: CGFloat = start < end ? 40 : -40
+        for h in stride(from: start, through: end, by: step) {
+            host.frame.size.height = h
+            host.layoutSubtreeIfNeeded()
+            await drainMainQueue(after: 0) // what the resize queued (SwiftUI's onChange) has run
+        }
+        host.frame.size.height = end
+        host.layoutSubtreeIfNeeded()
+        await drainMainQueue(after: 0)
+        return (window, host)
+    }
+
+    /// The first scroll view inside `root`.
+    @MainActor static func scrollView(in root: NSView) -> NSScrollView? {
+        if let s = root as? NSScrollView { return s }
+        for v in root.subviews { if let s = scrollView(in: v) { return s } }
+        return nil
+    }
+
+    /// Scrolls like a person does. With a trackpad AppKit announces a live scroll; a mouse wheel just turns over the
+    /// list (the watcher's wheel monitor sees it). Then the clip view moves the way the scroll would.
+    @MainActor static func personScrolls(_ root: NSView, to y: CGFloat, wheel: Bool = false) {
+        guard let s = scrollView(in: root) else { return }
+        if wheel, let window = s.window {
+            // A wheel turn over the middle of the list, through AppKit's event dispatch (and so the app's monitors).
+            let center = window.convertPoint(toScreen: s.convert(CGPoint(x: s.bounds.midX, y: s.bounds.midY), to: nil))
+            let top = NSScreen.screens.first?.frame.maxY ?? 0
+            if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 10, wheel2: 0, wheel3: 0) {
+                cg.location = CGPoint(x: center.x, y: top - center.y) // Quartz counts down from the top
+                if let event = NSEvent(cgEvent: cg) { NSApp.sendEvent(event) }
+            }
+        } else {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: s)
+        }
+        s.contentView.scroll(to: CGPoint(x: 0, y: y))
+        s.reflectScrolledClipView(s.contentView)
+    }
+
+    /// The website's week frame sometimes showed Monday at the top with the last day cut off: the list scrolled to
+    /// today only when it appeared, and when it appeared taller than the whole week (mid-resize) that scroll did
+    /// nothing. Sweeps today at every position in the week and every height the list can first appear at: it always
+    /// settles exactly where it does when it opens at its final size.
+    @Test @MainActor func theWeekListAlwaysSettlesOnToday() async {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let events = DemoData.demoEvents(now: Date())
+        for todayIndex in 1..<7 {
+            let days = (0..<7).map { cal.date(byAdding: .day, value: $0 - todayIndex, to: today)! }
+            let byDay = CalendarRange.group(events, days: days)
+            let list = { WeekList(days: days, byDay: byDay, loaded: true, calendar: CalendarService()) }
+            let (refWindow, reference) = await Self.host(list(), start: 200, end: 200)
+            await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } }
+            let expected = Self.scrollOffsets(reference)
+            #expect(expected.count == 1 && expected[0] > 0, "[today is day \(todayIndex + 1)] the week didn't scroll to today")
+            for start: CGFloat in [0, 30, 120, 260, 400, 800] {
+                let (window, host) = await Self.host(list(), start: start, end: 200)
+                let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
+                #expect(settled, "[today is day \(todayIndex + 1), appeared \(Int(start)) pt tall] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
+                // Once the person scrolls (trackpad or mouse wheel), a later resize (Apple's island growing for the
+                // volume) leaves it alone.
+                Self.personScrolls(host, to: 0, wheel: start >= 120)
+                host.frame.size.height = 180
+                host.layoutSubtreeIfNeeded()
+                await drainMainQueue(after: 0)
+                #expect(Self.scrollOffsets(host) == [0], "[today is day \(todayIndex + 1), appeared \(Int(start)) pt tall] a resize undid the person's scroll: \(Self.scrollOffsets(host))")
+                window.close()
+            }
+            refWindow.close()
+        }
+    }
+
+    /// The website's week frame still showed Sunday with Thursday cut off after the list learned to settle: the demo's
+    /// snapshots draw the island in a panel nobody sees, and there SwiftUI's `scrollTo` never landed (only the running
+    /// app shows it; `--demo --snapshots` is the end-to-end check). So the week also moves its scroll view itself, through
+    /// `OpeningRow`. Sweeps the opening row through a list with no SwiftUI scroll at all: it lands that row at the top,
+    /// stops at the end when the row is near it, and leaves the list alone once the person has scrolled.
+    @Test @MainActor func theWeekListOpensOnTodayWithoutSwiftUIScrolling() async {
+        let rowHeight: CGFloat = 30, spacing: CGFloat = 5, rows = 10, height: CGFloat = 150
+        let content = CGFloat(rows) * rowHeight + CGFloat(rows - 1) * spacing
+        for marked in 0..<rows {
+            for personScrolled in [false, true] {
+                let opening = OpeningRow()
+                let scrolled = PersonScrolled()
+                let list = ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: spacing) {
+                        ForEach(0..<rows, id: \.self) { i in
+                            if i == marked {
+                                Color.white.frame(height: rowHeight).marksOpeningRow(opening)
+                            } else {
+                                Color.gray.frame(height: rowHeight)
+                            }
+                        }
+                    }
+                }
+                let (window, host) = await Self.host(list, start: height, end: height)
+                if personScrolled { Self.personScrolls(host, to: 20); scrolled.value = true }
+                opening.scrollToTop(unless: scrolled)
+                await drainMainQueue(after: 0) // the scroll it queued has run (or been skipped)
+                let expected = personScrolled ? 20 : min(CGFloat(marked) * (rowHeight + spacing), content - height)
+                let landed = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == [expected] }
+                #expect(landed, "[row \(marked)\(personScrolled ? ", after the person scrolled" : "")] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
+                // Another layout pass (the island settling by a point) doesn't undo it.
+                host.frame.size.height = height - 1
+                host.layoutSubtreeIfNeeded()
+                host.frame.size.height = height
+                host.layoutSubtreeIfNeeded()
+                await drainMainQueue(after: 0)
+                #expect(Self.scrollOffsets(host) == [expected], "[row \(marked)] a layout pass moved it to \(Self.scrollOffsets(host))")
+                window.close()
+            }
+        }
+    }
+
+    /// The website's AI frames cut off the top of the answer: the tab opened at the end of the conversation, so a long
+    /// answer hid its question and the "Q3 Planning.pdf" attachment under the top edge. Sweeps every demo conversation
+    /// (one exchange, and with an earlier one above it), every height the tab can first appear at and two final sizes:
+    /// it opens at the latest question, the same as when it opens at its final size, also once the lazy rows below the
+    /// fold are measured. (Leaving a person's own scroll alone is the shared `ScrollSettling`, swept with the week.)
+    @Test @MainActor func theAITabOpensAtTheLatestQuestion() async {
+        let vm = IslandSweep.model(IslandConfig.all.first { $0.look == .black && $0.screen == .notch && $0.size == .large }!)
+        defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+        for state in ["claude", "ai-quick", "action"] {
+            for earlier in [false, true] {
+                IslandSweep.show(state, on: vm)
+                vm.assistant.demoStopStreaming()
+                if earlier {
+                    vm.assistant.demoSetMessages([
+                        .init(role: .user, text: "What did we decide about the offsite?"),
+                        .init(role: .assistant, text: "Fort Mason on the 8th, all day. Maya books the room and lunch.", engine: .onDevice),
+                    ] + vm.assistant.messages)
+                }
+                let config = "\(state)\(earlier ? " after an earlier exchange" : "")"
+                // The target itself: the latest question, at the top (not the first one, not the end).
+                let target = AssistantTab.openingScroll(vm.assistant.messages, streaming: false)
+                let latest = vm.assistant.messages.last { $0.role == .user }
+                #expect(latest != nil && target.id == AnyHashable(latest!.id) && target.anchor == .top,
+                        "[\(config)] the tab opens at \(target), not the latest question")
+                for end: CGFloat in [180, 260] {
+                    let tab = { AssistantTab(claude: vm.assistant).environmentObject(vm) }
+                    let (refWindow, reference) = await Self.host(tab(), start: end, end: end)
+                    // (Waits for the reference to scroll down to the latest question, unless it all fits.)
+                    if earlier { await waitUntil(timeout: 5) { Self.scrollOffsets(reference).contains { $0 > 0 } } }
+                    let expected = Self.scrollOffsets(reference)
+                    if !earlier {
+                        #expect(expected.allSatisfy { $0 == 0 }, "[\(config), \(Int(end)) pt] the question isn't at the top: \(expected)")
+                    }
+                    for start: CGFloat in [0, 60, 400, 800] {
+                        let (window, host) = await Self.host(tab(), start: start, end: end)
+                        let settled = await waitUntil(timeout: 5) { Self.scrollOffsets(host) == expected }
+                        #expect(settled, "[\(config), appeared \(Int(start)) pt, \(Int(end)) pt] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
+                        window.close()
+                    }
+                    refWindow.close()
+                }
+            }
+        }
+    }
+
+    /// Opened while an answer streams in, the tab follows the end. When the answer finishes without another word (its
+    /// row only loses the "working" line), it stays at the end: it doesn't jump back up to the question.
+    @Test @MainActor func aFinishingAnswerStaysAtItsEnd() async {
+        let vm = IslandSweep.model(IslandConfig.all.first { $0.look == .black && $0.screen == .notch && $0.size == .large }!)
+        defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse(); vm.assistant.demoStopStreaming() }
+        IslandSweep.show("claude", on: vm)
+        let exchange = vm.assistant.messages
+        vm.assistant.demoStreaming()
+        vm.assistant.demoSetMessages(exchange) // the long demo answer, still streaming
+        let (window, host) = await Self.host(AssistantTab(claude: vm.assistant).environmentObject(vm), start: 180, end: 180)
+        defer { window.close() }
+        // The end: the content's height less what shows.
+        func end() -> CGFloat {
+            guard let s = Self.scrollView(in: host), let doc = s.documentView else { return 0 }
+            return max(0, doc.frame.height - s.contentView.bounds.height)
+        }
+        let atEnd = await waitUntil(timeout: 5) { end() > 0 && abs((Self.scrollOffsets(host).first ?? 0) - end()) < 1 }
+        #expect(atEnd, "opened while streaming, the tab isn't at the end (\(end())): \(Self.scrollOffsets(host))")
+        let streaming = Self.scrollOffsets(host).first ?? 0
+        vm.assistant.demoStopStreaming()
+        await drainMainQueue(after: 0)
+        host.layoutSubtreeIfNeeded()
+        await drainMainQueue(after: 0)
+        #expect((Self.scrollOffsets(host).first ?? 0) >= streaming - 30,
+                "the finished answer jumped from \(streaming) to \(Self.scrollOffsets(host)), back toward its question")
+    }
+}
+
 // MARK: - Window and motion invariants (bugs 1, 4, 9: clicks swallowed, drift, the island dropping)
 
 @Suite("Regression net: the window always holds the island", .serialized)
 struct WindowInvariantTests {
-    /// Gaps between changes: settled (every spring finishes), and quick enough to interrupt springs mid-flight.
-    static let gaps: [Double] = [1.0, 0.13]
+    /// Gaps between changes: settled (every spring finishes), quick enough to interrupt springs mid-flight, and a change
+    /// after the spring has mostly landed but before the window's delayed shrink (`islandSettleDelay`).
+    static let gaps: [Double] = [1.0, 0.13, 0.4]
 
     /// At every 120 Hz step of every open, close and tab-switch spring, in every state, size, look and screen, the
     /// window Notchy picks contains the island it draws (nothing is clipped while it animates).
@@ -308,6 +614,34 @@ struct WindowInvariantTests {
             }
         }
         #expect(failures.isEmpty, "\(failures.count) clipped steps, first: \(failures.prefix(5).map(\.description))")
+    }
+
+    /// The island closes and, before the window's delayed shrink, reopens taller (#66): the window still has its old open
+    /// size, but the island springs up from its closed size, so its overshoot needs room for that whole change. Sweeps
+    /// open heights and close-to-reopen gaps on a Dynamic Island Mac, every 120 Hz step.
+    @Test func reopeningTallerRightAfterClosingStaysInsideTheWindow() {
+        let screen = IslandSweep.screen
+        func target(_ width: CGFloat, _ height: CGFloat, expanded: Bool) -> IslandTarget {
+            let shape = CGSize(width: width, height: height)
+            return IslandTarget(shape: shape, offsetX: 0, offsetY: 0,
+                                window: NotchViewModel.islandWindowFrame(screen: screen, body: shape, offsetY: 0),
+                                visible: true, expanded: expanded, tab: .home)
+        }
+        let closed = target(300, 38, expanded: false)
+        var failures: [SweepFailure] = []
+        for (first, second) in [(358, 468), (408, 488), (456, 528), (300, 700)] as [(CGFloat, CGFloat)] {
+            for gap in [0.05, 0.13, 0.25, 0.4, 0.55] {
+                let snapshots = [("start", closed), ("open", target(652, first, expanded: true)), ("close", closed),
+                                 ("reopen taller", target(652, second, expanded: true))]
+                runJourney(snapshots, fitsIsland: true, gap: gap) { step, t, island, window, _, _ in
+                    if !window.insetBy(dx: -0.5, dy: -0.5).contains(island), failures.count < 10 {
+                        failures.append(SweepFailure(config: "\(first) → \(second) gap \(gap)", step: step, time: t,
+                                                     detail: "island \(island) outside window \(window)"))
+                    }
+                }
+            }
+        }
+        #expect(failures.isEmpty, "\(failures.prefix(5).map(\.description))")
     }
 
     /// Once the island has settled, a Dynamic Island window is no bigger than the island plus the documented headroom
@@ -561,6 +895,207 @@ struct IdleInvariantTests {
             #expect(vm.agentsShown, "[\(config)] opened again on the Agents tab, but the agents service wasn't told")
             vm.collapse()
         }
+    }
+
+    /// Every test model followed the person's real Spotify and Music: it read them over AppleScript (which crashed the
+    /// test process with a main-queue assertion while Spotify was open), took their playback notifications, and kept a
+    /// resync timer. Test models in every configuration now leave the music apps alone (pressing play in one doesn't
+    /// reach them either); the app's own controller keeps the default and still follows them.
+    @Test @MainActor func testModelsNeverTouchTheRealMusicApps() {
+        for config in IslandConfig.all where config.look == .black {
+            let vm = IslandSweep.model(config)
+            #expect(!vm.music.listensToPlayers, "[\(config)] a test model follows the real Spotify and Music")
+        }
+    }
+
+    /// Every Agents check while nothing changed redrew the whole island: without T3 Code installed each 3-second check
+    /// re-published "no `t3` command" and "loaded", and with T3 Code idle each check re-published "loaded" and an empty
+    /// selection. Sweeps the thread lists a check can see: once published, the same list publishes nothing again.
+    @Test @MainActor func anIdleAgentsCheckRedrawsNothing() {
+        let agents = AgentsService()
+        agents.overrideCLI(nil)
+        agents.remoteSessionSaved = { false } // never reads the real T3 Code connection
+        agents.pendingReader = { _ in nil } // nor T3 Code's database, when a published list picks a thread
+        defer { agents.stop() }
+        var changes = 0
+        let sub = agents.objectWillChange.sink { changes += 1 }
+        defer { sub.cancel() }
+
+        // T3 Code isn't installed.
+        agents.locateCLI = { nil }
+        agents.start(polls: false)
+        changes = 0
+        for _ in 0..<5 { agents.refresh(force: false) }
+        #expect(changes == 0, "no T3 Code: \(changes) redraws from checks that found nothing new")
+
+        // T3 Code is installed and idle: the same list on every check.
+        func thread(_ id: String, _ status: String, pending: Int = 0) -> AgentsService.AgentThread {
+            var t = AgentsService.AgentThread(id: id, projectID: "p", projectTitle: "api", projectPath: "/p", title: id,
+                                              status: status, model: "", updatedAt: Date(timeIntervalSince1970: 1_000), settled: true)
+            t.pendingRequests = pending
+            return t
+        }
+        let lists: [[AgentsService.AgentThread]] = [
+            [], [thread("a", "completed")], [thread("a", "running"), thread("b", "completed")],
+            [thread("a", "running", pending: 1), thread("b", "completed")],
+        ]
+        for list in lists {
+            agents.publish(list)
+            changes = 0
+            for _ in 0..<5 { agents.publish(list) }
+            #expect(changes == 0, "\(list.map(\.id)): \(changes) redraws from checks that found nothing new")
+        }
+    }
+
+    /// Without calendar access (denied, or not answered yet), every 30-second calendar check cleared the next event and
+    /// the agenda again, and each clear redrew the whole island. Checks that find nothing new now publish nothing.
+    /// (Runs where the test runner has no calendar access, as on CI; with access the denied path can't be reached.)
+    @Test @MainActor func aCalendarCheckWithoutAccessRedrawsNothing() {
+        let calendar = CalendarService()
+        guard !calendar.authorized else { return }
+        calendar.refresh()
+        var changes = 0
+        let sub = calendar.objectWillChange.sink { changes += 1 }
+        defer { sub.cancel() }
+        for _ in 0..<5 { calendar.refresh() }
+        #expect(changes == 0, "\(changes) redraws from calendar checks without access")
+    }
+
+    /// While music played, every player event and every 20-second resync wrote the title, artist, album, duration,
+    /// play state, position and artwork again, about six extra redraws of the whole island each time. A report that
+    /// says what the island already shows now publishes nothing, playing or paused, from either player.
+    @Test @MainActor func musicResyncsThatChangeNothingRedrawNothing() {
+        for app in PlayerApp.allCases {
+            for state in ["playing", "paused"] {
+                let music = MusicController(listensToPlayers: false)
+                var s = MusicController.Snapshot(state: state)
+                s.title = "Song"; s.artist = "Artist"; s.album = "Album"; s.duration = 200; s.position = 42
+                music.apply(s, from: app)
+                #expect(music.hasTrack && music.isPlaying == (state == "playing"), "[\(app.name) \(state)] track not applied")
+                var changes = 0
+                let sub = music.objectWillChange.sink { changes += 1 }
+                defer { sub.cancel() }
+                // The same report again (a resync), and one whose position is a moment later (the round trip).
+                if state == "playing" { s.position = 42.3 }
+                for _ in 0..<5 { music.apply(s, from: app) }
+                #expect(changes == 0, "[\(app.name) \(state)] \(changes) redraws from resyncs that changed nothing")
+                // A real change (the next track) still shows.
+                s.title = "Next song"; s.position = 0
+                music.apply(s, from: app)
+                #expect(changes > 0 && music.title == "Next song", "[\(app.name) \(state)] the next track didn't show")
+                // Drift beyond the tolerance is corrected.
+                s.position = 30
+                music.apply(s, from: app)
+                #expect(abs(music.position(at: Date()) - 30) < 1, "[\(app.name) \(state)] a real position jump was ignored")
+            }
+        }
+    }
+
+    /// Spotify can report the next track with no artwork link while the previous track's cover is still downloading.
+    /// The late download then put the old cover on the new track. Sweeps both players, a next track with and without
+    /// a link, and the old cover loaded or still on its way: the island only ever shows the cover of the track it's
+    /// playing (none while the next one loads), a report without a link (Spotify's own notifications, on every pause)
+    /// keeps the cover and fetches nothing again, and a link that arrives in a later report is still fetched.
+    @Test @MainActor func aLateCoverForThePreviousTrackNeverShowsOnTheNextOne() {
+        final class Downloads {
+            var pending: [(title: String, done: (NSImage?) -> Void)] = []
+            var started: [String] = []
+            func finish(_ title: String, failing: Bool = false) {
+                guard let i = pending.firstIndex(where: { $0.title == title }) else { return }
+                pending.remove(at: i).done(failing ? nil : Downloads.cover(title))
+            }
+            static var covers: [String: NSImage] = [:]
+            static func cover(_ title: String) -> NSImage {
+                if let c = covers[title] { return c }
+                let c = NSImage(size: NSSize(width: 4, height: 4))
+                covers[title] = c
+                return c
+            }
+        }
+        for app in PlayerApp.allCases {
+            for nextHasArt in app == .spotify ? [false, true] : [true] {
+                for oldLoaded in [true, false] {
+                    let config = "\(app.name), next \(nextHasArt ? "with" : "without") a link, old cover \(oldLoaded ? "loaded" : "on its way")"
+                    let music = MusicController(listensToPlayers: false)
+                    let downloads = Downloads()
+                    music.artworkLoader = { _, s, done in
+                        downloads.started.append(s.title)
+                        downloads.pending.append((s.title, done))
+                    }
+                    func report(_ title: String, art: Bool, state: String = "playing") {
+                        var s = MusicController.Snapshot(state: state)
+                        s.title = title; s.album = "Album"; s.duration = 200
+                        if art { s.artURL = "https://example.com/\(title).jpg" }
+                        music.apply(s, from: app)
+                    }
+                    report("Old", art: true)
+                    if oldLoaded { downloads.finish("Old") }
+                    // Paused and played again: Spotify's notifications, with no link.
+                    report("Old", art: false, state: "paused")
+                    report("Old", art: false)
+                    #expect(music.artwork === (oldLoaded ? Downloads.cover("Old") : nil), "[\(config)] a pause changed the cover")
+                    #expect(downloads.started == ["Old"], "[\(config)] the same cover was fetched again: \(downloads.started)")
+
+                    report("New", art: nextHasArt)
+                    #expect(music.title == "New", "[\(config)] the next track didn't show")
+                    #expect(music.artwork == nil, "[\(config)] the previous cover still shows while the next one loads")
+                    downloads.finish("Old")
+                    #expect(music.artwork == nil, "[\(config)] the previous track's cover shows on the new one")
+                    if !nextHasArt {
+                        // Spotify sends the link in the follow-up read: it's fetched then.
+                        report("New", art: true)
+                    }
+                    downloads.finish("New")
+                    #expect(music.artwork === Downloads.cover("New"), "[\(config)] the new track doesn't show its own cover")
+                    report("New", art: false, state: "paused")
+                    report("New", art: true)
+                    #expect(music.artwork === Downloads.cover("New") && downloads.started.filter { $0 == "New" }.count == 1,
+                            "[\(config)] the new cover was dropped or fetched again: \(downloads.started)")
+
+                    // The same title and album by another artist (a cover version) is another track: its own cover.
+                    func reportBy(_ artist: String, art: Bool) {
+                        var s = MusicController.Snapshot(state: "playing")
+                        s.title = "New"; s.album = "Album"; s.artist = artist; s.duration = 200
+                        if art { s.artURL = "https://example.com/\(artist).jpg" }
+                        music.apply(s, from: app)
+                    }
+                    reportBy("Someone else", art: true)
+                    #expect(music.artwork == nil && downloads.started.filter { $0 == "New" }.count == 2,
+                            "[\(config)] another artist's track kept the previous cover: \(downloads.started)")
+                    if app == .spotify {
+                        // A failed download is tried again on the next report with a link, and only then.
+                        downloads.finish("New", failing: true)
+                        reportBy("Someone else", art: false)
+                        #expect(downloads.started.filter { $0 == "New" }.count == 2, "[\(config)] retried without a link")
+                        reportBy("Someone else", art: true)
+                        #expect(downloads.started.filter { $0 == "New" }.count == 3, "[\(config)] a failed cover was never tried again")
+                    }
+                }
+            }
+        }
+    }
+
+    /// With the System tab open, each one-second sample published CPU, memory, network, disk and thermal readings and
+    /// their graphs one by one: about ten redraws of the whole island a second. A sample now redraws at most once, and a
+    /// reading that's already shown (the demo's, set again) redraws nothing.
+    @Test @MainActor func theSystemTabRedrawsAtMostOncePerSample() {
+        let system = SystemMonitor()
+        var changes = 0
+        let sub = system.objectWillChange.sink { changes += 1 }
+        defer { sub.cancel() }
+        let samples = 5
+        for _ in 0..<samples { system.sample() }
+        #expect(changes <= samples, "\(changes) redraws from \(samples) System samples")
+        // (CPU needs its tick counter to move between samples, which a fast loop on a quiet CI runner may not see.)
+        #expect(system.memoryHistory.count == samples && system.memoryUsed > 0, "samples not shown")
+
+        let demo = SystemMonitor()
+        demo.applyDemo()
+        var demoChanges = 0
+        let demoSub = demo.objectWillChange.sink { demoChanges += 1 }
+        defer { demoSub.cancel() }
+        demo.applyDemo()
+        #expect(demoChanges == 0, "\(demoChanges) redraws from setting the same demo readings again")
     }
 
     @Test @MainActor func theHookSeesTimersAndForgetsStoppedOnes() {

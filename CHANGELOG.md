@@ -1,8 +1,104 @@
 # Changelog
 
-## 1.32.2: Finder drops on the Dynamic Island
+## 1.34.8: The week view opens on today in every window
 
-- Drag one or more files toward the camera to open the drop choices. Keep holding the files until **Keep on Shelf**, **AirDrop** or another action lights up, then release. The drop target stays active while the island expands.
+- **Fixed: the week view could still open at the start of the week in Notchy's demo screenshots.** The list now moves
+  itself to today as well, so it lands there even in a window nothing has drawn yet.
+
+## 1.34.7: The AI tab opens at your latest question
+
+- **Fixed: a long answer opened scrolled to its end, hiding your question.** The AI tab now opens with your latest
+  question and its files at the top, so you read the answer from the start. While an answer is still coming in, it
+  keeps following the end.
+
+## 1.34.6: The week view always opens on today
+
+- **Fixed: the Calendar's week view could open at Monday with the last day cut off.** If the week appeared while the
+  notch was still opening, it didn't scroll to today. It now settles on today every time.
+
+## 1.34.5: The Screen Time demo shows sample apps
+
+- **Fixed: demo mode's Screen Time tab showed an app from your Mac.** The sample used a real app's ID, so its name and
+  icon came from whatever was installed (one Mac showed "Grok Build"). The demo now lists sample apps with fixed names
+  and icons on every Mac.
+
+## 1.34.4: Album art always matches the song
+
+- **Fixed: the previous song's album art could show on the next one.** When Spotify moved to a song without artwork
+  while the last cover was still loading, that old cover appeared on the new song. Now a late cover is dropped.
+
+## 1.34.3: Demo mode's switches leave your Mac alone
+
+- **Fixed: in demo mode, the Dark Mode and Keep Awake switches showed and changed your real Mac.** Demo mode now shows
+  sample switches, and flipping them changes only the demo, never your Mac's appearance or sleep settings. The Sleep
+  display and Screenshot buttons do nothing in demo mode either.
+
+## 1.34.2: The System tab redraws once a second
+
+- **Fixed: with the System tab open, Notchy redrew the island about ten times a second.** Each new reading of your
+  CPU, memory, network and disk redrew it separately. It now redraws once a second at most, and only when a reading
+  changed. Nothing about what you see changes.
+
+## 1.34.1: Music no longer redraws the notch for nothing
+
+- **Fixed: while music played, Notchy redrew the island several extra times on every check.** Every 20 seconds, and
+  each time Spotify or Music reported in, it redrew the island even when the song, artist and position hadn't changed.
+  It now redraws only when something you'd see changes. Nothing about what you see changes.
+
+## 1.34.0: Groundwork for syncing your to-dos
+
+- **Nothing changes yet.** This prepares the To-Do tab to sync with an online task list later. It stays switched
+  off in this version, so your to-dos stay on your Mac.
+- **Clearer privacy note in Settings → Connections → AI.** When Claude answers, what it looks up on your Mac to answer
+  (like your to-dos or calendar) is sent to Anthropic too, and the note now says so. The FAQ on the website says the
+  same.
+
+## 1.33.0: Groundwork for mail in your morning brief
+
+- **Nothing changes yet.** This prepares Notchy to add mail to the morning brief later. Notchy's summary of your
+  mail is written by Apple Intelligence on your Mac and is never sent to Claude, even if you picked Claude for
+  questions. Without Apple Intelligence you'd see who wrote and the subject instead. Links in mail are never opened,
+  and mail can't make Notchy do anything.
+
+## 1.32.7: The island's edge is no longer cut off when it reopens quickly
+
+- **On a Mac with a Dynamic Island, closing the island and opening it again right away no longer clips its edge.**
+  If it reopened taller within about half a second, its bounce could poke a few points outside its window for a
+  moment.
+
+## 1.32.6: Touchscreen: the island stays open after a tap, closes after a few seconds or when you swipe up
+
+- **The island stays open after you tap it with a finger.** On a touchscreen Mac it could vanish as soon as you
+  lifted your finger. Now it stays open while you use it and closes by itself a few seconds after your last touch,
+  or right away when you tap somewhere else.
+- **Swiping up with a finger closes it.** On some touchscreen Macs, swiping up on the open island did nothing,
+  because macOS reports a finger drag there in a different way. Notchy now sees it. Taps, buttons and dragging a
+  list work as before.
+
+## 1.32.5: Demo mode shows only sample data
+
+- **Fixed: demo mode showed your Mac's real battery, volume and brightness.** The battery level on the website's clips
+  changed from one frame to the next. Demo mode now shows the same sample readings every time, never takes your
+  volume and brightness keys, and never changes your real volume or brightness when you move a slider.
+
+## 1.32.4: No idle redraws without calendar access
+
+- **Fixed: without calendar access, Notchy redrew the island every 30 seconds for nothing.** This happened if you said no
+  to calendar access or hadn't answered yet. It now checks quietly and changes the island only when your calendar
+  does. Nothing about what you see changes.
+
+## 1.32.3: Agents stop redrawing the notch while nothing happens
+
+- **Fixed: with the Agents tab on, Notchy redrew the whole island every few seconds while your agents sat idle.** If
+  T3 Code isn't installed, this happened on every check. Each check now changes the island only when something about
+  your agents actually changed, so Notchy stays idle. Nothing about what you see changes.
+
+## 1.32.2: No more double charging pop-up
+
+- **Fixed: plugging in showed two charging pop-ups on Macs with Apple's Dynamic Island.** Apple's island shows its own
+  charging pill, and Notchy's pop-up sat underneath it, blurred and cut off. Apple's island now shows charging on its
+  own. Low battery reminders at 20% and 10% still come from Notchy, and Macs without Apple's island keep Notchy's
+  charging pop-up.
 
 ## 1.32.1: Settings → Home no longer freezes Notchy
 

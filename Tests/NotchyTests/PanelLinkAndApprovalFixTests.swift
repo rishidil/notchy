@@ -25,7 +25,7 @@ struct PanelLinkAndApprovalFixTests {
     }
 
     @MainActor @Test func theRealLinkHandlerLeavesAnOpenPanelAlone() throws {
-        let vm = NotchViewModel(hasDynamicIsland: false)
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         try #require(vm.isTabEnabled(.claude))
         vm.expand(allowBrief: false)
         defer { vm.collapse() }
@@ -54,7 +54,7 @@ struct PanelLinkAndApprovalFixTests {
     }
 
     @MainActor @Test func aClosedPanelStillGetsThePrefillAndNeverASend() throws {
-        let vm = NotchViewModel(hasDynamicIsland: false)
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
         try #require(vm.isTabEnabled(.claude))
         try #require(!vm.isExpanded)
         vm.handle(try #require(URL(string: "notchy://ask?q=Summarize%20my%20week")))

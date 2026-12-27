@@ -258,6 +258,8 @@ struct BriefCard: View {
 
     /// One line (the summary, the dismiss button) instead of the whole card.
     var compact = false
+    /// Mail worth knowing about, summarized on the Mac. Shows only while a mail source is connected.
+    var mail: MailDigestService?
 
     var body: some View {
         if let b = brief.brief, compact {
@@ -282,18 +284,22 @@ struct BriefCard: View {
                 }
                 Text(b.summary).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
                 ScrollsWhenTall(maxHeight: 50) { // two lines, then it scrolls
-                    WrapStack(spacing: 6, lineSpacing: 6) {
-                        ForEach(b.items) { item in
-                            HStack(spacing: 4) {
-                                Image(systemName: item.symbol).font(.system(size: 9.5)).symbolRenderingMode(.multicolor)
-                                Text(item.text).font(.system(size: 10.5, weight: .medium)).lineLimit(1)
-                                if let url = item.url {
-                                    Button("Join") { NSWorkspace.shared.open(url) }
-                                        .buttonStyle(.plain).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.blue)
+                    // Mail first (two lines fill the room), the chips scroll in under it.
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let mail { BriefMailSection(mail: mail) }
+                        WrapStack(spacing: 6, lineSpacing: 6) {
+                            ForEach(b.items) { item in
+                                HStack(spacing: 4) {
+                                    Image(systemName: item.symbol).font(.system(size: 9.5)).symbolRenderingMode(.multicolor)
+                                    Text(item.text).font(.system(size: 10.5, weight: .medium)).lineLimit(1)
+                                    if let url = item.url {
+                                        Button("Join") { NSWorkspace.shared.open(url) }
+                                            .buttonStyle(.plain).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.blue)
+                                    }
                                 }
+                                .padding(.horizontal, 8).frame(height: 22)
+                                .background(Capsule().fill(.white.opacity(0.08)))
                             }
-                            .padding(.horizontal, 8).frame(height: 22)
-                            .background(Capsule().fill(.white.opacity(0.08)))
                         }
                     }
                 }

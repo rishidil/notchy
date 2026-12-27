@@ -127,7 +127,7 @@ enum NotchActivityKind: String, CaseIterable, Identifiable, Codable {
         case .sports: [.sports]
         case .meeting: [.meetingSoon]
         case .notifications: [.notification]
-        case .battery: [.battery]
+        case .battery: [.battery, .batteryReminder]
         case .updates, .feedback: [.otherPopUp]
         }
     }
@@ -232,7 +232,7 @@ struct MinimalConfig: Equatable {
     /// The plain line that replaces the hidden switches, or nil when every switch is listed. It says everything
     /// `IslandOwnership` gives to Apple's island (a test keeps the two in step).
     static func appleIslandNote(hasDynamicIsland: Bool) -> String? {
-        hasDynamicIsland ? "On this Mac, Apple's Dynamic Island shows music, volume and brightness, and AirPods or Beats connecting." : nil
+        hasDynamicIsland ? "On this Mac, Apple's Dynamic Island shows music, volume and brightness, charging, and AirPods or Beats connecting." : nil
     }
 
     /// Settings → Tab buttons does nothing at Medium or Small on a Mac without a Dynamic Island (they use their own

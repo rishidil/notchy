@@ -29,7 +29,7 @@ export function Hero() {
             className="h-auto min-h-7 whitespace-normal gap-2 rounded-full border-white/10 bg-white/[0.04] px-3 text-xs text-muted-foreground transition-colors group-hover:border-white/20 group-hover:text-foreground"
           >
             <span className="size-1.5 rounded-full bg-[#d97757]" />
-            New: made for MacBook Pros with a Dynamic Island · Free &amp; open source
+            New: connect your Outlook calendars · Free &amp; open source
             <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
           </Badge>
         </a>

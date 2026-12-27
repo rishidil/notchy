@@ -3,16 +3,32 @@ import Foundation
 
 /// CPU, memory, network and disk stats. Samples once a second, but only while the System tab is on screen.
 final class SystemMonitor: ObservableObject {
-    @Published private(set) var cpu: Double = 0
-    @Published private(set) var cpuHistory: [Double] = []
-    @Published private(set) var memoryUsed: UInt64 = 0
-    @Published private(set) var memoryHistory: [Double] = []
-    @Published private(set) var netIn: Double = 0
-    @Published private(set) var netOut: Double = 0
-    @Published private(set) var netHistory: [Double] = []
-    @Published private(set) var diskFree: Int64 = 0
-    @Published private(set) var diskTotal: Int64 = 0
-    @Published private(set) var thermal: ProcessInfo.ThermalState = .nominal
+    /// Everything the System tab shows, published as one value: each sample changes several readings at once, and
+    /// publishing each on its own redrew the whole island about ten times a second. Now a sample publishes once, and
+    /// only if something changed, so the tab redraws at most once a second while it's open.
+    struct Reading: Equatable {
+        var cpu: Double = 0
+        var cpuHistory: [Double] = []
+        var memoryUsed: UInt64 = 0
+        var memoryHistory: [Double] = []
+        var netIn: Double = 0
+        var netOut: Double = 0
+        var netHistory: [Double] = []
+        var diskFree: Int64 = 0
+        var diskTotal: Int64 = 0
+        var thermal: ProcessInfo.ThermalState = .nominal
+    }
+    @Published private(set) var reading = Reading()
+    var cpu: Double { reading.cpu }
+    var cpuHistory: [Double] { reading.cpuHistory }
+    var memoryUsed: UInt64 { reading.memoryUsed }
+    var memoryHistory: [Double] { reading.memoryHistory }
+    var netIn: Double { reading.netIn }
+    var netOut: Double { reading.netOut }
+    var netHistory: [Double] { reading.netHistory }
+    var diskFree: Int64 { reading.diskFree }
+    var diskTotal: Int64 { reading.diskTotal }
+    var thermal: ProcessInfo.ThermalState { reading.thermal }
     let memoryTotal = ProcessInfo.processInfo.physicalMemory
     let cpuCores = ProcessInfo.processInfo.activeProcessorCount
 
@@ -39,32 +55,35 @@ final class SystemMonitor: ObservableObject {
         prevNet = nil
     }
 
-    private func sample() {
+    /// Takes one sample and publishes it if anything changed (internal so tests can take samples without the timer).
+    func sample() {
+        var r = reading
         if let c = Self.cpuTicks() {
             if let p = prevTicks, c.total > p.total {
-                cpu = Double(c.busy - p.busy) / Double(c.total - p.total)
-                push(&cpuHistory, cpu)
+                r.cpu = Double(c.busy - p.busy) / Double(c.total - p.total)
+                push(&r.cpuHistory, r.cpu)
             }
             prevTicks = c
         }
-        memoryUsed = Self.memoryUsed()
-        push(&memoryHistory, memoryFraction)
+        r.memoryUsed = Self.memoryUsed()
+        push(&r.memoryHistory, memoryTotal > 0 ? Double(r.memoryUsed) / Double(memoryTotal) : 0)
 
         let n = Self.networkBytes()
         let now = Date()
         if let p = prevNet {
             let dt = max(now.timeIntervalSince(p.at), 0.1)
-            netIn = n.rx >= p.rx ? Double(n.rx - p.rx) / dt : 0
-            netOut = n.tx >= p.tx ? Double(n.tx - p.tx) / dt : 0
-            push(&netHistory, netIn + netOut)
+            r.netIn = n.rx >= p.rx ? Double(n.rx - p.rx) / dt : 0
+            r.netOut = n.tx >= p.tx ? Double(n.tx - p.tx) / dt : 0
+            push(&r.netHistory, r.netIn + r.netOut)
         }
         prevNet = (n.rx, n.tx, now)
 
         if let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]) {
-            diskFree = v.volumeAvailableCapacityForImportantUsage ?? 0
-            diskTotal = Int64(v.volumeTotalCapacity ?? 0)
+            r.diskFree = v.volumeAvailableCapacityForImportantUsage ?? 0
+            r.diskTotal = Int64(v.volumeTotalCapacity ?? 0)
         }
-        thermal = ProcessInfo.processInfo.thermalState
+        r.thermal = ProcessInfo.processInfo.thermalState
+        if r != reading { reading = r }
     }
 
     private func push(_ arr: inout [Double], _ v: Double) {
@@ -137,19 +156,21 @@ final class SystemMonitor: ObservableObject {
     }
 
     func applyDemo() {
-        cpuHistory = (0..<40).map { (i: Int) -> Double in
+        var r = Reading()
+        r.cpuHistory = (0..<40).map { (i: Int) -> Double in
             let x = Double(i)
             let wave: Double = 0.1 * sin(x / 3)
             let jitter: Double = Double(i % 7) / 60
             return 0.12 + wave + jitter
         }
-        cpu = 0.18
-        memoryUsed = UInt64(Double(memoryTotal) * 0.62)
-        memoryHistory = (0..<40).map { (i: Int) -> Double in 0.6 + 0.02 * sin(Double(i) / 5) }
-        netHistory = (0..<40).map { (i: Int) -> Double in 200_000 + 900_000 * max(0, sin(Double(i) / 4)) }
-        netIn = 1_420_000
-        netOut = 86_000
-        diskTotal = 494_000_000_000
-        diskFree = 212_000_000_000
+        r.cpu = 0.18
+        r.memoryUsed = UInt64(Double(memoryTotal) * 0.62)
+        r.memoryHistory = (0..<40).map { (i: Int) -> Double in 0.6 + 0.02 * sin(Double(i) / 5) }
+        r.netHistory = (0..<40).map { (i: Int) -> Double in 200_000 + 900_000 * max(0, sin(Double(i) / 4)) }
+        r.netIn = 1_420_000
+        r.netOut = 86_000
+        r.diskTotal = 494_000_000_000
+        r.diskFree = 212_000_000_000
+        if r != reading { reading = r }
     }
 }

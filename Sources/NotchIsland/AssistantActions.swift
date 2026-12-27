@@ -244,6 +244,8 @@ final class ActionCenter {
     /// Set while answering text that came from a link, or while untrusted content is in the chat: every action
     /// needs confirming, whatever the settings say.
     var forceConfirm = false
+    /// Called when text that came from outside (to-dos synced from Google Tasks) was just given to the model.
+    var onUntrustedText: (() -> Void)?
     /// Called when an action is recorded or changes (the chat shows it).
     var onRecord: ((ActionRecord) -> Void)?
     private var pendingRun: [UUID: () -> Outcome] = [:]
@@ -417,6 +419,13 @@ final class ActionCenter {
 
     // MARK: Lookups
 
+    /// To-dos that came from Google Tasks can hold text someone else wrote (other apps can write tasks into a Google list). Once the
+    /// model has seen it, every action in this chat needs confirming, like text from a link.
+    private func noteUntrustedText() {
+        forceConfirm = true
+        onUntrustedText?()
+    }
+
     private func lookup(_ name: String, _ args: [String: Any], _ s: Services) -> String {
         switch name {
         case "get_agenda":
@@ -434,6 +443,7 @@ final class ActionCenter {
             }.joined(separator: "\n")
         case "get_todos":
             let open = s.todos.items.filter { !$0.done }
+            if open.prefix(20).contains(where: \.fromGoogle) { noteUntrustedText() }
             return open.isEmpty ? "No open to-dos." : open.prefix(20).map { "- \($0.title)" + ($0.priority == .none ? "" : " (\($0.priority.rawValue) priority)") }.joined(separator: "\n")
         case "get_weather":
             guard let w = s.weather, let c = w.current else { return "Weather isn't available (is the Weather tab on?)." }
@@ -443,6 +453,7 @@ final class ActionCenter {
             }
             return text
         case "get_daily_brief":
+            if s.todos.items.contains(where: { !$0.done && $0.fromGoogle }) { noteUntrustedText() }
             return s.brief()
         default:
             return "Error: unknown lookup."

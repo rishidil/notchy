@@ -1,12 +1,35 @@
 import type { Metadata } from "next";
+import { Geist_Mono } from "next/font/google";
 import { Footer } from "@/components/site/footer";
 import { Nav } from "@/components/site/nav";
 import { SITE } from "@/lib/site";
 
+// The docs are full of code, so this page preloads the mono font (the landing page doesn't need it early).
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+
+const TITLE = "Developer docs — Notchy";
+const DESCRIPTION =
+  "How Notchy works: the app's architecture, its AI engines (Apple on-device, Claude Code, Claude via T3 Code, Claude API), the T3 Code integration, every network connection, and how to build and test it.";
+
 export const metadata: Metadata = {
-  title: "Developer docs — Notchy",
-  description:
-    "How Notchy works: the app's architecture, its AI engines (Apple on-device, Claude Code, Claude via T3 Code, Claude API), the T3 Code integration, every network connection, and how to build and test it.",
+  title: TITLE,
+  description: DESCRIPTION,
+  alternates: { canonical: `${SITE.url}docs/` },
+  openGraph: {
+    type: "article",
+    url: `${SITE.url}docs/`,
+    siteName: SITE.name,
+    locale: "en_US",
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [{ url: SITE.shareImage, width: 1200, height: 630, alt: SITE.shareImageAlt }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [{ url: SITE.shareImage, alt: SITE.shareImageAlt }],
+  },
 };
 
 const repo = SITE.githubUrl;
@@ -101,7 +124,7 @@ export default function DocsPage() {
   return (
     <>
       <Nav />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-14 sm:px-6 sm:py-20">
+      <main className={`${geistMono.variable} mx-auto w-full max-w-6xl flex-1 px-4 py-14 sm:px-6 sm:py-20`}>
         <div className="max-w-3xl">
           <p className="text-sm font-medium text-[#d97757]">Developer docs</p>
           <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">How Notchy works</h1>
@@ -143,7 +166,7 @@ export default function DocsPage() {
                 focus. It recognizes the <a className="underline" href="https://support.apple.com/en-us/108052">PROLED XDR
                 models</a> (<C>Mac17,10</C> through <C>Mac17,13</C>). For unlisted models, it checks for both Multi-Touch
                 and a camera cutout using <a className="underline" href="https://developer.apple.com/documentation/appkit/nsscreen">NSScreen</a>.
-                On MacBooks with macOS 27 or later, <strong>Settings → Features → Dynamic Island</strong> lets you
+                On MacBooks with macOS 27 or later, <strong>Settings → Features → Notch → Dynamic Island</strong> lets you
                 override Automatic with On or Off. The override only applies to the built-in screen. The top band
                 follows the taller of the camera safe area and the menu bar (capped at 48 points): on a 14-inch
                 MacBook Pro with M5 Pro and macOS 27 that&apos;s 45 points, so the title, battery and gear sit inside it.
@@ -200,11 +223,16 @@ export default function DocsPage() {
                 touch it closes by itself in five seconds (unless you&apos;re typing in it, a menu is open, or it was
                 opened with the menu bar button, which keeps it open until a second tap), a tap in another app closes
                 it, and swiping up on the open island closes it at once, like iPhone (not from inside a list that
-                scrolls). Fingers are read as direct <C>NSTouch</C>es in <C>NotchPanel.sendEvent</C>{" "}
-                (<Src file="TouchGestures.swift" />), and a tap that opens the island with the pointer elsewhere counts as
-                a finger too. Mouse events with the touch subtype are ignored until <C>scripts/touch-probe</C> confirms
-                trackpad clicks never carry it. A finger whose lift never arrives is let go after a second of silence
-                with no button down. One-finger sideways drags belong to sliders and rows, so they never switch tabs. The laptop button opens Notchy without hovering. Hide it in <strong>Settings → Features → Show Notchy
+                scrolls). Fingers are read as direct <C>NSTouch</C>es in <C>NotchPanel.sendEvent</C> and through an{" "}
+                <C>NSPanGestureRecognizer</C> limited to direct touches with no mouse buttons, on the canvas around the
+                SwiftUI view, that begins only for mostly vertical drags (on a Mac17,13 a finger drag reaches the window
+                only that way; putting it on the hosting view and allowing direct touches there took every tap from
+                SwiftUI) (<Src file="TouchGestures.swift" />). A tap that opens the island with the pointer elsewhere
+                counts as a finger too, and while the island is used by touch the pointer being elsewhere never closes
+                it. Mouse events with the touch subtype are ignored: <C>scripts/touch-probe</C> showed trackpad clicks
+                carry it. To see what fingers do, run with <C>NOTCHY_TOUCH_LOG=&lt;path&gt;</C>: it logs events,
+                recognizer states, touch phases, hover changes and every close with its reason (no personal data). A finger whose lift never arrives is let go after a second of silence
+                with no button down. One-finger sideways drags belong to sliders and rows, so they never switch tabs. The laptop button opens Notchy without hovering. Hide it in <strong>Settings → Features → Notch → Show Notchy
                 in the menu bar</strong>. See Apple’s{" "}
                 <a className="underline" href="https://developer.apple.com/videos/play/tech-talks/111456/">Design for touch on Mac</a>.
               </li>
@@ -247,7 +275,7 @@ export default function DocsPage() {
               <strong className="text-foreground">Live activities</strong> are picked by priority in{" "}
               <C>NotchViewModel.activity</C>: short-lived pop-ups (HUD, notifications, toasts) first, then a running timer,
               an agent waiting for you, the AI working on an answer you aren&apos;t looking at, running agents, a live game of a team
-              you follow, music, and an upcoming meeting. Agents are compact by default (<C>agentsCompact</C>, Settings → Features → Keep agents
+              you follow, music, and an upcoming meeting. Agents are compact by default (<C>agentsCompact</C>, Settings → Features → Notch → Keep agents
               small while they work): a dot beside the notch at its normal height, green while working and orange when
               one needs you, with the needs-you moment shown as a pop-up. Opening the island while one needs you goes
               straight to its request on the Agents tab. With the setting off, agents show a line under the notch. With a Dynamic
@@ -318,7 +346,7 @@ export default function DocsPage() {
               shows the standard password prompt for a fixed <C>pmset</C> command, and falls back to System Settings →
               Battery if it&apos;s cancelled or fails. If Low Power Mode is already on, the toast says so and a click just
               dismisses it. The prompt isn&apos;t a privacy permission, so it isn&apos;t in <C>Permissions.swift</C>.
-              The setting (<C>batteryReminders</C>, on by default) is <strong className="text-foreground">Settings → Features → Battery reminders</strong> and is hidden on Macs without a battery.
+              The setting (<C>batteryReminders</C>, on by default) is <strong className="text-foreground">Settings → Features → Battery → Battery reminders</strong> and is hidden on Macs without a battery.
             </P>
 
             <H2 id="ai">AI engines</H2>
@@ -342,7 +370,7 @@ export default function DocsPage() {
             <P>
               In <strong className="text-foreground">Automatic</strong> mode (<C>EngineRouter</C>), short questions without
               files go to the on-device model; long questions and &ldquo;Ask Claude instead&rdquo; go to Claude (Claude Code first,
-              then T3 Code, then the API). Files go to T3 Code or the API: Claude Code has no way to open them, and pinning it
+              then T3 Code, then the API). Files go to T3 Code or the API (with neither set up, the on-device model reads short text files): Claude Code has no way to open them, and pinning it
               for a question with files is an error rather than a silent switch. A chat keeps its engine for follow-ups. When a different engine joins mid-chat, it gets
               a short transcript of the conversation so far. Users can also pin one engine in Settings.
             </P>
@@ -416,7 +444,8 @@ export default function DocsPage() {
               modifier-key changes (<C>flagsChanged</C>) for the hold-to-talk key. After the key has been held alone for
               0.35 s (so ⌘-shortcuts never trigger it), it starts <C>SFSpeechRecognizer</C> (on-device recognition when the language supports it)
               and an <C>AVAudioEngine</C> tap, shows the words in the notch as you speak, and sends the text to the AI tab
-              when you let go. The audio engine is created when you start talking and released afterwards, and a recording
+              when you let go. Clicking the mic in the AI tab (or a Home shortcut button set to Talk to AI) starts the same
+              recording, which keeps going until you click Stop &amp; Send or the mic again. The audio engine is created when you start talking and released afterwards, and a recording
               stops after 60 seconds at most.
             </P>
             <P>
@@ -428,6 +457,24 @@ export default function DocsPage() {
               <C>BriefService.isGrounded</C> drops a summary that mentions a meeting, agent, to-do, timer, notification or
               rain the brief doesn&apos;t have; then, as without Apple Intelligence, a plain summary is used. Nothing is sent
               anywhere.
+            </P>
+            <P>
+              <strong className="text-foreground">Mail in the brief</strong> (<Src file="MailModels.swift" />,{" "}
+              <Src file="MailDigestService.swift" />) is groundwork: no mail source ships yet (Microsoft and a Clawtrate
+              export come next), so outside <C>--demo</C> nothing about mail shows or runs. A source implements{" "}
+              <C>MailSource</C> (<C>recentMail(since:limit:)</C> and whether it&apos;s connected). Every field is untrusted
+              and cleaned on import: control and invisible formatting characters removed, snippets cut to 300 characters,
+              at most 50 messages, newest first. <C>MailDigestService</C> has no timer: it fetches only when Home opens or
+              the brief is made, at most once every 10 minutes, never while no source is connected or the display sleeps,
+              off the main thread, publishing only real changes. The brief shows how many unread, important emails there
+              are and one line about them. <strong className="text-foreground">That line is written on-device only</strong>:{" "}
+              <C>MailSummarizer.engine</C> returns Apple&apos;s model or nothing, whatever AI the person picked, and the
+              model runs with no tools on the mail quoted as untrusted data; its answer is display-only, with links
+              removed. Without Apple Intelligence the brief lists sender and subject instead, and never falls back to
+              Claude. Mail stays out of the brief text the AI reads (<C>get_daily_brief</C>), it&apos;s drawn verbatim
+              so links are never clickable. Before a source lets mail into a chat it must call{" "}
+              <C>AssistantService.markMailInChat</C>: that chat is then answered only on-device, with every action
+              needing Confirm. Try it with <C>--demo --show brief-mail</C>.
             </P>
 
             <P>
@@ -449,6 +496,7 @@ export default function DocsPage() {
               <li><strong className="text-foreground">Untrusted content means confirm.</strong> Actions become proposals when dropped files are attached, after the Claude API has read web pages in that answer, and for anything in a T3 Code or Claude Code reply.</li>
               <li><strong className="text-foreground">Claude Code runs with nothing to act with.</strong> No tools, no MCP servers, an empty folder, no saved session, the question on stdin, and a stop if it reports a tool that could act. Notchy never reads or stores its sign-in.</li>
               <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
+              <li><strong className="text-foreground">Mail stays on the Mac.</strong> Mail is summarized only by Apple&apos;s on-device model, never sent to Claude, never acted on, and a chat that reads it needs Confirm for every action.</li>
               <li><strong className="text-foreground">Model output is data.</strong> Tool arguments are validated; links in answers only open <C>http</C>, <C>https</C> and <C>mailto</C>.</li>
               <li><strong className="text-foreground">Least privilege for secrets.</strong> The T3 Code token has only <C>orchestration:read</C> and <C>orchestration:operate</C>, expires after 30 days, is only sent to loopback addresses, and is revocable. Keys live in the keychain.</li>
               <li><strong className="text-foreground">No shells for input.</strong> Commands run with argument arrays and stdin, SQLite queries bind parameters, and file copies use only the last path component. The one exception is a fixed string: <C>LowPowerMode.script</C> asks macOS for administrator rights to run <C>/usr/bin/pmset -a lowpowermode 1</C> (the standard password prompt). Nothing typed, read or generated is ever part of it.</li>
@@ -478,7 +526,7 @@ export default function DocsPage() {
             <Flow
               steps={[
                 "Ask the CLI for a scoped token once: t3 auth session issue --scope orchestration:read --scope orchestration:operate --label Notchy",
-                "Keep it in the keychain. The user can revoke it in Settings (t3 auth session revoke).",
+                "Keep it in the keychain. The user can revoke it with Disconnect in Settings → Connections → T3 Code agents (t3 auth session revoke).",
                 "Read the server's address from ~/.t3/userdata/server-runtime.json (e.g. http://127.0.0.1:3773).",
                 "Exchange the token for a one-time ticket: POST /api/auth/websocket-ticket/rpc",
                 "Open ws://127.0.0.1:3773/ws?orchestrationProtocol=2&wsTicket=… and send one orchestration.dispatchCommand request.",
@@ -500,14 +548,15 @@ export default function DocsPage() {
               head={["Connection", "Used for", "What's sent"]}
               rows={[
                 ["Apple Foundation Models (on-device)", "Quick AI answers, AI actions, the brief's summary", "Nothing leaves the Mac"],
-                ["Speech framework & microphone", "Voice (only while the talk key is held)", "On-device recognition where supported"],
+                ["Speech framework & microphone", "Voice (while the talk key is held, or after you click the mic until you stop it, 60 s at most)", "On-device recognition where supported"],
                 ["claude (the user's Claude Code, run locally)", "Claude Code engine", "The question and the chat so far go to the app on stdin; it talks to Anthropic through the user's own Claude Code sign-in (a cloud-provider setting in Notchy's environment is removed first, so it doesn't go to Bedrock, Vertex or Foundry). Notchy sends nothing itself"],
                 ["T3 Code CLI, database & local server (127.0.0.1)", "Agents tab, approvals, Claude chats", "Stays on the Mac; Claude Code inside T3 Code then talks to Anthropic on the user's plan"],
-                ["api.anthropic.com", "Claude API engine", "The question, the chat so far and attached files, with the user's key"],
+                ["api.anthropic.com", "Claude API engine", "The question, the chat so far and attached files, with the user's key or ant CLI sign-in"],
                 ["api.open-meteo.com (and its geocoding API)", "Weather: the Weather tab, or a Weather tile on Home (even with the tab off)", "Your location's coordinates (rounded), or the city you pick in Settings instead. Settings → Permissions → Location says so"],
                 ["site.api.espn.com", "Sports: scores once you follow a team; team lists when you open Settings → Features → Sports → Choose Teams…", "The league and day being asked about; nothing about you. Schedules every few hours, a check at each start time, and about every 45 s only while a followed game is live"],
-                ["lrclib.net", "Lyrics", "Song title, artist and duration"],
-                ["api.github.com / github.com", "Update checks (daily) and downloads", "Nothing personal; the app's version in the User-Agent"],
+                ["lrclib.net", "Lyrics", "Song title, artist, album and duration"],
+                ["api.github.com / github.com", "Update checks (at launch, then every 12 hours, unless turned off in Settings → About) and downloads", "Nothing personal; the app's version in the User-Agent"],
+                ["Spotify's image servers", "Album art while Spotify plays", "The artwork address Spotify gives; nothing about you"],
                 ["Spotify, Music, System Events, Amphetamine (AppleScript)", "Media controls, Dark Mode, Keep Awake", "Local Apple Events"],
                 ["EventKit, CoreAudio, IOKit, IOBluetooth, DisplayServices", "Calendar, volume, battery, Bluetooth, brightness", "Local system frameworks"],
                 ["Notification Center's database (read-only)", "Notification previews & history", "Local; needs Full Disk Access"],
@@ -525,7 +574,7 @@ export default function DocsPage() {
                 ["Claude chats via T3 Code", "Threads in T3 Code's \"Notchy\" project; attachments under ~/Library/Application Support/Notchy/Chats/files"],
                 ["On-device and API chats", "In memory only, cleared on New Chat or quit"],
                 ["To-dos and the file shelf (file paths only)", "UserDefaults on the Mac"],
-                ["Screen Time tallies", "~/Library/Application Support (on the Mac only)"],
+                ["Screen Time tallies", "~/Library/Application Support/NotchIsland/screentime.json (on the Mac only)"],
               ]}
             />
 
@@ -535,7 +584,9 @@ export default function DocsPage() {
 open "notchy://open?tab=claude"     # open a tab (home, claude, calendar, timer, weather, sports, agents, shelf, …)
 open "notchy://timer?minutes=10"
 open "notchy://pomodoro"
-open "notchy://settings?page=connections"`}</Pre>
+open "notchy://settings?page=connections"   # tabs, home, size, features, connections, permissions, developer, about
+open "notchy://collapse"            # close the island
+open "notchy://update"              # check for an update (opens Settings → About; only signed updates install)`}</Pre>
 
             <H2 id="build">Build, test &amp; release</H2>
             <Pre>{`git clone ${repo}.git && cd notchy
@@ -563,7 +614,8 @@ open "notchy://settings?page=connections"`}</Pre>
 NOTCHY_LIVE_T3_CHAT=1 ./scripts/test.sh --filter Live      # a real chat through T3 Code (your Claude plan)
 NOTCHY_LIVE_T3=1 ./scripts/test.sh --filter Live           # round trip to T3 Code's local API
 NOTCHY_LIVE_CLAUDE_CLI=1 ./scripts/test.sh --filter Live   # your real claude app (a few tokens of your plan)
-NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh --filter Live   # Claude API (a few cents)`}</Pre>
+NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh --filter Live   # Claude API (a few cents)
+NOTCHY_LIVE_SPORTS=1 ./scripts/test.sh --filter Live       # ESPN's real scoreboards (no account)`}</Pre>
             <P>
               <C>--demo</C> launches with sample data and never saves anything; <C>./website/scripts/make-clips.sh</C>{" "}
               uses it to render the website&apos;s feature clips (see <C>website/WEBSITE.md</C>). Releases are DMG and ZIP files on GitHub Releases; the in-app updater

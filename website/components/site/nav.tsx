@@ -18,12 +18,11 @@ export function Nav() {
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
         <a href={asset("/")} className="flex items-center gap-2.5 font-semibold tracking-tight">
           <Image
-            src={asset("/icon-96.png")}
+            src={asset("/icon-96.webp")}
             alt=""
             width={32}
             height={32}
             loading="eager"
-            fetchPriority="high"
             className="size-8 drop-shadow-[0_4px_12px_rgb(191_89_255/0.35)]"
           />
           <span>{SITE.name}</span>

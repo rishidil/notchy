@@ -10,6 +10,9 @@ struct AssistantTab: View {
     @FocusState private var focused: Bool
     /// The composer holds text that came from a notchy://ask link (treated as untrusted when sent).
     @State private var draftFromLink = false
+    /// Whether the opening scroll is over: the person scrolled the conversation, or new messages came in. Then a resize
+    /// leaves it where it is.
+    @State private var scrolled = PersonScrolled()
     @AppStorage("seenActionsNotice") private var seenActionsNotice = false
     @AppStorage("aiAskBeforeActing") private var askFirst = false
     @AppStorage("aiActions") private var actionsOn = true
@@ -191,13 +194,38 @@ struct AssistantTab: View {
                         if let r = claude.pending { PendingCard(request: r, agents: vm.agents) }
                         Color.clear.frame(height: 1).id("bottom")
                     }
+                    .notesPersonScrolling(scrolled)
+                    .settlesAsContentGrows(unless: scrolled) { scrollToOpening(proxy) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .onChange(of: claude.messages.last?.text) { _ in proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: claude.messages.count) { _ in proxy.scrollTo("bottom", anchor: .bottom) }
-                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+                // New messages and a streaming answer follow the end, and take over from the opening scroll for good,
+                // so an answer finishing never jumps back to its question.
+                .onChange(of: claude.messages.last?.text) { _ in followEnd(proxy) }
+                .onChange(of: claude.messages.count) { _ in followEnd(proxy) }
+                // Opens at the latest question, and stays there while the island finishes resizing.
+                .settlesWhileResizing(unless: scrolled) { scrollToOpening(proxy) }
             }
         }
+    }
+
+    /// Where the conversation opens: while an answer streams in, its end; otherwise the latest question at the top, so
+    /// a finished answer reads from its start, attachments and all. (An exchange shorter than the tab still sits at the
+    /// bottom: a scroll can't go past the end.)
+    static func openingScroll(_ messages: [AssistantService.ChatMessage], streaming: Bool) -> (id: AnyHashable, anchor: UnitPoint) {
+        guard !streaming, let question = messages.last(where: { $0.role == .user }) else { return ("bottom", .bottom) }
+        return (question.id, .top)
+    }
+
+    private func followEnd(_ proxy: ScrollViewProxy) {
+        scrolled.value = true
+        proxy.scrollTo("bottom", anchor: .bottom)
+    }
+
+    private func scrollToOpening(_ proxy: ScrollViewProxy) {
+        // Opened while an answer streams in: follow its end from the start, so it stays there when it finishes.
+        if claude.isStreaming { followEnd(proxy); return }
+        let target = Self.openingScroll(claude.messages, streaming: claude.isStreaming)
+        proxy.scrollTo(target.id, anchor: target.anchor)
     }
 
     private var emptyHint: String {

@@ -244,23 +244,44 @@ struct WeekList: View {
     let byDay: [Date: [CalendarService.EventInfo]]
     let loaded: Bool
     let calendar: CalendarService
+    @State private var scrolled = PersonScrolled()
+    @State private var todayRow = OpeningRow()
 
     var body: some View {
-        ScrollViewReader { proxy in
+        let today = Self.opening(days)
+        return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(days, id: \.self) { day in
-                        WeekDayRow(day: day, events: byDay[day] ?? [], loaded: loaded) { calendar.show(day: day) }
-                            .id(day)
+                        if day == today {
+                            WeekDayRow(day: day, events: byDay[day] ?? [], loaded: loaded) { calendar.show(day: day) }
+                                .id(day)
+                                .marksOpeningRow(todayRow)
+                        } else {
+                            WeekDayRow(day: day, events: byDay[day] ?? [], loaded: loaded) { calendar.show(day: day) }
+                                .id(day)
+                        }
                     }
                 }
+                .notesPersonScrolling(scrolled)
+                .settlesAsContentGrows(unless: scrolled) { scrollTo(today, proxy) }
             }
-            .onAppear {
-                if let today = days.first(where: { Calendar.current.isDateInToday($0) }), today != days.first {
-                    proxy.scrollTo(today, anchor: .top)
-                }
-            }
+            // Opens on today. It can appear while the island is still resizing: taller than the whole week, a scroll
+            // does nothing, and once it shrank the list stayed at the top with the last day cut off.
+            .settlesWhileResizing(unless: scrolled) { scrollTo(today, proxy) }
         }
+    }
+
+    /// Today, when it's in this week and isn't already first.
+    static func opening(_ days: [Date]) -> Date? {
+        days.first { Calendar.current.isDateInToday($0) }.flatMap { $0 == days.first ? nil : $0 }
+    }
+
+    /// `today` is the day whose row carries the marker, so SwiftUI and AppKit always aim at the same row.
+    private func scrollTo(_ today: Date?, _ proxy: ScrollViewProxy) {
+        guard let today else { return }
+        proxy.scrollTo(today, anchor: .top)
+        todayRow.scrollToTop(unless: scrolled) // lands even where nothing draws the window (see `OpeningRow`)
     }
 }
 

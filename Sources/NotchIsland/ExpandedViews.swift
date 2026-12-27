@@ -35,7 +35,7 @@ struct ExpandedView: View {
                     case .shelf: ShelfTab(files: vm.files)
                     case .weather: WeatherTab(weather: vm.weather)
                     case .sports: SportsTab(sports: vm.sports)
-                    case .todo: TodoTab(todos: vm.todos)
+                    case .todo: TodoTab(todos: vm.todos, google: vm.google)
                     case .lyrics: LyricsTab(lyrics: vm.lyrics, music: vm.music)
                     case .agents: AgentsTab(agents: vm.agents)
                     case .bluetooth: BluetoothTab(bluetooth: vm.bluetooth)
@@ -249,7 +249,7 @@ struct HomeTab: View {
             if vm.brief.isVisible {
                 // One line while the whole card would push the grid into scrolling; only the whole card is measured.
                 let compact = vm.briefIsCompact
-                BriefCard(brief: vm.brief, compact: compact).background { if vm.activeHomeLayout != nil && !compact { BriefHeightReader() } }
+                BriefCard(brief: vm.brief, compact: compact, mail: vm.mail).background { if vm.activeHomeLayout != nil && !compact { BriefHeightReader() } }
             }
             if let layout = vm.activeHomeLayout {
                 VStack(alignment: .leading, spacing: NotchViewModel.homeEditRowGap) {
