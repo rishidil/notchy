@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.31: Same-name devices both show their battery
+
+- **Fixed: two Bluetooth devices with the same name, like two pairs of AirPods, could show as one on the Battery
+  tile.** Each device now shows its own battery.
+
 ## 1.34.30: The Weather tile never repeats an hour
 
 - **Fixed: the night the clocks go back, the Weather tile could show the same hour twice.** Each hour is now its own.
