@@ -526,15 +526,18 @@ struct GoogleNetworkTests {
 
     @Test func aRefreshThatFinishesAfterDisconnectDoesNotBringTheSignInBack() async throws {
         let store = MemoryTokenStore(GoogleTokens(accessToken: "old", refreshToken: "refresh-1", expires: Date().addingTimeInterval(-10)))
+        // Google answers the refresh only once the test lets it, after the disconnect, however slow the Mac is.
+        let answer = DispatchSemaphore(value: 0)
         GoogleMock.reset { req, _ in
             if req.url?.path == "/revoke" { return .init() }
-            Thread.sleep(forTimeInterval: 0.3) // Google takes a while to answer the refresh
+            _ = answer.wait(timeout: .now() + 60)
             return .init(body: jsonString(["access_token": "late", "expires_in": 3599, "scope": GoogleConfig.scope]))
         }
         let auth = GoogleAuth(config: testConfig, store: store, session: GoogleMock.session())
         let refreshing = Task { try await auth.accessToken() }
         await waitUntil { GoogleMock.seen.count == 1 }
         await auth.signOut()
+        answer.signal()
         do { _ = try await refreshing.value; Issue.record("Should have failed") } catch { #expect(error as? GoogleError == .notSignedIn) }
         #expect(store.load() == nil)
     }
@@ -957,12 +960,14 @@ struct GoogleNetworkTests {
 
     @Test func cancellingWhileGoogleIsBeingAskedStopsTheConnection() async throws {
         let fake = FakeTasks()
+        let gate = DispatchGroup() // Google lists the lists only after the test cancels, however slow the Mac is
+        gate.enter()
         GoogleMock.reset { req, body in
             if req.url?.host == "oauth2.googleapis.com" {
                 if req.url?.path == "/revoke" { return .init() }
                 return .init(body: jsonString(["access_token": "access-1", "refresh_token": "r", "expires_in": 3599, "scope": GoogleConfig.scope]))
             }
-            Thread.sleep(forTimeInterval: 0.4) // Google is slow to list the lists
+            _ = gate.wait(timeout: .now() + 60)
             return fake.handle(req, body)
         }
         let d = throwawayDefaults()
@@ -977,6 +982,7 @@ struct GoogleNetworkTests {
         sync.connect()
         await waitUntil { store.load() != nil } // signed in; now asking for the lists
         sync.cancelConnect()
+        gate.leave()
         await waitUntil { sync.connection == .off }
         #expect(sync.connection == .off)
         #expect(sync.message == nil)
@@ -993,14 +999,17 @@ struct GoogleNetworkTests {
         sync.refreshLists()
         await waitUntil { sync.lists.count == 2 }
         for item in todos.items { todos.delete(item) }
-        // Slow down deletions so the list can change in the middle of them.
+        // Hold deletions until the list has changed, so the switch always lands in the middle of them.
+        let gate = DispatchGroup()
+        gate.enter()
         GoogleMock.reset { req, body in
-            if req.httpMethod == "DELETE" { Thread.sleep(forTimeInterval: 0.15) }
+            if req.httpMethod == "DELETE" { _ = gate.wait(timeout: .now() + 60) }
             return fake.handle(req, body)
         }
         let running = Task { @MainActor in await sync.run() }
         await waitUntil { GoogleMock.lines.contains { $0.hasPrefix("DELETE") } }
         sync.selectList("L2")
+        gate.leave()
         await running.value
         // At most the deletion already in flight (and the ones sent by the switch itself) went out; the sync didn't carry on.
         await waitUntil { sync.listID == "L2" && !sync.isSyncing }
