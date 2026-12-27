@@ -73,12 +73,6 @@ final class MemoryTokenStore: GoogleTokenStore, @unchecked Sendable {
     func clear() { lock.lock(); tokens = nil; lock.unlock() }
 }
 
-/// Waits (up to a few seconds) for something that happens in the background, so a slow machine doesn't fail the test.
-func waitUntil(_ seconds: TimeInterval = 8, _ condition: () -> Bool) async {
-    let deadline = Date().addingTimeInterval(seconds)
-    while !condition() && Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
-}
-
 func formFields(_ data: Data) -> [String: String] {
     var out: [String: String] = [:]
     for pair in String(decoding: data, as: UTF8.self).split(separator: "&") {
@@ -850,8 +844,7 @@ struct GoogleNetworkTests {
         #expect(sync.connection == .off)
         sync.connect()
         #expect(sync.connection == .connecting)
-        let deadline = Date().addingTimeInterval(8)
-        while (sync.connection != .connected || sync.lastSynced == nil) && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        await waitUntil(timeout: testPatience) { sync.connection == .connected && sync.lastSynced != nil }
         #expect(sync.isConnected)
         #expect(sync.listTitle == "My Tasks") // the default list
         #expect(Set(todos.items.map(\.title)) == ["On the Mac", "Waiting in Google"])
