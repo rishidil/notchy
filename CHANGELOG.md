@@ -1,5 +1,11 @@
 # Changelog
 
+## VERSION: Calendar invites can't make the AI act
+
+- **Fixed: an event someone invited you to could steer the AI.** Anyone can put an event in your calendar, so once
+  the AI has read your calendar or your daily brief in a chat, everything it wants to do in that chat waits for your
+  **Confirm**. Start a **New Chat** to go back to your usual setting.
+
 ## 1.34.26: Drop files on the Dynamic Island from Finder
 
 - **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
