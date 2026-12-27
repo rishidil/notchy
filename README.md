@@ -21,7 +21,7 @@ volume/brightness, upcoming meetings and notification previews.
 | --- | --- |
 | ✳️ **AI** | Ask anything from the notch. Quick questions are answered free on your Mac by Apple's model; harder questions go to Claude, through the Claude Code you already have, [T3 Code](https://t3.codes) or an API key. Files go to T3 Code or an API key (Claude Code can't open them): drop them on **Ask AI** to ask about them. Live activity while it works, a pop-up when the answer's ready |
 | 🪄 **AI actions** | "Start a 25-minute focus session", "add milk to my list", "put lunch with Sam on Tuesday at 12:30": the AI sets timers, manages to-dos, adds calendar events and switches Dark Mode or Keep Awake, with Undo |
-| 🎙️ **Voice** | Hold **Right ⌘** anywhere, speak, let go. Speech is turned into text on your Mac |
+| 🎙️ **Voice** | Hold **Right ⌘** anywhere, speak, let go. Speech is turned into text by Apple, on your Mac where your language supports it |
 | ☀️ **Daily brief** | The first time you open the notch each morning: meetings, weather, to-dos and timers, what your agents did overnight and the notifications you missed |
 | ✨ **Agents (T3 Code)** | See, prompt and start your [T3 Code](https://t3.codes) agents, and **approve actions or answer their questions right in the notch**. Live activity while they work, alerts when one finishes or needs you |
 | 🎵 **Now Playing** | Spotify & Apple Music: artwork, equalizer tinted to the album art, play/pause/skip, seekable progress |
@@ -47,7 +47,7 @@ volume/brightness, upcoming meetings and notification previews.
 | 🚀 **App shelf** | Your favorite apps one click away (`+` to add, right-click to remove) |
 | 📏 **Notch size** | Choose **Large** (the notch you know), **Medium** or **Small** in **Settings → Notch size**. Medium and Small are rebuilt to show only the essentials: icons, short numbers and a smaller open panel. For each, you tick which live activities appear in the closed notch and which tabs appear in the open panel |
 | 🫧 **Look** | **Black** (the default) or **Liquid Glass** in **Settings → Features → Notch → Look** (macOS 26 or later). Glass lets your wallpaper show through the open notch and pop-ups; the strip around the camera stays black |
-| 🔋 **Battery** | Charging animation when you plug in, battery level in the header. When you're not plugged in, a reminder pops up at 20% and again at 10%; click it to turn on Low Power Mode (on Macs with a battery, turn the reminders off in **Settings → Features → Battery reminders**) |
+| 🔋 **Battery** | Charging animation when you plug in, battery level in the header. When you're not plugged in, a reminder pops up at 20% and again at 10%; click it to turn on Low Power Mode (on Macs with a battery, turn the reminders off in **Settings → Features → Battery → Battery reminders**) |
 
 **Make it yours:** a Settings window opens on first launch so you can choose which tabs your notch shows and in what
 order, toggle features, and grant only the permissions you need. Reopen it from ⚙︎ → **Settings…**. While Settings is
@@ -102,7 +102,7 @@ M5 Pro and macOS 27), so the tab title, battery and gear line up with it at ever
 display scaling.
 
 - **With a finger**, tap the laptop icon in the menu bar to open or close Notchy. To hide that button, turn off
-  **Settings → Features → Show Notchy in the menu bar**.
+  **Settings → Features → Notch → Show Notchy in the menu bar**.
 - **With a pointer**, push to the very top center of the screen, even during a Live Activity.
   You can also use the top edge on either side of the island. Click the activity itself to use Apple’s controls.
 - **To switch tabs**, tap an icon or slide across adjacent icons and lift on the one you want. Lift outside the
@@ -132,7 +132,7 @@ display scaling.
   last time, so it's out of the way as the indicator appears. If you’ve already allowed Accessibility (for hold-to-talk, say), Notchy reacts to the key itself, even at
   full volume or brightness. Notchy never asks for Accessibility just for this.
 
-If detection is wrong, choose **Settings → Features → Dynamic Island → On** or **Off** on a MacBook running
+If detection is wrong, choose **Settings → Features → Notch → Dynamic Island → On** or **Off** on a MacBook running
 macOS 27 or later. Choose **Automatic** to reset it. Changes take effect immediately on the built-in screen.
 
 When macOS draws the island inside the menu bar, Notchy checks where it accepts clicks without clicking
@@ -161,26 +161,26 @@ To install:
 3. Open **Applications** and double-click **Notchy**. macOS will say it *"could not verify"* the app; click **Done**
    (this happens because the app isn't sold through Apple, not because anything is wrong)
 4. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to *"Notchy was blocked"*.
-   Confirm with your password or Touch ID
+   Confirm with your password or Touch ID. You only do this once
 5. In the welcome window, pick your tabs, click **Next: Permissions**, then **Allow All**. macOS asks for everything
    your tabs need in one go (calendar, microphone and speech recognition for voice, automation for music and Dark Mode,
    Accessibility for the talk key), so no feature stops to ask later. Updating from an older version? Notchy shows a
    *"finish setup"* pop-up once that opens the same page.
 
-To open Notchy, hover over the notch. On a PROLED MacBook Pro or another display without a notch, push the
+To open Notchy, hover over the notch. On a MacBook Pro with a Dynamic Island, or a display without a notch, push the
 pointer to the very top center of the screen. It closes when the pointer moves away. On a touchscreen Mac, tap the
 island to open it and swipe up on it to close it (start the swipe outside any list, since dragging a list scrolls it).
 It also closes by itself a few seconds after you stop touching it, or when you tap somewhere else, but not while
 you're typing in it. If you opened it with the laptop button in the menu bar, it stays open until you tap that button
-again or tap somewhere else. You only do step 4 once.
+again or tap somewhere else.
 
 To quit or change settings, right-click the island or use the ⚙︎ in the expanded view. With Settings open, you can
 also choose **Notchy → Quit Notchy** in the menu bar or press ⌘Q.
-Turn on **Launch at Login** there so it starts with your Mac.
+Right-click the island and turn on **Launch at Login** so it starts with your Mac.
 
 ## Build from source
 
-Requires an Apple Silicon Mac with macOS 14+ and the Xcode Command Line Tools (`xcode-select --install`).
+Requires an Apple silicon Mac with macOS 14+ and the Xcode Command Line Tools (`xcode-select --install`).
 With only the Command Line Tools, the macOS 27.3 SDK can't compile SwiftUI's `@State` (its macro plugin comes with
 Xcode), so `./build.sh` and `./scripts/test.sh` use the newest installed SDK that can and say so. Builds made that way
 use Notchy's own island layout instead of Apple's Live Activities.
@@ -221,7 +221,8 @@ Using it:
   (it gets a listing of what's inside). The on-device model reads short text files only.
 - **Keep working.** Move away and the closed notch shows *"Claude is searching the web · …"* and then the answer as it
   streams; a pop-up tells you when it's done.
-- **Models:** Claude Sonnet 5.5 by default for both Claude engines, with Opus 5.5 and Haiku 5.5 in Settings.
+- **Models:** Claude via T3 Code and the Claude API use Claude Sonnet 5.5 by default, with Opus 5.5 and Haiku 5.5 in
+  Settings. Claude Code uses the model set in Claude Code.
 - **From Shortcuts or Raycast:** `notchy://ask?q=What%27s%20a%20good%20name%20for%20a%20cat` opens the AI tab with the
   question filled in. You press Return to send it (links can come from any website, so they never send by themselves).
 
@@ -233,7 +234,7 @@ Ask the AI to do things and it does them:
 - **To-dos:** "add call the bank to my list", "add pay rent, high priority", "check off the bank"
 - **Calendar:** "put dentist on Friday at 3pm for an hour" (adds it to your default calendar)
 - **Mac:** "turn on Dark Mode", "keep my Mac awake for 2 hours"
-- **Look-ups:** "what's on my calendar tomorrow?", "what's left on my list?", "will it rain?", "brief me"
+- **Look-ups:** "what's on my calendar tomorrow?", "what's left on my list?", "will it rain?", "brief me" (look-ups work with the on-device model and the Claude API)
 
 Every action shows up in the chat with **Undo**. By default the AI acts right away; switch on **Ask before acting** in
 **Settings → Connections → AI actions, voice & daily brief** to get a **Confirm** button instead, or turn actions off
@@ -242,7 +243,7 @@ read, a `notchy://` link, or a reply from T3 Code), so a document or web page ca
 
 ### Voice
 
-Hold **Right ⌘** anywhere (or Right ⌥, set in Settings), say your question, and let go. The closed notch shows what you
+Hold **Right ⌘** anywhere (or Right ⌥, set in **Settings → Connections → AI actions, voice & daily brief → Talk to the notch**), say your question, and let go. The closed notch shows what you
 said as you speak, and the answer arrives like any other. The AI tab also has a mic button. Speech is turned into text
 by Apple's speech recognition, on your Mac for languages that support it (otherwise Apple's speech service, as with
 dictation). Notchy only watches for that one key (never your typing). The microphone is on while you hold the key, or
@@ -254,9 +255,9 @@ after you click the mic or a Talk to AI Home button, until you click again or 60
 The first time you open the notch each morning (after 5am), the Home tab shows a short brief: today's meetings with a
 **Join** button, the weather, open to-dos and timers, which T3 Code agents finished, failed or are waiting since last
 night, and a count of the notifications you missed. Apple's on-device model writes the one-line summary, and Notchy drops it if it brings
-up a meeting, agent, to-do, timer, notification, rain or snow that your brief doesn't have. Then, and without Apple
-Intelligence, a plain one is used. Dismiss it with ✕, bring it back with **Brief me** in the AI tab, or turn it off in
-Settings. It's put together entirely on your Mac.
+up a meeting, agent, to-do, timer, notification, rain or snow that your brief doesn't have; then, or without Apple
+Intelligence, a plain summary is used instead. Dismiss it with ✕, bring it back with **Brief me** in the AI tab, or turn
+off **Show a daily brief each morning** in **Settings → Connections → AI actions, voice & daily brief**. It's put together entirely on your Mac.
 
 ### Claude Code
 
@@ -301,8 +302,9 @@ stored in your keychain. An `ant auth login` sign-in or `ANTHROPIC_API_KEY` is p
 Team plans include monthly API credits you can link to your Console account
 ([details](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)).
 
-Privacy: on-device answers never leave your Mac. With Claude, only what you type into the AI tab and the files you drop
-on **Ask AI** are sent to Anthropic. Nothing else in Notchy (notifications, calendar, screen time, the shelf) is.
+Privacy: on-device answers never leave your Mac. With Claude, what you type into the AI tab, the files you drop on
+**Ask AI** and anything it looks up on your Mac to answer (like your to-dos or calendar) are sent to Anthropic.
+Notification content, screen time and the shelf aren't.
 
 For how it all works under the hood, see the **[developer docs](https://rishidil.github.io/notchy/docs/)**.
 
@@ -314,8 +316,8 @@ Notchy can show your [T3 Code](https://t3.codes) agents in the notch.
    If it's missing, open T3 Code again, or run `t3 install` from T3 Code's terminal.
 2. **Add your projects in T3 Code** as usual.
 3. **Turn on the tab:** Notchy ⚙︎ → **Settings → Tabs** → switch on **Agents (T3 Code)**
-   (or **Settings → Connections → T3 Code → Turn On Agents Tab**).
-4. Check **Settings → Connections → T3 Code**: it should say *Connected* and list your projects. If a project is missing,
+   (or **Settings → Connections → T3 Code agents → Turn On Agents Tab**).
+4. Check **Settings → Connections → T3 Code agents**: it should say *Connected* and list your projects. If a project is missing,
    click **Add Folder…** and choose its folder.
 
 What you get:
@@ -332,7 +334,7 @@ What you get:
   so the notch doesn't drop down. When an agent needs you, the notch drops down for a moment (*"T3 has a question for
   you · Migrate the users table"*), then the dot turns orange. Click it to open that thread with its request ready to
   answer. Prefer the full line under the notch (*"Fix the login bug · Working · 3m"*)? Turn off
-  **Settings → Features → Keep agents small while they work**. (On a MacBook Pro with a Dynamic Island, agents always
+  **Settings → Features → Notch → Keep agents small while they work**. (On a MacBook Pro with a Dynamic Island, agents always
   stay small beside Apple's island, so that setting isn't shown there.)
 - **Pop-ups** when an agent finishes, needs an approval or has a question. Click one to open that thread.
 
@@ -340,7 +342,7 @@ Good to know:
 
 - **How approvals work.** The first time you approve or answer from the notch, Notchy asks T3 Code for its own access
   token (`t3 auth session issue`, limited to reading and operating threads). It's kept in your keychain and sent only to
-  the T3 Code server on your Mac. Revoke it any time in **Settings → Connections → T3 Code → Disconnect**.
+  the T3 Code server on your Mac. Revoke it any time in **Settings → Connections → T3 Code agents → Disconnect**.
   **Review in T3** is always there if you'd rather decide in the app.
 - **Private and light.** Notchy calls T3 Code's own `t3 thread list/show/send/start` commands, and reads thread
   status, pending requests and project folders from T3 Code's local database (read-only) so it can react instantly
@@ -381,17 +383,17 @@ Notchy is built to stay out of the way: about 1–3% CPU with music playing on a
 - It checks the pointer position on a light timer instead of reacting to every mouse event (high-rate mice send up to
   1,000 a second), and pauses background work while the display is asleep or the Mac is locked.
 - It measures its own CPU every 30 seconds. If it ever averages over 10%, or the Mac is in Low Power Mode, it switches to
-  **efficiency mode** and halves all background work. Control it in **Settings → About → Performance**.
+  **efficiency mode** and halves all background work. Control it with **Settings → About → Efficiency mode**.
 - Seeing high CPU? Right-click the island → **Copy Diagnostics** and paste it into an issue. The report lists your Mac model,
   displays, which features are on and the CPU history, with no names, titles or personal data.
 
 ## Updates
 
-From version 1.3, Notchy updates itself. It checks GitHub once a day (turn this off in **Settings → About**), shows
+From version 1.3, Notchy updates itself. It checks GitHub at launch and every 12 hours (turn off **Check for updates automatically** in **Settings → About**), shows
 *"Notchy 1.x is available"* in the notch, and updates in a few seconds when you click it, keeping your settings and
 permissions. Before installing, it verifies the download is signed with the same certificate as the app you're running.
 
-**What carries over:** your settings, your saved Claude API key and T3 Code sign-in (in the Keychain), and the
+**What carries over:** your settings, your saved Claude API key and T3 Code sign-in (in your keychain), and the
 permissions you gave (Accessibility, Calendar and so on). Every version is signed with the same certificate, which is
 how macOS knows the new version is the same app. **Old copies are cleaned up:** after an update, any older Notchy left
 directly in Applications (such as "Notchy 2.app") moves to the Trash, and a pop-up tells you. Drag it out of the Trash
@@ -419,20 +421,19 @@ nothing in Developer mode can harm your Mac). Only a salted hash of it is in the
 
 Set them all up once in **⚙︎ → Settings → Permissions → Allow All** (the welcome window ends there). Anything you
 skip is asked the first time a feature needs it.
-Full Disk Access is the one you switch on yourself in System Settings.
+Full Disk Access and Accessibility are switched on in System Settings: Notchy opens the right page.
 
 | Feature | Permission | How |
 | --- | --- | --- |
 | AI (on-device) | Apple Intelligence turned on (macOS 26+) | System Settings → Apple Intelligence & Siri |
 | AI (Claude) | Claude Code or T3 Code signed in to Claude, or an Anthropic API key | Settings → Connections → AI |
 | Voice | Microphone, Speech Recognition, and Accessibility for the hold-to-talk key | Settings → Permissions → Allow All |
-| AI calendar events | Calendars (the same access the Calendar tab uses) | Prompted on first launch |
-| Calendar | Calendars | Prompted on first launch |
+| Calendar tab, Home, daily brief, AI calendar events | Calendars | Asked on first launch (also in **Allow All**) |
 | Weather | Location (or **Settings → Features → Weather → Location → Choose a city**) | Prompted when the Weather tab is on, or a Weather tile is on Home (also in **Settings → Permissions → Allow All**). Your approximate location goes to Open-Meteo for the forecast |
 | Bluetooth tab, or Devices connecting | Bluetooth | Asked when you press **Allow Bluetooth** in the Bluetooth tab, **Settings → Permissions**, or **Allow All** (needed when the Bluetooth tab is on, or Devices connecting is on at Medium or Small) |
-| Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Prompted on first use |
-| Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews…*, then add **Notchy** with `+` |
-| Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it |
+| Music controls, Dark Mode, Amphetamine | Automation (Spotify / Music / System Events / Amphetamine) | Asked by **Allow All** (Music, Spotify and Amphetamine only while they're open), or on first use |
+| Notification previews & history | **Full Disk Access** | ⚙︎ → *Enable Notification Previews (Full Disk Access)…* or **Settings → Permissions**, then add **Notchy** with `+` |
+| Replace system volume/brightness HUD | **Accessibility** | ⚙︎ → *Replace System Volume & Brightness HUD*, then allow it (not on Macs with a Dynamic Island) |
 | Low Power Mode (from the battery reminder) | Your Mac password, asked each time you click the reminder to turn Low Power Mode on (not when it's already on). Not a permission, so it isn't in Allow All | Click the reminder; if you cancel, Notchy opens System Settings → Battery |
 
 ### Connect Google or Outlook calendars
@@ -575,6 +576,7 @@ NOTCHY_LIVE_T3_CHAT=1 ./scripts/test.sh                        # + a real chat t
 NOTCHY_LIVE_CLAUDE=1 ANTHROPIC_API_KEY=sk-ant-… ./scripts/test.sh   # + real Claude API calls (a few cents)
 NOTCHY_LIVE_T3=1 ./scripts/test.sh                             # + a round trip to the running T3 Code server
 NOTCHY_LIVE_CLAUDE_CLI=1 ./scripts/test.sh                     # + your real `claude` app (a few tokens of your plan)
+NOTCHY_LIVE_SPORTS=1 ./scripts/test.sh                         # + ESPN's real scoreboards (no account)
 ./scripts/motion-check.sh                                      # on-screen motion check (needs ffmpeg + Screen Recording)
 ```
 
@@ -592,7 +594,7 @@ blinking. More in the [developer docs](https://rishidil.github.io/notchy/docs/).
 - **Private APIs:** brightness and notification previews use private macOS APIs, which could break in a future macOS update.
 - **Macs without a notch** (M1 Air, 13" Pro, iMac, external displays): the island stays invisible until something
   happens (music, a timer, volume…), then appears as a slim pill in the menu bar. Push the cursor to the top center of
-  the screen to open it. Prefer a target to click? Turn on **Always show a small Notchy logo** in Settings → Features
+  the screen to open it. Prefer a target to click? Turn on **Always show a small Notchy logo to click** in Settings → Features → Notch
   (or right-click the island → *Always Show Small Logo*) for a tiny logo at the top center. Turn off *Show Music & Timer
   in Menu Bar* to show only pop-ups.
 - **Screen Time** is tallied by Notchy itself from the moment you turn the tab on (macOS has no public Screen Time API).
