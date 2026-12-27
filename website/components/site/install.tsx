@@ -24,7 +24,7 @@ const steps = [
 
 export function Install() {
   return (
-    <section id="download" className="relative py-20 [contain-intrinsic-size:auto_1600px] [content-visibility:auto] sm:py-28">
+    <section id="download" className="relative py-20 sm:py-28">
       <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[600px] bg-[radial-gradient(45%_50%_at_50%_0%,rgb(92_107_255/0.16),transparent)]" />
       <div className="mx-auto max-w-5xl px-4 sm:px-6">
         <SectionHeading
