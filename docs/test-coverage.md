@@ -28,11 +28,11 @@ just one example.
 | **Agents (T3 Code)**: see, prompt, approve, answer | `T3Tests`, `ApprovalGuardTests`, `PanelLinkAndApprovalFixTests`, `SubagentTests`, `AgentsCompactTests`, `ReviewRoundSixTests` (command runner); live: `LiveTests` | Covered |
 | **Now Playing** | `IslandOwnershipTests` (who shows music), `RegressionInvariantTests` (no redraw when nothing changed) | Partly: Spotify/Music scripting is on screen |
 | **Volume & brightness HUD**, hand-over to Apple's island | `AppleHUDHandoverTests`, `RegressionInvariantTests` (HUD hand-over ⟳), `IslandMotionTests`, `HomeControlsTests` | Covered; the system HUD replacement (event tap) is on screen |
-| **Notification previews** (once each, mute an app, move into the notch to open) | `NotificationTests`, `NotificationHoverTests`, `PopupGateTests` | Partly: reading Notification Center's database needs Full Disk Access (on screen). Unmuting from Settings isn't tested |
+| **Notification previews** (once each, mute an app, move into the notch to open) | `NotificationTests`, `NotificationHoverTests`, `PopupGateTests`, `NotificationMuteTests` (mute from the pop-up, Unmute) | Partly: reading Notification Center's database needs Full Disk Access (on screen) |
 | **Calendar** (Day/Week/Month, Today, Join, Google and Outlook accounts) | `CalendarViewTests`, `CalendarAccountsTests`, `RegressionInvariantTests` (week list opens on today ⟳) | Covered |
 | **Timer & Pomodoro** | `CoverageGapTests` (Pomodoro cycle over three rounds, pause/resume/+1 min, countdown text for every second ⟳), `HomeTilesTests` | Covered |
 | **Sports** | `SportsTests` (parsing, ESPN text only displayed, polling only when it matters, pop-ups, priority); live: opt-in | Covered |
-| **Weather** | `HomeTileServiceTests`, `HomeTileSizesTests`, `FeatureTests` | Partly: Open-Meteo parsing and the °C/°F switch aren't tested directly |
+| **Weather** | `WeatherReplyTests` (missing and null values), `WeatherUnitsTests` (°C/km/h and °F/mph requests, the picked unit kept over the region, rounding every tenth of a degree ⟳, the next eight hours, every sky code ⟳), `HomeTileServiceTests`, `HomeTileSizesTests`, `FeatureTests` | Covered; the city search request isn't |
 | **To-Do** (priorities, Google Tasks) | `TodoPriorityTests`, `GoogleTasksTests` | Covered |
 | **Live lyrics** | `CoverageGapTests` (every LRC timestamp form, odd text, the line shown at every 50 ms of a song ⟳), `IslandOwnershipTests` (lyric line beside Apple's island) | Covered; the LRCLIB request itself isn't |
 | **Bluetooth** (battery, connect pop-up once per 10 min) | `PopupGateTests` (Bluetooth devices), `TrackpadGestureTests` (row scrolling), `NewMacTests` | Partly: IOBluetooth is on screen |
@@ -71,9 +71,9 @@ just one example.
 | Features → Launch at login | none | On screen (SMAppService) |
 | Features → Replace Apple's volume & brightness pop-up | `AppleHUDHandoverTests` (Dynamic Island side) | Partly: the event tap is on screen |
 | Features → Battery reminders | `BatteryTests` | Covered |
-| Features → Notifications pop-ups, Full Disk Access, Unmute | `NotificationTests` | Partly: Unmute isn't tested |
+| Features → Notifications pop-ups, Full Disk Access, Unmute | `NotificationTests`, `NotificationMuteTests` | Covered; Full Disk Access is on screen |
 | Features → Home → Shortcut button | `HomeShortcutTests` | Covered |
-| Features → Weather → Units, Location | none | Not covered |
+| Features → Weather → Units, Location | `WeatherUnitsTests`, `WeatherReplyTests` | Covered; asking macOS for Location is on screen |
 | Features → Sports teams | `SportsTests` | Covered |
 | Features → Pomodoro steppers | `CoverageGapTests` (the cycle uses whatever the steppers hold) | Partly |
 | Features → Reset Screen Time History | none | Not covered |
@@ -87,7 +87,7 @@ just one example.
 
 ## Gaps worth a test next
 
-Weather parsing and units, Reset Screen Time History, Unmute muted apps, Efficiency mode thresholds. Each is a small,
+Reset Screen Time History, Efficiency mode thresholds. Each is a small,
 pure piece of logic once it's pulled out of its view.
 
 ## What only a real Mac shows

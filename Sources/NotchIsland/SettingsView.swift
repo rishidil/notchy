@@ -1150,13 +1150,7 @@ private struct PermissionsPage: View {
         Permissions.requestAll(vm: vm) { requesting = false }
     }
 
-    private var calendarState: PermState {
-        switch EKEventStore.authorizationStatus(for: .event) {
-        case .fullAccess: .granted
-        case .denied, .restricted: .denied
-        default: .missing
-        }
-    }
+    private var calendarState: PermState { perm(Permissions.calendar) }
 
     private var locationState: PermState {
         if vm.weather.manualPlace != nil { return .granted }
@@ -1300,7 +1294,7 @@ private struct UpdatesSection: View {
         case .downloading: "Downloading update…"
         case .installing: "Installing… Notchy will reopen"
         case .checking: "Checking for updates…"
-        case .upToDate: "You're up to date"
+        case .upToDate: updater.needsNewerMacOS == nil ? "You're up to date" : "You have the newest version for this Mac"
         case .failed: "Update problem"
         case .idle: "Notchy \(updater.currentVersion)"
         }
@@ -1310,6 +1304,8 @@ private struct UpdatesSection: View {
         switch updater.state {
         case .failed(let msg): msg
         case .available: "You have \(updater.currentVersion). Updating takes a few seconds and keeps your settings and permissions."
+        case .upToDate where updater.needsNewerMacOS != nil:
+            "Notchy \(updater.needsNewerMacOS?.version ?? "") needs macOS \(updater.needsNewerMacOS?.minimumOS ?? "") or later. To get it, update macOS in System Settings → General → Software Update."
         default:
             if let d = updater.lastChecked { "Version \(updater.currentVersion) · checked \(d.formatted(.relative(presentation: .named)))" }
             else { "Version \(updater.currentVersion)" }

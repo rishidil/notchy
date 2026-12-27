@@ -1,10 +1,29 @@
 # Changelog
 
-## 1.34.23: Drop files on the Dynamic Island from Finder
+## 1.34.26: Drop files on the Dynamic Island from Finder
 
 - **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
   the camera and the drop choices open. Keep holding until **Keep on Shelf**, **AirDrop** or another choice lights up,
   then let go. Thanks to Hanson Wen (@Hilo-Hilo) for the fix.
+
+## 1.34.25: Settings → Permissions turns green
+
+- **Fixed: Settings → Permissions → Automation stayed on Allow unless Music and Spotify were open.** macOS can only
+  answer for apps that are open, so the row never turned green. Apps that aren't open no longer hold it back: Music
+  and Spotify are asked when you open them.
+- **Fixed: Allow all skipped the calendar when Notchy could only add events.** It now asks for full access, as the
+  Calendar row's Allow button does, so your meetings can show.
+
+## 1.34.24: Notification previews work on macOS Sonoma
+
+- **Fixed: on macOS 14 Sonoma, notification previews and the Notifications tab never worked.** Settings kept asking
+  for Full Disk Access even after you turned it on. Notchy now reads notifications on every supported macOS.
+
+## 1.34.23: Updates always run on your Mac
+
+- **Fixed: a future update could need a newer macOS than your Mac has, and Notchy would still install it.** It then
+  wouldn't open, and the version that worked was gone. Notchy now offers only versions your macOS can run. When a
+  newer one needs a newer macOS, Settings → About says so and keeps your current version.
 
 ## 1.34.22: The demo's buttons stay in the demo
 
