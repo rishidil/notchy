@@ -5,6 +5,7 @@
 - **Fixed: Notchy's demo showed apps from the Mac it ran on.** The app shelf, notification icons and Settings → Home
   in the demo (and the website's clips made from it) showed that Mac's own shelf and installed apps. The demo now
   shows the same sample apps and icons on every Mac, and never looks up, opens or adds a real app.
+
 ## 1.34.14: The weather follows your Mac
 
 - **Fixed: after you took your Mac somewhere else, the weather stayed on the place where Notchy started.** Notchy now
