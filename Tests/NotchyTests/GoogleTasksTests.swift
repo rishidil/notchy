@@ -536,8 +536,12 @@ struct GoogleNetworkTests {
         let auth = GoogleAuth(config: testConfig, store: store, session: GoogleMock.session())
         let refreshing = Task { try await auth.accessToken() }
         await waitUntil { GoogleMock.seen.count == 1 }
-        await auth.signOut()
+        // Sign-out clears the tokens, then revokes; the revoke queues behind the held refresh, so let that go once
+        // the disconnect has taken effect.
+        let out = Task { await auth.signOut() }
+        await waitUntil { store.load() == nil }
         answer.signal()
+        await out.value
         do { _ = try await refreshing.value; Issue.record("Should have failed") } catch { #expect(error as? GoogleError == .notSignedIn) }
         #expect(store.load() == nil)
     }
