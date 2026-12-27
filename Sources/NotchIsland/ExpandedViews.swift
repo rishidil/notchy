@@ -842,12 +842,13 @@ struct TimerTab: View {
 
     private var running: some View {
         HStack(spacing: 28) {
-            TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-                let remaining = timer.remaining(at: ctx.date)
+            // Ticks four times a second while it runs; paused, nothing moves, so nothing ticks.
+            TimerClock(running: timer.isRunning, every: 0.25) { date in
+                let remaining = timer.remaining(at: date)
                 ZStack {
                     Circle().stroke(.white.opacity(0.12), lineWidth: 7)
                     Circle()
-                        .trim(from: 0, to: timer.progress(at: ctx.date))
+                        .trim(from: 0, to: timer.progress(at: date))
                         .stroke(accent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.linear(duration: 0.25), value: remaining)
