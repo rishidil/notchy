@@ -808,9 +808,9 @@ struct TimerTab: View {
                 modePicker
             }
             HStack(spacing: 10) {
-                phaseCard("Focus", minutes: $timer.focusMinutes, color: PomodoroPhase.focus.color, symbol: "brain.head.profile")
-                phaseCard("Short break", minutes: $timer.shortBreakMinutes, color: .green, symbol: "cup.and.saucer.fill")
-                phaseCard("Long break", minutes: $timer.longBreakMinutes, color: .teal, symbol: "figure.walk")
+                phaseCard("Focus", .focus, minutes: $timer.focusMinutes, color: PomodoroPhase.focus.color, symbol: "brain.head.profile")
+                phaseCard("Short break", .shortBreak, minutes: $timer.shortBreakMinutes, color: .green, symbol: "cup.and.saucer.fill")
+                phaseCard("Long break", .longBreak, minutes: $timer.longBreakMinutes, color: .teal, symbol: "figure.walk")
                 VStack(spacing: 8) {
                     PillButton(title: "Start", symbol: "play.fill", tint: PomodoroPhase.focus.color, foreground: .black) {
                         timer.startPomodoro()
@@ -823,15 +823,17 @@ struct TimerTab: View {
         }
     }
 
-    private func phaseCard(_ title: String, minutes: Binding<Int>, color: Color, symbol: String) -> some View {
+    /// One phase's length, stepped within the same range (and by the same step) as Settings.
+    private func phaseCard(_ title: String, _ setting: PomodoroSetting, minutes: Binding<Int>, color: Color,
+                           symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Label(title, systemImage: symbol).font(.system(size: 10.5, weight: .medium)).foregroundStyle(color)
             HStack(spacing: 6) {
-                IconButton(symbol: "minus", size: 10) { minutes.wrappedValue = max(1, minutes.wrappedValue - 1) }
+                IconButton(symbol: "minus", size: 10) { minutes.wrappedValue = setting.stepped(minutes.wrappedValue, by: -1) }
                 Text("\(minutes.wrappedValue)")
                     .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
                     .frame(minWidth: 30)
-                IconButton(symbol: "plus", size: 10) { minutes.wrappedValue = min(120, minutes.wrappedValue + 1) }
+                IconButton(symbol: "plus", size: 10) { minutes.wrappedValue = setting.stepped(minutes.wrappedValue, by: 1) }
             }
             Text("minutes").font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.45))
         }

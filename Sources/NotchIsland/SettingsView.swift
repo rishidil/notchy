@@ -472,10 +472,10 @@ private struct FeaturesPage: View {
                 }
                 SportsSettingsSection(sports: vm.sports)
                 Section("Pomodoro") {
-                    Stepper("Focus: \(vm.timer.focusMinutes) min", value: Binding(get: { vm.timer.focusMinutes }, set: { vm.timer.focusMinutes = $0 }), in: 5...120, step: 5)
-                    Stepper("Short break: \(vm.timer.shortBreakMinutes) min", value: Binding(get: { vm.timer.shortBreakMinutes }, set: { vm.timer.shortBreakMinutes = $0 }), in: 1...30)
-                    Stepper("Long break: \(vm.timer.longBreakMinutes) min", value: Binding(get: { vm.timer.longBreakMinutes }, set: { vm.timer.longBreakMinutes = $0 }), in: 5...60, step: 5)
-                    Stepper("Long break every \(vm.timer.cyclesBeforeLongBreak) sessions", value: Binding(get: { vm.timer.cyclesBeforeLongBreak }, set: { vm.timer.cyclesBeforeLongBreak = $0 }), in: 2...8)
+                    Stepper("Focus: \(vm.timer.focusMinutes) min", value: Binding(get: { vm.timer.focusMinutes }, set: { vm.timer.focusMinutes = $0 }), in: PomodoroSetting.focus.range, step: PomodoroSetting.focus.step)
+                    Stepper("Short break: \(vm.timer.shortBreakMinutes) min", value: Binding(get: { vm.timer.shortBreakMinutes }, set: { vm.timer.shortBreakMinutes = $0 }), in: PomodoroSetting.shortBreak.range, step: PomodoroSetting.shortBreak.step)
+                    Stepper("Long break: \(vm.timer.longBreakMinutes) min", value: Binding(get: { vm.timer.longBreakMinutes }, set: { vm.timer.longBreakMinutes = $0 }), in: PomodoroSetting.longBreak.range, step: PomodoroSetting.longBreak.step)
+                    Stepper("Long break every \(vm.timer.cyclesBeforeLongBreak) sessions", value: Binding(get: { vm.timer.cyclesBeforeLongBreak }, set: { vm.timer.cyclesBeforeLongBreak = $0 }), in: PomodoroSetting.cycles.range, step: PomodoroSetting.cycles.step)
                 }
                 Section("Screen Time") {
                     Button("Reset Screen Time History") { vm.screenTime.reset() }
