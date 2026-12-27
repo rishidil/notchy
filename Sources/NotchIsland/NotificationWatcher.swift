@@ -12,11 +12,13 @@ struct NotificationItem: Equatable, Identifiable {
     /// notification (FaceTime's "move this call" banner, for example) keep the same one.
     var requestID = ""
 
-    var appURL: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) }
+    /// The app that posted it. Nil for the demo's sample apps (`SampleApps`), which are never looked up on this Mac.
+    var appURL: URL? { SampleApps.app(bundleID) == nil ? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) : nil }
     var appName: String {
-        appURL.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID
+        if let sample = SampleApps.app(bundleID) { return sample.name }
+        return appURL.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID
     }
-    var icon: NSImage? { appURL.map { NSWorkspace.shared.icon(forFile: $0.path) } }
+    var icon: NSImage? { SampleApps.icon(bundleID) ?? appURL.map { NSWorkspace.shared.icon(forFile: $0.path) } }
 }
 
 /// Mirrors new macOS notifications by watching Notification Center's local database.
@@ -40,21 +42,21 @@ final class NotificationWatcher: ObservableObject {
     private var deduper = NotificationDeduper()
 
     init() {
-        enabled = UserDefaults.standard.object(forKey: "notificationPreviews") as? Bool ?? true
-        mutedApps = Set(UserDefaults.standard.stringArray(forKey: "mutedNotificationApps") ?? [])
+        enabled = AppDefaults.store.object(forKey: "notificationPreviews") as? Bool ?? true
+        mutedApps = Set(AppDefaults.store.stringArray(forKey: "mutedNotificationApps") ?? [])
         timer = Timer.every(3) { [weak self] _ in self?.poll() }
         poll()
     }
 
     func setEnabled(_ on: Bool) {
         enabled = on
-        UserDefaults.standard.set(on, forKey: "notificationPreviews")
+        AppDefaults.store.set(on, forKey: "notificationPreviews")
         if on { lastID = -1; poll() }
     }
 
     func mute(_ bundleID: String) {
         mutedApps.insert(bundleID)
-        UserDefaults.standard.set(Array(mutedApps), forKey: "mutedNotificationApps")
+        AppDefaults.store.set(Array(mutedApps), forKey: "mutedNotificationApps")
     }
 
     func clearHistory() { history = [] }
@@ -66,7 +68,7 @@ final class NotificationWatcher: ObservableObject {
 
     func unmuteAll() {
         mutedApps = []
-        UserDefaults.standard.removeObject(forKey: "mutedNotificationApps")
+        AppDefaults.store.removeObject(forKey: "mutedNotificationApps")
     }
 
     func openFullDiskAccessSettings() {

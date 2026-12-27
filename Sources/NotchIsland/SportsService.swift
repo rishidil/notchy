@@ -80,7 +80,7 @@ final class SportsService: ObservableObject, @unchecked Sendable {
     private static let maxResponseBytes = 8_000_000
 
     init() {
-        let d = UserDefaults.standard
+        let d = AppDefaults.store
         toastsEnabled = d.object(forKey: Self.toastsKey) as? Bool ?? true
         followed = Self.decodeFollowed(d.data(forKey: Self.followedKey))
     }
@@ -187,11 +187,11 @@ final class SportsService: ObservableObject, @unchecked Sendable {
 
     func setToastsEnabled(_ on: Bool) {
         toastsEnabled = on
-        if !isDemoMode { UserDefaults.standard.set(on, forKey: Self.toastsKey) }
+        if !isDemoMode { AppDefaults.store.set(on, forKey: Self.toastsKey) }
     }
 
     private func followedDidChange() {
-        if !isDemoMode { UserDefaults.standard.set(try? JSONEncoder().encode(followed), forKey: Self.followedKey) }
+        if !isDemoMode { AppDefaults.store.set(try? JSONEncoder().encode(followed), forKey: Self.followedKey) }
         let keep = followedTeamIDs
         let kept = games.filter { Self.isFollowed($0, in: keep) }
         if kept != games { games = kept }

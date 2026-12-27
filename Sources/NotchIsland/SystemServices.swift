@@ -153,7 +153,7 @@ final class CalendarService: ObservableObject {
     }
 
     init() {
-        excluded = Set(UserDefaults.standard.stringArray(forKey: "excludedCalendars") ?? [])
+        excluded = Set(AppDefaults.store.stringArray(forKey: "excludedCalendars") ?? [])
         if isDemoMode { viewMode = .standard } // demo mode shows the same thing every time and saves nothing
         updateStatus()
         observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
@@ -251,6 +251,23 @@ final class CalendarService: ObservableObject {
         }
     }
 
+    /// The next timed event to start (or in its first minute), for the "meeting soon" live activity. An event already
+    /// under way doesn't count: a long one (a focus block, a timed "Out of office") would otherwise hide the meeting
+    /// that starts in five minutes. `agenda` is sorted by start.
+    static func nextToStart(_ agenda: [EventInfo], now: Date) -> EventInfo? {
+        agenda.first { !$0.isAllDay && minutes(until: $0, from: now) >= 0 }
+    }
+
+    /// Minutes until the next timed event starts (0 in its first minute).
+    static func minutesToNextStart(_ agenda: [EventInfo], now: Date) -> Int? {
+        nextToStart(agenda, now: now).map { minutes(until: $0, from: now) }
+    }
+
+    private static func minutes(until e: EventInfo, from now: Date) -> Int { Int(ceil(e.start.timeIntervalSince(now) / 60)) }
+
+    /// The event "meeting soon" counts down to, so the island tints the countdown with its color.
+    var startingNext: EventInfo? { Self.nextToStart(agenda, now: Date()) }
+
     static func info(_ e: EKEvent) -> EventInfo {
         EventInfo(id: (e.eventIdentifier ?? UUID().uuidString) + "\(e.startDate.timeIntervalSince1970)",
                   title: e.title ?? "Untitled", start: e.startDate, end: e.endDate, isAllDay: e.isAllDay,
@@ -260,7 +277,7 @@ final class CalendarService: ObservableObject {
 
     func setCalendar(_ id: String, included: Bool) {
         if included { excluded.remove(id) } else { excluded.insert(id) }
-        UserDefaults.standard.set(Array(excluded), forKey: "excludedCalendars")
+        AppDefaults.store.set(Array(excluded), forKey: "excludedCalendars")
         invalidateRanges()
         refresh()
     }
@@ -506,7 +523,8 @@ final class SystemToggles: ObservableObject {
 final class AppShelf: ObservableObject {
     struct ShelfApp: Identifiable, Equatable {
         let id: String // bundle identifier
-        let url: URL
+        /// Where the app is installed. Nil for the demo's sample apps, which aren't apps on this Mac.
+        let url: URL?
         let name: String
         let icon: NSImage
     }
@@ -518,6 +536,8 @@ final class AppShelf: ObservableObject {
     /// Whether any change reaches disk. False in tests and the demo: every write (remove, add, reset, Settings → Home's
     /// Save) then stays in memory, so a demo-only list can never leak into the person's settings through a later write.
     let persists: Bool
+    /// Showing the demo's sample apps (`applyDemo`): no app on this Mac is looked up, opened or added.
+    private(set) var showsSamples = false
 
     static let defaultIDs = [
         "com.apple.finder", "com.google.Chrome", "com.spotify.client", "com.tinyspeck.slackmacgap",
@@ -525,8 +545,11 @@ final class AppShelf: ObservableObject {
         "com.apple.Safari", "com.apple.Notes",
     ]
 
-    init(persists: Bool = true) {
+    /// `readsMac` false (the demo, test fixtures): the person's saved shelf isn't read and nothing watches which apps
+    /// are running.
+    init(persists: Bool = true, readsMac: Bool = true) {
         self.persists = persists
+        guard readsMac else { return }
         load()
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -538,7 +561,7 @@ final class AppShelf: ObservableObject {
     }
 
     private func load() {
-        if let ids = UserDefaults.standard.stringArray(forKey: key) {
+        if let ids = AppDefaults.store.stringArray(forKey: key) {
             apps = ids.compactMap(Self.makeApp)
         } else {
             apps = Array(Self.defaultIDs.compactMap(Self.makeApp).prefix(7))
@@ -547,22 +570,41 @@ final class AppShelf: ObservableObject {
 
     private func save() {
         guard persists else { return }
-        UserDefaults.standard.set(apps.map(\.id), forKey: key)
+        AppDefaults.store.set(apps.map(\.id), forKey: key)
     }
 
     private func updateRunning() {
         running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
     }
 
-    /// An installed app by its bundle identifier, or nil when it isn't installed.
+    /// The demo's sample apps (`SampleApps`), with the same names and icons on every Mac. Nothing on this Mac is read
+    /// from then on, and nothing the shelf does reaches it.
+    func applyDemo() {
+        showsSamples = true
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        observers = []
+        apps = SampleApps.shelf.compactMap(Self.makeApp)
+        running = SampleApps.running
+    }
+
+    /// An app by its bundle identifier: one of the demo's sample apps, or an installed app (nil when it isn't installed).
     static func makeApp(_ bundleID: String) -> ShelfApp? {
+        if let sample = SampleApps.app(bundleID), let icon = SampleApps.icon(bundleID) {
+            return ShelfApp(id: bundleID, url: nil, name: sample.name, icon: icon)
+        }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
         let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         return ShelfApp(id: bundleID, url: url, name: name, icon: NSWorkspace.shared.icon(forFile: url.path))
     }
 
+    /// The app with this ID as this shelf may show it: only sample apps while it shows the demo's.
+    private func resolve(_ bundleID: String) -> ShelfApp? {
+        showsSamples && SampleApps.app(bundleID) == nil ? nil : Self.makeApp(bundleID)
+    }
+
     func open(_ app: ShelfApp) {
-        NSWorkspace.shared.openApplication(at: app.url, configuration: .init())
+        guard !showsSamples, let url = app.url else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
     func remove(_ app: ShelfApp) {
@@ -571,15 +613,16 @@ final class AppShelf: ObservableObject {
     }
 
     func reset() {
+        if showsSamples { apps = SampleApps.shelf.compactMap(Self.makeApp); return }
         guard persists else { apps = Array(Self.defaultIDs.compactMap(Self.makeApp).prefix(7)); return }
-        UserDefaults.standard.removeObject(forKey: key)
+        AppDefaults.store.removeObject(forKey: key)
         load()
     }
 
     /// Uses these apps, in this order (Settings → Home's Save). Apps that aren't installed are left out, so it hands
     /// back the list the shelf actually kept, for the builder to show as saved. Saved only when `persists`.
     @discardableResult func setApps(_ ids: [String]) -> [String] {
-        let new = HomeAppList.validated(ids).compactMap { id in apps.first { $0.id == id } ?? Self.makeApp(id) }
+        let new = HomeAppList.validated(ids).compactMap { id in apps.first { $0.id == id } ?? resolve(id) }
         if new != apps {
             apps = new
             save()
@@ -593,6 +636,7 @@ final class AppShelf: ObservableObject {
     /// Asks which apps to add and adds them, up to `HomeAppList.maxApps`. Apps that don't fit aren't dropped silently:
     /// a message says how many and what to do.
     func addApps() {
+        guard !showsSamples else { return } // the picker would list this Mac's apps
         if isFull { Self.tellShelfIsFull(skipped: nil); return }
         Self.pickApps { [weak self] ids in
             guard let self else { return }

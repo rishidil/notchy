@@ -20,7 +20,7 @@ final class DeveloperMode: ObservableObject {
 
     enum JoinResult: Equatable { case joined, wrongPassword, tooManyTries(seconds: Int) }
 
-    @Published private(set) var isMember = UserDefaults.standard.bool(forKey: "developerMember")
+    @Published private(set) var isMember = AppDefaults.store.bool(forKey: "developerMember")
     @Published private(set) var checking = false
 
     private var failures = 0
@@ -68,7 +68,7 @@ final class DeveloperMode: ObservableObject {
     private func setMember(_ value: Bool) {
         guard value != isMember else { return }
         isMember = value
-        UserDefaults.standard.set(value, forKey: "developerMember")
+        AppDefaults.store.set(value, forKey: "developerMember")
     }
 
     // MARK: Password check
