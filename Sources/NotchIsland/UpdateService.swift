@@ -74,13 +74,14 @@ final class UpdateService: ObservableObject {
     private func schedule() {
         timer?.invalidate()
         timer = nil
-        guard autoCheck else { return }
+        guard autoCheck, !isDemoMode else { return }
         timer = Timer.every(12 * 3600) { [weak self] _ in self?.check(userInitiated: false) }
     }
 
     // MARK: Check
 
     func check(userInitiated: Bool) {
+        guard !isDemoMode else { return } // the demo never checks GitHub or replaces the app
         if case .downloading = state { return }
         if state == .installing || state == .checking { return }
         state = .checking
@@ -164,6 +165,7 @@ final class UpdateService: ObservableObject {
     // MARK: Versions (Developer mode)
 
     func loadReleases() {
+        guard !isDemoMode else { return }
         guard listState != .loading else { return }
         listState = .loading
         URLSession.shared.dataTask(with: request("releases?per_page=40")) { [weak self] data, response, error in
@@ -255,6 +257,7 @@ final class UpdateService: ObservableObject {
 
     /// Downloads and installs any release, newer or older. Still installs only an app signed like this one.
     func install(_ release: Release) {
+        guard !isDemoMode else { return }
         guard Self.canStartInstall(state) else { return }
         let appURL = Bundle.main.bundleURL
         guard FileManager.default.isWritableFile(atPath: appURL.deletingLastPathComponent().path) else {

@@ -194,6 +194,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     func requestLocation() {
+        guard !isDemoMode else { return } // the demo's weather is a sample: no location
         if let locate { return locate() }
         switch manager.authorizationStatus {
         case .notDetermined:

@@ -1606,4 +1606,53 @@ struct DemoSettingsInvariantTests {
             }
         }
     }
+/// Controls in the demo reached the real Mac: play drove the real Spotify (and then showed its track), a question went
+/// to a real AI that could add calendar events or start T3 Code chats, Check Now could replace the app, and Launch at
+/// login, Allow All, the mic, Bluetooth, Join and file drops all acted for real. Every action that reaches outside
+/// Notchy now stops first in the demo. (`isDemoMode` comes from the command line, so this checks each action's guard.)
+@Suite("Regression net: the demo's controls never reach the Mac")
+struct DemoControlsInvariantTests {
+    /// (file, the action's first line): each must refuse in the demo before doing anything.
+    static let fenced: [(String, String)] = [
+        ("AssistantService.swift", "func saveKey("), ("AssistantService.swift", "func removeKey("),
+        ("AssistantService.swift", "func testConnection("),
+        ("AssistantActions.swift", "func createEvent("), ("AssistantActions.swift", "func deleteEvent("),
+        ("SystemServices.swift", "func requestAccess("), ("SystemServices.swift", "static func join("),
+        ("UpdateService.swift", "func check(userInitiated"), ("UpdateService.swift", "func install(_ release"),
+        ("UpdateService.swift", "func loadReleases("), ("UpdateService.swift", "private func schedule("),
+        ("NotchViewModel.swift", "func toggleLaunchAtLogin("), ("NotchViewModel.swift", "func openAccessibilitySettings("),
+        ("HUDServices.swift", "static func requestTrust("), ("Permissions.swift", "static func requestAll("),
+        ("VoiceService.swift", "func start(stillWanted"), ("BluetoothService.swift", "func toggleConnection("),
+        ("AgentsService.swift", "func send(_ text"), ("AgentsService.swift", "func startThread("),
+        ("AgentsService.swift", "func openInT3("), ("AgentsService.swift", "func addFolder("),
+        ("WeatherService.swift", "func requestLocation("), ("FileShelf.swift", "func airDrop("),
+    ]
+
+    @Test func everyActionThatReachesTheMacStopsInTheDemo() throws {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/NotchIsland")
+        for (file, signature) in Self.fenced {
+            let lines = try String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8).components(separatedBy: "\n")
+            let starts = lines.indices.filter { lines[$0].contains(signature) }
+            #expect(starts.count == 1, "\(file): \(signature) found \(starts.count) times")
+            guard let start = starts.first else { continue }
+            // The guard comes first: within the next few lines, before any real work.
+            let head = lines[start...min(start + 4, lines.count - 1)].joined(separator: "\n")
+            #expect(head.contains("isDemoMode"), "\(file): \(signature) acts in the demo")
+        }
+    }
+
+    /// The demo's music has no real player: play and pause change the sample track only, and nothing follows Spotify
+    /// or Music (it once took over the real Spotify and showed its track).
+    @Test @MainActor func theDemosMusicNeverReachesARealPlayer() {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        DemoData.apply(to: vm)
+        #expect(!vm.music.listensToPlayers, "the demo follows the real players")
+        #expect(!NotchViewModel.readsMac(demo: true, isolatedForTests: false), "the demo's music would follow the real players")
+        let playing = vm.music.isPlaying
+        vm.music.playPause()
+        #expect(vm.music.isPlaying == !playing && vm.music.title == "Midnight Drive", "play didn't change only the sample")
+        vm.music.playPause()
+        #expect(vm.music.isPlaying == playing)
+    }
 }

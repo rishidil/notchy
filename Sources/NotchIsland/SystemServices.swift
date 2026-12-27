@@ -183,6 +183,7 @@ final class CalendarService: ObservableObject {
     }
 
     func requestAccess() {
+        guard !isDemoMode else { return } // the demo asks for nothing
         if denied {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
                 NSWorkspace.shared.open(url)
@@ -309,6 +310,12 @@ final class CalendarService: ObservableObject {
     }
 
     /// Finds a Meet / Zoom / Teams link in the event's URL, location or notes.
+    /// Opens an event's video call. Not in the demo: its sample links could be someone's real room.
+    static func join(_ url: URL) {
+        guard !isDemoMode else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     static func meetingURL(_ e: EKEvent) -> URL? {
         meetingURL(in: [e.url?.absoluteString, e.location, e.notes].compactMap { $0 })
     }

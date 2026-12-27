@@ -93,6 +93,7 @@ enum Permissions {
     /// Asks for everything the user's features need, one prompt after another. Full Disk Access and Accessibility can
     /// only be turned on in System Settings, so those panes are opened (Accessibility shows Apple's own prompt).
     static func requestAll(vm: NotchViewModel, completion: @escaping () -> Void) {
+        guard !isDemoMode else { return completion() } // the demo asks for nothing
         let needsVoice = vm.isTabEnabled(.claude) && vm.voice.hotkey != .off
         let needsLocation = needsLocation(vm) && vm.weather.manualPlace == nil && vm.weather.locationStatus == .notDetermined
         let needsBluetooth = vm.needsBluetooth && bluetooth == .missing
