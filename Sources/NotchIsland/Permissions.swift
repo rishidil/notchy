@@ -103,13 +103,17 @@ enum Permissions {
     /// Settings → Permissions' heading. It no longer says everything stays on the Mac: the weather sends a rough location.
     static let pageSubtitle = "Set everything up once and no feature will stop to ask later."
 
+    /// Under Allow All. Full Disk Access and Accessibility can only be turned on in System Settings (each row's button
+    /// opens its pane); it used to say Full Disk Access was the only one, so people waited for Accessibility to turn on.
+    static let allowAllNote = "macOS shows its prompts one after another. Two you turn on in System Settings yourself: Full Disk Access (notification previews) and Accessibility (the volume and brightness pop-up, hold-to-talk). Their buttons below open the right page."
+
     /// What Location is for, and where it goes (the forecast comes from Open-Meteo, for the Weather tab or tile).
     static let locationPurpose = "Weather where you are: your rough location goes to Open-Meteo for the forecast. Or pick a city in Settings → Features → Weather"
 
     // MARK: Requesting
 
     /// Asks for everything the user's features need, one prompt after another. Full Disk Access and Accessibility can
-    /// only be turned on in System Settings, so those panes are opened (Accessibility shows Apple's own prompt).
+    /// only be turned on in System Settings: Accessibility shows Apple's own prompt, Full Disk Access has its row's button.
     static func requestAll(vm: NotchViewModel, completion: @escaping () -> Void) {
         guard !isDemoMode else { return completion() } // the demo asks for nothing
         let needsVoice = vm.isTabEnabled(.claude) && vm.voice.hotkey != .off

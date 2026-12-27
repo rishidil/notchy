@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.33: Allow All names both settings you switch on
+
+- **Fixed: Settings → Permissions said Full Disk Access was the only permission you turn on yourself.** Accessibility
+  (for the volume and brightness pop-up and hold-to-talk) has to be switched on in System Settings too. The note now
+  names both, and each row's button opens the right page.
+
 ## 1.34.32: Clearer words everywhere
 
 - **Every error now says what to do next.** Messages about Claude, T3 Code, updates, voice and Google Tasks tell you
