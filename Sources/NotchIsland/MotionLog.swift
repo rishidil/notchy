@@ -107,6 +107,8 @@ enum MotionLog {
         // and its bottom corners curve in too, so the analyzer needs them to know how wide each row should be.
         return "island \(rect(r)) visible \(vm.isHiddenIdle ? 0 : 1) expanded \(vm.isExpanded ? 1 : 0) top \(vm.panelOffsetY + insets.top)"
             + " tab \(vm.tab.rawValue) look \(vm.islandLook.rawValue) rtop \(vm.topRadius) rbottom \(vm.bottomRadius)"
+            // Beside Apple's island: the room Notchy leaves for it, and whether Notchy floats below it instead.
+            + (vm.hasDynamicIsland ? " gap \(vm.centerGap) floating \(vm.isFloating ? 1 : 0)" : "")
     }
 
     /// The next island change eases in and out over `duration` instead of springing (`NotchViewModel.selectTab`).
@@ -121,6 +123,17 @@ enum MotionLog {
         guard let p = pendingEase, now.timeIntervalSince(p.at) <= easeMarkerLifetime else { return nil }
         return p.duration
     }
+
+    /// Apple's island as the demo scripts it (`demoScriptAppleIsland`): its width, centered on the screen, and its
+    /// bottom edge, down from the top of the screen. Only changes are written.
+    static func apple(_ m: DynamicIsland.Measurement) {
+        guard isOn else { return }
+        let line = String(format: "apple %.1f %.1f", m.width, m.bottom)
+        guard line != lastApple else { return }
+        lastApple = line
+        write(line)
+    }
+    nonisolated(unsafe) private static var lastApple = ""
 
     static func state(_ name: String) {
         guard isOn else { return }

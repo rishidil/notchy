@@ -6,6 +6,9 @@
 #   ./scripts/motion-check.sh --no-build    use the existing build/Notchy.app
 #   ./scripts/motion-check.sh --step 2      seconds per demo step (default 1.6)
 #   ./scripts/motion-check.sh --spaces      also switch desktops for real (Control-→ and back; needs Accessibility)
+#   ./scripts/motion-check.sh --events      play what macOS and Apple's island do on their own instead of the tab journey:
+#                                           the charger plugged in and out, the volume key, a notification and a desktop
+#                                           switch, during live activities and with the island open (see below)
 #   ./scripts/motion-check.sh --keep        keep the recording (deleted after the check otherwise)
 #   ./scripts/motion-check.sh --self-test   check the detector itself on synthetic recordings (a notch-shaped island
 #                                           switching tabs must pass, a one-frame 90 pt snap must fail). It still
@@ -19,19 +22,26 @@
 # faster than the island's animation (its spring, or the 0.15 s ease of a tab switch), blank frames (blinks), and a settled island in the wrong place. Prints PASS or FAIL with the
 # frame numbers and a contact sheet of the same strip. The recording is deleted afterwards unless you pass --keep. Exit codes: 0 pass, 1 fail, 2 couldn't record (the reason is printed).
 #
+# --events: the events come from demo-only hooks (`DemoData`: `power-plug`, `power-unplug`, `apple-hud-key`, …), never
+# from the Mac: the battery reading goes through the same path an IOKit power notification takes, and on a Mac with
+# Apple's Dynamic Island its charging pill and volume HUD are scripted (`demoScriptAppleIsland`) and logged as `apple`
+# lines. Besides the frame checks, the report then flags UNDER: Notchy drawn under Apple's island for more than 0.3 s.
+# Nothing here runs in CI or on its own; run it by hand on a Mac with a notch or Dynamic Island.
+#
 # Needs ffmpeg (brew install ffmpeg), python3, and Screen Recording permission for the app you run it from (System
 # Settings → Privacy & Security → Screen & System Audio Recording). It only quits what it starts; a Notchy you have
 # running keeps running (the backdrop covers it while recording).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BUILD=1 STEP=1.6 SPACES=0 SELFTEST=0 KEEP=0
+BUILD=1 STEP=1.6 SPACES=0 SELFTEST=0 KEEP=0 EVENTS=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-build) BUILD=0 ;;
     --step) STEP="${2:-}"; shift ;;
     --spaces) SPACES=1 ;;
     --keep) KEEP=1 ;;
+    --events) EVENTS=1 ;;
     --self-test) SELFTEST=1 ;;
     *) echo "Unknown option: $1"; exit 2 ;;
   esac
@@ -55,6 +65,13 @@ TABS="home claude calendar timer weather sports todo lyrics agents shelf bluetoo
 SEQ="idle,home,tab-claude,home,tab-claude,home"
 for t in $TABS; do SEQ="$SEQ,tab-$t,home"; done
 SEQ="$SEQ,idle,home,idle,timer-live,apple-hud,idle,idle,agents-compact,idle,home,space-switch,home,idle"
+if [ "$EVENTS" = 1 ]; then
+  # What macOS does on its own, at moments that matter: closed and idle, during a live activity, with the island open.
+  # Mirrors `SystemEventsJourney.states` in Tests/NotchyTests/SystemEventsTests.swift. The charger alternates in and out.
+  SEQ="idle,timer-live,power-plug,idle,power-unplug,home,power-plug,home,idle,music,apple-hud-key,idle,timer-live"
+  SEQ="$SEQ,apple-hud-key,idle,notification,power-unplug,idle,agents-compact,power-plug,idle,tab-claude,apple-hud,home"
+  SEQ="$SEQ,space-switch,idle,power-unplug,idle"
+fi
 STEPS=$(echo "$SEQ" | tr ',' '\n' | wc -l | tr -d ' ')
 
 if [ "$BUILD" = 1 ]; then

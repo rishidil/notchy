@@ -205,6 +205,14 @@ enum DemoData {
         // Apple's volume indicator, simulated: Apple's island grows, holds and shrinks back while Notchy hands over
         // (see `NotchViewModel.demoAppleHUD`). Use after an open tab or a live activity.
         case "apple-hud": vm.demoAppleHUD()
+        // `scripts/motion-check.sh --events`: what macOS and Apple's island do on their own. The volume key (with
+        // Accessibility, the key arrives before the volume changes); the charger plugged in or out, through the same
+        // path an IOKit reading takes, while Apple's island shows its charging pill (wider, not taller) on Macs that
+        // have one.
+        case "apple-hud-key": vm.demoAppleHUD(key: true)
+        case "power-plug", "power-unplug":
+            vm.demoScriptAppleIsland(widen: 110, lower: 0, hold: 1.5)
+            vm.battery.demoPowerSource(onAC: state == "power-plug")
         case "hud-open":
             vm.selectTab(.lyrics)
             vm.expand()

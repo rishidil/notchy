@@ -79,21 +79,31 @@ extension NotchViewModel {
 
     /// Demo only (`--show …,apple-hud`): plays Apple's volume indicator through the real hand-over, with Apple's island
     /// read from a script instead of the screen: it grows for 0.25 s, holds for 1.2 s and shrinks back, as Apple's does.
-    func demoAppleHUD() {
+    func demoAppleHUD(key: Bool = false) {
+        guard isDemoMode, hasDynamicIsland else { return }
+        demoScriptAppleIsland(widen: 150, lower: 46, hold: 1.2)
+        appleHUDChanged(.volume, key: key)
+    }
+
+    /// Demo only: Apple's island, read from a script for three seconds: it grows by `widen` × `lower` points over 0.25 s,
+    /// holds for `hold` seconds and shrinks back, the way Apple's own HUD, charging and Now Playing pills do. Each reading
+    /// goes to the motion log (`apple` lines), so `scripts/motion-analyze.py` can check Notchy stays out from under it.
+    func demoScriptAppleIsland(widen: CGFloat, lower: CGFloat, hold: Double) {
         guard isDemoMode, hasDynamicIsland else { return }
         let real = demoRealReader
         let rest = islandTracker.sample(real?()) ?? DynamicIsland.Measurement(width: 200, bottom: notchSize.height)
-        let peak = DynamicIsland.Measurement(width: rest.width + 150, bottom: rest.bottom + 46)
         let start = ProcessInfo.processInfo.systemUptime
         let script: () -> DynamicIsland.Measurement? = {
             let t = ProcessInfo.processInfo.systemUptime - start
-            let f: CGFloat = t < 0.25 ? CGFloat(t / 0.25) : (t < 1.45 ? 1 : max(0, 1 - CGFloat((t - 1.45) / 0.25)))
+            let f: CGFloat = t < 0.25 ? CGFloat(t / 0.25) : (t < 0.25 + hold ? 1 : max(0, 1 - CGFloat((t - 0.25 - hold) / 0.25)))
             let e = f * f * (3 - 2 * f)
-            return DynamicIsland.Measurement(width: (rest.width + (peak.width - rest.width) * e).rounded(),
-                                             bottom: (rest.bottom + (peak.bottom - rest.bottom) * e).rounded())
+            let m = DynamicIsland.Measurement(width: (rest.width + widen * e).rounded(), bottom: (rest.bottom + lower * e).rounded(),
+                                              top: rest.top)
+            MotionLog.apple(m)
+            return m
         }
+        MotionLog.apple(rest)
         demoReadIsland(from: script, real: real, for: 3)
-        appleHUDChanged(.volume, key: false)
     }
 
     /// Demo only: the reader of Apple's island from the screen. A demo still running (its script still in place) isn't

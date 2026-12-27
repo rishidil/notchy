@@ -389,7 +389,57 @@ def analyze(video, log, region, out, crop=None, offset=None, verbose=True):
         else:
             prev_bottom = None
 
+    flags += [(kind, max(0, int(round((t - t0 - offset) * FPS))), t, detail) for kind, t, detail in under_apple(log)]
+    flags.sort(key=lambda f: f[1])
     return report(flags, rows, video, out, offset, states, t0, crop, (rw, rh), verbose)
+
+
+def under_apple(log, grace=0.3):
+    """UNDER: Notchy drawn under Apple's island (`--events`, Macs with Apple's island). From the log alone: while the
+    demo scripts Apple's island (`apple <width> <bottom>` lines), Notchy's visible island must leave Apple's pill room
+    beside it (`gap` at least its width) or, floating below it, start below its bottom edge (`top`). Apple's own
+    animation and Notchy's hand-over get `grace` seconds; anything longer is a finding, once per episode."""
+    events = []
+    with open(log) as f:
+        for line in f:
+            p = line.split()
+            if len(p) < 2:
+                continue
+            if p[1] == "apple" and len(p) >= 4:
+                events.append((float(p[0]), "apple", (float(p[2]), float(p[3]))))
+            elif p[1] == "island":
+                kv = dict(zip(p[6::2], p[7::2]))
+                if "gap" in kv:
+                    events.append((float(p[0]), "island", (kv.get("visible") == "1", float(kv["gap"]),
+                                                            kv.get("floating") == "1", float(kv.get("top", "0")))))
+    events.sort(key=lambda e: e[0])
+    apple, island, since, found = None, None, None, []
+
+    def violation():
+        if not apple or not island or not island[0]:
+            return None
+        width, bottom = apple
+        visible, gap, floating, top = island
+        if floating:
+            return "Notchy floats %d pt down but Apple's island reaches %d pt" % (top, bottom) if top < bottom - 2 else None
+        return "Apple's island is %d pt wide but Notchy leaves it %d pt" % (width, gap) if width > gap + 4 else None
+
+    for t, kind, value in events + [(float("inf"), "end", None)]:
+        if since is not None:
+            start, detail = since
+            if t - start > grace:
+                found.append(("UNDER", start, "%s for at least %.2f s" % (detail, min(t, start + 60) - start)))
+                since = (float("inf"), detail)  # one finding per episode
+        if kind == "apple":
+            apple = value
+        elif kind == "island":
+            island = value
+        v = violation()
+        if v is None:
+            since = None
+        elif since is None:
+            since = (t, v)
+    return [f for f in found if f[1] != float("inf")]
 
 
 def report(flags, rows, video, out, offset, states, t0, crop, size, verbose):
@@ -531,6 +581,27 @@ def self_test(log, region, out):
     caught = any(g[0] == "JUMP" and int(g[4].split(" moved ")[1].split()[0]) >= 80 for g in groups)
     print("  -> the 90 pt snap was %s" % ("caught" if caught else "MISSED"))
     ok &= caught
+    # UNDER (from the log alone): Notchy making room for Apple's charging pill within the grace passes; keeping its
+    # old gap while the pill is wider fails, and so does floating above the bottom of Apple's volume HUD.
+    def under_case(name, lines, want):
+        path = os.path.join(out, "synthetic-%s.log" % name)
+        with open(path, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        got = bool(under_apple(path))
+        print("  under-apple %-32s %s" % (name, "ok" if got == want else "WRONG (found=%s)" % got))
+        return got == want
+    isl = lambda t, gap, floating=0, top=0, visible=1: (
+        "%.2f island 0 0 300 40 visible %d expanded 0 top %d tab home look black rtop 6 rbottom 14 gap %d floating %d"
+        % (t, visible, top, gap, floating))
+    ok &= under_case("makes-room", [isl(0, 210), "0.10 apple 200 32", "1.00 apple 310 32", isl(1.2, 320),
+                                    "3.00 apple 200 32", isl(3.1, 210)], False)
+    ok &= under_case("keeps-old-gap", [isl(0, 210), "0.10 apple 200 32", "1.00 apple 310 32",
+                                       "3.00 apple 200 32"], True)
+    ok &= under_case("hidden-is-fine", [isl(0, 210, visible=0), "1.00 apple 310 32", "3.00 apple 200 32"], False)
+    ok &= under_case("floats-too-high", [isl(0, 210), "1.00 apple 350 78", isl(1.1, 210, floating=1, top=40),
+                                         "3.00 apple 200 32"], True)
+    ok &= under_case("floats-below", [isl(0, 210), "1.00 apple 350 78", isl(1.1, 210, floating=1, top=84),
+                                      "3.00 apple 200 32", isl(3.1, 210)], False)
     # With a real motion log: the journey as logged passes, and the AI-tab drop is caught.
     if log:
         for jerk in (False, True):
