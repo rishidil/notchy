@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.9: Apple Music shows the right cover after a fast skip
+
+- **Fixed: skipping quickly in Apple Music could show the previous song's cover on the new one.** Notchy now checks
+  that the cover it read belongs to the song on screen, and reads it again if Music had already moved on.
+
 ## 1.34.8: The week view opens on today in every window
 
 - **Fixed: the week view could still open at the start of the week in Notchy's demo screenshots.** The list now moves

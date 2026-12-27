@@ -998,11 +998,11 @@ struct IdleInvariantTests {
     /// keeps the cover and fetches nothing again, and a link that arrives in a later report is still fetched.
     @Test @MainActor func aLateCoverForThePreviousTrackNeverShowsOnTheNextOne() {
         final class Downloads {
-            var pending: [(title: String, done: (NSImage?) -> Void)] = []
+            var pending: [(title: String, done: (MusicController.ArtworkFetch) -> Void)] = []
             var started: [String] = []
             func finish(_ title: String, failing: Bool = false) {
                 guard let i = pending.firstIndex(where: { $0.title == title }) else { return }
-                pending.remove(at: i).done(failing ? nil : Downloads.cover(title))
+                pending.remove(at: i).done(.cover(failing ? nil : Downloads.cover(title)))
             }
             static var covers: [String: NSImage] = [:]
             static func cover(_ title: String) -> NSImage {
@@ -1072,6 +1072,111 @@ struct IdleInvariantTests {
                     }
                 }
             }
+        }
+    }
+
+    /// In Apple Music the artwork read asks for the *current* track's cover. After a fast skip that read could run
+    /// once Music was already on another song (or before it had moved to the new one), and that song's cover landed
+    /// on the track the island showed. Sweeps a skip of every length and every point at which the read runs: the
+    /// island shows a cover only when it's the cover of the track it shows, and a read that found another track is
+    /// asked again on the next report, so the right cover still arrives.
+    @Test @MainActor func aFastSkipInAppleMusicNeverPutsAnotherSongsCoverOnTheTrack() {
+        final class FakeMusic {
+            var current = ""            // the song Music is on right now
+            var pending: [(asked: MusicController.Snapshot, done: (MusicController.ArtworkFetch) -> Void)] = []
+            static var covers: [String: NSImage] = [:]
+            static func cover(_ title: String) -> NSImage {
+                if let c = covers[title] { return c }
+                let c = NSImage(size: NSSize(width: 4, height: 4))
+                covers[title] = c
+                return c
+            }
+            /// A real 1 × 1 image, so the reply parses like Music's does.
+            static let pixel: Data = {
+                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1, bitsPerSample: 8,
+                                           samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                           colorSpaceName: .deviceRGB, bytesPerRow: 4, bitsPerPixel: 32)!
+                return rep.representation(using: .png, properties: [:])!
+            }()
+            /// Runs the oldest read the way the real script does: it reads whatever song Music is on now.
+            func runNextRead() {
+                guard !pending.isEmpty else { return }
+                let read = pending.removeFirst()
+                let reply = NSAppleEventDescriptor.list()
+                reply.insert(NSAppleEventDescriptor(string: current), at: 1)
+                reply.insert(NSAppleEventDescriptor(string: "Artist"), at: 2)
+                reply.insert(NSAppleEventDescriptor(string: "Album"), at: 3)
+                reply.insert(NSAppleEventDescriptor(descriptorType: typeData, data: FakeMusic.pixel)!, at: 4)
+                // The real parser decides whether this cover is the asking track's; the fake hands back the cover of
+                // the song it actually read, so the test can tell whose cover the island shows.
+                switch MusicController.musicArtwork(from: reply, for: read.asked) {
+                case .otherTrack: read.done(.otherTrack)
+                case .cover(let img): read.done(.cover(img == nil ? nil : FakeMusic.cover(current)))
+                }
+            }
+        }
+        for skips in 1...3 {
+            for readAfter in 0...skips { // how many skips happen before the first pending read runs
+                let config = "\(skips) skip(s), read runs after \(readAfter)"
+                let music = MusicController(listensToPlayers: false)
+                let fake = FakeMusic()
+                var shownCoverOf: [ObjectIdentifier: String] = [:]
+                music.artworkLoader = { _, s, done in fake.pending.append((s, done)) }
+                func report(_ title: String) {
+                    var s = MusicController.Snapshot(state: "playing")
+                    s.title = title; s.artist = "Artist"; s.album = "Album"; s.duration = 200
+                    music.apply(s, from: .music)
+                }
+                let songs = (0...skips).map { "Song \($0)" }
+                for song in songs { shownCoverOf[ObjectIdentifier(FakeMusic.cover(song))] = song }
+                func check(_ step: String) {
+                    if let art = music.artwork {
+                        #expect(shownCoverOf[ObjectIdentifier(art)] == music.title,
+                                "[\(config)] \(step): \(shownCoverOf[ObjectIdentifier(art)] ?? "?")'s cover shows on \(music.title)")
+                    }
+                }
+                fake.current = songs[0]
+                report(songs[0])
+                // Music skips ahead before (some of) the reads run; its notification for each song follows.
+                for (i, song) in songs.dropFirst().enumerated() {
+                    fake.current = song
+                    if i + 1 == readAfter { while !fake.pending.isEmpty { fake.runNextRead(); check("read mid-skip") } }
+                    // The read can also run between Music moving on and its notification arriving.
+                    fake.runNextRead(); check("read before the notification")
+                    report(song); check("notification")
+                }
+                while !fake.pending.isEmpty { fake.runNextRead(); check("late read") }
+                // The follow-up report after the notification asks again, and the right cover arrives.
+                report(songs.last!)
+                while !fake.pending.isEmpty { fake.runNextRead(); check("follow-up read") }
+                #expect(music.artwork === FakeMusic.cover(songs.last!), "[\(config)] the track never got its own cover")
+            }
+        }
+    }
+
+    /// Music's artwork reply: a match gives the cover, a track with no artwork gives none, and any difference in
+    /// name, artist or album means Music had moved on.
+    @Test func musicsArtworkReplyIsCheckedAgainstTheTrackThatAsked() {
+        var s = MusicController.Snapshot(state: "playing")
+        s.title = "A"; s.artist = "B"; s.album = "C"
+        func reply(_ items: [String], data: Data? = nil) -> NSAppleEventDescriptor {
+            let d = NSAppleEventDescriptor.list()
+            for (i, v) in items.enumerated() { d.insert(NSAppleEventDescriptor(string: v), at: i + 1) }
+            if let data { d.insert(NSAppleEventDescriptor(descriptorType: typeData, data: data)!, at: items.count + 1) }
+            return d
+        }
+        let png = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1, bitsPerSample: 8,
+                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                   bytesPerRow: 4, bitsPerPixel: 32)!.representation(using: .png, properties: [:])
+        func isCover(_ r: MusicController.ArtworkFetch) -> Bool { if case .cover(let i) = r { return i != nil }; return false }
+        func isNone(_ r: MusicController.ArtworkFetch) -> Bool { if case .cover(let i) = r { return i == nil }; return false }
+        func isOther(_ r: MusicController.ArtworkFetch) -> Bool { if case .otherTrack = r { return true }; return false }
+        #expect(isNone(MusicController.musicArtwork(from: nil, for: s)))
+        #expect(isNone(MusicController.musicArtwork(from: reply([]), for: s)))
+        #expect(isNone(MusicController.musicArtwork(from: reply(["A", "B", "C"]), for: s)))
+        #expect(isCover(MusicController.musicArtwork(from: reply(["A", "B", "C"], data: png), for: s)))
+        for other in [["X", "B", "C"], ["A", "X", "C"], ["A", "B", "X"]] {
+            #expect(isOther(MusicController.musicArtwork(from: reply(other, data: png), for: s)), "\(other)")
         }
     }
 
