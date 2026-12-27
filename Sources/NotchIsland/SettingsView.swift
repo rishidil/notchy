@@ -79,7 +79,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         originBeforeShift = nil
         shiftedTo = nil
-        if Self.closingCompletesOnboarding(demo: isDemoMode) { UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding") }
+        if Self.closingCompletesOnboarding(demo: isDemoMode) { AppDefaults.store.set(true, forKey: "hasCompletedOnboarding") }
         window = nil
         AppFocus.shared.settingsDidClose() // back out of the Dock; the app you were using gets its menus and keyboard back
     }
@@ -1373,7 +1373,7 @@ private struct AboutPage: View {
                 .font(.system(size: 11.5)).foregroundStyle(.secondary)
             HStack {
                 Button("Show Welcome Again") {
-                    UserDefaults.standard.set(false, forKey: "hasCompletedOnboarding")
+                    AppDefaults.store.set(false, forKey: "hasCompletedOnboarding")
                 }
                 Button("Quit Notchy") { NSApp.terminate(nil) }
             }
@@ -1443,8 +1443,8 @@ private struct GoogleTasksSection: View {
 private struct AIExtrasSection: View {
     @ObservedObject var voice: VoiceService
     @ObservedObject var brief: BriefService
-    @AppStorage("aiActions") private var actions = true
-    @AppStorage("aiAskBeforeActing") private var askFirst = false
+    @AppStorage("aiActions", store: AppDefaults.store) private var actions = true
+    @AppStorage("aiAskBeforeActing", store: AppDefaults.store) private var askFirst = false
 
     var body: some View {
         Toggle("Let the AI act for me", isOn: $actions)

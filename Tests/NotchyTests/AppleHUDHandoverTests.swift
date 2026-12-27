@@ -279,8 +279,8 @@ struct AppleHUDHandoverTests {
     }
 
     @MainActor private func spin(until done: () -> Bool, limit: TimeInterval = testPatience) {
-        let end = Date().addingTimeInterval(limit)
-        while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        var patience = Patience(limit, step: 0.01) // counted in checks, like every wait in Waiting.swift
+        while !done(), patience.spend() { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
     }
 
     @Test @MainActor func aLateVolumeReportFollowsAppleThereAndBackThenHandsBackToTheRegularMeasurement() {

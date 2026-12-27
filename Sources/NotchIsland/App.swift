@@ -111,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         // First launch: let people choose what their notch shows.
-        if !isDemoMode && !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") {
+        if !isDemoMode && !AppDefaults.store.bool(forKey: "hasCompletedOnboarding") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                 self?.controller?.viewModel.openSettings(welcome: true)
             }

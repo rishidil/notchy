@@ -159,6 +159,102 @@ struct HomeTileServiceTests {
         #expect(weather.status == .failed("You're offline"), "the current request's reply is used")
     }
 
+    /// The forecast reply comes from the network. A reply whose hourly or daily lists were shorter than its times
+    /// crashed Notchy (read past the end of a list), and one gap (null) in any list failed the whole forecast. Sweeps
+    /// lists cut short and gaps in each one: the forecast still shows, with only the hours and days it has in full.
+    @Test @MainActor func anOddForecastReplyNeverCrashesAndKeepsWhatItHas() async throws {
+        let boston = WeatherService.Place(name: "Boston", detail: "MA", latitude: 42.36, longitude: -71.06)
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX"); fmt.timeZone = TimeZone(secondsFromGMT: 0)
+        fmt.dateFormat = "yyyy-MM-dd'T'HH:00"
+        let hourTimes = (0..<4).map { fmt.string(from: Date().addingTimeInterval(Double($0 + 1) * 3600)) }
+        let dayTimes = ["2026-12-27", "2026-12-28", "2026-12-29"]
+        func reply(hourly: [String: Any], daily: [String: Any]) -> Data {
+            var h: [String: Any] = ["time": hourTimes, "temperature_2m": [1.0, 2.0, 3.0, 4.0], "weather_code": [0, 1, 2, 3],
+                                    "precipitation_probability": [0, 10, 20, 30], "is_day": [1, 1, 0, 0]]
+            var d: [String: Any] = ["time": dayTimes, "weather_code": [0, 1, 2], "temperature_2m_max": [5.0, 6.0, 7.0],
+                                    "temperature_2m_min": [0.0, 1.0, 2.0], "precipitation_probability_max": [0, 50, 90]]
+            h.merge(hourly) { $1 }; d.merge(daily) { $1 }
+            let json: [String: Any] = ["utc_offset_seconds": 0, "hourly": h, "daily": d,
+                                       "current": ["temperature_2m": 3.0, "apparent_temperature": 1.0, "weather_code": 0,
+                                                   "is_day": 1, "wind_speed_10m": 5.0, "relative_humidity_2m": 60.0]]
+            return try! JSONSerialization.data(withJSONObject: json)
+        }
+        let cases: [(String, [String: Any], [String: Any], hours: Int, days: Int)] = [
+            ("as expected", [:], [:], 4, 3),
+            ("hourly temperatures cut short", ["temperature_2m": [1.0]], [:], 1, 3),
+            ("hourly codes cut short", ["weather_code": [0, 1]], [:], 2, 3),
+            ("no is_day", ["is_day": NSNull()], [:], 4, 3),
+            ("a gap in is_day", ["is_day": [1, NSNull(), 0, 0]], [:], 4, 3),
+            ("a gap in hourly temperatures", ["temperature_2m": [1.0, NSNull(), 3.0, 4.0]], [:], 3, 3),
+            ("daily highs cut short", [:], ["temperature_2m_max": [5.0]], 4, 1),
+            ("daily lows cut short", [:], ["temperature_2m_min": [Double]()], 4, 0),
+            ("a gap in daily codes", [:], ["weather_code": [0, NSNull(), 2]], 4, 2),
+        ]
+        for (name, hourly, daily, hours, days) in cases {
+            let (defaults, suite) = try Self.scratchDefaults(place: boston)
+            defer { UserDefaults().removePersistentDomain(forName: suite) }
+            let weather = WeatherService(defaults: defaults)
+            defer { weather.stop() }
+            let data = reply(hourly: hourly, daily: daily)
+            weather.send = { _, done in done(data, nil) } // nothing leaves the Mac
+            weather.start(polls: false)
+            await drainMainQueue(after: 0)
+            #expect(weather.status == .ready && weather.current != nil, "[\(name)] no forecast: \(weather.status)")
+            #expect(weather.hours.count == hours && weather.days.count == days,
+                    "[\(name)] \(weather.hours.count) hours and \(weather.days.count) days")
+            if hours == 4 { #expect(weather.hours.map(\.isDay) == [true, true, false, false] || name == "no is_day",
+                                    "[\(name)] day and night: \(weather.hours.map(\.isDay))") }
+        }
+    }
+
+    /// The Mac's location was asked for once and kept for as long as Notchy ran, so a MacBook taken to another city
+    /// kept showing the weather where Notchy started. A location older than half an hour is asked for again; with no
+    /// answer the last place is still used, and a new place gets its own forecast.
+    @Test @MainActor func theWeatherFollowsAMacThatMoved() throws {
+        let (defaults, name) = try Self.scratchDefaults(place: nil)
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        let weather = WeatherService(defaults: defaults)
+        defer { weather.stop() }
+        var clock = Date()
+        var asks = 0, sent: [URL] = []
+        weather.now = { clock }
+        weather.locate = { asks += 1 }
+        weather.authorization = { .authorizedAlways } // whatever this Mac allows the test runner
+        weather.send = { url, _ in sent.append(url) } // nothing leaves the Mac
+        func latitude(_ url: URL?) -> String? {
+            url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "latitude" }?.value }
+        }
+        weather.start(polls: false)
+        #expect(asks == 1 && sent.isEmpty, "the first forecast waits for the location")
+        weather.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 42.36, longitude: -71.06)])
+        #expect(sent.count == 1 && latitude(sent.last) == "42.360")
+
+        clock = clock.addingTimeInterval(10 * 60)
+        weather.refresh()
+        #expect(asks == 1 && sent.count == 2, "a recent location is used as it is")
+
+        clock = clock.addingTimeInterval(40 * 60)
+        weather.refresh()
+        #expect(asks == 2 && sent.count == 2, "an old location wasn't asked for again")
+        weather.locationManager(CLLocationManager(), didFailWithError: CLError(.locationUnknown))
+        #expect(sent.count == 3 && latitude(sent.last) == "42.360", "with no answer, the last place is used")
+        #expect(weather.status != .failed("Couldn't find your location"))
+
+        weather.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 40.71, longitude: -74.01)])
+        #expect(sent.count == 4 && latitude(sent.last) == "40.710", "the new place didn't get its forecast")
+        #expect(WeatherService.needsFreshLocation(since: nil, now: clock))
+
+        // Location turned off while asking again: the last place is never sent, and the tile asks for Location.
+        clock = clock.addingTimeInterval(40 * 60)
+        weather.refresh()
+        weather.locationManager(CLLocationManager(), didFailWithError: CLError(.denied))
+        #expect(sent.count == 4 && weather.status == .needsLocation, "a refused location was still used")
+        weather.authorization = { .denied }
+        weather.locationManager(CLLocationManager(), didFailWithError: CLError(.locationUnknown))
+        #expect(sent.count == 4, "with Location off, the last place was still sent")
+    }
+
     /// Settings → Permissions said "Everything stays on your Mac", but the weather sends a rough location to
     /// Open-Meteo (now also for a Weather tile with the tab off). The Location row says where it goes.
     @Test func thePermissionsPageSaysWhereYourLocationGoes() {

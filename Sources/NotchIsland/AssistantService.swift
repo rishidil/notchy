@@ -49,8 +49,8 @@ final class AssistantService: ObservableObject {
     /// Longest question a link may fill in.
     static let maxLinkQuestion = 4_000
 
-    @Published var choice: EngineChoice = EngineChoice(rawValue: UserDefaults.standard.string(forKey: "aiEngine") ?? "") ?? .auto {
-        didSet { UserDefaults.standard.set(choice.rawValue, forKey: "aiEngine") }
+    @Published var choice: EngineChoice = EngineChoice(rawValue: AppDefaults.store.string(forKey: "aiEngine") ?? "") ?? .auto {
+        didSet { AppDefaults.store.set(choice.rawValue, forKey: "aiEngine") }
     }
     /// Whether the user's own Claude Code (the `claude` command) may answer questions. On by default once it's found.
     @Published var claudeCodeEnabled: Bool {
@@ -76,18 +76,18 @@ final class AssistantService: ObservableObject {
     /// Cleared by a good answer, by Refresh in Settings, or by turning the switch off and on.
     @Published private(set) var claudeCodeProblem: String?
     /// Model for Claude via T3 Code.
-    @Published var t3Model: ClaudeModel = ClaudeModel(rawValue: UserDefaults.standard.string(forKey: "t3ChatModel") ?? "") ?? .default {
-        didSet { UserDefaults.standard.set(t3Model.rawValue, forKey: "t3ChatModel"); MainActor.assumeIsolated { t3Engine.model = t3Model.rawValue } }
+    @Published var t3Model: ClaudeModel = ClaudeModel(rawValue: AppDefaults.store.string(forKey: "t3ChatModel") ?? "") ?? .default {
+        didSet { AppDefaults.store.set(t3Model.rawValue, forKey: "t3ChatModel"); MainActor.assumeIsolated { t3Engine.model = t3Model.rawValue } }
     }
     /// Model, effort and web search for the Claude API.
-    @Published var model: ClaudeModel = ClaudeModel(rawValue: UserDefaults.standard.string(forKey: "claudeModel") ?? "") ?? .default {
-        didSet { UserDefaults.standard.set(model.rawValue, forKey: "claudeModel"); MainActor.assumeIsolated { apiEngine.model = model } }
+    @Published var model: ClaudeModel = ClaudeModel(rawValue: AppDefaults.store.string(forKey: "claudeModel") ?? "") ?? .default {
+        didSet { AppDefaults.store.set(model.rawValue, forKey: "claudeModel"); MainActor.assumeIsolated { apiEngine.model = model } }
     }
-    @Published var effort: ClaudeEffort = ClaudeEffort(rawValue: UserDefaults.standard.string(forKey: "claudeEffort") ?? "") ?? .default {
-        didSet { UserDefaults.standard.set(effort.rawValue, forKey: "claudeEffort"); MainActor.assumeIsolated { apiEngine.effort = effort } }
+    @Published var effort: ClaudeEffort = ClaudeEffort(rawValue: AppDefaults.store.string(forKey: "claudeEffort") ?? "") ?? .default {
+        didSet { AppDefaults.store.set(effort.rawValue, forKey: "claudeEffort"); MainActor.assumeIsolated { apiEngine.effort = effort } }
     }
-    @Published var webSearch: Bool = UserDefaults.standard.object(forKey: "claudeWebSearch") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(webSearch, forKey: "claudeWebSearch"); MainActor.assumeIsolated { apiEngine.webSearch = webSearch } }
+    @Published var webSearch: Bool = AppDefaults.store.object(forKey: "claudeWebSearch") as? Bool ?? true {
+        didSet { AppDefaults.store.set(webSearch, forKey: "claudeWebSearch"); MainActor.assumeIsolated { apiEngine.webSearch = webSearch } }
     }
 
     /// Called when an answer finishes (with its first line), so the notch can announce it if you're not looking.
@@ -206,7 +206,7 @@ final class AssistantService: ObservableObject {
     /// `resolver` is where the API key and sign-in are read from; tests pass a stand-in so they never touch the real
     /// Keychain (assigning `resolver` after init is too late for the check `init` starts).
     init(agents: AgentsService, detectClaudeCode: @escaping @Sendable (@Sendable () -> Bool) -> ClaudeCodeStatus = { ClaudeCodeCLI.detect(shouldContinue: $0) },
-         defaults: UserDefaults = .standard, checksAvailability: Bool = true, resolver: ClaudeCredentialResolver = ClaudeCredentialResolver()) {
+         defaults: UserDefaults = AppDefaults.store, checksAvailability: Bool = true, resolver: ClaudeCredentialResolver = ClaudeCredentialResolver()) {
         self.agents = agents
         self.defaults = defaults
         self.resolver = resolver
