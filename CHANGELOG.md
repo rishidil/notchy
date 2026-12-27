@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.37: Agent buttons show their whole label
+
+- **Fixed: in the Agents tab, "Open in T3 Code" broke onto two lines and hid the request's heading, and "Approve for
+  this session" and "Review in T3 Code" were cut short.** The buttons keep one line and their whole label now:
+  "Review in T3 Code" sits next to the heading, and the answers wrap onto a second line if the pane is too narrow.
+
 ## 1.34.36: The Music tab rests while music is paused
 
 - **Fixed: the Music tab's progress bar kept redrawing every second while the music was paused.** It now moves only
