@@ -568,7 +568,17 @@ extension HomeBuilderDraft {
         return apps.indices.contains(from + step)
     }
 
-    /// Moves an app so it ends up where `before` is (nil: the end), for dragging apps in the list.
+    /// Moves an app onto another's place, for dragging apps in the list: as on the grid, it takes that app's place, so
+    /// dropped on a later app it goes after it (onto the last: the end), and on an earlier one before it.
+    mutating func moveApp(_ id: String, onto target: String) {
+        guard id != target, let from = apps.firstIndex(of: id), let to = apps.firstIndex(of: target) else { return }
+        var list = apps
+        list.remove(at: from)
+        list.insert(id, at: to)
+        apps = list
+    }
+
+    /// Moves an app so it ends up where `before` is (nil: the end).
     mutating func moveApp(_ id: String, before: String?) {
         guard id != before, apps.contains(id) else { return }
         var list = apps.filter { $0 != id }

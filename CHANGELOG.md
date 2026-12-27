@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.35: Drag an app anywhere in the apps list
+
+- **Fixed: in Settings → Home, you couldn't drag an app to the end of the apps list.** A dragged app now takes the
+  place of the app you drop it on, the same way tiles move.
+
 ## 1.34.34: Timer links can't crash Notchy
 
 - **Fixed: a `notchy://timer` link with a nonsense length could crash Notchy.** Any website can open these links.

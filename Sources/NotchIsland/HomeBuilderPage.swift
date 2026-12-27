@@ -927,11 +927,14 @@ private struct HomeBuilderAppRow: View {
                 }
             }
         }
-        .overlay(alignment: .top) { Rectangle().fill(Color.accentColor).frame(height: 2).opacity(targeted ? 1 : 0) }
+        // Dropped here, the dragged app takes this row's place (outlined, as on the grid: a line above it said "before",
+        // which isn't where a later row's app goes).
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2)
+            .opacity(targeted ? 1 : 0))
         .draggable(HomeAppList.dragText(id)) { Label(name, systemImage: "app").padding(6) }
         .dropDestination(for: String.self) { items, _ in
             guard let moved = items.first.flatMap({ HomeAppList.dragged($0, in: draft.apps) }) else { return false }
-            withAnimation(NotchViewModel.spring) { draft.moveApp(moved, before: id) }
+            withAnimation(NotchViewModel.spring) { draft.moveApp(moved, onto: id) }
             return true
         } isTargeted: { targeted = $0 }
     }
