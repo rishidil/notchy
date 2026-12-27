@@ -15,20 +15,21 @@ enum DemoData {
         vm.bluetooth.applyDemo()
         vm.system.applyDemo()
         vm.screenTime.applyDemo()
+        vm.shelf.applyDemo()
         vm.agents.applyDemo()
         applySports(to: vm, now: now)
         vm.notifications.applyDemo([
-            NotificationItem(id: 1, bundleID: "com.apple.MobileSMS", title: "Sam", subtitle: "",
+            NotificationItem(id: 1, bundleID: "sample.notchy.messages", title: "Sam", subtitle: "",
                              body: "Running 5 min late, grab us a table? 🙏", date: now.addingTimeInterval(-120)),
-            NotificationItem(id: 2, bundleID: "com.tinyspeck.slackmacgap", title: "#design", subtitle: "",
+            NotificationItem(id: 2, bundleID: "sample.notchy.chat", title: "#design", subtitle: "",
                              body: "Maya: New mocks are up — take a look before review", date: now.addingTimeInterval(-900)),
-            NotificationItem(id: 3, bundleID: "com.apple.iCal", title: "Design Review", subtitle: "",
+            NotificationItem(id: 3, bundleID: "sample.notchy.calendar", title: "Design Review", subtitle: "",
                              body: "Starts in 25 minutes · Google Meet", date: now.addingTimeInterval(-1500)),
-            NotificationItem(id: 4, bundleID: "com.apple.mail", title: "Alex Chen", subtitle: "Offsite plans",
+            NotificationItem(id: 4, bundleID: "sample.notchy.mail", title: "Alex Chen", subtitle: "Offsite plans",
                              body: "Here's the agenda for next week", date: now.addingTimeInterval(-3600)),
-            NotificationItem(id: 5, bundleID: "com.apple.reminders", title: "Reminders", subtitle: "",
+            NotificationItem(id: 5, bundleID: "sample.notchy.reminders", title: "Reminders", subtitle: "",
                              body: "Water the plants", date: now.addingTimeInterval(-7200)),
-            NotificationItem(id: 6, bundleID: "com.spotify.client", title: "New release", subtitle: "",
+            NotificationItem(id: 6, bundleID: "sample.notchy.music", title: "New release", subtitle: "",
                              body: "Neon Coast just dropped Afterglow", date: now.addingTimeInterval(-10800)),
         ])
         vm.files.applyDemo(demoFiles())
@@ -87,7 +88,7 @@ enum DemoData {
         return events.sorted { $0.start < $1.start }
     }
 
-    static let messageItem = NotificationItem(id: 99, bundleID: "com.apple.MobileSMS", title: "Sam", subtitle: "",
+    static let messageItem = NotificationItem(id: 99, bundleID: "sample.notchy.messages", title: "Sam", subtitle: "",
                                               body: "Running 5 min late, grab us a table? 🙏")
 
     /// notchy://demo?state=… : puts the island into a specific state for a screenshot.

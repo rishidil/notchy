@@ -251,6 +251,46 @@ struct DemoReadingsInvariantTests {
             }
         }
     }
+
+    /// The demo's app shelf, notifications and files showed apps from the Mac that ran it (its saved shelf, Cursor's
+    /// icon, the document icons of its own apps), so the website's clips showed one Mac's apps. In every demo state,
+    /// every app and icon the demo shows is a fixed sample, and none is looked up on this Mac.
+    @Test @MainActor func everyDemoStateShowsOnlySampleApps() async {
+        for config in IslandConfig.all where config.look == .black && config.screen != .offscreen {
+            try? await Task.sleep(nanoseconds: 1_000_000) // keep the main actor free for other suites
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+            for state in IslandSweep.journey {
+                IslandSweep.show(state, on: vm)
+                #expect(vm.shelf.apps.map(\.id) == SampleApps.shelf, "[\(config)] \(state): shelf \(vm.shelf.apps.map(\.id))")
+                #expect(vm.shelf.apps.allSatisfy { $0.url == nil }, "[\(config)] \(state): a shelf app is an app on this Mac")
+                #expect(vm.shelf.running.isSubset(of: SampleApps.shelf), "[\(config)] \(state): this Mac's running apps")
+                var shown = vm.notifications.history
+                if case .notification(let item) = vm.transient { shown.append(item) }
+                for n in shown {
+                    let sample = SampleApps.app(n.bundleID) != nil && n.appURL == nil
+                    let sampleIcon = n.icon != nil && n.icon === SampleApps.icon(n.bundleID)
+                    #expect(sample && sampleIcon, "[\(config)] \(state): notification from \(n.bundleID) isn't a sample app")
+                }
+                let sampleFiles = vm.files.items.allSatisfy { $0.sample }
+                #expect(sampleFiles, "[\(config)] \(state): a file icon from this Mac's apps")
+            }
+        }
+        #expect(HomeBuilderDraft.demoApps.allSatisfy { SampleApps.app($0) != nil }, "Settings → Home's demo lists real apps")
+    }
+
+    /// A demo shelf keeps to its sample apps whatever it's asked to do: nothing on this Mac is added, opened or shown.
+    @Test @MainActor func theDemoShelfNeverReachesThisMacsApps() {
+        let shelf = AppShelf(persists: false, readsMac: false)
+        #expect(shelf.apps.isEmpty && shelf.running.isEmpty, "a shelf that doesn't read the Mac read the saved shelf")
+        shelf.applyDemo()
+        #expect(shelf.setApps(["com.apple.finder", "sample.notchy.mail"]) == ["sample.notchy.mail"])
+        shelf.reset()
+        #expect(shelf.apps.map(\.id) == SampleApps.shelf)
+        for id in SampleApps.all.keys {
+            #expect(AppShelf.makeApp(id)?.url == nil && SampleApps.icon(id) != nil, "\(id) resolved to an installed app")
+        }
+    }
 }
 
 /// In demo mode the Dark Mode and Keep Awake switches showed this Mac's real appearance and Keep Awake session, and

@@ -314,7 +314,7 @@ final class NotchViewModel: ObservableObject {
         volume = VolumeController(readsMac: readsMac)
         brightness = BrightnessController(readsMac: readsMac)
         toggles = SystemToggles(readsMac: readsMac) // Dark Mode and Keep Awake: sample switches in the demo
-        shelf = AppShelf(persists: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode))
+        shelf = AppShelf(persists: Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode), readsMac: readsMac)
         let defaults = UserDefaults.standard
         homeLayoutDefaults = homeDefaults ?? (Self.savesHomeLayout(isolatedForTests: isolatedForTests, demo: isDemoMode) ? defaults : nil)
         let savedOrder = isolatedForTests ? [] : (defaults.stringArray(forKey: "tabOrder") ?? []).compactMap(NotchTab.init(rawValue:))

@@ -9,7 +9,7 @@ final class ScreenTimeTracker: ObservableObject {
         let seconds: Double
         var id: String { bundleID }
         /// The demo's sample app, with a fixed name and symbol. Never looked up on this Mac.
-        var sample: SampleApp? { ScreenTimeTracker.sampleApps[bundleID] }
+        var sample: SampleApps.App? { ScreenTimeTracker.sampleApps[bundleID] }
         var appURL: URL? { sample == nil ? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) : nil }
         var name: String {
             if let sample { return sample.name }
@@ -20,19 +20,9 @@ final class ScreenTimeTracker: ObservableObject {
         var symbol: String { sample?.symbol ?? "app.fill" }
     }
 
-    struct SampleApp {
-        let name: String
-        let symbol: String
-    }
-
-    /// The demo's apps. Their IDs aren't real bundle IDs, so no installed app can stand in for them: the demo shows the
-    /// same names and icons on every Mac (it once showed whatever app this Mac had registered for a real ID).
-    static let sampleApps: [String: SampleApp] = [
-        "sample.notchy.editor": SampleApp(name: "Code Editor", symbol: "chevron.left.forwardslash.chevron.right"),
-        "sample.notchy.browser": SampleApp(name: "Browser", symbol: "globe"),
-        "sample.notchy.chat": SampleApp(name: "Team Chat", symbol: "bubble.left.and.bubble.right.fill"),
-        "sample.notchy.music": SampleApp(name: "Music", symbol: "music.note"),
-    ]
+    /// The demo's apps (`SampleApps`). Their IDs aren't real bundle IDs, so no installed app can stand in for them: the
+    /// demo shows the same names and icons on every Mac (it once showed whatever app this Mac had registered for a real ID).
+    static var sampleApps: [String: SampleApps.App] { SampleApps.all }
 
     /// "yyyy-MM-dd" → bundle ID → seconds
     @Published private(set) var days: [String: [String: Double]] = [:]
