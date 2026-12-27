@@ -880,7 +880,7 @@ final class NotchViewModel: ObservableObject {
         i.musicPlaying = music.isPlaying && music.hasTrack
         i.lyricsInNotch = lyricsInNotch
         i.lyricSynced = lyrics.state == .synced
-        if let e = calendar.nextEvent { i.eventMinutes = Int(ceil(e.start.timeIntervalSinceNow / 60)) }
+        i.eventMinutes = CalendarService.minutesToNextStart(calendar.agenda, now: Date())
         return Self.activity(i)
     }
 
