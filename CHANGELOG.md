@@ -1,10 +1,17 @@
 # Changelog
 
-## 1.34.17: Drop files on the Dynamic Island from Finder
+## 1.34.18: Drop files on the Dynamic Island from Finder
 
 - **Fixed: dragging a file from Finder to the Dynamic Island could leave Notchy closed.** Drag one or more files toward
   the camera and the drop choices open. Keep holding until **Keep on Shelf**, **AirDrop** or another choice lights up,
   then let go. Thanks to Hanson Wen (@Hilo-Hilo) for the fix.
+
+## 1.34.17: A check for what macOS does on its own
+
+- **For contributors: `./scripts/motion-check.sh --events`** plays what macOS and Apple's Dynamic Island do by
+  themselves (plugging the charger in and out, the volume key, a notification, a desktop switch) and checks every
+  frame, including that Notchy never draws under Apple's island. It uses demo mode only and never reads your battery
+  or keys. Nothing changes in the app itself.
 
 ## 1.34.16: The demo never touches your settings
 

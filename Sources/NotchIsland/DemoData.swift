@@ -99,13 +99,15 @@ enum DemoData {
     }
 
     /// The demo states themselves. Only `showState` (demo mode) and the tests' sweep over every state call this.
-    static func apply(state: String, on vm: NotchViewModel, path: String? = nil) {
+    /// Returns whether the demo knows `state` (an unknown name does nothing), so a script's journey can be checked.
+    @discardableResult
+    static func apply(state: String, on vm: NotchViewModel, path: String? = nil) -> Bool {
         vm.dropPreview = false
         // size-<large|medium|small>-<any other state>: the same demo state at that size (not saved). With `all-` in front,
         // every kind of live activity is on at that size, so pop-ups that are off by default can be shown too.
         if state.hasPrefix("size-") {
             let parts = state.dropFirst(5).split(separator: "-", maxSplits: 1).map(String.init)
-            guard let size = parts.first.flatMap(NotchSize.init(rawValue:)) else { return }
+            guard let size = parts.first.flatMap(NotchSize.init(rawValue:)) else { return false }
             var rest = parts.count > 1 ? parts[1] : ""
             let wantsAll = rest.hasPrefix("all-")
             if wantsAll { rest.removeFirst(4) }
@@ -135,8 +137,9 @@ enum DemoData {
             }
             configure()
             // The state may change which tabs the sample data has on, so choose again with those.
-            if !rest.isEmpty { apply(state: rest, on: vm, path: path); configure() }
-            return
+            if !rest.isEmpty, !apply(state: rest, on: vm, path: path) { return false }
+            if !rest.isEmpty { configure() }
+            return true
         }
         switch state {
         // Switch the look in place (nothing saved), to check that an open island follows it.
@@ -165,8 +168,13 @@ enum DemoData {
             vm.collapse()
             if let d = vm.bluetooth.devices.first { vm.show(.device(d), for: 60) }
         case "music":
-            // Hide agents so the music live activity shows (agents at work take priority).
+            // Hide agents so the music live activity shows (agents at work take priority). Playing, even after `idle`
+            // paused it.
             vm.timer.cancel(); vm.dismissTransient(); vm.collapse()
+            if !vm.music.isPlaying {
+                vm.music.applyDemo(title: "Midnight Drive", artist: "Neon Coast", album: "Afterglow", duration: 214, position: 62,
+                                   artwork: artwork())
+            }
             vm.setDemoTabs([.home, .claude, .calendar, .timer, .weather, .todo, .lyrics, .shelf, .bluetooth, .system, .screenTime, .notifications])
         case "agents-live", "agents-compact":
             // The full line under the notch (setting off), or the small dot beside it (Keep agents small, the default).
@@ -205,6 +213,14 @@ enum DemoData {
         // Apple's volume indicator, simulated: Apple's island grows, holds and shrinks back while Notchy hands over
         // (see `NotchViewModel.demoAppleHUD`). Use after an open tab or a live activity.
         case "apple-hud": vm.demoAppleHUD()
+        // `scripts/motion-check.sh --events`: what macOS and Apple's island do on their own. The volume key (with
+        // Accessibility, the key arrives before the volume changes); the charger plugged in or out, through the same
+        // path an IOKit reading takes, while Apple's island shows its charging pill (wider, not taller) on Macs that
+        // have one.
+        case "apple-hud-key": vm.demoAppleHUD(key: true)
+        case "power-plug", "power-unplug":
+            vm.demoScriptAppleIsland(widen: 110, lower: 0, hold: 1.5)
+            vm.battery.demoPowerSource(onAC: state == "power-plug")
         case "hud-open":
             vm.selectTab(.lyrics)
             vm.expand()
@@ -237,7 +253,7 @@ enum DemoData {
         case let s where s.hasPrefix("home-gallery-"):
             // Every tile at every size, a page at a time (`HomeLayout.demoGallery`), sample data only. Not saved.
             let pages = HomeLayout.demoGallery(width: vm.largeHomeGridWidth)
-            guard let n = Int(s.dropFirst("home-gallery-".count)), pages.indices.contains(n) else { break }
+            guard let n = Int(s.dropFirst("home-gallery-".count)), pages.indices.contains(n) else { return false }
             vm.demoSetHomeLayout(pages[n])
             vm.brief.dismiss()
             vm.dropPreview = false
@@ -275,7 +291,7 @@ enum DemoData {
             // tab-<name>: open that tab, with the full set of tabs and no brief card. calendar-week and calendar-month
             // open the Calendar tab on that view.
             let isCalendarView = s.hasPrefix("calendar-")
-            guard let t = isCalendarView ? .calendar : NotchTab(rawValue: String(s.dropFirst(4))) else { break }
+            guard let t = isCalendarView ? .calendar : NotchTab(rawValue: String(s.dropFirst(4))) else { return false }
             if t == .calendar {
                 vm.calendar.demoShow(isCalendarView ? (CalendarViewMode(rawValue: String(s.dropFirst(9))) ?? .day) : .day)
             }
@@ -350,8 +366,9 @@ enum DemoData {
                                position: 69, artwork: nil)
             vm.selectTab(.lyrics)
             vm.expand()
-        default: break
+        default: return false
         }
+        return true
     }
 
     /// All the tabs, with Sports (kept out of `demoEnableAllTabs`, so the other screens and clips keep their layout).

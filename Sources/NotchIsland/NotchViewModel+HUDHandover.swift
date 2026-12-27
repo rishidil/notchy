@@ -79,21 +79,44 @@ extension NotchViewModel {
 
     /// Demo only (`--show …,apple-hud`): plays Apple's volume indicator through the real hand-over, with Apple's island
     /// read from a script instead of the screen: it grows for 0.25 s, holds for 1.2 s and shrinks back, as Apple's does.
-    func demoAppleHUD() {
+    func demoAppleHUD(key: Bool = false) {
+        guard isDemoMode, hasDynamicIsland else { return }
+        demoScriptAppleIsland(widen: 150, lower: 46, hold: 1.2)
+        appleHUDChanged(.volume, key: key)
+    }
+
+    /// Demo only: Apple's island, read from a script for three seconds (`scriptedAppleIsland`): it grows by `widen` ×
+    /// `lower` points over 0.25 s, holds for `hold` seconds and shrinks back, the way Apple's own HUD, charging and Now
+    /// Playing pills do. The whole curve goes to the motion log at once, on its own clock (60 readings a second, then an
+    /// `apple end` line), so `scripts/motion-analyze.py` sees Apple's island move even while Notchy isn't measuring it.
+    func demoScriptAppleIsland(widen: CGFloat, lower: CGFloat, hold: Double) {
         guard isDemoMode, hasDynamicIsland else { return }
         let real = demoRealReader
         let rest = islandTracker.sample(real?()) ?? DynamicIsland.Measurement(width: 200, bottom: notchSize.height)
-        let peak = DynamicIsland.Measurement(width: rest.width + 150, bottom: rest.bottom + 46)
+        let curve = Self.scriptedAppleIsland(rest: rest, widen: widen, lower: lower, hold: hold)
         let start = ProcessInfo.processInfo.systemUptime
-        let script: () -> DynamicIsland.Measurement? = {
-            let t = ProcessInfo.processInfo.systemUptime - start
-            let f: CGFloat = t < 0.25 ? CGFloat(t / 0.25) : (t < 1.45 ? 1 : max(0, 1 - CGFloat((t - 1.45) / 0.25)))
-            let e = f * f * (3 - 2 * f)
-            return DynamicIsland.Measurement(width: (rest.width + (peak.width - rest.width) * e).rounded(),
-                                             bottom: (rest.bottom + (peak.bottom - rest.bottom) * e).rounded())
+        if MotionLog.isOn {
+            MotionLog.appleScripts += 1
+            let now = Date(), script = MotionLog.appleScripts
+            for frame in 0...Int((0.5 + hold) * 60) + 1 {
+                let t = Double(frame) / 60
+                MotionLog.apple(curve(t), at: now.addingTimeInterval(t), script: script)
+            }
+            MotionLog.appleEnd(at: now.addingTimeInterval(3), script: script)
         }
-        demoReadIsland(from: script, real: real, for: 3)
-        appleHUDChanged(.volume, key: false)
+        demoReadIsland(from: { curve(ProcessInfo.processInfo.systemUptime - start) }, real: real, for: 3)
+    }
+
+    /// Apple's island `t` seconds into a scripted change: smoothly `widen` × `lower` points bigger over 0.25 s, held for
+    /// `hold` seconds, then back to `rest` over 0.25 s. Its top edge doesn't move.
+    static func scriptedAppleIsland(rest: DynamicIsland.Measurement, widen: CGFloat, lower: CGFloat,
+                                    hold: Double) -> (Double) -> DynamicIsland.Measurement {
+        { t in
+            let f: CGFloat = t < 0.25 ? CGFloat(max(0, t) / 0.25) : (t < 0.25 + hold ? 1 : max(0, 1 - CGFloat((t - 0.25 - hold) / 0.25)))
+            let e = f * f * (3 - 2 * f)
+            return DynamicIsland.Measurement(width: (rest.width + widen * e).rounded(), bottom: (rest.bottom + lower * e).rounded(),
+                                             top: rest.top)
+        }
     }
 
     /// Demo only: the reader of Apple's island from the screen. A demo still running (its script still in place) isn't
