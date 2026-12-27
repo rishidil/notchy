@@ -230,6 +230,9 @@
   .cta-glow {
     animation: none !important;
   }
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 /* Never let decorative layers make the page wider than the screen (stops sideways dragging on phones),

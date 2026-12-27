@@ -76,7 +76,7 @@ function SettingsMock() {
 
 export function FirstLaunch() {
   return (
-    <div id="first-launch" className="reveal mt-12 scroll-mt-24 overflow-hidden rounded-3xl border border-white/[0.08] bg-white/[0.02]">
+    <div id="first-launch" className="reveal mt-12 overflow-hidden rounded-3xl border border-white/[0.08] bg-white/[0.02]">
       <div className="grid gap-8 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] lg:gap-12">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-medium text-[#59d9ff]">

@@ -52,7 +52,7 @@ const toc = [
 
 function H2({ id, children }: { id: string; children: React.ReactNode }) {
   return (
-    <h2 id={id} className="scroll-mt-24 border-t border-white/[0.06] pt-10 text-2xl font-semibold tracking-tight first:border-0 first:pt-0">
+    <h2 id={id} className="border-t border-white/[0.06] pt-10 text-2xl font-semibold tracking-tight first:border-0 first:pt-0">
       {children}
     </h2>
   );
