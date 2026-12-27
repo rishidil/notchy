@@ -3,10 +3,10 @@ import SwiftUI
 import Testing
 @testable import NotchIsland
 
-final class SizeBox { var size = CGSize.zero }
+private final class SizeBox { var size = CGSize.zero }
 
 /// Offers its one view `width` and any height, and notes the size the view asks for.
-struct Measure: Layout {
+private struct Measure: Layout {
     let box: SizeBox
     let width: CGFloat
 
