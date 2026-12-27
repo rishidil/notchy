@@ -1596,9 +1596,12 @@ struct DemoSettingsInvariantTests {
         for file in files {
             let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
             for (n, line) in lines.enumerated() {
-                let code = line.components(separatedBy: "//").first ?? ""
-                let skipsStore = code.contains("UserDefaults.standard") || code.contains("UserDefaults = .standard")
-                    || (code.contains("@AppStorage(") && !code.contains("store: AppDefaults.store"))
+                if line.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
+                let code = line.replacingOccurrences(of: " ", with: "")
+                let banned = [#"UserDefaults\??\.standard"#, #"UserDefaults\??=\.standard"#, #"UserDefaults\(\)"#,
+                              #"(defaults|from|to|store):\.standard\b"#]
+                let skipsStore = banned.contains { code.range(of: $0, options: .regularExpression) != nil }
+                    || (code.contains("@AppStorage(") && !code.contains("store:AppDefaults.store"))
                 #expect(!skipsStore, "\(file.lastPathComponent):\(n + 1) skips AppDefaults.store: \(line.trimmingCharacters(in: .whitespaces))")
             }
         }
