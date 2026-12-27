@@ -316,6 +316,27 @@ struct GoogleMergeTests {
         #expect(plan.links == [mine.id: "g"] && plan.inserts.isEmpty && plan.imports.isEmpty)
     }
 
+    /// Disconnect and Connect again (or switching back to a list) is a first sync too. A to-do finished here, or a task
+    /// finished on the phone, while disconnected must not become a copy: each to-do finds the task it was linked to by
+    /// ID and merges against the state they last shared. Sweeps a change on either side, both, and none.
+    @Test func reconnectingLinksEachToDoBackToItsOwnTaskInsteadOfCopyingIt() {
+        let base = TodoFields(title: "Buy milk", done: false, due: nil, notes: nil)
+        for (hereDone, thereDone) in [(false, false), (true, false), (false, true), (true, true)] {
+            let config = "done here \(hereDone), done in Google \(thereDone)"
+            let mine = TodoStore.Item(title: "Buy milk", done: hereDone, updated: later(hereDone ? 20 : 0), synced: base)
+            var former = mine; former.formerGoogleID = "g"
+            // Another task with the same name in Google, unrelated: it stays separate.
+            let plan = TodoSyncPlan.make(local: [former], remote: [task("other", "Buy milk", notes: "For the office"),
+                                                                    task("g", "Buy milk", done: thereDone, updated: later(thereDone ? 10 : 0))],
+                                         pendingDeletes: [])
+            #expect(plan.links == [mine.id: "g"], "[\(config)] not linked back: \(plan.links)")
+            #expect(plan.inserts.isEmpty, "[\(config)] the to-do was copied to Google")
+            #expect(plan.imports.map(\.id) == ["other"], "[\(config)] imports: \(plan.imports.map(\.id))")
+            #expect(plan.pushes == (hereDone && !thereDone ? [mine.id: "g"] : [:]), "[\(config)] pushes: \(plan.pushes)")
+            #expect(plan.pulls.keys.sorted() == (thereDone && !hereDone ? [mine.id] : []), "[\(config)] pulls")
+        }
+    }
+
     @Test func oneSidedChangesFollow() {
         // Changed here only: push.
         var a = linked("A", gid: "a"); a.done = true; a.updated = later(5)
@@ -1087,6 +1108,24 @@ struct TodoSyncStorageTests {
         store.clearGoogleLinks()
         #expect(store.items.map(\.title) == ["B"] && store.items[0].googleID == nil)
         #expect(store.pendingGoogleDeletes.isEmpty)
+    }
+
+    /// The task a to-do was linked to, and the state they last shared, outlive Disconnect and a relaunch, so connecting
+    /// again links it back. Linking it to a task (again, or to another list's copy) forgets the old one.
+    @Test func aToDoRemembersItsTaskThroughDisconnect() throws {
+        let defaults = throwawayDefaults()
+        let store = TodoStore(defaults: defaults)
+        store.add("A")
+        let id = store.items[0].id
+        store.applySync(.init(linked: [id: "g1"], synced: [id: TodoFields(title: "A", done: false)]))
+        store.clearGoogleLinks()
+        let reloaded = TodoStore(defaults: defaults)
+        let item = try #require(reloaded.items.first)
+        #expect(item.googleID == nil && item.formerGoogleID == "g1" && item.synced?.title == "A")
+        reloaded.clearGoogleLinks() // connecting clears links again: nothing to forget
+        #expect(reloaded.items.first?.formerGoogleID == "g1")
+        reloaded.applySync(.init(linked: [id: "g2"]))
+        #expect(reloaded.items.first?.googleID == "g2" && reloaded.items.first?.formerGoogleID == nil)
     }
 
     @Test func dueDatesReadWell() {

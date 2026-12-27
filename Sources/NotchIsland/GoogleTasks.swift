@@ -252,13 +252,14 @@ struct TodoSyncPlan: Equatable {
         plan.settledDeletes = pending.subtracting(plan.deletes)
 
         var claimed = Set<String>()
-        var pairs: [(TodoStore.Item, GoogleTask)] = []
+        // Each pair with the state both sides last agreed on (nil: never synced, so the newer edit wins).
+        var pairs: [(item: TodoStore.Item, task: GoogleTask, base: TodoFields?)] = []
         var unlinked: [TodoStore.Item] = []
         for item in local {
             if let gid = item.googleID {
                 if let task = byID[gid], !claimed.contains(gid) {
                     claimed.insert(gid)
-                    pairs.append((item, task))
+                    pairs.append((item, task, item.synced))
                 } else if !pending.contains(gid) {
                     // Gone from Google. Delete it here too, unless it was edited here since the last sync.
                     if let base = item.synced?.normalized, item.fields.normalized != base { plan.inserts.append(item.id) } else { plan.removals.append(item.id) }
@@ -274,12 +275,24 @@ struct TodoSyncPlan: Equatable {
         // Matching is only for the first sync, when nothing is linked yet. After that, two tasks that happen to share a
         // name (one made here, one in Google) are two tasks.
         let firstSync = local.allSatisfy { $0.googleID == nil }
+        // A to-do linked before Disconnect or a list switch finds its own task again by ID: no guessing, and edits made
+        // on either side meanwhile merge against the state they last shared.
+        var unmatched: [TodoStore.Item] = []
         for item in unlinked {
+            if let former = item.formerGoogleID, let i = free.firstIndex(where: { $0.id == former }) {
+                let task = free.remove(at: i)
+                plan.links[item.id] = task.id
+                pairs.append((item, task, item.synced))
+            } else {
+                unmatched.append(item)
+            }
+        }
+        for item in unmatched {
             let key = Self.sameTaskKey(item.fields)
             if firstSync, let i = free.firstIndex(where: { Self.sameTaskKey($0.fields) == key }) {
                 let task = free.remove(at: i)
                 plan.links[item.id] = task.id
-                pairs.append((item, task))
+                pairs.append((item, task, nil))
             } else {
                 plan.inserts.append(item.id)
             }
@@ -288,13 +301,13 @@ struct TodoSyncPlan: Equatable {
         // in Google only: a list can hold years of them, and bringing them in would let one Clear Done delete them all.
         plan.imports = free.filter { !$0.done && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-        for (item, task) in pairs {
+        for (item, task, synced) in pairs {
             let here = item.fields.normalized, there = task.fields.normalized
             if here == there {
                 plan.inSync[item.id] = task.fields
                 continue
             }
-            let base = item.synced?.normalized
+            let base = synced?.normalized
             let changedHere = base == nil || here != base, changedThere = base == nil || there != base
             if changedHere && !changedThere || changedHere && changedThere && item.updated > task.updated {
                 plan.pushes[item.id] = task.id

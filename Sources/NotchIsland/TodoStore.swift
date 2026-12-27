@@ -51,6 +51,9 @@ final class TodoStore: ObservableObject {
         var updated = Date()
         /// The matching task in Google Tasks, once synced.
         var googleID: String?
+        /// The task it was linked to before Disconnect or a list switch. Connecting to that list again links it back by
+        /// ID (with `synced` as the base), so edits made on either side meanwhile merge instead of making a copy.
+        var formerGoogleID: String?
         /// The text came from Google Tasks, so it isn't something the user typed here: the AI treats it as untrusted.
         var fromGoogle = false
         /// The title, done state, due day and notes as of the last sync. Whichever side differs from this has changed.
@@ -83,6 +86,7 @@ final class TodoStore: ObservableObject {
             notes = try? c.decodeIfPresent(String.self, forKey: .notes)
             updated = (try? c.decodeIfPresent(Date.self, forKey: .updated)) ?? created
             googleID = try? c.decodeIfPresent(String.self, forKey: .googleID)
+            formerGoogleID = try? c.decodeIfPresent(String.self, forKey: .formerGoogleID)
             fromGoogle = (try? c.decodeIfPresent(Bool.self, forKey: .fromGoogle)) ?? false
             synced = try? c.decodeIfPresent(TodoFields.self, forKey: .synced)
         }
@@ -221,6 +225,7 @@ final class TodoStore: ObservableObject {
             }
             guard items[i].googleID != gid else { continue }
             items[i].googleID = gid
+            items[i].formerGoogleID = nil
             changed = true
         }
         for (id, f) in c.synced {
@@ -264,7 +269,11 @@ final class TodoStore: ObservableObject {
         pendingGoogleDeletes = []
         saveDeletes()
         guard items.contains(where: { $0.googleID != nil }) else { return }
-        for i in items.indices { items[i].googleID = nil; items[i].synced = nil }
+        // Each to-do remembers its task and the last synced state, so coming back to the same list links it again.
+        for i in items.indices where items[i].googleID != nil {
+            items[i].formerGoogleID = items[i].googleID
+            items[i].googleID = nil
+        }
         save()
     }
 }
