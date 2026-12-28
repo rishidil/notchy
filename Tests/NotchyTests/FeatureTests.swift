@@ -312,6 +312,23 @@ struct SecurityTests {
         #expect(!FileManager.default.fileExists(atPath: "/tmp/notchy-link-test.png"))
     }
 
+    /// Any website can open a notchy:// link. `notchy://update?install=1` used to download, install and relaunch
+    /// Notchy without asking; now a link only checks and shows Settings → About, where the person chooses.
+    @Test @MainActor func anUpdateLinkNeverInstallsWithoutAsking() async {
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        let release = #"[{"tag_name":"v999.0.0","html_url":"https://github.com/rishidil/notchy/releases/tag/v999.0.0","#
+            + #""assets":[{"name":"Notchy.zip","browser_download_url":"https://github.com/rishidil/notchy/releases/download/v999.0.0/Notchy.zip"}]}]"#
+        vm.updater.fetch = { request, done in
+            done(Data(release.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
+        }
+        vm.handle(URL(string: "notchy://update?install=1")!)
+        #expect(await waitUntil { vm.updater.state != .checking })
+        await drainMainQueue(after: 0.2)
+        #expect(vm.updater.state == .available) // offered, not downloading or installing
+        #expect(vm.updater.latest?.version == "999.0.0")
+        #expect(vm.lastOpenedSettingsPage == .about)
+    }
+
     /// Any website can open notchy://timer. Odd minutes (NaN, infinity, huge, zero, negative) used to start a timer whose
     /// countdown crashed Notchy as soon as it was drawn.
     @Test @MainActor func aTimerLinkWithOddMinutesNeverCrashesNotchy() {

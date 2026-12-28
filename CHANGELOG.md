@@ -1,11 +1,21 @@
 # Changelog
 
-## 1.34.48: Voice on a Mac with no microphone
+## 1.34.50: Voice on a Mac with no microphone
 
 - **Fixed: on a Mac with no microphone (such as a Mac mini with nothing plugged in), holding the talk key or clicking
   the mic asked for microphone access and then did nothing.** The mic button now hides, the AI tab says "Connect a
   microphone to talk", the talk key shows "No microphone" instead of listening, and Notchy no longer asks for
   microphone access you can't use. Plug in a microphone, a headset or AirPods and voice comes back on its own.
+
+## 1.34.45: Update links ask before installing
+
+- **Fixed: a link could make Notchy install an update and restart without asking.** `notchy://update` links now only
+  check for an update and open **Settings → About**, where you choose whether to install it.
+## 1.34.44: Weather starts in your Mac's temperature unit
+
+- **Fixed: the weather started in °F on a US Mac set to Celsius** in System Settings → General → Language & Region →
+  Temperature (and in °C on a Mac set to Fahrenheit outside the US). Until you pick a unit in Settings → Features →
+  Weather → Units, Notchy now uses your Mac's Temperature setting.
 
 ## 1.34.43: An impossible temperature can't crash Notchy
 
