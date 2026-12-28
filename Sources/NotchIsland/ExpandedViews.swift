@@ -403,12 +403,11 @@ struct ProgressBar: View {
     var body: some View {
         // Moves once a second while music plays; paused (or a stream with no length, where nothing moves), it's a fixed
         // value, so nothing ticks.
-        TimerClock(running: music.isPlaying && !PlaybackTime.isLive(duration: music.duration), every: 1) { date in
-            let pos = music.position(at: date)
-            if let times = PlaybackTime.labels(position: pos, duration: music.duration) {
-                bar(fraction: pos / music.duration, times: times)
-            } else {
-                live
+        TimerClock(running: music.isPlaying && PlaybackTime.hasLength(music.duration), every: 1) { date in
+            switch PlaybackTime.display(position: music.position(at: date), duration: music.duration, isLive: music.isLiveStream) {
+            case .times(let elapsed, let remaining, let fraction): bar(fraction: fraction, times: (elapsed, remaining))
+            case .live: live
+            case .waiting: bar(fraction: 0, times: ("", "")) // a new song's length is on its way
             }
         }
     }
@@ -459,13 +458,26 @@ struct ProgressBar: View {
 
 /// Elapsed and remaining time for the Music tab and the Now Playing tile.
 enum PlaybackTime {
-    /// A stream with no length (radio, a live set), or a length that makes no sense: there's nothing to count.
-    static func isLive(duration: Double) -> Bool { !(duration.isFinite && duration > 0) }
+    enum Display: Equatable {
+        /// "1:02", "-2:32" and how far along the bar is.
+        case times(elapsed: String, remaining: String, fraction: Double)
+        /// A live stream (radio, a live set): "Live", no times and no scrub position.
+        case live
+        /// A new song whose length the player hasn't said yet: the bar, empty, with no times (never "Live").
+        case waiting
+    }
 
-    /// "1:02" and "-2:32", or nil for a live stream (which shows "Live" and no scrub position instead).
-    static func labels(position: Double, duration: Double) -> (elapsed: String, remaining: String)? {
-        guard !isLive(duration: duration) else { return nil }
-        return (ProgressBar.format(position), "-" + ProgressBar.format(duration - position))
+    /// Whether there's a length to count against (not none, negative or not a number).
+    static func hasLength(_ duration: Double) -> Bool { duration.isFinite && duration > 0 }
+
+    /// What the progress row shows. `isLive` is `MusicController.isLiveStream`: the player confirmed there's no length.
+    static func display(position: Double, duration: Double, isLive: Bool) -> Display {
+        if hasLength(duration) {
+            let pos = position.isFinite ? min(max(position, 0), duration) : 0
+            return .times(elapsed: ProgressBar.format(pos), remaining: "-" + ProgressBar.format(duration - pos),
+                          fraction: pos / duration)
+        }
+        return isLive ? .live : .waiting
     }
 }
 

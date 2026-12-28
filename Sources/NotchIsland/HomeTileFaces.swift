@@ -17,6 +17,8 @@ struct NowPlayingModel {
     var artwork: NSImage?
     var isPlaying: Bool
     var duration: Double
+    /// A live stream: the player confirmed it has no length (`MusicController.isLiveStream`).
+    var isLive = false
     /// Where the song is at a moment (for the progress bar, which moves only while Home is open and music plays).
     var position: (Date) -> Double
     /// The player to resume ("Music", "Spotify").
@@ -124,9 +126,9 @@ private struct NowPlayingProgress: View {
     var stacked = false
 
     var body: some View {
-        if PlaybackTime.isLive(duration: model.duration) {
+        if !PlaybackTime.hasLength(model.duration) && model.isLive {
             live // nothing to count, so nothing ticks
-        } else if model.isPlaying {
+        } else if model.isPlaying && PlaybackTime.hasLength(model.duration) {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in content(at: ctx.date) }
         } else {
             content(at: Date())
@@ -150,30 +152,32 @@ private struct NowPlayingProgress: View {
     }
 
     @ViewBuilder private func content(at date: Date) -> some View {
-        let pos = model.position(date)
-        let fraction = model.duration > 0 ? pos / model.duration : 0
+        // (A new song whose length hasn't arrived yet: the empty bar with no times, so nothing jumps.)
+        let shown = PlaybackTime.display(position: model.position(date), duration: model.duration, isLive: false)
+        var elapsed = "", remaining = "", fraction = 0.0
+        if case .times(let e, let r, let f) = shown { (elapsed, remaining, fraction) = (e, r, f) }
         if stacked {
             VStack(spacing: 0) {
                 TileProgress(value: fraction)
                 HStack {
-                    time(pos)
+                    time(elapsed)
                     Spacer()
                     NowPlayingControls(isPlaying: model.isPlaying, all: true)
                     Spacer()
-                    time(model.duration - pos, minus: true)
+                    time(remaining)
                 }
             }
         } else {
             HStack(spacing: 6) {
-                time(pos)
+                time(elapsed)
                 TileProgress(value: fraction)
-                time(model.duration - pos, minus: true)
+                time(remaining)
             }
         }
     }
 
-    private func time(_ t: Double, minus: Bool = false) -> some View {
-        Text((minus ? "-" : "") + ProgressBar.format(t)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
+    private func time(_ text: String) -> some View {
+        Text(text).font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
     }
 }
 

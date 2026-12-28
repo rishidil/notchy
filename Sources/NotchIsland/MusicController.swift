@@ -19,6 +19,9 @@ final class MusicController: ObservableObject {
     @Published private(set) var album = ""
     @Published private(set) var isPlaying = false
     @Published private(set) var duration: Double = 0
+    /// A live stream (radio, a live set): a full read of the player found no length. A notification without one isn't
+    /// enough, because a new song's notification can come before its length is known.
+    @Published private(set) var isLiveStream = false
     @Published private(set) var artwork: NSImage?
     @Published private(set) var accent: Color = .white
     @Published private(set) var positionAnchor: Double = 0
@@ -38,6 +41,8 @@ final class MusicController: ObservableObject {
         var duration: Double = 0
         var position: Double?
         var artURL: String?
+        /// From a full AppleScript read of the player, not a notification: a missing length here means a live stream.
+        var fullRead = false
         var isPlaying: Bool { state == "playing" }
         var isStopped: Bool { state == "stopped" || title.isEmpty }
     }
@@ -133,6 +138,7 @@ final class MusicController: ObservableObject {
         self.artist = artist
         self.album = album
         self.duration = duration
+        isLiveStream = !PlaybackTime.hasLength(duration)
         isPlaying = playing
         positionAnchor = position
         anchorDate = Date()
@@ -190,8 +196,18 @@ final class MusicController: ObservableObject {
             s.duration = item(5)?.doubleValue ?? 0
             s.position = item(6)?.doubleValue
             s.artURL = item(7)?.stringValue
+            s.fullRead = true
             self.apply(s, from: app)
         }
+    }
+
+    /// Whether what's playing is a live stream: no length, as a full read of the player confirms. A new song's
+    /// notification without a length isn't one yet (its length arrives with the read that follows), so "Live" never
+    /// flashes on a song.
+    static func isLiveStream(duration: Double, fullRead: Bool, trackChanged: Bool, wasLive: Bool) -> Bool {
+        if PlaybackTime.hasLength(duration) { return false }
+        if fullRead { return true }
+        return trackChanged ? false : wasLive
     }
 
     /// How far the player's reported position may drift from the one Notchy predicts before it's corrected. Smaller
@@ -222,6 +238,8 @@ final class MusicController: ObservableObject {
         if album != s.album { album = s.album }
         let newDuration = s.duration > 0 ? s.duration : (trackChanged ? 0 : duration)
         if duration != newDuration { duration = newDuration }
+        let live = Self.isLiveStream(duration: newDuration, fullRead: s.fullRead, trackChanged: trackChanged, wasLive: isLiveStream)
+        if isLiveStream != live { isLiveStream = live }
         if playingChanged { isPlaying = s.isPlaying }
         let newAnchor = s.position ?? (trackChanged ? 0 : currentPos)
         // Re-anchor only when the track or play state changed, or the position really drifted.
@@ -239,6 +257,7 @@ final class MusicController: ObservableObject {
         if !album.isEmpty { album = "" }
         if isPlaying { isPlaying = false }
         if duration != 0 { duration = 0 }
+        if isLiveStream { isLiveStream = false }
         if positionAnchor != 0 { positionAnchor = 0 }
         artworkKey = ""
         artworkRequested = false
