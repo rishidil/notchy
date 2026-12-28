@@ -20,7 +20,7 @@ struct FakeClaude {
         D="$(cd "$(dirname "$0")" && pwd)"
         if [ "$1" = "--version" ]; then
           if [ -f "$D/versionHang" ]; then exec sleep 600; fi
-          if [ -f "$D/versionLeak" ]; then echo "9.9.9 (Claude Code)"; sleep 120 & exit 0; fi
+          if [ -f "$D/versionLeak" ]; then echo "9.9.9 (Claude Code)"; ( for _ in $(seq 1 3000); do [ -d "$D" ] && kill -0 $PPID 2>/dev/null || exit 0; sleep 0.2; done ) & echo $! > "$D/leakPid"; exit 0; fi
           echo "9.9.9 (Claude Code)"; exit 0
         fi
         printf '%s\\n' "$@" > "$D/argv.txt"
@@ -120,13 +120,18 @@ struct ClaudeCodeTests {
         #expect(status.note.contains("didn't start"))
     }
 
+    /// The leftover child lives until the test ends (or, as a safety net only, about 10 minutes of its own checks), so
+    /// a detection that waited for it would fail rather than hang the run for good.
     @Test func aChildHoldingTheOutputOpenDoesNotBlockDetection() throws {
         let fake = try FakeClaude(); defer { fake.cleanUp() }
         try fake.flag("versionLeak")
-        let started = Date()
         let output = ClaudeCodeCLI.versionOutput(of: fake.path, timeout: 10)
+        // The leftover child lives until the test ends (its folder is removed, or the test process is gone), so it still
+        // holds the pipe when detection returns: no clock needed to know detection didn't wait for it.
+        let pid = try #require(fake.read("leakPid").flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) })
+        defer { kill(pid, SIGKILL) }
         #expect(output?.contains("Claude Code") == true)
-        #expect(Date().timeIntervalSince(started) < 90) // not the 2 minutes the leftover child lives
+        #expect(kill(pid, 0) == 0, "detection waited for the leftover child to exit")
     }
 
     @Test func installFoldersComeBeforePathAndRelativePathEntriesAreIgnored() throws {

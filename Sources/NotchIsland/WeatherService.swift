@@ -53,6 +53,8 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     /// The forecast place's time zone, from the reply. A day in `days` is midnight there, so its weekday and "Today"
     /// are worked out there too: a city far from this Mac's time zone would otherwise show the neighbouring weekday.
     @Published private(set) var placeTimeZone: TimeZone = .current
+    /// Set by the Weather tab's "Choose a city": Settings → Features opens the city picker (and clears this).
+    @Published var cityPickerRequested = false
 
     private let manager = CLLocationManager()
     private var coordinate: CLLocationCoordinate2D?
@@ -283,10 +285,15 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         }
         // Asked again (the last location was old) and got no answer: the last place is better than nothing.
         if let c = coordinate { return fetch(latitude: c.latitude, longitude: c.longitude) }
-        status = manager.authorizationStatus == .denied ? .needsLocation : .failed("Couldn't find your location")
+        // macOS can't tell where this Mac is (no Wi-Fi nearby, a Mac mini, Location Services off for everyone): the
+        // tile and tab offer to choose a city, since trying again won't find it either.
+        status = .needsLocation
     }
 
     // MARK: Forecast
+
+    /// Whether Location is off for Notchy (denied, or not allowed on this Mac).
+    static func locationOff(_ status: CLAuthorizationStatus) -> Bool { status == .denied || status == .restricted }
 
     /// Whether a location from macOS is used to ask for the forecast: only while running, and only with no city picked.
     static func usesLocation(running: Bool, manualPlace: Place?) -> Bool { running && manualPlace == nil }
@@ -438,6 +445,15 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         useFahrenheit = true
         placeTimeZone = .current
         status = .ready
+    }
+
+    /// The demo's Weather tab with no location and no city (`weather-no-location`).
+    func applyDemoNoLocation() {
+        current = nil
+        hours = []
+        days = []
+        placeName = nil
+        status = .needsLocation
     }
 
     // MARK: Formatting
