@@ -394,8 +394,9 @@ T3 Code runs on your Mac: Notchy talks only to it, reading its local thread data
 
 - **Links can't make the AI act.** `notchy://ask` only fills in the question; you press Return to send it. Text from
   a link never goes to Claude via T3 Code, and any action it leads to needs your **Confirm**.
-- **Outside content can't either.** When files you dropped, web pages Claude read, a `notchy://` link or a reply from
-  T3 Code or Claude Code is involved, AI actions become proposals you confirm.
+- **Outside content can't either.** When files you dropped, web pages Claude read, a `notchy://` link, a reply from
+  T3 Code or Claude Code, or calendar events and synced to-dos the AI looked up (anyone can send you an invite) are
+  involved, AI actions become proposals you confirm.
 - **Claude Code can only talk.** Notchy runs your `claude` with every tool off (no commands, files, web or MCP
   servers), in an empty folder, with your question sent through standard input and nothing saved to its history.
   It stops the run if Claude Code reports a tool that could act. Your own Claude Code settings and hooks aren't
