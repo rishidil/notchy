@@ -357,7 +357,7 @@ own prompt.
 | **Calendar** | Your meetings (including Google and Outlook calendars), the daily brief, and events the AI adds | With the Calendar, Home or AI tab on |
 | **Microphone** | Voice: only while you hold the talk key | With the AI tab on and a talk key set |
 | **Speech Recognition** | Turns what you say into text, on your Mac | Same as Microphone |
-| **Location** | Weather where you are. Your rough location goes to Open-Meteo for the forecast. Or pick a city in **Settings → Features → Weather → Choose a city** | With the Weather tab or a Weather tile on Home |
+| **Location** | Weather where you are. Your rough location goes to Open-Meteo for the forecast. Or pick a city in **Settings → Features → Weather → Choose a city**; when Notchy can't find you, the Weather tab's **Choose a city** opens the same search | With the Weather tab or a Weather tile on Home |
 | **Bluetooth** | Lists your devices and their battery levels, and tells you when one connects | With the Bluetooth tab on, or Devices connecting on at Medium or Small. Also asked by **Allow Bluetooth** in the tab |
 | **Accessibility** | The hold-to-talk key, and replacing Apple's volume & brightness pop-up | With a talk key set, or the replacement on (not on Macs with a Dynamic Island) |
 | **Full Disk Access** | Notification previews and history (read-only) | For notification previews. Also from ⚙︎ → **Turn on notification previews…** |

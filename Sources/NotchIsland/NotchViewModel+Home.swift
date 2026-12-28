@@ -82,9 +82,12 @@ extension NotchViewModel {
     static func homeGridContentHeight(_ arrangedHeight: CGFloat) -> CGFloat { max(arrangedHeight, HomeGrid.cellHeight) }
 
     /// The weather tile's state when it has nothing to show, in plain words: what brings it back.
-    static func weatherHiddenReason(_ status: WeatherService.Status) -> String {
+    /// `locationOff`: Location is off for Notchy, so turning it on is one fix (with it on, that advice would go nowhere).
+    static func weatherHiddenReason(_ status: WeatherService.Status, locationOff: Bool = true) -> String {
         switch status {
-        case .needsLocation: return "Allow Location in Settings → Permissions, or pick a city in Settings → Features → Weather"
+        case .needsLocation where !locationOff:
+            return "Notchy can't find where this Mac is right now. Pick a city in Settings → Features → Weather"
+        case .needsLocation: return "Notchy can't see your location. Pick a city in Settings → Features → Weather, or allow Location in Settings → Permissions"
         case .failed: return "The weather couldn't load. Notchy tries again when you open Home"
         case .idle, .loading, .ready: return "The weather hasn't loaded yet"
         }
@@ -111,7 +114,7 @@ extension NotchViewModel {
         switch kind {
         case .nowPlaying: return "Nothing is playing"
         case .nextEvent: return "No more events today"
-        case .weather: return Self.weatherHiddenReason(weather.status)
+        case .weather: return Self.weatherHiddenReason(weather.status, locationOff: WeatherService.locationOff(weather.locationStatus))
         case .timer: return "No timer is set"
         case .todos: return "Every to-do is done"
         case .agents: return "No agent is at work"

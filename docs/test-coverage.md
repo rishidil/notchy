@@ -83,11 +83,11 @@ just one example.
 | Connections → calendars, Google Tasks | `CalendarAccountsTests`, `GoogleTasksTests` | Covered |
 | AI → Let the AI act / Ask before acting / Talk to the notch / Daily brief | `FeatureTests` | Covered |
 | Permissions → Allow All | none | On screen (each macOS prompt) |
-| General → Updates, Efficiency mode, Show Welcome Again, Quit | `DeveloperModeTests`, `OldCopiesTests` | Partly: Efficiency mode isn't tested |
+| General → Updates, Efficiency mode, Show Welcome Again, Quit | `DeveloperModeTests`, `OldCopiesTests`, `EfficiencyTests` (on above 10% for a minute, off after two calm minutes, a sleep breaks the run ⟳, timers skip work asleep and halve in Efficiency mode) | Covered; Show Welcome Again and Quit are plain buttons |
 
 ## Gaps worth a test next
 
-Reset Screen Time History, Efficiency mode thresholds. Each is a small,
+Reset Screen Time History. Each is a small,
 pure piece of logic once it's pulled out of its view.
 
 ## What only a real Mac shows
