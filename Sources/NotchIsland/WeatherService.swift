@@ -84,7 +84,8 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         if let f = defaults.object(forKey: "weatherFahrenheit") as? Bool {
             useFahrenheit = f
         } else {
-            useFahrenheit = Locale.current.measurementSystem == .us
+            useFahrenheit = Self.defaultFahrenheit(macSetting: Self.macTemperatureSetting(),
+                                                   measurementSystem: Locale.current.measurementSystem)
         }
         if let data = defaults.data(forKey: "weatherPlace") {
             manualPlace = try? JSONDecoder().decode(Place.self, from: data)
@@ -149,6 +150,23 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     // MARK: Settings
+
+    /// The unit to start with before one is picked in Settings: the Mac's own Temperature setting (System Settings →
+    /// General → Language & Region → Temperature) when it's set, otherwise the region's measurement system (°F only for
+    /// US units). A US English Mac set to Celsius once showed °F.
+    static func defaultFahrenheit(macSetting: String?, measurementSystem: Locale.MeasurementSystem) -> Bool {
+        switch macSetting {
+        case "Fahrenheit": true
+        case "Celsius": false
+        default: measurementSystem == .us
+        }
+    }
+
+    /// macOS keeps the Temperature setting in the global preferences ("Celsius" or "Fahrenheit"), only once it's been
+    /// changed from the region's default.
+    static func macTemperatureSetting() -> String? {
+        CFPreferencesCopyAppValue("AppleTemperatureUnit" as CFString, kCFPreferencesAnyApplication) as? String
+    }
 
     func setFahrenheit(_ on: Bool) {
         let was = useFahrenheit

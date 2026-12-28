@@ -2370,7 +2370,10 @@ final class NotchViewModel: ObservableObject {
         case "timer":
             if let m = q("minutes").flatMap(Double.init) { timer.start(seconds: m * 60) }
         case "update":
-            if q("install") == "1" { updater.checkAndInstall() } else { updater.check(userInitiated: true); openSettings(page: .about) }
+            // Any website can open a notchy:// link, so a link only checks and shows Settings → About. Installing (which
+            // quits and relaunches Notchy) is always the person's click there; `install=1` is ignored.
+            updater.check(userInitiated: true)
+            openSettings(page: .about)
         case "pomodoro":
             timer.startPomodoro()
         case "ask":
