@@ -39,7 +39,7 @@ struct AssistantTab: View {
             } else {
                 EmptyTabMessage(symbol: "sparkle", title: "Set up AI",
                                 subtitle: "Turn on Apple Intelligence for free on-device answers, or connect Claude through T3 Code or an API key.",
-                                button: "Set Up…") { vm.openSettings(page: .connections) }
+                                button: "Set up…") { vm.openSettings(page: .connections) }
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
@@ -125,10 +125,10 @@ struct AssistantTab: View {
                     Picker("Claude API model", selection: $claude.model) {
                         ForEach(ClaudeModel.allCases) { Text($0.title).tag($0) }
                     }
-                    Toggle("Web Search (Claude API)", isOn: $claude.webSearch)
+                    Toggle("Web search (Claude API)", isOn: $claude.webSearch)
                 }
                 Divider()
-                Button("AI Settings…") { vm.openSettings(page: .connections) }
+                Button("AI settings…") { vm.openSettings(page: .connections) }
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: engineSymbol).font(.system(size: 8.5))
@@ -147,7 +147,7 @@ struct AssistantTab: View {
                 PillButton(title: "Stop", symbol: "stop.fill") { claude.cancel() }
             }
             if !claude.messages.isEmpty {
-                PillButton(title: "New Chat", symbol: "square.and.pencil") { claude.clear(); draft = "" }
+                PillButton(title: "New chat", symbol: "square.and.pencil") { claude.clear(); draft = "" }
             }
         }
     }
@@ -580,7 +580,7 @@ struct PendingCard: View {
                     HStack(spacing: 8) {
                         Label(qs.count > 1 ? "Claude has questions for you" : "Claude has a question for you", systemImage: "hand.raised.fill")
                             .font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange)
-                        PillButton(title: "Review in T3", tint: .orange.opacity(0.9), foreground: .black) { agents.openInT3(nil) }
+                        PillButton(title: "Review in T3 Code", tint: .orange.opacity(0.9), foreground: .black) { agents.openInT3(nil) }
                     }
                 }
             }
@@ -588,7 +588,7 @@ struct PendingCard: View {
                 HStack(spacing: 8) {
                     Text(error).font(.system(size: 10)).foregroundStyle(.orange)
                     if error == ApprovalArming.couldntCheckMessage {
-                        PillButton(title: "Review in T3", tint: .orange.opacity(0.9), foreground: .black) { agents.openInT3(nil) }
+                        PillButton(title: "Review in T3 Code", tint: .orange.opacity(0.9), foreground: .black) { agents.openInT3(nil) }
                     }
                 }
             }

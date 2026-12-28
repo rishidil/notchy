@@ -357,7 +357,7 @@ final class ActionCenter {
             let priority = TodoStore.Priority(ai: args["priority"]) ?? .none
             let suffix = priority == .none ? "" : " (\(priority.title.lowercased()) priority)"
             return Plan(summary: "Add “\(text)” to your to-dos\(suffix)") {
-                guard let added = s.todos.add(text, priority: priority) else { return .failed("Couldn't add the to-do.") }
+                guard let added = s.todos.add(text, priority: priority) else { return .failed("Couldn't add the to-do. Try again, or add it in the To-do tab.") }
                 return .done("Added “\(text)” to your to-dos\(suffix)", undo: {
                     guard let current = s.todos.items.first(where: { $0.id == added.id }) else { return "it was already removed" }
                     s.todos.delete(current)
@@ -419,8 +419,8 @@ final class ActionCenter {
 
     // MARK: Lookups
 
-    /// To-dos that came from Google Tasks can hold text someone else wrote (other apps can write tasks into a Google list). Once the
-    /// model has seen it, every action in this chat needs confirming, like text from a link.
+    /// To-dos that came from Google Tasks and calendar events (anyone can send an invite) can hold text someone else wrote.
+    /// Once the model has seen it, every action in this chat needs confirming, like text from a link.
     private func noteUntrustedText() {
         forceConfirm = true
         onUntrustedText?()
@@ -437,6 +437,8 @@ final class ActionCenter {
             guard !events.isEmpty else {
                 return calendar.authorized ? "No events \(tomorrow ? "tomorrow" : "for the rest of today")." : "Notchy doesn't have calendar access."
             }
+            // Anyone can put an event in your calendar by sending an invite, so its title is text someone else wrote.
+            noteUntrustedText()
             return events.map { e in
                 (e.isAllDay ? "All day" : e.start.formatted(date: .omitted, time: .shortened)) + " " + e.title
                     + (e.meetingURL != nil ? " (video call)" : "")
@@ -453,7 +455,8 @@ final class ActionCenter {
             }
             return text
         case "get_daily_brief":
-            if s.todos.items.contains(where: { !$0.done && $0.fromGoogle }) { noteUntrustedText() }
+            // The brief quotes meeting titles (an invite can carry any text) and synced to-dos: others wrote them.
+            noteUntrustedText()
             return s.brief()
         default:
             return "Error: unknown lookup."

@@ -670,7 +670,7 @@ struct HomeBuilderSaveTests {
     }
 
     /// A Weather tile on Home with the Weather tab off starts the weather service, which asks for Location, but
-    /// Settings → Permissions said Location wasn't needed and Allow All skipped it. Both follow the service's rule.
+    /// Settings → Permissions said Location wasn't needed and Allow all skipped it. Both follow the service's rule.
     @Test @MainActor func aWeatherTileNeedsLocation() {
         let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
         vm.setDemoTabs([.home, .calendar])

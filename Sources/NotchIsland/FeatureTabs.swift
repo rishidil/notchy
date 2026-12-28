@@ -1,4 +1,5 @@
 import AppKit
+import CoreBluetooth
 import SwiftUI
 
 // MARK: - Shared
@@ -78,11 +79,11 @@ struct WeatherTab: View {
         switch weather.status {
         case .needsLocation where weather.current == nil:
             EmptyTabMessage(symbol: "location.slash.fill", title: "Where are you?",
-                            subtitle: "Allow location access, or pick a city in Settings.", button: "Choose a City") {
+                            subtitle: "Allow location access, or pick a city in Settings → Features → Weather.", button: "Choose a city") {
                 vm.openSettings(page: .features)
             }
         case .failed(let msg) where weather.current == nil:
-            EmptyTabMessage(symbol: "cloud.fill", title: msg, button: "Try Again") { weather.refresh() }
+            EmptyTabMessage(symbol: "cloud.fill", title: msg, button: "Try again") { weather.refresh() }
         default:
             if let c = weather.current { content(c) } else {
                 VStack(spacing: 8) {
@@ -92,7 +93,7 @@ struct WeatherTab: View {
                     if weather.manualPlace == nil {
                         Text("If macOS asked for your location, allow it, or pick a city instead.")
                             .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.45))
-                        PillButton(title: "Choose a City") { vm.openSettings(page: .features) }
+                        PillButton(title: "Choose a city") { vm.openSettings(page: .features) }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -195,7 +196,7 @@ struct TodoTab: View {
                     .onDisappear { vm.composerActive = false }
                 draftFlag
                 if todos.items.contains(where: \.done) {
-                    PillButton(title: "Clear Done", symbol: "checkmark") { todos.clearDone() }
+                    PillButton(title: "Clear done", symbol: "checkmark") { todos.clearDone() }
                 }
             }
             .padding(.horizontal, 10).frame(height: 32)
@@ -206,7 +207,7 @@ struct TodoTab: View {
             }
 
             if todos.items.isEmpty {
-                Text("Nothing to do. Enjoy it ✨").font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                Text("Nothing to do. Enjoy it.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
@@ -445,13 +446,27 @@ struct SyncedLyricsView: View {
 struct BluetoothTab: View {
     @ObservedObject var bluetooth: BluetoothService
 
+    /// Why the tab can't list devices when Bluetooth access is blocked: turned off for Notchy (you can turn it on), or
+    /// blocked by whoever manages this Mac (you can't, so no button). A managed Mac used to say "Bluetooth is off".
+    static func blockedMessage(_ authorization: CBManagerAuthorization) -> (title: String, subtitle: String, opensSettings: Bool)? {
+        switch authorization {
+        case .denied: ("Bluetooth access is off", "Allow Notchy in System Settings → Privacy & Security → Bluetooth.", true)
+        case .restricted: ("Bluetooth is managed for this Mac",
+                           "Whoever manages this Mac doesn't allow apps to use Bluetooth. Ask them to turn it on for Notchy.", false)
+        default: nil
+        }
+    }
+
     var body: some View {
-        if BluetoothService.authorization == .denied && !isDemoMode {
-            EmptyTabMessage(symbol: "lock.fill", title: "Bluetooth access is off",
-                            subtitle: "Allow Notchy in Privacy & Security → Bluetooth.", button: "Open Settings") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
-                    NSWorkspace.shared.open(url)
+        if !isDemoMode, let blocked = Self.blockedMessage(BluetoothService.authorization) {
+            if blocked.opensSettings {
+                EmptyTabMessage(symbol: "lock.fill", title: blocked.title, subtitle: blocked.subtitle, button: "Open System Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
+                        NSWorkspace.shared.open(url)
+                    }
                 }
+            } else {
+                EmptyTabMessage(symbol: "lock.fill", title: blocked.title, subtitle: blocked.subtitle)
             }
         } else if bluetooth.needsPermission && !isDemoMode {
             EmptyTabMessage(symbol: "headphones", title: "See your Bluetooth devices",
@@ -460,10 +475,10 @@ struct BluetoothTab: View {
             }
         } else if !bluetooth.powerOn && !isDemoMode {
             EmptyTabMessage(symbol: "antenna.radiowaves.left.and.right.slash", title: "Bluetooth is off",
-                            button: "Bluetooth Settings") { bluetooth.openSettings() }
+                            button: "Bluetooth settings") { bluetooth.openSettings() }
         } else if bluetooth.devices.isEmpty {
             EmptyTabMessage(symbol: "headphones", title: "No devices yet",
-                            subtitle: "Pair a device in System Settings to see it here.", button: "Bluetooth Settings") {
+                            subtitle: "Pair a device in System Settings to see it here.", button: "Bluetooth settings") {
                 bluetooth.openSettings()
             }
         } else {
@@ -670,7 +685,7 @@ struct NotificationsTab: View {
         if !notifications.hasAccess {
             EmptyTabMessage(symbol: "bell.badge", title: "See your notifications here",
                             subtitle: "Notchy needs Full Disk Access to read Notification Center.",
-                            button: "Open Privacy Settings") { notifications.openFullDiskAccessSettings() }
+                            button: "Open privacy settings") { notifications.openFullDiskAccessSettings() }
         } else if notifications.history.isEmpty {
             EmptyTabMessage(symbol: "bell.slash", title: "No recent notifications")
         } else {
@@ -794,13 +809,13 @@ struct AgentsTab: View {
     var body: some View {
         if !agents.isInstalled {
             EmptyTabMessage(symbol: "sparkles", title: "T3 Code isn't set up",
-                            subtitle: "Install T3 Code and open it once, so its t3 command is available.",
+                            subtitle: "Install T3 Code and open it once, then come back here.",
                             button: "Get T3 Code") { NSWorkspace.shared.open(URL(string: "https://t3.codes")!) }
         } else if !agents.loaded {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if agents.projects.isEmpty {
             EmptyTabMessage(symbol: "folder.badge.plus", title: "No T3 Code projects found",
-                            subtitle: "Add a project in T3 Code, or add its folder in Settings → Connections.",
+                            subtitle: "Add a project in T3 Code, or add its folder in Settings → Connections → T3 Code agents.",
                             button: "Open T3 Code") { agents.openInT3(nil) }
         } else {
             Group {
@@ -1114,6 +1129,7 @@ struct AgentsTab: View {
                         Text(statusText(t)).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                     } else {
                         Text(t.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                            .layoutPriority(1) // the model name gives way first
                     }
                     if !t.model.isEmpty {
                         Text(t.model).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.5))
@@ -1121,7 +1137,9 @@ struct AgentsTab: View {
                             .background(Capsule().fill(.white.opacity(0.08))).lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    PillButton(title: "Open in T3", symbol: "arrow.up.forward.app") { agents.openInT3(t) }
+                    // Never wraps: a two-line button pushed the request's heading out of view. The title gives way.
+                    PillButton(title: "Open in T3 Code", symbol: "arrow.up.forward.app") { agents.openInT3(t) }
+                        .fixedSize()
                 }
                 messageList(t)
             } else {
@@ -1170,7 +1188,7 @@ struct AgentsTab: View {
                     HStack(spacing: 8) {
                         Label(t.isWaitingOnQuestion ? "Waiting for your answer" : "Waiting for your approval", systemImage: "hand.raised.fill")
                             .font(.system(size: 10.5, weight: .medium)).foregroundStyle(.orange)
-                        PillButton(title: "Review in T3", tint: .orange.opacity(0.9), foreground: .black) { agents.openInT3(t) }
+                        PillButton(title: "Review in T3 Code", tint: .orange.opacity(0.9), foreground: .black) { agents.openInT3(t) }
                     }
                 } else if t.isRunning && !agents.messages.isEmpty {
                     Label("Working…", systemImage: "ellipsis").font(.system(size: 10.5)).foregroundStyle(.green)
@@ -1318,8 +1336,16 @@ struct AgentsTab: View {
         VStack(alignment: .leading, spacing: 5) {
             switch r.kind {
             case .approval(let kind, let prompt, let reason, let options):
-                Label(Self.approvalTitle(kind), systemImage: "hand.raised.fill")
-                    .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.orange)
+                HStack(spacing: 6) {
+                    Label(Self.approvalTitle(kind), systemImage: "hand.raised.fill")
+                        .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.orange).lineLimit(1)
+                        .layoutPriority(1)
+                    if busy { ProgressView().controlSize(.mini) }
+                    Spacer(minLength: 4)
+                    // Up here, so the answers below keep one line and their whole labels.
+                    Button("Review in T3 Code") { agents.openInT3(t) }
+                        .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).fixedSize()
+                }
                 if let main = prompt ?? reason {
                     Text(main)
                         .font(.system(size: 10.5, design: prompt != nil && kind == "command" ? .monospaced : .default))
@@ -1329,21 +1355,8 @@ struct AgentsTab: View {
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.06)))
                         .help(main)
                 }
-                HStack(spacing: 6) {
-                    ForEach(options, id: \.self) { o in
-                        PillButton(title: o.label, tint: Self.isAccept(o.decision) && o.decision == options.first?.decision
-                                       ? .orange.opacity(0.9) : .white.opacity(0.14),
-                                   foreground: Self.isAccept(o.decision) && o.decision == options.first?.decision ? .black : .white) {
-                            act(on: r) { agents.respond(to: r, decision: o.decision, completion: { if $0 { answeredByPerson(r) } }) }
-                        }
-                        .help(o.warning ?? o.label)
-                        .disabled(off)
-                    }
-                    if busy { ProgressView().controlSize(.mini) }
-                    Spacer(minLength: 0)
-                    Button("Review in T3") { agents.openInT3(t) }
-                        .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
-                }
+                ApprovalButtons(options: options, off: off,
+                                pick: { d in act(on: r) { agents.respond(to: r, decision: d, completion: { if $0 { answeredByPerson(r) } }) } })
             case .questions(let qs):
                 if let q = currentQuestion {
                     HStack(spacing: 5) {
@@ -1384,7 +1397,7 @@ struct AgentsTab: View {
                         }
                     }
                     .layoutPriority(1) // the question gives up its second line before the answers get squeezed
-                    Button("Review in T3") { agents.openInT3(t) }
+                    Button("Review in T3 Code") { agents.openInT3(t) }
                         .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
                 }
             }
@@ -1458,5 +1471,27 @@ struct AgentsTab: View {
         case "mcp-elicitation": "A tool needs your input"
         default: "Allow this action?"
         }
+    }
+}
+
+/// An approval's answers. They wrap onto a second line rather than cutting a label short ("Approve for this session"
+/// showed as "Approve fo…" in a narrow pane); "Review in T3 Code" sits by the heading, so in the tab they fit one line.
+/// A label wider than the whole pane (T3 Code sends its own) is still narrowed to fit.
+struct ApprovalButtons: View {
+    let options: [AgentsService.PendingRequest.ApprovalOption]
+    var off = false
+    let pick: (String) -> Void
+
+    var body: some View {
+        WrapStack(spacing: 6, lineSpacing: 6) {
+            ForEach(options, id: \.self) { o in
+                let primary = o.decision.hasPrefix("accept") && o.decision == options.first?.decision
+                PillButton(title: o.label, tint: primary ? .orange.opacity(0.9) : .white.opacity(0.14),
+                           foreground: primary ? .black : .white) { pick(o.decision) }
+                    .help(o.warning ?? o.label)
+                    .disabled(off)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -11,8 +11,8 @@ final class VoiceService: ObservableObject {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .rightCommand: "Hold Right ⌘"
-            case .rightOption: "Hold Right ⌥"
+            case .rightCommand: "Hold right ⌘"
+            case .rightOption: "Hold right ⌥"
             case .off: "Off (mic button only)"
             }
         }
@@ -179,7 +179,7 @@ final class VoiceService: ObservableObject {
             }
             self.permissionNote = nil
             do { try self.beginRecognition() } catch {
-                self.state = .failed("Couldn't start listening: \(error.localizedDescription)")
+                self.state = .failed("Couldn't start listening. Check your microphone, then try again.")
                 self.stopAudio()
             }
         }
@@ -210,7 +210,7 @@ final class VoiceService: ObservableObject {
 
     private func beginRecognition() throws {
         let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-        guard let recognizer, recognizer.isAvailable else { throw EngineError("Speech recognition isn't available for your language.") }
+        guard let recognizer, recognizer.isAvailable else { throw EngineError("Speech recognition isn't available for your language. Type your question instead.") }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
@@ -221,7 +221,7 @@ final class VoiceService: ObservableObject {
         audioEngine = audio
         let input = audio.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0 else { throw EngineError("No microphone found.") }
+        guard format.sampleRate > 0 else { throw EngineError("No microphone found. Connect one, then try again.") }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak req] buffer, _ in req?.append(buffer) }
         tapInstalled = true
         audio.prepare()

@@ -393,7 +393,7 @@ final class AssistantService: ObservableObject {
         let resolver = self.resolver, session = self.session
         Task { @MainActor in
             let credential = await Task.detached { resolver.resolve() }.value
-            guard let credential else { testResult = (false, "No API key or sign-in found."); return }
+            guard let credential else { testResult = (false, "No API key found. Paste one above and click Save."); return }
             var r = URLRequest(url: ClaudeAPI.modelsURL, timeoutInterval: 20)
             for (k, v) in credential.authHeaders { r.setValue(v, forHTTPHeaderField: k) }
             r.setValue(ClaudeAPI.apiVersion, forHTTPHeaderField: "anthropic-version")
@@ -404,7 +404,7 @@ final class AssistantService: ObservableObject {
                 testResult = status == 200 ? (true, "Connected · \(credential.source.title)")
                     : (false, ClaudeAPI.errorMessage(status: status, body: data))
             } catch {
-                testResult = (false, "Couldn't reach api.anthropic.com: \(error.localizedDescription)")
+                testResult = (false, "Couldn't reach Claude. Check your internet connection and try again.")
             }
         }
     }
@@ -495,9 +495,9 @@ final class AssistantService: ObservableObject {
                                            questionLength: question.count, current: chatEngine, preferClaude: preferClaude) else {
             messages.append(ChatMessage(role: .user, text: question, attachmentNames: files.map(\.name)))
             let why = chatHasMail && available.contains(where: \.isClaude)
-                ? "This chat has read your mail, so only Apple's on-device model can answer. Start a New Chat to ask Claude."
+                ? "This chat has read your mail, so only Apple's on-device model can answer. Click New chat to ask Claude."
                 : linkInChat && available.contains(.claudeT3)
-                ? "This chat has text from a link, so it can't go to Claude via T3 Code. Start a New Chat and type your question, or use the on-device model or Claude API."
+                ? "This chat has text from a link, so it can't go to Claude via T3 Code. Click New chat and type your question, or use the on-device model or Claude API."
                 : noEngineMessage(hasFiles: !files.isEmpty)
             messages.append(ChatMessage(role: .assistant, text: why, isError: true))
             return

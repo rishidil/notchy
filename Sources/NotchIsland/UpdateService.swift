@@ -315,7 +315,7 @@ final class UpdateService: ObservableObject {
         let task = URLSession.shared.downloadTask(with: release.zipURL) { [weak self] tmp, response, error in
             guard let self else { return }
             guard let tmp, (response as? HTTPURLResponse)?.statusCode == 200 else {
-                DispatchQueue.main.async { self.state = .failed(error == nil ? "Download failed" : "You're offline") }
+                DispatchQueue.main.async { self.state = .failed(error == nil ? "Download failed. Try again, or download it from GitHub." : "You're offline. Connect to the internet and try again.") }
                 return
             }
             self.unpackAndInstall(zip: tmp, replacing: appURL, version: release.version)
@@ -345,15 +345,15 @@ final class UpdateService: ObservableObject {
             unzip.arguments = ["-x", "-k", zip.path, work.path]
             try unzip.run()
             unzip.waitUntilExit()
-            guard unzip.terminationStatus == 0 else { return fail("Couldn't unpack the update") }
+            guard unzip.terminationStatus == 0 else { return fail("Couldn't unpack the update. Try again, or download it from GitHub.") }
         } catch {
-            return fail("Couldn't prepare the update")
+            return fail("Couldn't prepare the update. Try again, or download it from GitHub.")
         }
         guard let newApp = (try? fm.contentsOfDirectory(at: work, includingPropertiesForKeys: nil))?
-            .first(where: { $0.pathExtension == "app" }) else { return fail("The update didn't contain an app") }
+            .first(where: { $0.pathExtension == "app" }) else { return fail("The update didn't contain an app. Try again, or download it from GitHub.") }
 
         // Only install an app signed by the same certificate as this one.
-        guard Self.isSignedLikeMe(newApp) else { return fail("The update's signature didn't match. Not installed.") }
+        guard Self.isSignedLikeMe(newApp) else { return fail("This update isn't signed by Notchy, so it wasn't installed. Download it from GitHub instead.") }
         // And only one this Mac can run: the swap removes this version, so an app that won't open would leave none.
         if let minimum = Self.minimumOS(ofApp: newApp), Self.compare(minimum, osVersion) > 0 {
             return fail(Self.needsMacOSMessage(version, minimum: minimum))
