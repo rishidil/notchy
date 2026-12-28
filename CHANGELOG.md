@@ -1,10 +1,27 @@
 # Changelog
 
-## VERSION: Clearer AI and voice messages
+## 1.34.40: Clearer AI and voice messages
 
 - **Voice and on-device AI messages now say what to do next.** On a Mac without a microphone, when speech recognition
   isn't available, or when Apple's model can't answer (a language it doesn't support yet, still getting ready, or
   busy), Notchy says what happened and what to try, such as asking Claude instead.
+## 1.34.39: Out of the way of Apple's charging pill at once
+
+- **Fixed: on a Mac with Apple's Dynamic Island, plugging in the charger during a timer or another live activity could
+  draw Notchy under Apple's charging pill for about half a second.** Notchy now moves aside the moment you plug in or
+  unplug, and does the same when AirPods or Beats headphones connect, the way it already did for volume and
+  brightness.
+
+## 1.34.38: Calendar invites can't make the AI act
+
+- **Fixed: an event someone invited you to could steer the AI.** Anyone can put an event in your calendar, so once
+  the AI has read your calendar or your daily brief in a chat, everything it wants to do in that chat waits for your
+  **Confirm**. Start a **New Chat** to go back to your usual setting.
+## 1.34.37: Agent buttons show their whole label
+
+- **Fixed: in the Agents tab, "Open in T3 Code" broke onto two lines and hid the request's heading, and "Approve for
+  this session" and "Review in T3 Code" were cut short.** The buttons keep one line and their whole label now:
+  "Review in T3 Code" sits next to the heading, and the answers wrap onto a second line if the pane is too narrow.
 
 ## 1.34.36: The Music tab rests while music is paused
 

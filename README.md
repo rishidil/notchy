@@ -394,8 +394,9 @@ T3 Code runs on your Mac: Notchy talks only to it, reading its local thread data
 
 - **Links can't make the AI act.** `notchy://ask` only fills in the question; you press Return to send it. Text from
   a link never goes to Claude via T3 Code, and any action it leads to needs your **Confirm**.
-- **Outside content can't either.** When files you dropped, web pages Claude read, a `notchy://` link or a reply from
-  T3 Code or Claude Code is involved, AI actions become proposals you confirm.
+- **Outside content can't either.** When files you dropped, web pages Claude read, a `notchy://` link, a reply from
+  T3 Code or Claude Code, or calendar events and synced to-dos the AI looked up (anyone can send you an invite) are
+  involved, AI actions become proposals you confirm.
 - **Claude Code can only talk.** Notchy runs your `claude` with every tool off (no commands, files, web or MCP
   servers), in an empty folder, with your question sent through standard input and nothing saved to its history.
   It stops the run if Claude Code reports a tool that could act. Your own Claude Code settings and hooks aren't
@@ -560,7 +561,7 @@ the island and flags the island dropping, jumping or blinking. More in the
 | `HomeLayoutIntents.swift` | The Shortcuts action and Focus filter that switch Home's layout; their metadata is made at build time by `scripts/appintents-metadata.sh` |
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
 | `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices: change notification, slow poll as backstop), media-key event tap |
-| `AppleHUDHandover.swift`, `NotchViewModel+HUDHandover.swift` | With Apple's island: moving aside for its volume and brightness HUD as soon as the change happens (short measurement burst, nothing between changes) |
+| `AppleHUDHandover.swift`, `NotchViewModel+HUDHandover.swift` | With Apple's island: moving aside for its volume and brightness HUD, charging pill and AirPods card as soon as the change happens (short measurement burst, nothing between changes) |
 | `NotificationWatcher.swift` | Reads new entries from Notification Center's local database (read-only) |
 | `SystemServices.swift` | Battery (IOKit), Calendar (EventKit), quick toggles, app shelf |
 | `BatteryReminders.swift` | Low-battery reminder rules (pure, tested) and turning on Low Power Mode |

@@ -210,7 +210,10 @@ export default function DocsPage() {
                 change itself lays out the size Apple’s island grew to last time, in the same turn, before measuring:
                 a key press always (the size is forgotten if a press from rest doesn’t grow it), a change event while
                 its last guess came true (one that Apple’s island didn’t show, such as auto-brightness or Control
-                Center, stops event guesses until Apple’s island grows for one again). These moves use a quicker spring (<C>NotchViewModel.handoverSpring</C>) so both islands
+                Center, stops event guesses until Apple’s island grows for one again). The same burst starts when the
+                charger is plugged in or out (IOKit’s power-source notification, for Apple’s charging pill) and when
+                AirPods or Beats headphones connect (IOBluetooth, for Apple’s card), each with its own remembered
+                size, so Notchy’s live activity is never drawn under them. These moves use a quicker spring (<C>NotchViewModel.handoverSpring</C>) so both islands
                 move together.
               </li>
               <li>
@@ -494,7 +497,7 @@ export default function DocsPage() {
             <P>The rules Notchy follows so the AI can&apos;t be steered by someone other than the user:</P>
             <UL>
               <li><strong className="text-foreground">Links only fill in.</strong> <C>notchy://ask</C> pre-fills the composer with a notice; a person presses Send. Link text is marked untrusted: it&apos;s never sent to Claude via T3 Code (it may go to Claude Code, which has no tools), and its actions need confirming.</li>
-              <li><strong className="text-foreground">Untrusted content means confirm.</strong> Actions become proposals when dropped files are attached, after the Claude API has read web pages in that answer, and for anything in a T3 Code or Claude Code reply.</li>
+              <li><strong className="text-foreground">Untrusted content means confirm.</strong> Actions become proposals when dropped files are attached, after the Claude API has read web pages in that answer, for anything in a T3 Code or Claude Code reply, and for the rest of a chat once the AI has looked up calendar events (an invite can carry any title), the daily brief or to-dos synced from Google Tasks.</li>
               <li><strong className="text-foreground">Claude Code runs with nothing to act with.</strong> No tools, no MCP servers, an empty folder, no saved session, the question on stdin, and a stop if it reports a tool that could act. Notchy never reads or stores its sign-in.</li>
               <li><strong className="text-foreground">No full-access agents.</strong> Notchy&apos;s T3 Code chats are created in <C>approval-required</C> mode. If that isn&apos;t possible, Notchy refuses to start the chat instead of falling back to T3 Code&apos;s full-access default.</li>
               <li><strong className="text-foreground">Mail stays on the Mac (groundwork, not shipped).</strong> When a mail source ships, mail is summarized only by Apple&apos;s on-device model, never sent to Claude, never acted on, and a chat that reads it needs Confirm for every action.</li>

@@ -48,7 +48,7 @@ just one example.
 | **App shelf** | `HomeShelfTests`, `HomeTilesTests` | Covered |
 | **Notch size** (Large, Medium, Small) | `MinimalNotchTests`, `IslandCompactTests`, `RegressionInvariantTests` ⟳ | Covered |
 | **Look** (Black, Liquid Glass) | `IslandLookTests`, `RegressionInvariantTests` (glass ⟳) | Covered; glass itself is drawn by the window server (on screen) |
-| **Battery** (charging pop-up, 20% and 10% reminders, Low Power Mode) | `BatteryTests`, `PopupGateTests` (charger, reminders), `IslandOwnershipTests`, `SystemEventsTests` (charger through the real power path; Apple's island owns the pop-up ⟳) | Covered |
+| **Battery** (charging pop-up, 20% and 10% reminders, Low Power Mode) | `BatteryTests`, `PopupGateTests` (charger, reminders), `IslandOwnershipTests`, `SystemEventsTests` (charger through the real power path; Apple's island owns the pop-up; Notchy steps aside for Apple's charging pill within one 33 ms step ⟳), `AppleHUDHandoverTests` (charger and AirPods follow Apple's island) | Covered |
 | **Dynamic Island Macs** (layout beside Apple's island, Live Activities, ownership) | `DynamicIslandTests`, `IslandWindowTests`, `IslandActivityTests`, `IslandOwnershipTests`, `IslandCompactTests`, `IslandGlitchTests`, `MacProfileSweepTests` ⟳ | Covered; Apple's own animations are on screen (`motion-check.sh --events`) |
 | **Every kind of Mac** (notch sizes, scalings, no notch, clamshell, several displays) | `MacProfileSweepTests` ⟳, `NewMacTests`, `DynamicIslandTests` | Covered for placement; drawing is on screen |
 | **Keyboard focus and menu bar** | `AppFocusTests`, `RegressionInvariantTests` (focus across every tab ⟳) | Covered |
