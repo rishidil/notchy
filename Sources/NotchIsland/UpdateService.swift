@@ -172,10 +172,14 @@ final class UpdateService: ObservableObject {
 
     /// GitHub limits how often one address may ask without an account. Says how long to wait, from its headers.
     private static func rateLimited(_ http: HTTPURLResponse, now: Date) -> String {
+        // As GitHub asks: Retry-After when it's there (its short "slow down" limit), else the hourly window's reset time,
+        // but only once that window is used up (it can be most of an hour away while requests are still left).
         var wait: TimeInterval?
-        if let after = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) { wait = after }
-        if let reset = http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(TimeInterval.init) {
-            wait = max(wait ?? 0, reset - now.timeIntervalSince1970)
+        if let after = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) {
+            wait = after
+        } else if http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0",
+                  let reset = http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(TimeInterval.init) {
+            wait = reset - now.timeIntervalSince1970
         }
         guard let wait, wait.isFinite, wait > 0 else { return "GitHub is busy. Try again in an hour." }
         let minutes = min(max(Int((wait / 60).rounded(.up)), 1), 60)
