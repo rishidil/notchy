@@ -132,3 +132,60 @@ extension WeatherReplyTests {
         #expect(sent == 2 && weather.status == .ready)
     }
 }
+
+extension WeatherReplyTests {
+    /// Switching Settings → Features → Weather → Units showed the old numbers in the new unit (3 °C read as "3°" in
+    /// Fahrenheit) until the next forecast arrived, and for good while offline. Both ways, offline: what's shown
+    /// switches at once, temperatures, highs, lows, hours and wind.
+    @Test @MainActor func switchingUnitsConvertsWhatsShownAtOnceEvenOffline() async throws {
+        for startInFahrenheit in [false, true] {
+            let suite = "notchy.tests.weather.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { UserDefaults().removePersistentDomain(forName: suite) }
+            defaults.set(startInFahrenheit, forKey: "weatherFahrenheit")
+            let boston = WeatherService.Place(name: "Boston", detail: "MA", latitude: 42.36, longitude: -71.06)
+            defaults.set(try JSONEncoder().encode(boston), forKey: "weatherPlace")
+            let weather = WeatherService(defaults: defaults)
+            defer { weather.stop() }
+            var online = true
+            weather.send = { _, done in online ? done(Self.reply(), nil) : done(nil, URLError(.notConnectedToInternet)) }
+            weather.start(polls: false)
+            await drainMainQueue(after: 0)
+            online = false
+            weather.setFahrenheit(!startInFahrenheit)
+            await drainMainQueue(after: 0)
+            let f = !startInFahrenheit
+            let t = { WeatherService.convert($0, toFahrenheit: f) }
+            let c = try #require(weather.current)
+            #expect(abs(c.temperature - t(3)) < 0.001 && abs((c.feelsLike ?? .nan) - t(1)) < 0.001, "\(c)")
+            #expect(abs((c.wind ?? .nan) - WeatherService.convertWind(5, toFahrenheit: f)) < 0.001)
+            #expect(weather.hours.map(\.temperature).map { $0.rounded() } == [7.0, 8, 9, 10].map { t($0).rounded() })
+            #expect(weather.days.map(\.high).map { $0.rounded() } == [5.0, 6, 7].map { t($0).rounded() })
+            #expect(weather.days.map(\.low).map { $0.rounded() } == [0.0, 1, 2].map { t($0).rounded() })
+            #expect(weather.format(c.temperature) == (f ? "37°" : "-16°"))
+            // And back again: the numbers return to the reply's.
+            weather.setFahrenheit(startInFahrenheit)
+            #expect(abs((weather.current?.temperature ?? .nan) - 3) < 0.001)
+        }
+    }
+
+    /// A forecast asked for in one unit that arrives after a switch to the other is shown in the unit picked now.
+    @Test @MainActor func aForecastArrivingAfterASwitchIsShownInTheNewUnit() async throws {
+        let suite = "notchy.tests.weather.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "weatherFahrenheit")
+        let boston = WeatherService.Place(name: "Boston", detail: "MA", latitude: 42.36, longitude: -71.06)
+        defaults.set(try JSONEncoder().encode(boston), forKey: "weatherPlace")
+        let weather = WeatherService(defaults: defaults)
+        defer { weather.stop() }
+        var waiting: [(Data?, Error?) -> Void] = []
+        weather.send = { _, done in waiting.append(done) }
+        weather.start(polls: false)
+        weather.setFahrenheit(true) // asks again, in °F
+        #expect(waiting.count == 2)
+        waiting[0](Self.reply(), nil) // the °C answer arrives after the switch
+        await drainMainQueue(after: 0)
+        #expect(weather.useFahrenheit && abs((weather.current?.temperature ?? .nan) - 37.4) < 0.001)
+    }
+}
