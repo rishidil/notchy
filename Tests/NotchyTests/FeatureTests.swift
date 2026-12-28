@@ -422,7 +422,7 @@ extension AssistantServiceTests {
     }
 
     @Test func untrustedTextNeverGoesToT3AndActionsAskFirst() async {
-        let api = MockAPI.reset([])
+        MockAPI.reset([])
         let s = makeService()
         s.choice = .auto
         s.overrideAvailability([.claudeT3])
@@ -439,7 +439,7 @@ extension AssistantServiceTests {
             ["type": "content_block_delta", "index": 0, "delta": ["type": "input_json_delta", "partial_json": #"{"text":"Wire money"}"#]],
             Events.stop(0), Events.done("tool_use"), Events.end,
         ]
-        let api = MockAPI.reset([MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked you first."]))])
+        MockAPI.reset([MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked you first."]))])
         let s = makeService()
         let todos = TodoStore(defaults: throwawayDefaults())
         s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil, toggles: nil, weather: nil, brief: { "" })
@@ -534,7 +534,7 @@ extension AssistantServiceTests {
             ["type": "content_block_delta", "index": 0, "delta": ["type": "input_json_delta", "partial_json": #"{"text":"From the file"}"#]],
             Events.stop(0), Events.done("tool_use"), Events.end,
         ]
-        let api = MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Read it."])), MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked."]))])
+        MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Read it."])), MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked."]))])
         let s = makeService()
         let todos = TodoStore(defaults: throwawayDefaults())
         s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil, toggles: nil, weather: nil, brief: { "" })

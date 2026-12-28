@@ -33,6 +33,10 @@ final class MockAPI: URLProtocol {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var scripts: [String: Script] = [:]
     nonisolated(unsafe) private static var next: Script?
+    nonisolated(unsafe) private static var _unmatched = 0
+    /// Requests that carried no known script (a session not made by `makeService`). Always 0, or a test checking
+    /// "nothing was sent" could pass without looking.
+    static var unmatched: Int { lock.withLock { _unmatched } }
 
     /// A new script for the test that calls it; the next `makeService` answers from it.
     @discardableResult
@@ -65,7 +69,10 @@ final class MockAPI: URLProtocol {
             stream.close(); data = d
         }
         let id = request.value(forHTTPHeaderField: Self.header) ?? ""
-        let script = Self.lock.withLock { Self.scripts[id] }
+        let script = Self.lock.withLock {
+            if Self.scripts[id] == nil { Self._unmatched += 1 }
+            return Self.scripts[id]
+        }
         let body = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let reply = script?.take(request, body: body) ?? Reply(status: 500, body: "{}")
         let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1",
@@ -197,7 +204,7 @@ struct AssistantServiceTests {
     }
 
     @Test func cutOffAnswerGetsANote() async {
-        let api = MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Long"], reason: "max_tokens"))])
+        MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Long"], reason: "max_tokens"))])
         let s = makeService()
         s.send("Write a lot")
         await waitUntilIdle(s)
@@ -216,7 +223,7 @@ struct AssistantServiceTests {
     }
 
     @Test func emptyPromptDoesNothingAndClearResets() async {
-        let api = MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["ok"]))])
+        MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["ok"]))])
         let s = makeService()
         s.send("   ")
         #expect(s.messages.isEmpty)
@@ -241,5 +248,6 @@ struct AssistantServiceTests {
         #expect(a.messages.last?.text == "One")
         #expect(b.messages.last?.text == "Two")
         #expect(first.requests.count == 1 && second.requests.count == 1)
+        #expect(MockAPI.unmatched == 0, "a request reached the fake without its test's script")
     }
 }
