@@ -1106,7 +1106,8 @@ final class AgentsService: ObservableObject {
     }
 
     /// Demo: a thread waiting for approval (or with a question), selected.
-    func applyDemoWaiting(question: Bool) {
+    /// `longOptions`: a question with many long answers (`question-long`), the most a card has to fit.
+    func applyDemoWaiting(question: Bool, longOptions: Bool = false) {
         let now = Date()
         var t = AgentThread(id: "t0", projectID: "p2", projectTitle: "api", projectPath: "/demo/api",
                             title: question ? "Migrate the users table" : "Upgrade to Postgres 17",
@@ -1123,13 +1124,22 @@ final class AgentsService: ObservableObject {
         pending = [question
             ? PendingRequest(id: "r1", threadID: "t0", kind: .questions([
                 .init(id: "q1", header: "Backfill", question: "What should existing users get for plan?",
-                      options: [.init(label: "free", description: "Everyone starts on the free plan"),
-                                .init(label: "pro", description: "Grandfather current users into pro"),
-                                .init(label: "null", description: "Leave it empty and decide later")])]))
+                      options: longOptions ? Self.demoLongOptions
+                        : [.init(label: "free", description: "Everyone starts on the free plan"),
+                           .init(label: "pro", description: "Grandfather current users into pro"),
+                           .init(label: "null", description: "Leave it empty and decide later")])]))
             : PendingRequest(id: "r1", threadID: "t0", kind: .approval(requestKind: "command",
                 prompt: "docker compose up -d --force-recreate db", reason: "Recreate the database container",
                 options: PendingRequest.defaultApprovalOptions))]
     }
+
+    static let demoLongOptions: [PendingRequest.Question.Option] = [
+        .init(label: "Free plan for everyone", description: "Everyone starts on the free plan"),
+        .init(label: "Pro for current users (grandfathered)", description: "Grandfather current users into pro"),
+        .init(label: "Leave it empty for now", description: "Decide later"),
+        .init(label: "Match their Stripe subscription", description: "Read each user's plan from Stripe"),
+        .init(label: "Ask me again after the migration runs", description: "Run the migration first"),
+    ]
 
     // MARK: Helpers
 

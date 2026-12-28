@@ -15,8 +15,12 @@ final class FileShelf: ObservableObject {
 
     @Published private(set) var items: [Item] = []
     private let key = "fileShelfPaths"
+    /// Whether the shelf is saved between launches. Off for test fixtures, which neither read nor write it.
+    private let persists: Bool
 
-    init() {
+    init(persists: Bool = true) {
+        self.persists = persists
+        guard persists else { return }
         items = (AppDefaults.store.stringArray(forKey: key) ?? [])
             .filter { FileManager.default.fileExists(atPath: $0) }
             .map { Item(url: URL(fileURLWithPath: $0)) }
@@ -112,7 +116,7 @@ final class FileShelf: ObservableObject {
     func applyDemo(_ urls: [URL]) { items = urls.map { Item(url: $0, sample: true) } }
 
     private func save() {
-        guard !isDemoMode else { return }
+        guard persists, !isDemoMode else { return }
         AppDefaults.store.set(items.map(\.url.path), forKey: key)
     }
 }

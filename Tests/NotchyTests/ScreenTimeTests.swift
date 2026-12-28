@@ -48,3 +48,73 @@ struct ScreenTimeTests {
         #expect(redraws < tallies, "the island redrew \(redraws) times for \(tallies) tallies")
     }
 }
+
+/// Settings → Features → Screen Time → Reset Screen Time History.
+@Suite("Reset Screen Time History", .serialized)
+struct ScreenTimeResetTests {
+    static func tempFile() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("notchy-screentime-\(UUID().uuidString).json")
+    }
+
+    /// Reset forgets every day (today, the week's bars, older days), starts counting from now, and writes that down at
+    /// once, so it's still empty after a restart, whether Screen Time was on or off when you pressed it.
+    @Test @MainActor func resetForgetsEveryDayAndStaysForgottenAfterARestart() throws {
+        for running in [false, true] {
+            let file = Self.tempFile()
+            defer { try? FileManager.default.removeItem(at: file) }
+            let tracker = ScreenTimeTracker(fileURL: file)
+            if running { tracker.start() }
+            defer { tracker.stop() }
+            let now = Date()
+            for day in 0..<20 {
+                let date = Calendar.current.date(byAdding: .day, value: -day, to: now)!
+                tracker.record(3600, app: "sample.notchy.editor", at: date)
+                tracker.record(600, app: "sample.notchy.browser", at: date)
+            }
+            #expect(tracker.total(for: now) == 4200 && tracker.week.allSatisfy { $0.seconds > 0 })
+            tracker.saveNow()
+
+            let pressed = Date()
+            tracker.reset()
+            // While tracking, the app in front right now may have earned a moment since Reset: never a minute.
+            #expect(tracker.usage().isEmpty && tracker.total(for: now) < 60, "[running \(running)]")
+            #expect(tracker.week.allSatisfy { $0.seconds < 60 } && tracker.week.count == 7)
+            #expect(tracker.shown.rows.isEmpty && tracker.shown.week.allSatisfy { $0 == 0 })
+            let since = try #require(tracker.since)
+            #expect(since >= pressed.addingTimeInterval(-1) && since <= Date())
+
+            // A restart reads the file: still empty, and counting from when you pressed Reset.
+            tracker.stop()
+            let again = ScreenTimeTracker(fileURL: file)
+            again.start()
+            defer { again.stop() }
+            #expect(again.total(for: now) < 60 && again.week.allSatisfy { $0.seconds < 60 }, "[running \(running)] came back")
+            #expect(abs((again.since ?? .distantPast).timeIntervalSince(since)) < 1)
+        }
+    }
+
+    /// Reset tells the Screen Time tab to redraw (it publishes only when what's shown changes), and new time after it
+    /// counts from zero.
+    @Test @MainActor func resetRedrawsTheTabAndCountsFromZero() {
+        let file = Self.tempFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let tracker = ScreenTimeTracker(fileURL: file)
+        tracker.record(7200, app: "sample.notchy.editor", at: Date())
+        var changes = 0
+        let sub = tracker.objectWillChange.sink { changes += 1 }
+        defer { sub.cancel() }
+        tracker.reset()
+        #expect(changes >= 1)
+        tracker.record(120, app: "sample.notchy.chat", at: Date())
+        #expect(tracker.usage().map(\.bundleID) == ["sample.notchy.chat"] && tracker.total(for: Date()) == 120)
+    }
+
+    /// A test that made a tracker without a file of its own wrote over the person's real Screen Time history (a lock
+    /// event saves). In a test run the default file is a temporary one, never the one in Application Support.
+    @Test func testsNeverUseYourScreenTimeFile() {
+        let real = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path
+        #expect(ScreenTimeTracker.isTestProcess(ProcessInfo.processInfo))
+        #expect(!ScreenTimeTracker.defaultFileURL.path.hasPrefix(real), "\(ScreenTimeTracker.defaultFileURL.path)")
+        #expect(ScreenTimeTracker.defaultFileURL.path.hasPrefix(FileManager.default.temporaryDirectory.path))
+    }
+}

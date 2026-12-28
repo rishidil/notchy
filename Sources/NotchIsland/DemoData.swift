@@ -103,6 +103,8 @@ enum DemoData {
     @discardableResult
     static func apply(state: String, on vm: NotchViewModel, path: String? = nil) -> Bool {
         vm.dropPreview = false
+        // After `weather-no-location`, every other state shows the sample forecast again.
+        if !state.hasSuffix("weather-no-location"), vm.weather.status == .needsLocation { vm.weather.applyDemo() }
         // size-<large|medium|small>-<any other state>: the same demo state at that size (not saved). With `all-` in front,
         // every kind of live activity is on at that size, so pop-ups that are off by default can be shown too.
         if state.hasPrefix("size-") {
@@ -127,6 +129,8 @@ enum DemoData {
                 if rest.hasPrefix("tab-"), let t = NotchTab(rawValue: String(rest.dropFirst(4))) {
                     config.setTab(t, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
                 }
+                if rest == "weather-no-location" { config.setTab(.weather, on: true, for: size, largeTabs: Set(vm.largeNotchTabs)) }
+                if rest.hasPrefix("question") || rest == "approval" { config.setTab(.agents, on: true, for: size, largeTabs: Set(vm.largeNotchTabs)) }
                 if rest.hasPrefix("calendar-") { config.setTab(.calendar, on: true, for: size, largeTabs: Set(vm.largeNotchTabs)) }
                 vm.minimal = config
                 vm.demoSetSize(size)
@@ -303,6 +307,11 @@ enum DemoData {
             if t == .claude { vm.assistant.demoQuick() } // one question with its answer, not what an earlier shot left
             vm.selectTab(t)
             vm.expand()
+        case "weather-no-location":
+            // The Weather tab on a Mac whose location can't be had: "Where are you?" with Choose a city.
+            vm.weather.applyDemoNoLocation()
+            apply(state: "tab-weather", on: vm, path: path)
+            vm.weather.applyDemoNoLocation() // after the tab's sample forecast
         case "voice":
             vm.collapse()
             vm.voice.applyDemo("What's on my calendar this afternoon?")
@@ -336,8 +345,9 @@ enum DemoData {
         case "claude-done":
             vm.collapse()
             vm.show(.toast(symbol: "sparkle", text: "Claude · Q3 plan in one line: ship onboarding by Aug 15", tint: .claude), for: 60, tab: .claude, kind: NotchViewModel.answerPopUpKind)
-        case "approval", "question":
-            vm.agents.applyDemoWaiting(question: state == "question")
+        case "approval", "question", "question-long":
+            if !vm.isTabEnabled(.agents) { vm.demoEnableAllTabs() } // (`--sizes` at Large starts without the Agents tab)
+            vm.agents.applyDemoWaiting(question: state != "approval", longOptions: state == "question-long")
             vm.selectTab(.agents)
             vm.expand()
         case "approval-live", "approval-compact":

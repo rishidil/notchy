@@ -1,10 +1,67 @@
 # Changelog
 
-## 1.34.52: The Calendar's week heading fits
+## 1.34.55: The Calendar's week heading fits
 
 - **Fixed: in the Calendar tab's Week view, a week across New Year was cut off as "Dec 27, 2026 – Ja…".** The
   heading now shows just the days ("Dec 27 – Jan 2") with the years on the line below ("2026 – 2027"), and fits in
   every language.
+
+## 1.34.54: Every answer to an agent's question shows whole
+
+- **Fixed: in the Agents tab, when an agent asked a question with several long answers, the answer buttons were cut
+  off, sometimes to half a button or a thin sliver.** The answers now wrap onto more lines when there's room, and
+  otherwise sit in one row you scroll sideways, so every button is whole and can be clicked, at every notch size.
+  "Review in T3 Code" moved up next to the question's heading to make room.
+
+## 1.34.53: Tests never touch the saved shelf
+
+- **Behind the scenes: Notchy's own tests no longer save files to the shelf's settings.** Nothing changes in the app:
+  your shelf is saved and restored exactly as before. This only keeps test runs from sharing (and leaving behind)
+  shelf files.
+
+## 1.34.52: Voice on a Mac with no microphone
+
+- **Fixed: on a Mac with no microphone (such as a Mac mini with nothing plugged in), holding the talk key or clicking
+  the mic asked for microphone access and then did nothing.** The mic button now hides, the AI tab says "Connect a
+  microphone to talk", the talk key shows "No microphone" instead of listening, and Notchy no longer asks for
+  microphone access you can't use. Plug in a microphone, a headset or AirPods and voice comes back on its own.
+
+## 1.34.51: A locked Mac stays paused
+
+- **Fixed: when the screen lit up on a locked Mac (you moved the mouse, or a notification arrived), Notchy started its
+  background work again and Screen Time counted the time on the lock screen.** Both now wait until you unlock.
+
+## 1.34.50: Update errors say what really went wrong
+
+- **Fixed: when checking for or downloading an update failed, Notchy always said "You're offline", even when your Mac
+  was online.** It now tells apart being offline, GitHub not answering, GitHub asking Notchy to wait (with how long),
+  and a download that broke off, and says what to do next for each.
+
+## 1.34.49: Update errors in plain words
+
+- **Fixed: with Notchy opened straight from Downloads or from its disk image, Update Now showed a long file path
+  like "Can't write to /private/var/folders/…".** It now says what to do in plain words: drag Notchy
+  into Applications in Finder, then open it from there and try again. On an account that can't change Applications,
+  it says to ask an administrator.
+
+## 1.34.48: Tests for Reset Screen Time History
+
+- **For contributors:** Reset Screen Time History now has tests. Tests always use a Screen Time file of their own,
+  even ones that forget to ask for it, so running them never touches your Screen Time history. Nothing changes in the
+  app itself.
+
+## 1.34.47: Choose a city when Notchy can't find you
+
+- **Fixed: when your Mac couldn't work out where it is (a Mac mini, no Wi-Fi nearby, Location turned off), the Weather
+  tab only said "Couldn't find your location" with Try again, and there was no quick way to pick a city.** The tab
+  now asks "Where are you?" and its **Choose a city** button opens a city search straight away. Pick a city and the
+  forecast loads. To go back to your location, choose **Automatic** in **Settings → Features → Weather**.
+
+## 1.34.46: Efficiency mode waits for a full busy minute after sleep
+
+- **Fixed: Efficiency mode could switch on right after your Mac woke up.** A busy moment just before the display went
+  to sleep and another just after it woke counted as one busy minute. Now only time awake counts, both for switching
+  on and for switching off again.
 
 ## 1.34.45: Update links ask before installing
 

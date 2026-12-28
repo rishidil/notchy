@@ -64,9 +64,11 @@ enum HomeShortcut: String, CaseIterable, Identifiable {
 
     var tint: Color { tab?.tint ?? .white }
 
-    /// Whether the button shows, given which tabs are turned on.
-    func isAvailable(enabledTabs: Set<NotchTab>) -> Bool {
+    /// Whether the button shows, given which tabs are turned on. Talk to AI also needs a microphone (a Mac mini with
+    /// none would get a button that can only fail, and the open panel shows no pop-up to say why).
+    func isAvailable(enabledTabs: Set<NotchTab>, hasMicrophone: Bool = true) -> Bool {
         guard self != .off, let tab else { return false }
+        if self == .talk && !hasMicrophone { return false }
         return enabledTabs.contains(tab)
     }
 }
@@ -74,7 +76,7 @@ enum HomeShortcut: String, CaseIterable, Identifiable {
 extension NotchViewModel {
     /// Does what the Home shortcut button is set to.
     func runHomeShortcut(_ shortcut: HomeShortcut) {
-        guard shortcut.isAvailable(enabledTabs: Set(tabs)) else { return }
+        guard shortcut.isAvailable(enabledTabs: Set(tabs), hasMicrophone: voice.hasMicrophone) else { return }
         switch shortcut {
         case .askAI:
             withAnimation(Self.spring) { tab = .claude }
@@ -154,7 +156,7 @@ struct HomeShortcutButton: View {
 
     var body: some View {
         let s = vm.homeShortcut
-        if s.isAvailable(enabledTabs: Set(vm.tabs)) {
+        if s.isAvailable(enabledTabs: Set(vm.tabs), hasMicrophone: vm.voice.hasMicrophone) {
             if s == .talk { TalkShortcutButton(voice: vm.voice) { vm.runHomeShortcut(s) } } else {
                 ShortcutPill(title: s.title, symbol: s.symbol, tint: s.tint, help: s.menuTitle) { vm.runHomeShortcut(s) }
             }
