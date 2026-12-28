@@ -130,6 +130,7 @@ enum DemoData {
                     config.setTab(t, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
                 }
                 if rest == "weather-no-location" { config.setTab(.weather, on: true, for: size, largeTabs: Set(vm.largeNotchTabs)) }
+                if rest.hasPrefix("question") || rest == "approval" { config.setTab(.agents, on: true, for: size, largeTabs: Set(vm.largeNotchTabs)) }
                 vm.minimal = config
                 vm.demoSetSize(size)
             }
@@ -343,8 +344,9 @@ enum DemoData {
         case "claude-done":
             vm.collapse()
             vm.show(.toast(symbol: "sparkle", text: "Claude · Q3 plan in one line: ship onboarding by Aug 15", tint: .claude), for: 60, tab: .claude, kind: NotchViewModel.answerPopUpKind)
-        case "approval", "question":
-            vm.agents.applyDemoWaiting(question: state == "question")
+        case "approval", "question", "question-long":
+            if !vm.isTabEnabled(.agents) { vm.demoEnableAllTabs() } // (`--sizes` at Large starts without the Agents tab)
+            vm.agents.applyDemoWaiting(question: state != "approval", longOptions: state == "question-long")
             vm.selectTab(.agents)
             vm.expand()
         case "approval-live", "approval-compact":
