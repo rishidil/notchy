@@ -36,9 +36,9 @@ just one example.
 | **To-Do** (priorities, Google Tasks) | `TodoPriorityTests`, `GoogleTasksTests` | Covered |
 | **Live lyrics** | `CoverageGapTests` (every LRC timestamp form, odd text, the line shown at every 50 ms of a song ⟳), `IslandOwnershipTests` (lyric line beside Apple's island) | Covered; the LRCLIB request itself isn't |
 | **Bluetooth** (battery, connect pop-up once per 10 min) | `PopupGateTests` (Bluetooth devices), `TrackpadGestureTests` (row scrolling), `NewMacTests` | Partly: IOBluetooth is on screen |
-| **System monitor** | `RegressionInvariantTests` (redraws at most once per sample) | Partly |
+| **System monitor** | `RegressionInvariantTests` (redraws at most once per sample), `SystemMonitorTests` (speed units, 40-sample graphs, demo readings) | Partly: the readings themselves come from macOS (on screen) |
 | **Screen Time** | `RegressionInvariantTests` (demo shows sample apps), `ScreenTimeTests` (redraws only when the minutes shown change), `ScreenTimeResetTests` | Partly: which app is in front comes from macOS (on screen) |
-| **Notification history** | `NotificationTests` | Partly |
+| **Notification history** | `NotificationTests` (each notification listed once at launch) | Partly: reading Notification Center's database needs Full Disk Access (on screen) |
 | **Automatic updates** (only a build signed like this one installs) | `DeveloperModeTests` (versions, rollback, betas), `OldCopiesTests`, `CoverageGapTests` (unsigned folders, plain files, missing paths and Apple-signed apps are refused) | Covered; installing a real signed update is on screen |
 | **Swipe between tabs**, touchscreen taps and swipe-up | `TrackpadGestureTests`, `TouchCloseTests`, `TabSwitchTests`, `IslandTapTests` | Covered |
 | **Drop actions / file shelf** | `ReviewRoundSevenTests`, `MinimalNotchTests`, `TabStyleTests` (drag classification), `HomeShelfTests` | Partly: AirDrop, compress and email hand off to macOS |
@@ -75,7 +75,7 @@ just one example.
 | Features → Home → Shortcut button | `HomeShortcutTests` | Covered |
 | Features → Weather → Units, Location | `WeatherUnitsTests`, `WeatherReplyTests` | Covered; asking macOS for Location is on screen |
 | Features → Sports teams | `SportsTests` | Covered |
-| Features → Pomodoro steppers | `CoverageGapTests` (the cycle uses whatever the steppers hold) | Partly |
+| Features → Pomodoro steppers | `CoverageGapTests` (the cycle uses whatever the steppers hold), `PomodoroSettingsTests` (same ranges as the Timer tab, every step, saved values out of range) | Covered |
 | Features → Reset Screen Time History | `ScreenTimeResetTests` (every day forgotten, kept after a restart, on or off, the tab redraws) | Covered |
 | Home (builder, layouts, Switch to Large) | `HomeBuilderTests`, `HomeLayoutsTests` | Covered |
 | Connections → AI (engine, Claude Code, API key, model, web search) | `EngineTests`, `ClaudeCodeTests`, `ClaudeAPITests`, `AvailabilityOrderTests` | Covered |
@@ -83,12 +83,13 @@ just one example.
 | Connections → calendars, Google Tasks | `CalendarAccountsTests`, `GoogleTasksTests` | Covered |
 | AI → Let the AI act / Ask before acting / Talk to the notch / Daily brief | `FeatureTests` | Covered |
 | Permissions → Allow All | none | On screen (each macOS prompt) |
-| General → Updates, Efficiency mode, Show Welcome Again, Quit | `DeveloperModeTests`, `OldCopiesTests`, `EfficiencyTests` (on above 10% for a minute, off after two calm minutes, a sleep breaks the run ⟳, timers skip work asleep and halve in Efficiency mode) | Covered; Show Welcome Again and Quit are plain buttons |
+| General → Updates, Efficiency mode, Show Welcome Again, Quit | `DeveloperModeTests`, `OldCopiesTests`, `EfficiencyTests` (on above 10% for a minute, off after two calm minutes, a sleep breaks the run ⟳, timers skip work asleep and halve in Efficiency mode), `AwakeStateTests` (a lit display on a locked Mac stays paused ⟳) | Covered; Show Welcome Again and Quit are plain buttons |
 
 ## Gaps worth a test next
 
-None that a unit test can reach. What's still marked "Partly" above depends on macOS itself (which app is in front,
-IOBluetooth, the event tap, Full Disk Access): those are checked on screen, below.
+None that a unit test can reach. Every row still marked "Partly" says what's missing, and each of those depends on
+macOS itself (the microphone, Music and Spotify scripting, Notification Center's database, IOBluetooth, which app is in
+front, the event tap, AirDrop): those are checked on screen, below.
 
 ## What only a real Mac shows
 
