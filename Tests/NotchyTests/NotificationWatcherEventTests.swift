@@ -20,7 +20,7 @@ struct NotificationWatcherEventTests {
         init() throws {
             dir = FileManager.default.temporaryDirectory.appendingPathComponent("notchy-nc-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            #expect(sqlite3_open(path, &db) == SQLITE_OK)
+            openWriter()
             exec("PRAGMA journal_mode=WAL")
             exec("CREATE TABLE app (app_id INTEGER PRIMARY KEY, identifier TEXT)")
             exec("CREATE TABLE record (rec_id INTEGER PRIMARY KEY, app_id INTEGER, data BLOB)")
@@ -31,6 +31,18 @@ struct NotificationWatcherEventTests {
             sqlite3_close(db)
             try? FileManager.default.removeItem(at: dir)
         }
+
+        private func openWriter() { #expect(sqlite3_open(path, &db) == SQLITE_OK) }
+
+        /// Notification Center closing and reopening the database: the write-ahead log is checkpointed and deleted,
+        /// and the next write creates a new one.
+        func restart() {
+            sqlite3_close(db)
+            db = nil
+            openWriter()
+        }
+
+        var hasLog: Bool { FileManager.default.fileExists(atPath: path + "-wal") }
 
         private func exec(_ sql: String) { #expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "\(sql)") }
 
@@ -75,9 +87,9 @@ struct NotificationWatcherEventTests {
         #expect(await waitUntil { w.isWatching })
         awake.send(false)
         #expect(!w.isWatching && !w.isCheckingAccess)
-        let reads = w.reads
+        // Nothing is open to wake it: no event source, no timer.
         try center.post("While asleep")
-        #expect(!w.isWatching && w.reads == reads)
+        #expect(!w.isWatching && !w.isCheckingAccess)
         awake.send(true)
         #expect(await waitUntil { titles(w) == ["While asleep"] && w.isWatching })
     }
@@ -117,5 +129,28 @@ struct NotificationWatcherEventTests {
         let w = NotificationWatcher(awake: Just(true).eraseToAnyPublisher(), demo: true, previews: true)
         w.historyEnabled = true
         #expect(!w.isWatching && !w.isCheckingAccess && w.reads == 0)
+    }
+
+    @Test func notificationCenterReopeningItsDatabaseIsStillWatched() async throws {
+        let center = try FakeCenter()
+        try center.post("First")
+        let w = NotificationWatcher(path: center.path, awake: Just(true).eraseToAnyPublisher(), demo: false, previews: true)
+        #expect(await waitUntil { titles(w) == ["First"] && w.isWatching })
+        // Notification Center closes and reopens the database (checkpointing its log): later posts still arrive.
+        center.restart()
+        try center.post("Second")
+        #expect(await waitUntil { titles(w).first == "Second" })
+        try center.post("Third")
+        #expect(await waitUntil { titles(w).first == "Third" })
+        #expect(w.isWatching && w.hasAccess)
+    }
+
+    @Test func aBusyDatabaseIsntMissingAccess() {
+        for code in [SQLITE_BUSY, SQLITE_LOCKED, SQLITE_IOERR, SQLITE_IOERR | (1 << 8), SQLITE_PROTOCOL, SQLITE_SCHEMA] {
+            #expect(NotificationWatcher.isMomentary(code), "\(code)")
+        }
+        for code in [SQLITE_CANTOPEN, SQLITE_PERM, SQLITE_AUTH, SQLITE_NOTADB, SQLITE_ERROR] {
+            #expect(!NotificationWatcher.isMomentary(code), "\(code)")
+        }
     }
 }

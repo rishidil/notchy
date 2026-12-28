@@ -28,7 +28,8 @@ struct NotificationItem: Equatable, Identifiable {
 /// Event-driven: a file-system event source on the database, its write-ahead log and their folder wakes Notchy when
 /// Notification Center writes, and only then is the database read (read-only). Nothing runs while the feature is off or
 /// while the display sleeps; waking up reads once to catch up. Without Full Disk Access there's nothing to watch, so it
-/// checks for access every `accessRetry` seconds (coalesced) while the feature is on and the display is awake.
+/// checks for access every `accessRetry` seconds (coalesced) while the feature is on and the display is awake, and
+/// whenever the feature or the Notifications tab is switched on.
 final class NotificationWatcher: ObservableObject {
     @Published private(set) var hasAccess = false
     @Published private(set) var enabled: Bool
@@ -42,7 +43,11 @@ final class NotificationWatcher: ObservableObject {
     private static let defaultPath = databasePath(macOSMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
                                                   home: NSHomeDirectory(), userDir: darwinUserDir())
     /// How often to check for Full Disk Access while it's missing (and the feature is on).
-    static let accessRetry: TimeInterval = 10
+    static let accessRetry: TimeInterval = 30
+    /// A read that failed for another reason (Notification Center busy checkpointing, say) is tried again this soon, at
+    /// most `transientRetries` times in a row; after that the next file event tries again.
+    static let transientRetry: TimeInterval = 1
+    static let transientRetries = 3
     /// Notification Center writes a record in several steps; one read after they settle.
     static let coalesce: TimeInterval = 0.25
 
@@ -78,6 +83,7 @@ final class NotificationWatcher: ObservableObject {
     private var pendingRearm = false
     /// Bumped whenever watching stops or restarts, so a read already on its way from an older run is dropped.
     private var generation = 0
+    private var transientFailures = 0
 
     /// Whether anything is running: event sources on the database, or the access check. False while off or asleep.
     var isWatching: Bool { !sources.isEmpty }
@@ -111,6 +117,12 @@ final class NotificationWatcher: ObservableObject {
     private func update() {
         stopWatching()
         guard wanted else { return }
+        watchThenRead()
+    }
+
+    /// Opens the event sources before reading, so a write that lands just after the read still wakes Notchy.
+    private func watchThenRead() {
+        if sources.isEmpty { _ = startSources() }
         read()
     }
 
@@ -165,7 +177,7 @@ final class NotificationWatcher: ObservableObject {
                 guard run == self.generation, self.wanted else { return }
                 // The log was created, deleted or replaced: watch the new file (and keep watching the folder).
                 if rearm { self.stopWatching() }
-                self.read()
+                self.watchThenRead()
             }
         }
     }
@@ -183,13 +195,23 @@ final class NotificationWatcher: ObservableObject {
                 self.reads += 1
                 self.apply(result)
                 if result.ok {
+                    self.transientFailures = 0
                     self.retryTimer?.invalidate()
                     self.retryTimer = nil
                     if self.sources.isEmpty, !self.startSources() { self.scheduleRetry() }
-                } else {
+                } else if result.denied {
+                    // No Full Disk Access (or no database): nothing to watch until it's granted.
+                    self.transientFailures = 0
                     self.sources.forEach { $0.cancel() }
                     self.sources = []
                     self.scheduleRetry()
+                } else if self.transientFailures < Self.transientRetries {
+                    // Busy for a moment: keep watching, and try once more shortly.
+                    self.transientFailures += 1
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Self.transientRetry) { [weak self] in
+                        guard let self, run == self.generation, self.wanted else { return }
+                        self.read()
+                    }
                 }
             }
         }
@@ -197,7 +219,7 @@ final class NotificationWatcher: ObservableObject {
 
     private func scheduleRetry() {
         guard retryTimer == nil else { return }
-        retryTimer = Timer.every(Self.accessRetry) { [weak self] _ in self?.read() }
+        retryTimer = Timer.every(Self.accessRetry) { [weak self] _ in self?.watchThenRead() }
     }
 
     func setEnabled(_ on: Bool) {
@@ -230,8 +252,9 @@ final class NotificationWatcher: ObservableObject {
         }
     }
 
-    private func apply(_ result: (ok: Bool, items: [NotificationItem], maxID: Int64)) {
-        if hasAccess != result.ok { hasAccess = result.ok }
+    private func apply(_ result: FetchResult) {
+        // Only a database Notchy can't open means no access; a busy moment doesn't change what Settings shows.
+        if result.ok || result.denied, hasAccess != result.ok { hasAccess = result.ok }
         guard result.ok else { return }
         if lastID < 0 { // first read: don't pop up old notifications, just list them
             lastID = result.maxID
@@ -255,13 +278,22 @@ final class NotificationWatcher: ObservableObject {
         }
     }
 
-    private func fetch(after last: Int64) -> (ok: Bool, items: [NotificationItem], maxID: Int64) {
-        let fail = (ok: false, items: [NotificationItem](), maxID: last)
+    /// SQLite errors that pass on their own (Notification Center busy writing or checkpointing), as opposed to a
+    /// database Notchy can't read at all (no Full Disk Access, not there, not Notification Center's).
+    static func isMomentary(_ code: Int32) -> Bool {
+        [SQLITE_BUSY, SQLITE_LOCKED, SQLITE_IOERR, SQLITE_PROTOCOL, SQLITE_SCHEMA].contains(code & 0xFF)
+    }
+
+    private typealias FetchResult = (ok: Bool, denied: Bool, items: [NotificationItem], maxID: Int64)
+
+    private func fetch(after last: Int64) -> FetchResult {
+        let fail: FetchResult = (ok: false, denied: false, items: [], maxID: last)
+        let denied: FetchResult = (ok: false, denied: true, items: [], maxID: last)
         if db == nil {
             var handle: OpaquePointer?
             guard sqlite3_open_v2(dbPath, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
                 sqlite3_close(handle)
-                return fail
+                return denied
             }
             db = handle
         }
@@ -271,9 +303,10 @@ final class NotificationWatcher: ObservableObject {
             : "SELECT r.rec_id, a.identifier, r.data FROM record r JOIN app a ON a.app_id = r.app_id WHERE r.rec_id > ? ORDER BY r.rec_id LIMIT 20"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            let code = sqlite3_errcode(db)
             sqlite3_close(db)
             db = nil
-            return fail
+            return Self.isMomentary(code) ? fail : denied
         }
         defer { sqlite3_finalize(stmt) }
 
@@ -284,7 +317,7 @@ final class NotificationWatcher: ObservableObject {
         while true {
             let rc = sqlite3_step(stmt)
             if rc == SQLITE_DONE { break }
-            guard rc == SQLITE_ROW else { sqlite3_close(db); db = nil; return fail }
+            guard rc == SQLITE_ROW else { sqlite3_close(db); db = nil; return Self.isMomentary(rc) ? fail : denied }
             let id = sqlite3_column_int64(stmt, 0)
             maxID = max(maxID, id)
             let bundle = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
@@ -303,7 +336,7 @@ final class NotificationWatcher: ObservableObject {
                                           date: Date(timeIntervalSinceReferenceDate: date),
                                           requestID: req["iden"] as? String ?? ""))
         }
-        return (true, items, maxID)
+        return (true, false, items, maxID)
     }
 }
 

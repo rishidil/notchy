@@ -4,7 +4,7 @@
 
 - **Notification previews and the Notifications tab now hear about a new notification the moment it arrives,
   instead of checking every 3 seconds.** Nothing runs while the feature is off or your display is asleep, and waking
-  up catches up on anything you missed. Without Full Disk Access, Notchy checks for it every 10 seconds while the
+  up catches up on anything you missed. Without Full Disk Access, Notchy checks for it every 30 seconds while the
   feature is on.
 
 ## 1.34.53: Tests never touch the saved shelf
