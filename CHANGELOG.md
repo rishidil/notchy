@@ -7,6 +7,12 @@
   now asks "Where are you?" and its **Choose a city** button opens a city search straight away. Pick a city and the
   forecast loads. To go back to your location, choose **Automatic** in **Settings → Features → Weather**.
 
+## 1.34.46: Efficiency mode waits for a full busy minute after sleep
+
+- **Fixed: Efficiency mode could switch on right after your Mac woke up.** A busy moment just before the display went
+  to sleep and another just after it woke counted as one busy minute. Now only time awake counts, both for switching
+  on and for switching off again.
+
 ## 1.34.45: Update links ask before installing
 
 - **Fixed: a link could make Notchy install an update and restart without asking.** `notchy://update` links now only
