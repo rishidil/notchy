@@ -33,6 +33,13 @@ final class VoiceService: ObservableObject {
     @Published private(set) var state: State = .idle
     @Published private(set) var transcript = ""
     @Published private(set) var permissionNote: String?
+    /// Whether this Mac has a microphone right now. A Mac mini, Mac Studio or Mac Pro has none until one is plugged in
+    /// (a USB mic, a headset, AirPods): the mic button hides and the talk key says so instead of listening.
+    @Published private(set) var hasMicrophone = true
+    /// Whether any audio input exists (tests answer instead of the Mac's hardware). Never asks for the microphone.
+    var microphonePresent: () -> Bool = { AVCaptureDevice.default(for: .audio) != nil }
+    /// Called when someone tries to talk on a Mac with no microphone, so they hear why instead of getting nothing.
+    var onNoMicrophone: (() -> Void)?
     @Published var hotkey: Hotkey = Hotkey(rawValue: AppDefaults.store.string(forKey: "voiceHotkey") ?? "") ?? .rightCommand {
         didSet { AppDefaults.store.set(hotkey.rawValue, forKey: "voiceHotkey"); installMonitor() }
     }
@@ -67,13 +74,37 @@ final class VoiceService: ObservableObject {
     /// The recording a `finish()` is already finalizing, so a second finish (button + hotkey release + time limit)
     /// doesn't send it twice or cut off the next recording.
     private var finishingAttempt: Int?
+    private var deviceObservers: [NSObjectProtocol] = []
 
     init() {
-        guard !isDemoMode else { return }
+        guard !isDemoMode else { return } // the demo shows the mic button (and never touches audio hardware)
         installMonitor()
+        refreshMicrophone()
+        // A microphone plugged in or out (USB, a headset, AirPods): events only, so nothing runs at idle.
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+            deviceObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refreshMicrophone()
+            })
+        }
     }
 
-    deinit { removeMonitor() }
+    deinit {
+        removeMonitor()
+        deviceObservers.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    /// Looks again for a microphone (on plug and unplug, when the AI tab opens, and before listening). Publishes only a change.
+    func refreshMicrophone() {
+        guard !isDemoMode else { return } // the demo shows the mic, whatever this Mac has (website clips stay the same)
+        let present = microphonePresent()
+        if present != hasMicrophone { hasMicrophone = present }
+    }
+
+    /// Whether Notchy needs the microphone and speech permissions: the AI tab is on, there's a talk key, and this Mac has
+    /// a microphone to allow (a Mac with none is never asked).
+    static func needsPermissions(aiTabOn: Bool, hotkey: Hotkey, hasMicrophone: Bool) -> Bool {
+        aiTabOn && hotkey != .off && hasMicrophone
+    }
 
     // MARK: Hotkey
 
@@ -163,6 +194,14 @@ final class VoiceService: ObservableObject {
     func start(stillWanted: (() -> Bool)? = nil) {
         guard !isDemoMode else { return } // the demo never turns on the microphone
         guard Self.mayStart(isListening: isListening, canListen: canListen?() ?? true) else { return }
+        // No microphone: say so, before any permission prompt (there's nothing to allow) or audio hardware is touched.
+        refreshMicrophone()
+        guard hasMicrophone else {
+            attempt &+= 1
+            state = .failed(Self.noMicrophone)
+            onNoMicrophone?()
+            return
+        }
         transcript = ""
         attempt &+= 1
         let thisAttempt = attempt

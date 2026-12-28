@@ -500,14 +500,25 @@ struct WeatherLocationSettings: View {
     @State private var choosing = false
     @State private var query = ""
     @State private var search = CitySearch()
+    @State private var showPicker = false
 
     /// What the segmented control shows: a chosen city, or the user just switched to "Choose a city".
     private var usesCity: Bool { weather.manualPlace != nil || choosing }
 
     var body: some View {
         Group { content }
-            .onAppear { rows = extraRows }
+            .onAppear { rows = extraRows; openPickerIfRequested() }
             .onChange(of: extraRows) { _, n in rows = n }
+            .onChange(of: weather.cityPickerRequested) { _, _ in openPickerIfRequested() }
+            .sheet(isPresented: $showPicker) { CityPickerSheet(weather: weather, done: { showPicker = false }) }
+    }
+
+    /// The Weather tab's "Choose a city" (its location can't be had): the city search opens at once, instead of
+    /// leaving someone to find the Weather section at the bottom of this page.
+    private func openPickerIfRequested() {
+        guard weather.cityPickerRequested else { return }
+        weather.cityPickerRequested = false
+        showPicker = true
     }
 
     @ViewBuilder private var content: some View {
@@ -578,6 +589,63 @@ struct WeatherLocationSettings: View {
     }
 
     static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func runSearch() {
+        guard let (id, q) = search.submit(query) else { return }
+        weather.search(q) { places in search.finish(id, places: places) }
+    }
+}
+
+/// Choose the forecast's city: a search box, its results, and Cancel. Opened by the Weather tab's "Choose a city" when
+/// the Mac's location can't be had (denied, or macOS can't find it), so the weather still works.
+struct CityPickerSheet: View {
+    @ObservedObject var weather: WeatherService
+    let done: () -> Void
+    @State private var query = ""
+    @State private var search = CitySearch()
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Choose a city").font(.title3.weight(.semibold))
+            Text("The forecast is for this city until you switch back to Automatic in Settings → Features → Weather.")
+                .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                TextField("City", text: $query, prompt: Text("City name"))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .focused($focused)
+                    .onSubmit(runSearch)
+                Button(search.searching ? "Searching…" : "Search", action: runSearch)
+                    .disabled(WeatherLocationSettings.trimmed(query).isEmpty)
+            }
+            ForEach(search.results) { place in
+                Button {
+                    weather.setPlace(place)
+                    done()
+                } label: {
+                    HStack {
+                        Text(place.name)
+                        Text(place.detail).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            if search.noResults {
+                Text("No cities found. Check the spelling, or try a nearby larger city.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: done).keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+        .onAppear { focused = true }
+    }
 
     private func runSearch() {
         guard let (id, q) = search.submit(query) else { return }
@@ -1072,7 +1140,9 @@ private struct PermissionsPage: View {
     @EnvironmentObject var vm: NotchViewModel
     @State private var requesting = false
 
-    private var voiceOn: Bool { vm.isTabEnabled(.claude) && vm.voice.hotkey != .off }
+    private var voiceOn: Bool {
+        VoiceService.needsPermissions(aiTabOn: vm.isTabEnabled(.claude), hotkey: vm.voice.hotkey, hasMicrophone: vm.voice.hasMicrophone)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -1472,6 +1542,11 @@ private struct AIExtrasSection: View {
         .frame(maxWidth: 360)
         Text("Hold the key anywhere, speak, and let go to ask. Speech is turned into text on your Mac. Notchy only watches for that key, never your typing, and the microphone is on only while you hold it.")
             .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if !voice.hasMicrophone {
+            Label("This Mac has no microphone. Connect one, or a headset like AirPods, to talk to the notch.",
+                  systemImage: "mic.slash.fill")
+                .font(.system(size: 12)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+        }
         if voice.hotkeyNeedsAccessibility {
             HStack {
                 Label("The talk key needs Accessibility permission", systemImage: "exclamationmark.triangle.fill")
