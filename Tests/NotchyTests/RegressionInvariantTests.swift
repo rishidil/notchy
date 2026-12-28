@@ -597,8 +597,10 @@ struct OpeningScrollInvariantTests {
                     }
                     for start: CGFloat in [0, 60, 400, 800] {
                         let (window, host) = await Self.host(tab(), start: start, end: end)
-                        let settled = await waitUntil { Self.scrollOffsets(host) == expected }
-                        #expect(settled, "[\(config), appeared \(Int(start)) pt, \(Int(end)) pt] scrolled to \(Self.scrollOffsets(host)), not \(expected)")
+                        // Compared with where the reference is now, not where it was first read: on a slow runner the
+                        // reference can still be settling (its lazy rows measured late) when `expected` was taken.
+                        let settled = await waitUntil { Self.scrollOffsets(host) == Self.scrollOffsets(reference) }
+                        #expect(settled, "[\(config), appeared \(Int(start)) pt, \(Int(end)) pt] scrolled to \(Self.scrollOffsets(host)), not \(Self.scrollOffsets(reference))")
                         window.close()
                     }
                     refWindow.close()
