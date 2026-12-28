@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.42: Weather tile hours fit narrow tiles
+
+- **Fixed: on a narrow Home, the Weather tile's next hours could wrap onto two lines and spill out of the tile.** It
+  now shows as many hours as fit.
+
 ## 1.34.41: Weather switches between °C and °F at once
 
 - **Fixed: switching Settings → Features → Weather → Units kept showing the old numbers in the new unit** (3 °C showed
