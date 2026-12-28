@@ -188,4 +188,66 @@ extension WeatherReplyTests {
         await drainMainQueue(after: 0)
         #expect(weather.useFahrenheit && abs((weather.current?.temperature ?? .nan) - 37.4) < 0.001)
     }
+
+    /// A reply with an impossible temperature (1e20, as a broken or hostile server could send) crashed Notchy as soon as
+    /// the forecast was shown: a whole number of degrees can't hold it. Every temperature field, both signs: the value
+    /// counts as missing (the rest of the forecast shows), and showing or telling the forecast never crashes.
+    @Test @MainActor func anImpossibleTemperatureNeverCrashesNotchy() async throws {
+        let fields: [(String, String, hours: Int, days: Int)] = [
+            ("current", "temperature_2m", 4, 3), ("current", "apparent_temperature", 4, 3),
+            ("hourly", "temperature_2m", 3, 3), ("daily", "temperature_2m_max", 4, 2), ("daily", "temperature_2m_min", 4, 2),
+        ]
+        for (block, key, hours, days) in fields {
+            for huge in [1e20, -1e20, 1e300] {
+                let weather = try await Self.load(Self.reply { json in
+                    var b = json[block] as! [String: Any]
+                    if block == "current" { b[key] = huge } else { var list = b[key] as! [Double]; list[0] = huge; b[key] = list }
+                    json[block] = b
+                })
+                let name = "\(block).\(key) = \(huge)"
+                #expect(weather.status == .ready, "[\(name)] \(weather.status)")
+                #expect(weather.hours.count == hours && weather.days.count == days, "[\(name)] \(weather.hours.count) h \(weather.days.count) d")
+                guard let c = weather.current else { Issue.record("[\(name)] no current weather"); continue }
+                let all = [c.temperature] + [c.feelsLike].compactMap { $0 } + weather.hours.map(\.temperature)
+                    + weather.days.flatMap { [$0.high, $0.low] }
+                #expect(all.allSatisfy(WeatherService.plausible), "[\(name)] \(all)")
+                // A missing current temperature comes from this hour's forecast, as for a null.
+                #expect(c.temperature == (key == "temperature_2m" && block == "current" ? 7 : 3), "[\(name)]")
+                _ = all.map(weather.format) // shown: no crash
+            }
+        }
+        // Formatting itself never crashes, whatever it's handed.
+        for t in [Double.infinity, -.infinity, .nan, 1e20, -1e20, .greatestFiniteMagnitude] {
+            #expect(WeatherService.degrees(t) == "–°", "\(t)")
+        }
+        #expect(WeatherService.degrees(-150) == "-150°" && WeatherService.degrees(200) == "200°")
+    }
+}
+
+extension WeatherReplyTests {
+    /// An odd number where a whole one belongs (a 55.5% chance of rain, a sky code of 1e20, a word) failed the whole
+    /// forecast: "Weather unavailable". Every whole-number field: the forecast shows, a fraction rounds, and anything
+    /// else counts as missing (an hour or day without its sky is skipped; a missing chance of rain reads 0%).
+    @Test @MainActor func anOddWholeNumberNeverHidesTheForecast() async throws {
+        let fields: [(String, String)] = [("current", "weather_code"), ("current", "is_day"), ("hourly", "weather_code"),
+                                          ("hourly", "precipitation_probability"), ("hourly", "is_day"),
+                                          ("daily", "weather_code"), ("daily", "precipitation_probability_max")]
+        for (block, key) in fields {
+            for odd in [55.5 as Any, 1e20, -1e20, "rain", [1]] {
+                let weather = try await Self.load(Self.reply { json in
+                    var b = json[block] as! [String: Any]
+                    if block == "current" { b[key] = odd } else { var list = b[key] as! [Any]; list[0] = odd; b[key] = list }
+                    json[block] = b
+                })
+                let name = "\(block).\(key) = \(odd)"
+                #expect(weather.status == .ready && weather.current != nil, "[\(name)] \(weather.status)")
+                let fraction = (odd as? Double) == 55.5
+                let skipsOne = key == "weather_code" && block != "current" && !fraction
+                #expect(weather.hours.count == (skipsOne && block == "hourly" ? 3 : 4), "[\(name)] \(weather.hours.count) hours")
+                #expect(weather.days.count == (skipsOne && block == "daily" ? 2 : 3), "[\(name)] \(weather.days.count) days")
+                #expect((weather.hours.map(\.precipitation) + weather.days.map(\.precipitation)).allSatisfy { (0...100).contains($0) })
+                if key == "precipitation_probability", fraction { #expect(weather.hours.first?.precipitation == 56) }
+            }
+        }
+    }
 }

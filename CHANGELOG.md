@@ -7,6 +7,18 @@
   otherwise sit in one row you scroll sideways, so every button is whole and can be clicked, at every notch size.
   "Review in T3 Code" moved up next to the question's heading to make room.
 
+## 1.34.43: An impossible temperature can't crash Notchy
+
+- **Fixed: a forecast with an impossible temperature in it could crash Notchy** when it showed the weather, answered a
+  weather question or made your daily brief. A forecast with an odd number where a whole one belongs (like a 55.5%
+  chance of rain) said "Weather unavailable". Now Notchy skips just the hour or day with the bad value and shows the
+  rest of the forecast.
+
+## 1.34.42: Weather tile hours fit narrow tiles
+
+- **Fixed: on a narrow Home, the Weather tile's next hours could wrap onto two lines and spill out of the tile.** It
+  now shows as many hours as fit.
+
 ## 1.34.41: Weather switches between °C and °F at once
 
 - **Fixed: switching Settings → Features → Weather → Units kept showing the old numbers in the new unit** (3 °C showed
