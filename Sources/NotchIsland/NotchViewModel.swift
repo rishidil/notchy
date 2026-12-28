@@ -2328,6 +2328,12 @@ final class NotchViewModel: ObservableObject {
         SettingsWindowController.shared.show(vm: self, welcome: welcome, page: page)
     }
 
+    /// Settings → Features → Weather, with the city picker open (for a Mac whose location can't be had).
+    func openWeatherCityPicker() {
+        weather.cityPickerRequested = true
+        openSettings(page: .features)
+    }
+
     /// Settings → Features → Sports, with the team picker open.
     func openSportsPicker() {
         sports.pickerRequested = true

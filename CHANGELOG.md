@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.34.40: Choose a city when Notchy can't find you
+
+- **Fixed: when your Mac couldn't work out where it is (a Mac mini, no Wi-Fi nearby, Location turned off), the Weather
+  tab only said "Couldn't find your location" with Try again, and there was no quick way to pick a city.** The tab
+  now asks "Where are you?" and its **Choose a city** button opens a city search straight away. Pick a city and the
+  forecast loads. To go back to your location, choose **Automatic** in **Settings → Features → Weather**.
+
 ## 1.34.39: Out of the way of Apple's charging pill at once
 
 - **Fixed: on a Mac with Apple's Dynamic Island, plugging in the charger during a timer or another live activity could

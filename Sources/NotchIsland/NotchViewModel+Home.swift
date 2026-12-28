@@ -84,7 +84,7 @@ extension NotchViewModel {
     /// The weather tile's state when it has nothing to show, in plain words: what brings it back.
     static func weatherHiddenReason(_ status: WeatherService.Status) -> String {
         switch status {
-        case .needsLocation: return "Allow Location in Settings → Permissions, or pick a city in Settings → Features → Weather"
+        case .needsLocation: return "Notchy can't find your location. Pick a city in Settings → Features → Weather, or allow Location in Settings → Permissions"
         case .failed: return "The weather couldn't load. Notchy tries again when you open Home"
         case .idle, .loading, .ready: return "The weather hasn't loaded yet"
         }

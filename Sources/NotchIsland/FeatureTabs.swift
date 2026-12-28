@@ -79,8 +79,9 @@ struct WeatherTab: View {
         switch weather.status {
         case .needsLocation where weather.current == nil:
             EmptyTabMessage(symbol: "location.slash.fill", title: "Where are you?",
-                            subtitle: "Allow location access, or pick a city in Settings → Features → Weather.", button: "Choose a city") {
-                vm.openSettings(page: .features)
+                            subtitle: "Notchy can't find your location. Choose a city, or turn on Location in Settings → Permissions.",
+                            button: "Choose a city") {
+                vm.openWeatherCityPicker()
             }
         case .failed(let msg) where weather.current == nil:
             EmptyTabMessage(symbol: "cloud.fill", title: msg, button: "Try again") { weather.refresh() }
@@ -93,7 +94,7 @@ struct WeatherTab: View {
                     if weather.manualPlace == nil {
                         Text("If macOS asked for your location, allow it, or pick a city instead.")
                             .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.45))
-                        PillButton(title: "Choose a city") { vm.openSettings(page: .features) }
+                        PillButton(title: "Choose a city") { vm.openWeatherCityPicker() }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
