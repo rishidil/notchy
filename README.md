@@ -432,6 +432,8 @@ updates are automatic.
 - **Everything carries over:** your settings, your saved Claude API key and T3 Code sign-in (in your keychain), and
   the permissions you gave. Every version is signed with the same certificate, which is how macOS knows it's the
   same app.
+- **Keep Notchy in Applications:** opened straight from Downloads or from its disk image, Notchy can't replace
+  itself, so an update asks you to move it to Applications first.
 - **Old copies are cleaned up:** after an update, an older Notchy left directly in Applications (such as
   "Notchy 2.app") moves to the Trash, and a pop-up tells you. Drag it out of the Trash to undo. Backups in a
   subfolder, and copies elsewhere, are never touched.

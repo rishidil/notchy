@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.41: Update errors in plain words
+
+- **Fixed: with Notchy opened straight from Downloads or from its disk image, Update Now showed a long file path
+  like "Can't write to /private/var/folders/…".** It now says where Notchy is running from and what to do: move
+  Notchy to Applications, then try again.
+
 ## 1.34.40: Clearer AI and voice messages
 
 - **Voice and on-device AI messages now say what to do next.** On a Mac without a microphone, when speech recognition
