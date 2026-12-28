@@ -16,6 +16,8 @@ extension NotchViewModel {
         guard hasDynamicIsland, !shows(kind.item), Efficiency.shared.isAwake,
               !isHiddenIdle, let measureIsland else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        // A loose cable flapping: don't measure for it, and let a running burst end (see `AppleHUDHandover.admits`).
+        guard hudHandover.admits(kind, key: key, at: now) else { return }
         // A running burst is already measuring: don't add a measurement per key repeat.
         let current = hudHandover.isActive ? nil : islandTracker.sample(measureIsland())
         guard case .apply(let layout, let next)? = hudHandover.begin(kind, at: now, current: current, key: key) else { return }

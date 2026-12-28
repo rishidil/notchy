@@ -436,4 +436,75 @@ struct AppleHUDHandoverTests {
         _ = run(&alone) { t in (0.05..<1).contains(t) ? hud : pill }
         #expect(alone.learned[.volume] == hud)
     }
+
+    // MARK: A loose cable
+
+    /// Plays a cable that connects and disconnects every `every` seconds for `seconds`, with Apple's charging pill
+    /// shown the whole time, through `admits` and `begin` the way the model does. Returns how long the burst measured.
+    private func flap(_ h: inout AppleHUDHandover, every: TimeInterval, for seconds: TimeInterval, from start: TimeInterval = 0)
+        -> TimeInterval {
+        let pillShowing = M(width: 236, bottom: 29)
+        var nextEvent = start, nextSample = TimeInterval.infinity, measuring = 0.0, onAC = true
+        var burstStart: TimeInterval?
+        while min(nextEvent, nextSample) < start + seconds + 10 {
+            if nextEvent <= nextSample, nextEvent < start + seconds {
+                let t = nextEvent
+                nextEvent += every
+                onAC.toggle()
+                let kind: AppleHUDHandover.Kind = onAC ? .charger : .unplugged
+                guard h.admits(kind, key: false, at: t) else { continue }
+                let current: M? = h.isActive ? nil : pillShowing
+                if case .apply(_, let wait)? = h.begin(kind, at: t, current: current, key: false) {
+                    if burstStart == nil { burstStart = t }
+                    nextSample = min(nextSample, t + wait)
+                }
+            } else if nextSample.isFinite {
+                let t = nextSample
+                if case .apply(_, let wait) = h.sample(pillShowing, at: t) {
+                    nextSample = t + wait
+                } else {
+                    measuring += t - (burstStart ?? t)
+                    burstStart = nil
+                    nextSample = .infinity
+                }
+            } else {
+                break
+            }
+        }
+        if let burstStart { measuring += start + seconds + 10 - burstStart }
+        return measuring
+    }
+
+    @Test func aLooseChargingCableCantKeepNotchyMeasuring() {
+        // Every half second for two minutes: without a cap the burst never ends.
+        var h = AppleHUDHandover()
+        h.noteSteady(pill, at: 0)
+        let measured = flap(&h, every: 0.5, for: 120)
+        let cap = Double(AppleHUDHandover.flapLimit) * 0.5 + AppleHUDHandover.maxDuration + 0.5
+        #expect(measured <= cap, "measured for \(measured) s of a 120 s flap")
+        #expect(!h.isActive)
+        // Once the cable settles, the next plug-in is followed again.
+        let afterwards = h.admits(.charger, key: false, at: 120 + AppleHUDHandover.flapWindow)
+        #expect(afterwards)
+    }
+
+    @Test func aFlappingCableNeverBlocksKeysOrVolumeAndBrightness() {
+        var h = AppleHUDHandover()
+        for i in 0..<20 { _ = h.admits(i.isMultiple(of: 2) ? .charger : .unplugged, key: false, at: Double(i) * 0.5) }
+        let charger = h.admits(.charger, key: false, at: 10), headphones = h.admits(.headphones, key: false, at: 10)
+        #expect(!charger && !headphones)
+        for kind in [AppleHUDHandover.Kind.volume, .brightness] {
+            let change = h.admits(kind, key: false, at: 10), key = h.admits(kind, key: true, at: 10)
+            #expect(change && key)
+        }
+    }
+
+    @Test func pluggingInAFewTimesIsStillFollowedEachTime() {
+        // Someone plugging in and out a few times in a row isn't a loose cable.
+        var h = AppleHUDHandover()
+        for i in 0..<AppleHUDHandover.flapLimit {
+            let admitted = h.admits(i.isMultiple(of: 2) ? .charger : .unplugged, key: false, at: Double(i) * 2)
+            #expect(admitted)
+        }
+    }
 }
