@@ -1,11 +1,17 @@
 # Changelog
 
-## 1.34.48: Update errors in plain words
+## 1.34.49: Update errors in plain words
 
 - **Fixed: with Notchy opened straight from Downloads or from its disk image, Update Now showed a long file path
   like "Can't write to /private/var/folders/…".** It now says what to do in plain words: drag Notchy
   into Applications in Finder, then open it from there and try again. On an account that can't change Applications,
   it says to ask an administrator.
+
+## 1.34.48: Tests for Reset Screen Time History
+
+- **For contributors:** Reset Screen Time History now has tests. Tests always use a Screen Time file of their own,
+  even ones that forget to ask for it, so running them never touches your Screen Time history. Nothing changes in the
+  app itself.
 
 ## 1.34.47: Choose a city when Notchy can't find you
 
