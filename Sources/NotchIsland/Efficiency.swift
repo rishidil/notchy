@@ -18,7 +18,10 @@ final class Efficiency: ObservableObject {
     }
 
     /// Display awake and session active. Background work pauses otherwise.
-    @Published private(set) var isAwake = true
+    @Published private(set) var isAwake = true {
+        // Going to sleep breaks a run of samples even when no sample lands while asleep (a lid closed between two).
+        didSet { if !isAwake { trip.gap() } }
+    }
     /// Average CPU use of this process over the last 30s (0–100, may exceed 100 on multi-core).
     @Published private(set) var cpuPercent: Double = 0
     @Published private(set) var cpuHistory: [Double] = []
@@ -37,6 +40,7 @@ final class Efficiency: ObservableObject {
     }
 
     static let cpuLimit: Double = 10
+    private var trip = CPUTrip()
     private var lastUsage: (cpu: Double, wall: Date)?
     private var monitor: Timer?
     private var observers: [NSObjectProtocol] = []
@@ -67,21 +71,21 @@ final class Efficiency: ObservableObject {
     private func sampleCPU() {
         let now = Date(), cpu = Self.processCPUSeconds()
         defer { lastUsage = (cpu, now) }
-        guard let last = lastUsage, isAwake else { return }
+        guard let last = lastUsage, isAwake else {
+            // The display is off: no samples meanwhile, so the ones either side aren't one stretch of busy (or calm) time.
+            trip.gap()
+            return
+        }
         let wall = now.timeIntervalSince(last.wall)
         guard wall > 1 else { return }
         let pct = max(0, (cpu - last.cpu) / wall * 100)
         cpuPercent = pct
         cpuHistory.append(pct)
         if cpuHistory.count > 20 { cpuHistory.removeFirst(cpuHistory.count - 20) }
-        // Trip after a full minute over the limit; recover after two minutes comfortably under it.
-        let recent = cpuHistory.suffix(2), calm = cpuHistory.suffix(4)
-        if !autoTripped, recent.count == 2, recent.allSatisfy({ $0 > Self.cpuLimit }) {
-            autoTripped = true
-            NotchViewModel.log.notice("Efficiency mode on: CPU averaged \(pct, format: .fixed(precision: 1))%")
-        } else if autoTripped, calm.count == 4, calm.allSatisfy({ $0 < Self.cpuLimit / 2 }) {
-            autoTripped = false
-        }
+        let tripped = trip.add(pct, limit: Self.cpuLimit)
+        guard tripped != autoTripped else { return }
+        autoTripped = tripped
+        if tripped { NotchViewModel.log.notice("Efficiency mode on: CPU averaged \(pct, format: .fixed(precision: 1))%") }
     }
 
     /// Total user + system CPU time used by this process, in seconds.
@@ -125,7 +129,42 @@ final class Efficiency: ObservableObject {
     }
 }
 
+/// When automatic Efficiency mode switches on and off, from Notchy's 30-second CPU samples: on after a full minute
+/// above the limit (two samples in a row), off after two minutes comfortably under it (four samples below half the
+/// limit). Only samples next to each other count: a stretch with the display off breaks the run.
+struct CPUTrip: Equatable {
+    static let tripSamples = 2
+    static let calmSamples = 4
+    private(set) var tripped = false
+    private var over = 0
+    private var calm = 0
+
+    /// One sample (percent of one core). Returns whether Efficiency mode is on now.
+    mutating func add(_ percent: Double, limit: Double) -> Bool {
+        over = percent > limit ? over + 1 : 0
+        calm = percent < limit / 2 ? calm + 1 : 0
+        if !tripped, over >= Self.tripSamples {
+            tripped = true
+        } else if tripped, calm >= Self.calmSamples {
+            tripped = false
+        }
+        return tripped
+    }
+
+    /// No samples for a while (the display slept): the samples before and after aren't in a row.
+    mutating func gap() {
+        over = 0
+        calm = 0
+    }
+}
+
 extension Timer {
+    /// Whether a background timer's tick does its work: never while the display is off (the tick isn't counted), and
+    /// every other counted tick in Efficiency mode. `tick` counts the ticks that came while awake, from 1.
+    static func runsTick(_ tick: Int, awake: Bool, efficient: Bool) -> Bool {
+        awake && !(efficient && tick % 2 == 0)
+    }
+
     /// A repeating main-thread timer for background work: lets macOS coalesce wake-ups (20% tolerance),
     /// skips ticks while the display is off, and runs at half rate in efficiency mode.
     @discardableResult
@@ -135,7 +174,7 @@ extension Timer {
             let eff = Efficiency.shared
             guard eff.isAwake else { return }
             tick &+= 1
-            if eff.isActive && tick % 2 == 0 { return }
+            guard runsTick(tick, awake: true, efficient: eff.isActive) else { return }
             block(timer)
         }
         t.tolerance = interval * 0.2

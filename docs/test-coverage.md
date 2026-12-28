@@ -37,7 +37,7 @@ just one example.
 | **Live lyrics** | `CoverageGapTests` (every LRC timestamp form, odd text, the line shown at every 50 ms of a song ⟳), `IslandOwnershipTests` (lyric line beside Apple's island) | Covered; the LRCLIB request itself isn't |
 | **Bluetooth** (battery, connect pop-up once per 10 min) | `PopupGateTests` (Bluetooth devices), `TrackpadGestureTests` (row scrolling), `NewMacTests` | Partly: IOBluetooth is on screen |
 | **System monitor** | `RegressionInvariantTests` (redraws at most once per sample) | Partly |
-| **Screen Time** | `RegressionInvariantTests` (demo shows sample apps) | Partly: tracking isn't tested |
+| **Screen Time** | `RegressionInvariantTests` (demo shows sample apps), `ScreenTimeTests` (redraws only when the minutes shown change), `ScreenTimeResetTests` | Partly: which app is in front comes from macOS (on screen) |
 | **Notification history** | `NotificationTests` | Partly |
 | **Automatic updates** (only a build signed like this one installs) | `DeveloperModeTests` (versions, rollback, betas), `OldCopiesTests`, `CoverageGapTests` (unsigned folders, plain files, missing paths and Apple-signed apps are refused) | Covered; installing a real signed update is on screen |
 | **Swipe between tabs**, touchscreen taps and swipe-up | `TrackpadGestureTests`, `TouchCloseTests`, `TabSwitchTests`, `IslandTapTests` | Covered |
@@ -76,19 +76,19 @@ just one example.
 | Features → Weather → Units, Location | `WeatherUnitsTests`, `WeatherReplyTests` | Covered; asking macOS for Location is on screen |
 | Features → Sports teams | `SportsTests` | Covered |
 | Features → Pomodoro steppers | `CoverageGapTests` (the cycle uses whatever the steppers hold) | Partly |
-| Features → Reset Screen Time History | none | Not covered |
+| Features → Reset Screen Time History | `ScreenTimeResetTests` (every day forgotten, kept after a restart, on or off, the tab redraws) | Covered |
 | Home (builder, layouts, Switch to Large) | `HomeBuilderTests`, `HomeLayoutsTests` | Covered |
 | Connections → AI (engine, Claude Code, API key, model, web search) | `EngineTests`, `ClaudeCodeTests`, `ClaudeAPITests`, `AvailabilityOrderTests` | Covered |
 | Connections → T3 Code, folders | `T3Tests`, `EngineTests` | Covered |
 | Connections → calendars, Google Tasks | `CalendarAccountsTests`, `GoogleTasksTests` | Covered |
 | AI → Let the AI act / Ask before acting / Talk to the notch / Daily brief | `FeatureTests` | Covered |
 | Permissions → Allow All | none | On screen (each macOS prompt) |
-| General → Updates, Efficiency mode, Show Welcome Again, Quit | `DeveloperModeTests`, `OldCopiesTests` | Partly: Efficiency mode isn't tested |
+| General → Updates, Efficiency mode, Show Welcome Again, Quit | `DeveloperModeTests`, `OldCopiesTests`, `EfficiencyTests` (on above 10% for a minute, off after two calm minutes, a sleep breaks the run ⟳, timers skip work asleep and halve in Efficiency mode) | Covered; Show Welcome Again and Quit are plain buttons |
 
 ## Gaps worth a test next
 
-Reset Screen Time History, Efficiency mode thresholds. Each is a small,
-pure piece of logic once it's pulled out of its view.
+None that a unit test can reach. What's still marked "Partly" above depends on macOS itself (which app is in front,
+IOBluetooth, the event tap, Full Disk Access): those are checked on screen, below.
 
 ## What only a real Mac shows
 

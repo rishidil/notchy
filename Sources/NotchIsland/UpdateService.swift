@@ -365,8 +365,9 @@ final class UpdateService: ObservableObject {
             return
         }
         let appURL = Bundle.main.bundleURL
-        guard FileManager.default.isWritableFile(atPath: appURL.deletingLastPathComponent().path) else {
-            state = .failed("Can't write to \(appURL.deletingLastPathComponent().path). Download it from GitHub instead.")
+        if let blocker = Self.installBlocker(appPath: appURL.path,
+                                             folderWritable: FileManager.default.isWritableFile(atPath: appURL.deletingLastPathComponent().path)) {
+            state = .failed(blocker)
             return
         }
         state = .downloading(0)
@@ -441,6 +442,34 @@ final class UpdateService: ObservableObject {
                 self.state = .failed("Couldn't finish installing. The new version is open in Finder: drag it into Applications.")
             }
         }
+    }
+
+    /// Why Notchy can't replace itself where it runs, in plain words with the next step (never a file path, which
+    /// means nothing to most people); nil when it can. Opened straight from Downloads, macOS runs the app from a hidden
+    /// read-only copy (App Translocation); opened from the disk image, it runs from that read-only disk.
+    static func installBlocker(appPath: String, folderWritable: Bool) -> String? {
+        // The copy that's running stays where it is, so the next step is to open the one in Applications.
+        let next = "Drag Notchy into Applications in Finder, then open it from there and try again."
+        // (macOS does this for a downloaded app opened anywhere Finder didn't move it to: Downloads, the Desktop, a
+        // folder, or an Applications copy made by an unzip tool.)
+        if appPath.contains("/AppTranslocation/") {
+            return "macOS is running Notchy from a protected copy, so it can't update itself. \(next)"
+        }
+        guard !folderWritable else { return nil }
+        if appPath.hasPrefix("/Volumes/") { return "Notchy is running from its disk image, so it can't update itself. \(next)" }
+        // Already in Applications, on an account that can't change it (not an administrator): moving it wouldn't help.
+        if isInApplications(appPath) {
+            return "This account can't replace apps in Applications. Download the new version from GitHub, then ask an administrator to drag it into Applications."
+        }
+        return "Notchy can't update itself in the folder it's in. \(next)"
+    }
+
+    /// Whether the app is in an Applications folder (the Mac's, or this account's own), or a folder inside one
+    /// (`/Applications/Utilities`).
+    static func isInApplications(_ appPath: String) -> Bool {
+        let parent = (appPath as NSString).deletingLastPathComponent
+        let home = (NSHomeDirectory() as NSString).appendingPathComponent("Applications")
+        return ["/Applications", home].contains { parent == $0 || parent.hasPrefix($0 + "/") }
     }
 
     /// The oldest macOS an app bundle says it runs on (`LSMinimumSystemVersion`), or nil if it doesn't say.

@@ -122,7 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let sizeShots: [(String, String)] = {
         let closed = ["timer-live", "agents-live", "agents-compact", "approval-compact", "music", "claude-live", "voice", "notification",
                       "device", "hud", "battery-low", "sports-live", "agent-done", "claude-done", "ai-off"]
-        let open = ["tab-home", "tab-timer", "tab-calendar", "tab-agents", "tab-claude", "tab-todo", "tab-notifications", "tab-sports", "brief"]
+        let open = ["tab-home", "tab-timer", "tab-calendar", "tab-agents", "tab-claude", "tab-todo", "tab-notifications", "tab-sports", "brief",
+                    "weather-no-location"]
         var shots: [(String, String)] = [("home", "warmup")]
         for size in ["large", "medium", "small"] {
             shots.append(("size-\(size)-idle", "\(size)-idle"))

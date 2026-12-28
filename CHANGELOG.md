@@ -1,10 +1,36 @@
 # Changelog
 
-## 1.34.49: Update errors say what really went wrong
+## 1.34.50: Update errors say what really went wrong
 
 - **Fixed: when checking for or downloading an update failed, Notchy always said "You're offline", even when your Mac
   was online.** It now tells apart being offline, GitHub not answering, GitHub asking Notchy to wait (with how long),
   and a download that broke off, and says what to do next for each.
+
+## 1.34.49: Update errors in plain words
+
+- **Fixed: with Notchy opened straight from Downloads or from its disk image, Update Now showed a long file path
+  like "Can't write to /private/var/folders/…".** It now says what to do in plain words: drag Notchy
+  into Applications in Finder, then open it from there and try again. On an account that can't change Applications,
+  it says to ask an administrator.
+
+## 1.34.48: Tests for Reset Screen Time History
+
+- **For contributors:** Reset Screen Time History now has tests. Tests always use a Screen Time file of their own,
+  even ones that forget to ask for it, so running them never touches your Screen Time history. Nothing changes in the
+  app itself.
+
+## 1.34.47: Choose a city when Notchy can't find you
+
+- **Fixed: when your Mac couldn't work out where it is (a Mac mini, no Wi-Fi nearby, Location turned off), the Weather
+  tab only said "Couldn't find your location" with Try again, and there was no quick way to pick a city.** The tab
+  now asks "Where are you?" and its **Choose a city** button opens a city search straight away. Pick a city and the
+  forecast loads. To go back to your location, choose **Automatic** in **Settings → Features → Weather**.
+
+## 1.34.46: Efficiency mode waits for a full busy minute after sleep
+
+- **Fixed: Efficiency mode could switch on right after your Mac woke up.** A busy moment just before the display went
+  to sleep and another just after it woke counted as one busy minute. Now only time awake counts, both for switching
+  on and for switching off again.
 
 ## 1.34.45: Update links ask before installing
 
