@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.51: A locked Mac stays paused
+
+- **Fixed: when the screen lit up on a locked Mac (you moved the mouse, or a notification arrived), Notchy started its
+  background work again and Screen Time counted the time on the lock screen.** Both now wait until you unlock.
+
 ## 1.34.50: Update errors say what really went wrong
 
 - **Fixed: when checking for or downloading an update failed, Notchy always said "You're offline", even when your Mac
