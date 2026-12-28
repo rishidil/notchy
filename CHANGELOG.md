@@ -1,11 +1,21 @@
 # Changelog
 
-## 1.34.45: Update errors in plain words
+## 1.34.48: Update errors in plain words
 
 - **Fixed: with Notchy opened straight from Downloads or from its disk image, Update Now showed a long file path
   like "Can't write to /private/var/folders/…".** It now says what to do in plain words: drag Notchy
   into Applications in Finder, then open it from there and try again. On an account that can't change Applications,
   it says to ask an administrator.
+
+## 1.34.45: Update links ask before installing
+
+- **Fixed: a link could make Notchy install an update and restart without asking.** `notchy://update` links now only
+  check for an update and open **Settings → About**, where you choose whether to install it.
+## 1.34.44: Weather starts in your Mac's temperature unit
+
+- **Fixed: the weather started in °F on a US Mac set to Celsius** in System Settings → General → Language & Region →
+  Temperature (and in °C on a Mac set to Fahrenheit outside the US). Until you pick a unit in Settings → Features →
+  Weather → Units, Notchy now uses your Mac's Temperature setting.
 
 ## 1.34.43: An impossible temperature can't crash Notchy
 
