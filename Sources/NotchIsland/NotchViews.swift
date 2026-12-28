@@ -145,7 +145,7 @@ struct NotchRootView: View {
         .onDrop(of: [.fileURL], delegate: IslandDropDelegate(vm: vm))
         .contextMenu {
             if case .notification(let n) = vm.transient {
-                Button("Mute Previews from \(n.appName)") { vm.muteNotifications(from: n) }
+                Button("Mute previews from \(n.appName)") { vm.muteNotifications(from: n) }
                 Divider()
             }
             SettingsMenuItems()
@@ -225,22 +225,22 @@ struct SettingsMenuItems: View {
 
     var body: some View {
         Button("Settings…") { vm.openSettings() }
-        Button("Copy Diagnostics") {
+        Button("Copy diagnostics") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(Efficiency.shared.diagnostics(vm: vm), forType: .string)
         }
         Divider()
         if vm.notifications.hasAccess {
-            Toggle("Notification Previews", isOn: Binding(get: { vm.notifications.enabled },
+            Toggle("Notification previews", isOn: Binding(get: { vm.notifications.enabled },
                                                           set: { vm.notifications.setEnabled($0) }))
         } else {
-            Button("Enable Notification Previews (Full Disk Access)…") { vm.notifications.openFullDiskAccessSettings() }
+            Button("Turn on notification previews…") { vm.notifications.openFullDiskAccessSettings() }
         }
         if !vm.hasDynamicIsland {
-            Toggle("Replace System Volume & Brightness HUD", isOn: Binding(get: { vm.replaceSystemHUD },
+            Toggle("Replace Apple's volume & brightness pop-up", isOn: Binding(get: { vm.replaceSystemHUD },
                                                                            set: { vm.setReplaceSystemHUD($0) }))
             if vm.replaceSystemHUD && !vm.keyTapActive {
-                Button("⚠︎ Allow Accessibility to Hide Apple’s HUD…") { vm.openAccessibilitySettings() }
+                Button("Allow Accessibility to hide Apple's pop-up…") { vm.openAccessibilitySettings() }
             }
         }
         if vm.hasDynamicIsland {
@@ -248,18 +248,18 @@ struct SettingsMenuItems: View {
                 Button("Show in Dynamic Island", action: show)
             }
         } else if vm.hasNotch {
-            Toggle("Show Logo When Idle", isOn: Binding(get: { vm.showIdleBadge }, set: { vm.setShowIdleBadge($0) }))
+            Toggle("Show logo next to the notch when idle", isOn: Binding(get: { vm.showIdleBadge }, set: { vm.setShowIdleBadge($0) }))
         } else {
-            Toggle("Always Show Small Logo", isOn: Binding(get: { vm.showIdleLogoNoNotch }, set: { vm.setShowIdleLogoNoNotch($0) }))
-            Toggle("Show Music & Timer in Menu Bar", isOn: Binding(get: { vm.showMenuBarActivities },
+            Toggle("Always show a small Notchy logo to click", isOn: Binding(get: { vm.showIdleLogoNoNotch }, set: { vm.setShowIdleLogoNoNotch($0) }))
+            Toggle("Show music & timer in the menu bar", isOn: Binding(get: { vm.showMenuBarActivities },
                                                                    set: { vm.setShowMenuBarActivities($0) }))
         }
-        Toggle("Launch at Login", isOn: Binding(get: { vm.launchAtLogin }, set: { _ in vm.toggleLaunchAtLogin() }))
+        Toggle("Launch at login", isOn: Binding(get: { vm.launchAtLogin }, set: { _ in vm.toggleLaunchAtLogin() }))
         Divider()
-        Button("Add Google, Outlook or Other Calendar Account…") { vm.calendar.openInternetAccounts() }
-        Button("Reset App Shelf") { vm.shelf.reset() }
+        Button("Add a Google, Outlook or other calendar account…") { vm.calendar.openInternetAccounts() }
+        Button("Reset app shelf") { vm.shelf.reset() }
         if !vm.notifications.mutedApps.isEmpty {
-            Button("Unmute All Notification Previews") { vm.notifications.unmuteAll() }
+            Button("Unmute all notification previews") { vm.notifications.unmuteAll() }
         }
         Divider()
         Button("Quit Notchy") { NSApp.terminate(nil) }

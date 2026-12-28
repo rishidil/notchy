@@ -11,8 +11,8 @@ final class VoiceService: ObservableObject {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .rightCommand: "Hold Right ⌘"
-            case .rightOption: "Hold Right ⌥"
+            case .rightCommand: "Hold right ⌘"
+            case .rightOption: "Hold right ⌥"
             case .off: "Off (mic button only)"
             }
         }
@@ -209,8 +209,8 @@ final class VoiceService: ObservableObject {
     }
 
     static let noMicrophone = "No microphone found. Connect one, or a headset like AirPods, then try again."
-    static let noSpeechRecognition = "Speech recognition isn't available right now. Check your internet connection, "
-        + "or turn on Dictation in System Settings → Keyboard, then try again."
+    static let noSpeechRecognition = "Speech recognition isn't available for your language right now. Type your question instead, "
+        + "or turn on Dictation in System Settings → Keyboard and try again."
 
     /// What a failed start says: Notchy's own reasons as they are (each says what to do), anything else with a next step.
     static func startFailure(_ error: Error) -> String {

@@ -87,7 +87,7 @@ final class AgentsService: ObservableObject {
 
         static let defaultApprovalOptions = [
             ApprovalOption(decision: "accept", label: "Approve"),
-            ApprovalOption(decision: "acceptForSession", label: "Approve for Session"),
+            ApprovalOption(decision: "acceptForSession", label: "Approve for this session"),
             ApprovalOption(decision: "decline", label: "Decline"),
         ]
 
@@ -715,7 +715,7 @@ final class AgentsService: ObservableObject {
                 self.sending = false
                 // A plain message answers no request, so it never counts as handling the thread (that is `respond`'s job).
                 let unknown = result.delivery == .unconfirmed
-                if !ok { self.lastError = unknown ? Self.unconfirmedSendMessage : "Couldn't send. Is T3 Code running?" }
+                if !ok { self.lastError = unknown ? Self.unconfirmedSendMessage : "Couldn't send. Open T3 Code, then try again." }
                 completion?(ok)
                 if unknown { unconfirmed?() }
                 self.refresh(force: true)
@@ -878,7 +878,7 @@ final class AgentsService: ObservableObject {
                 guard let self else { return }
                 if self.starting?.token == mine.token { self.starting = nil }
                 let unknown = result.delivery == .unconfirmed
-                if out == nil { self.lastError = unknown ? Self.unconfirmedStartMessage : "Couldn't start a thread. Is T3 Code running?" }
+                if out == nil { self.lastError = unknown ? Self.unconfirmedStartMessage : "Couldn't start a thread. Open T3 Code, then try again." }
                 completion?(out != nil)
                 if unknown { unconfirmed?() }
                 self.refresh(force: true)

@@ -134,7 +134,7 @@ struct ReviewRoundFiveTests {
         }
         try? await Task.sleep(nanoseconds: 50_000_000)
         #expect(!ok && !unknown)
-        #expect(agents.lastError == "Couldn't send. Is T3 Code running?")
+        #expect(agents.lastError == "Couldn't send. Open T3 Code, then try again.")
     }
 
     @Test func aThreadStartThatDiesAfterTakingTheTextSaysItCouldNotConfirm() async {

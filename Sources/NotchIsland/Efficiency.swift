@@ -11,7 +11,7 @@ final class Efficiency: ObservableObject {
         var title: String {
             switch self {
             case .automatic: "Automatic"
-            case .on: "Always On"
+            case .on: "Always on"
             case .off: "Off"
             }
         }

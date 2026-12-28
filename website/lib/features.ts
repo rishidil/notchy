@@ -56,7 +56,7 @@ export const FEATURES: Feature[] = [
     category: "ai",
     tagline: "Hold a key. Say it. Done.",
     description:
-      "Hold Right ⌘ anywhere, say your question or what you want done, and let go. Your words are turned into text on your Mac.",
+      "Hold right ⌘ anywhere, say your question or what you want done, and let go. Your words are turned into text on your Mac.",
     clip: "voice",
     alt: "Holding Right ⌘ while the notch shows the question being spoken.",
   },
@@ -142,7 +142,7 @@ export const FEATURES: Feature[] = [
     tagline: "Capture it before it slips away.",
     description: "A small task list in the notch. Jot something down, flag what matters most and check it off without switching apps.",
     clip: "todo",
-    alt: "The to-do list: the add field, tasks with priority flags, finished tasks crossed out and the Clear Done button.",
+    alt: "The to-do list: the add field, tasks with priority flags, finished tasks crossed out and the Clear done button.",
   },
 
   // Your Mac
@@ -163,7 +163,7 @@ export const FEATURES: Feature[] = [
     tagline: "Your devices and their batteries.",
     description:
       "See when your AirPods connect, check every device's battery, and connect or disconnect in a click.",
-    note: "The first time, press Allow Bluetooth in the Bluetooth tab (or Allow All in Settings → Permissions).",
+    note: "The first time, press Allow Bluetooth in the Bluetooth tab (or Allow all in Settings → Permissions).",
     clip: "bluetooth",
     alt: "AirPods connect with a pop-up, then the Bluetooth tab shows each device's battery.",
   },

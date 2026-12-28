@@ -385,7 +385,7 @@ struct T3ChatEngineTests {
 /// Apple Intelligence not ready, a Mac mini with no microphone), never a raw system error.
 @Suite("AI and voice errors say what to do next")
 struct AIVoiceErrorCopyTests {
-    static let nextSteps = ["Try again", "try again", "ask Claude", "Ask Claude", "Try asking Claude", "Start a New Chat",
+    static let nextSteps = ["Try again", "try again", "ask Claude", "Ask Claude", "Try asking Claude", "Click New chat", "Type your question instead",
                             "System Settings", "Connect one"]
 
     static func saysWhatToDo(_ message: String) -> Bool {

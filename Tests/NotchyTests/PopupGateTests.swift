@@ -1,3 +1,4 @@
+import ServiceManagement
 import Foundation
 import SQLite3
 import Testing
@@ -628,5 +629,25 @@ struct SportsScorePopupTests {
         #expect(toast(game("2", "2"), game("3", "2"), gate: &gate, now: at(0)) != nil)
         #expect(toast(game("3", "2"), game("4", "2"), gate: &gate, now: at(300)) == "BOS scores · BOS 4 – 2 NYR")
         #expect(toast(game("0", "0", id: "hockey/nhl:g2"), game("1", "0", id: "hockey/nhl:g2"), gate: &gate, now: at(301)) != nil)
+    }
+}
+
+@Suite("Launch at login")
+struct LaunchAtLoginTests {
+    /// Turning on Launch at login when macOS wanted approval (Notchy switched off in Login Items, or a profile) snapped
+    /// the switch back with no word. Every status that leaves it off now says what to do, and a working one says nothing.
+    @Test func launchAtLoginSaysWhatToDoWhenItCantTurnOn() {
+        let statuses: [SMAppService.Status] = [.enabled, .notRegistered, .requiresApproval, .notFound]
+        for status in statuses {
+            for failed in [false, true] {
+                let hint = NotchViewModel.launchAtLoginHint(status, failed: failed)
+                switch status {
+                case .enabled: #expect(hint == nil)
+                case .requiresApproval: #expect(hint?.contains("System Settings → General → Login Items") == true)
+                default: #expect((hint != nil) == failed, "\(status) failed \(failed)")
+                }
+                if let hint { #expect(hint.contains("Login Items"), "\(hint) doesn't say where to go") }
+            }
+        }
     }
 }

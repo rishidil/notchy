@@ -75,9 +75,9 @@ private struct NowPlayingMenu: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            Button("Previous Song") { perform(.previousTrack) }
-            Button("Next Song") { perform(.nextTrack) }
-            Button("Open the Player") { perform(.openPlayer) }
+            Button("Previous song") { perform(.previousTrack) }
+            Button("Next song") { perform(.nextTrack) }
+            Button("Open the player") { perform(.openPlayer) }
         }
     }
 }
@@ -369,7 +369,7 @@ private struct CalendarAllow: View {
 
     var body: some View {
         if size == .small {
-            HomeSmallTile(action: .allowCalendar, help: "Allow Calendar in Settings → Permissions") {
+            HomeSmallTile(action: .allowCalendar, help: "Allow calendar access in Settings → Permissions") {
                 HStack(spacing: 8) {
                     CalendarDate(now: model.now)
                     TileTitles(title: "Calendar", subtitle: "Click to allow", titleSize: 11.5)
@@ -382,7 +382,7 @@ private struct CalendarAllow: View {
                     CalendarBar(event: nil)
                     TileTitles(title: "See your next event here", subtitle: model.denied ? "Calendar access is off" : "Notchy needs your calendar")
                     Spacer(minLength: 0)
-                    TilePill(title: "Allow Calendar", tint: NotchTab.calendar.tint.opacity(0.85), action: .allowCalendar)
+                    TilePill(title: "Allow calendar", tint: NotchTab.calendar.tint.opacity(0.85), action: .allowCalendar)
                 }
                 .frame(maxHeight: .infinity, alignment: size == .large ? .top : .center)
             }
@@ -940,7 +940,9 @@ private struct AgentsTall: View {
 
 struct BatteryModel {
     struct Device: Identifiable, Equatable {
-        var id: String { name }
+        /// This Mac, or the device's Bluetooth address: two devices can have the same name (two pairs of "AirPods", or
+        /// one named "This Mac"). Samples without an address go by name.
+        var id: String { isThisMac ? "this-mac" : address.map { "bt-\($0)" } ?? "name-\(name)" }
         let name: String
         let symbol: String
         let level: Int
@@ -950,6 +952,8 @@ struct BatteryModel {
         var isThisMac = false
         /// On power, whether or not it's charging (only this Mac knows).
         var pluggedIn = false
+        /// A Bluetooth device's address.
+        var address: String?
 
         /// The line under the percentage: this Mac's power state, or the device's name (never "On battery" for
         /// AirPods). "Charging" only while it really charges; plugged in and full says so.

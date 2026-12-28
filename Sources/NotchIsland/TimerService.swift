@@ -7,13 +7,61 @@ enum PomodoroPhase: String, Equatable {
     var title: String {
         switch self {
         case .focus: "Focus"
-        case .shortBreak: "Short Break"
-        case .longBreak: "Long Break"
+        case .shortBreak: "Short break"
+        case .longBreak: "Long break"
         }
     }
 
     var symbol: String { self == .focus ? "brain.head.profile" : "cup.and.saucer.fill" }
     var color: Color { self == .focus ? Color(red: 1, green: 0.42, blue: 0.36) : .green }
+}
+
+/// The Pomodoro settings, their ranges and steps: the one definition the Timer tab and Settings both use.
+enum PomodoroSetting: CaseIterable {
+    case focus, shortBreak, longBreak, cycles
+
+    var range: ClosedRange<Int> {
+        switch self {
+        case .focus: 5...120
+        case .shortBreak: 1...30
+        case .longBreak: 5...60
+        case .cycles: 2...8
+        }
+    }
+
+    var step: Int {
+        switch self {
+        case .focus, .longBreak: 5
+        case .shortBreak, .cycles: 1
+        }
+    }
+
+    var defaultValue: Int {
+        switch self {
+        case .focus: 25
+        case .shortBreak: 5
+        case .longBreak: 15
+        case .cycles: 4
+        }
+    }
+
+    var key: String {
+        switch self {
+        case .focus: "pomodoroFocus"
+        case .shortBreak: "pomodoroShort"
+        case .longBreak: "pomodoroLong"
+        case .cycles: "pomodoroCycles"
+        }
+    }
+
+    /// `value` kept within the range.
+    func clamped(_ value: Int) -> Int { min(max(value, range.lowerBound), range.upperBound) }
+
+    /// One step up (`by: 1`) or down (`by: -1`), never past the range.
+    func stepped(_ value: Int, by direction: Int) -> Int { clamped(value + direction * step) }
+
+    /// The saved value (an old one outside today's range comes back clamped), or the default.
+    func stored(in defaults: UserDefaults) -> Int { clamped(defaults.object(forKey: key) as? Int ?? defaultValue) }
 }
 
 final class TimerService: ObservableObject {
@@ -24,18 +72,26 @@ final class TimerService: ObservableObject {
     /// Non-nil while a Pomodoro session is running.
     @Published private(set) var phase: PomodoroPhase?
     @Published private(set) var completedFocus = 0
-    @Published var focusMinutes = AppDefaults.store.object(forKey: "pomodoroFocus") as? Int ?? 25 {
-        didSet { AppDefaults.store.set(focusMinutes, forKey: "pomodoroFocus") }
+    // Each is kept within its `PomodoroSetting` range, whoever sets it, and saved.
+    @Published private var pomodoro: [PomodoroSetting: Int] = [:]
+    var focusMinutes: Int {
+        get { pomodoro[.focus] ?? PomodoroSetting.focus.defaultValue }
+        set { set(.focus, newValue) }
     }
-    @Published var shortBreakMinutes = AppDefaults.store.object(forKey: "pomodoroShort") as? Int ?? 5 {
-        didSet { AppDefaults.store.set(shortBreakMinutes, forKey: "pomodoroShort") }
+    var shortBreakMinutes: Int {
+        get { pomodoro[.shortBreak] ?? PomodoroSetting.shortBreak.defaultValue }
+        set { set(.shortBreak, newValue) }
     }
-    @Published var longBreakMinutes = AppDefaults.store.object(forKey: "pomodoroLong") as? Int ?? 15 {
-        didSet { AppDefaults.store.set(longBreakMinutes, forKey: "pomodoroLong") }
+    var longBreakMinutes: Int {
+        get { pomodoro[.longBreak] ?? PomodoroSetting.longBreak.defaultValue }
+        set { set(.longBreak, newValue) }
     }
-    @Published var cyclesBeforeLongBreak = AppDefaults.store.object(forKey: "pomodoroCycles") as? Int ?? 4 {
-        didSet { AppDefaults.store.set(cyclesBeforeLongBreak, forKey: "pomodoroCycles") }
+    var cyclesBeforeLongBreak: Int {
+        get { pomodoro[.cycles] ?? PomodoroSetting.cycles.defaultValue }
+        set { set(.cycles, newValue) }
     }
+    /// Where the Pomodoro settings are kept (tests pass their own).
+    private let defaults: UserDefaults
     var onFinish: (() -> Void)?
     /// Fired when a Pomodoro phase ends and the next one begins.
     var onPhaseChange: ((PomodoroPhase) -> Void)?
@@ -48,9 +104,19 @@ final class TimerService: ObservableObject {
     private let wakeCenter: NotificationCenter
     private let now: () -> Date
 
-    init(wakeCenter: NotificationCenter = NSWorkspace.shared.notificationCenter, now: @escaping () -> Date = Date.init) {
+    init(wakeCenter: NotificationCenter = NSWorkspace.shared.notificationCenter, now: @escaping () -> Date = Date.init,
+         defaults: UserDefaults = AppDefaults.store) {
         self.wakeCenter = wakeCenter
         self.now = now
+        self.defaults = defaults
+        for setting in PomodoroSetting.allCases { pomodoro[setting] = setting.stored(in: defaults) }
+    }
+
+    /// Keeps a Pomodoro setting within its range, and saves it.
+    private func set(_ setting: PomodoroSetting, _ value: Int) {
+        let kept = setting.clamped(value)
+        defaults.set(kept, forKey: setting.key)
+        if pomodoro[setting] != kept { pomodoro[setting] = kept }
     }
 
     var isActive: Bool { endDate != nil || pausedRemaining != nil }
@@ -69,7 +135,18 @@ final class TimerService: ObservableObject {
     /// Changes whenever a new timer or Pomodoro starts (not on pause/resume), so Undo can tell it's the same one.
     private(set) var sessionID = UUID()
 
+    /// The longest countdown Notchy runs: a day. Longer requests are shortened to it.
+    static let maxSeconds: TimeInterval = 24 * 3600
+
+    /// A length that can be counted down: at least a second, at most `maxSeconds`. Nil for nonsense (NaN, infinity,
+    /// zero or negative), which can arrive from a `notchy://timer` link any website can open.
+    static func validLength(_ seconds: TimeInterval) -> TimeInterval? {
+        guard seconds.isFinite, seconds >= 1 else { return nil }
+        return min(seconds, maxSeconds)
+    }
+
     func start(seconds: TimeInterval) {
+        guard let seconds = Self.validLength(seconds) else { return }
         phase = nil
         sessionID = UUID()
         run(seconds: seconds)
@@ -200,15 +277,20 @@ final class TimerService: ObservableObject {
         onFinish?()
     }
 
+    /// Whole seconds to show. Never traps: anything that isn't a sensible length reads as 0.
+    private static func displaySeconds(_ t: TimeInterval) -> Int {
+        t.isFinite ? Int(min(max(t, 0), 100 * maxSeconds).rounded(.up)) : 0
+    }
+
     static func format(_ t: TimeInterval) -> String {
-        let s = Int(t.rounded(.up))
+        let s = displaySeconds(t)
         if s >= 3600 { return String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) }
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
     /// Compact form for the collapsed island.
     static func shortFormat(_ t: TimeInterval) -> String {
-        let s = Int(t.rounded(.up))
+        let s = displaySeconds(t)
         if s >= 3600 { return String(format: "%dh%02d", s / 3600, (s % 3600) / 60) }
         return String(format: "%d:%02d", s / 60, s % 60)
     }
