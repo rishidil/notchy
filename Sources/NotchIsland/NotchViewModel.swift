@@ -458,7 +458,7 @@ final class NotchViewModel: ObservableObject {
         }
         voice.canListen = { [weak self] in self?.isTabEnabled(.claude) ?? true }
         voice.onBlocked = { [weak self] in self?.showAIOffNotice() }
-        voice.onNoMicrophone = { [weak self] in self?.showNoMicrophoneNotice() }
+        voice.onNoMicrophone = { [weak self] in _ = self?.showNoMicrophoneNotice() }
         voice.onTranscript = { [weak self] text in
             guard let self else { return }
             // The AI tab was turned off while you spoke: say so, instead of dropping what you said.
@@ -768,7 +768,9 @@ final class NotchViewModel: ObservableObject {
         if pendingNoMicrophoneNotice {
             pendingNoMicrophoneNotice = false
             voice.refreshMicrophone()
-            if !voice.hasMicrophone { showNoMicrophoneNotice(); return } // (plugged in meanwhile: nothing to say)
+            // (Plugged in meanwhile: nothing to say.) A notice this size hides leaves no pop-up whose dismissal would
+            // release the next one, so the drain goes on.
+            if !voice.hasMicrophone, showNoMicrophoneNotice() { return }
         }
         guard let reminder = pendingBatteryReminder else {
             if let moved = pendingCleanupNotice { showCleanupNotice(moved) }
@@ -1650,14 +1652,23 @@ final class NotchViewModel: ObservableObject {
     /// The pop-up when someone tries to talk on a Mac with no microphone.
     static let noMicrophoneToast = "No microphone. Connect one to talk"
 
-    /// Says there's no microphone: at once on a closed notch, or once the open panel (which draws no pop-ups) closes.
-    func showNoMicrophoneNotice() {
-        guard !Self.noMicrophoneNoticeWaits(isExpanded: isExpanded) else { pendingNoMicrophoneNotice = true; return }
+    /// Says there's no microphone: at once on a closed notch, or once the open panel (which draws no pop-ups) closes
+    /// and no pop-up you can click (an agent that needs you, an update) is showing. True if the pop-up is on screen.
+    @discardableResult
+    func showNoMicrophoneNotice() -> Bool {
+        guard !Self.noMicrophoneNoticeWaits(isExpanded: isExpanded, clickablePopUpShowing: showingClickableToast) else {
+            pendingNoMicrophoneNotice = true
+            return false
+        }
         pendingNoMicrophoneNotice = false
-        show(.toast(symbol: "mic.slash.fill", text: Self.noMicrophoneToast, tint: .orange), for: 4, kind: .feedback)
+        return present(.toast(symbol: "mic.slash.fill", text: Self.noMicrophoneToast, tint: .orange), for: 4,
+                       kind: .feedback) == .shown
     }
 
-    static func noMicrophoneNoticeWaits(isExpanded: Bool) -> Bool { isExpanded }
+    /// Holding the talk key is your own action, but "No microphone" never replaces a pop-up you can click to act on.
+    static func noMicrophoneNoticeWaits(isExpanded: Bool, clickablePopUpShowing: Bool = false) -> Bool {
+        isExpanded || clickablePopUpShowing
+    }
 
     /// Whether "No microphone" is waiting for the panel to close (tests read it).
     var noMicrophoneNoticeHeld: Bool { pendingNoMicrophoneNotice }

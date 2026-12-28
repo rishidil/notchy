@@ -99,4 +99,24 @@ import Testing
         // On a closed notch it shows at once.
         #expect(!NotchViewModel.noMicrophoneNoticeWaits(isExpanded: false) && NotchViewModel.noMicrophoneNoticeWaits(isExpanded: true))
     }
+
+    /// On a closed notch "No microphone" replaced a pop-up you could click (an agent that needs you, an update) before
+    /// you had a chance to. It now waits for that pop-up to go, then shows.
+    @Test @MainActor func noMicrophoneNeverReplacesAPopUpYouCanClick() async {
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        vm.voice.microphonePresent = { false }
+        vm.voice.refreshMicrophone()
+        let clickable = Transient.toast(symbol: "arrow.down.circle.fill", text: "Update ready", tint: .blue)
+        #expect(vm.show(clickable, for: 60, action: {}))
+        vm.voice.start()
+        #expect(vm.transient == clickable, "the clickable pop-up was replaced")
+        #expect(vm.noMicrophoneNoticeHeld)
+        vm.dismissTransient()
+        let shown = await waitUntil {
+            if case .toast(_, let text, _) = vm.transient { return text == NotchViewModel.noMicrophoneToast }
+            return false
+        }
+        #expect(shown, "the held notice didn't show once the pop-up went")
+        #expect(NotchViewModel.noMicrophoneNoticeWaits(isExpanded: false, clickablePopUpShowing: true))
+    }
 }
