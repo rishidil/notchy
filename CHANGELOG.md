@@ -1,10 +1,20 @@
 # Changelog
 
-## 1.34.46: Update errors say what really went wrong
+## 1.34.49: Update errors say what really went wrong
 
 - **Fixed: when checking for or downloading an update failed, Notchy always said "You're offline", even when your Mac
   was online.** It now tells apart being offline, GitHub not answering, GitHub asking Notchy to wait (with how long),
   and a download that broke off, and says what to do next for each.
+
+## 1.34.45: Update links ask before installing
+
+- **Fixed: a link could make Notchy install an update and restart without asking.** `notchy://update` links now only
+  check for an update and open **Settings → About**, where you choose whether to install it.
+## 1.34.44: Weather starts in your Mac's temperature unit
+
+- **Fixed: the weather started in °F on a US Mac set to Celsius** in System Settings → General → Language & Region →
+  Temperature (and in °C on a Mac set to Fahrenheit outside the US). Until you pick a unit in Settings → Features →
+  Weather → Units, Notchy now uses your Mac's Temperature setting.
 
 ## 1.34.43: An impossible temperature can't crash Notchy
 

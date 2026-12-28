@@ -98,7 +98,7 @@ final class UpdateService: ObservableObject {
         state = .checking
         // The list, not /releases/latest: betas are pre-releases (which /latest never returns), and when the newest
         // version needs a newer macOS, the newest one this Mac can run is still offered.
-        URLSession.shared.dataTask(with: request("releases?per_page=15")) { [weak self] data, response, error in
+        fetch(request("releases?per_page=15")) { [weak self] data, response, error in
             let ok = (response as? HTTPURLResponse)?.statusCode == 200
             let list = ok ? data.map(Self.parseList) ?? [] : []
             DispatchQueue.main.async {
@@ -116,7 +116,6 @@ final class UpdateService: ObservableObject {
                     let isNew = self.latest?.version != release.version
                     self.latest = release
                     self.state = .available
-                    if self.installWhenFound { self.installWhenFound = false; self.installUpdate(); return }
                     let announced = AppDefaults.store.string(forKey: "announcedUpdateVersion")
                     if isNew && (userInitiated || announced != release.version) {
                         AppDefaults.store.set(release.version, forKey: "announcedUpdateVersion")
@@ -124,11 +123,15 @@ final class UpdateService: ObservableObject {
                     }
                 } else {
                     self.latest = nil
-                    self.installWhenFound = false // a later check mustn't install without a new request
                     self.state = .upToDate
                 }
             }
-        }.resume()
+        }
+    }
+
+    /// Reads a GitHub API answer for `check`. Replaceable in tests, so they never go online.
+    var fetch: (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> Void = { request, done in
+        URLSession.shared.dataTask(with: request) { data, response, error in done(data, response, error) }.resume()
     }
 
     // MARK: Network errors
@@ -493,12 +496,6 @@ final class UpdateService: ObservableObject {
         return true
     }
 
-    /// Checks, and installs straight away if there's a newer version (notchy://update?install=1).
-    func checkAndInstall() {
-        installWhenFound = true
-        check(userInitiated: true)
-    }
-    private var installWhenFound = false
 
     func openReleasePage() {
         NSWorkspace.shared.open(latest?.pageURL ?? URL(string: "https://github.com/\(Self.repo)/releases/latest")!)
