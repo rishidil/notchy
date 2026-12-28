@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.50: Update errors say what really went wrong
+
+- **Fixed: when checking for or downloading an update failed, Notchy always said "You're offline", even when your Mac
+  was online.** It now tells apart being offline, GitHub not answering, GitHub asking Notchy to wait (with how long),
+  and a download that broke off, and says what to do next for each.
+
 ## 1.34.49: Update errors in plain words
 
 - **Fixed: with Notchy opened straight from Downloads or from its disk image, Update Now showed a long file path

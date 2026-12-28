@@ -105,8 +105,8 @@ final class UpdateService: ObservableObject {
                 guard let self else { return }
                 self.lastChecked = Date()
                 guard !list.isEmpty else {
-                    self.state = userInitiated ? .failed(error == nil ? "Couldn't read the latest release. Try again in a minute."
-                                                                      : "You're offline. Connect to the internet and try again.") : .idle
+                    self.state = userInitiated ? .failed(Self.networkFailure(error: error, response: response)
+                                                         ?? "Couldn't read the latest release. Try again in a minute.") : .idle
                     return
                 }
                 // Betas are judged now, not when the check started: turned off meanwhile, none is offered.
@@ -132,6 +132,64 @@ final class UpdateService: ObservableObject {
     /// Reads a GitHub API answer for `check`. Replaceable in tests, so they never go online.
     var fetch: (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> Void = { request, done in
         URLSession.shared.dataTask(with: request) { data, response, error in done(data, response, error) }.resume()
+    }
+
+    // MARK: Network errors
+
+    static let offline = "You're offline. Connect to the internet and try again."
+    static let gitHubUnreachable = "Can't reach GitHub right now. Try again in a few minutes."
+    static let badDownload = "The download didn't finish. Try again, or download Notchy from GitHub."
+
+    /// What went wrong talking to GitHub, in plain words with the next step, told apart: this Mac is offline, GitHub
+    /// can't be reached or is down, GitHub asked Notchy to wait (rate limit), or a download broke off. Nil when the
+    /// request worked (an answer that can't be read is the caller's own message).
+    static func networkFailure(error: Error?, response: URLResponse?, download: Bool = false, now: Date = Date()) -> String? {
+        if let error {
+            let code = (error as? URLError)?.code ?? URLError.Code(rawValue: (error as NSError).domain == NSURLErrorDomain
+                                                                    ? (error as NSError).code : URLError.unknown.rawValue)
+            switch code {
+            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive:
+                return offline
+            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .timedOut, .secureConnectionFailed,
+                 .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+                 .serverCertificateHasUnknownRoot, .clientCertificateRejected, .appTransportSecurityRequiresSecureConnection:
+                return gitHubUnreachable
+            default:
+                // Broke off partway (connection lost, a bad or cut-short reply, nowhere to save it).
+                return download ? badDownload : gitHubUnreachable
+            }
+        }
+        guard let http = response as? HTTPURLResponse else { return download ? badDownload : nil }
+        switch http.statusCode {
+        case 200: return nil
+        case 403, 429:
+            let remaining = http.value(forHTTPHeaderField: "X-RateLimit-Remaining")
+            guard http.statusCode == 429 || remaining == "0" || http.value(forHTTPHeaderField: "Retry-After") != nil else {
+                return download ? badDownload : gitHubUnreachable
+            }
+            return rateLimited(http, now: now)
+        case 500...599: return gitHubUnreachable
+        default: return download ? badDownload : gitHubUnreachable
+        }
+    }
+
+    /// GitHub limits how often one address may ask without an account. Says how long to wait, from its headers.
+    private static func rateLimited(_ http: HTTPURLResponse, now: Date) -> String {
+        // As GitHub asks: Retry-After when it's there (its short "slow down" limit), else the hourly window's reset time,
+        // but only once that window is used up (it can be most of an hour away while requests are still left).
+        var wait: TimeInterval?
+        if let after = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) {
+            wait = after
+        } else if http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0",
+                  let reset = http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(TimeInterval.init) {
+            wait = reset - now.timeIntervalSince1970
+        }
+        // (A reset time already past means the window just opened again: a minute is plenty.)
+        guard let wait, wait.isFinite else { return "GitHub is busy. Try again in an hour." }
+        // Clamped before it becomes an Int: a header like "1e300" must not crash.
+        let minutes = Int(min(max((wait / 60).rounded(.up), 1), 60))
+        return minutes >= 60 ? "GitHub is busy. Try again in an hour."
+            : "GitHub is busy. Try again in \(minutes) minute\(minutes == 1 ? "" : "s")."
     }
 
     /// What a check offers from the release list (newest first): the newest allowed version this Mac can run, if it's
@@ -216,8 +274,8 @@ final class UpdateService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if list.isEmpty {
-                    self.listState = .failed(error == nil ? "Couldn't load the list of versions. Try again in a minute."
-                                                          : "You're offline. Connect to the internet and try again.")
+                    self.listState = .failed(Self.networkFailure(error: error, response: response)
+                                             ?? "Couldn't load the list of versions. Try again in a minute.")
                 } else {
                     if list != self.releases { self.releases = list }
                     self.listState = .loaded
@@ -316,7 +374,8 @@ final class UpdateService: ObservableObject {
         let task = URLSession.shared.downloadTask(with: release.zipURL) { [weak self] tmp, response, error in
             guard let self else { return }
             guard let tmp, (response as? HTTPURLResponse)?.statusCode == 200 else {
-                DispatchQueue.main.async { self.state = .failed(error == nil ? "Download failed. Try again, or download it from GitHub." : "You're offline. Connect to the internet and try again.") }
+                let message = Self.networkFailure(error: error, response: response, download: true) ?? Self.badDownload
+                DispatchQueue.main.async { self.state = .failed(message) }
                 return
             }
             self.unpackAndInstall(zip: tmp, replacing: appURL, version: release.version)
