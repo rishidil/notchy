@@ -388,6 +388,8 @@ final class NotchViewModel: ObservableObject {
         battery.onPowerSourceChange = { [weak self] in
             // A loose cable flaps; the open pop-up shows the live state, so one per burst is enough.
             guard let self else { return }
+            // Apple's island shows its charging pill right now: follow it at once, not at the next slow measurement.
+            self.appleHUDChanged(self.battery.onAC ? .charger : .unplugged, key: false)
             // Combine only into a charger pop-up that is still on screen (the volume HUD may have replaced it).
             var open = false
             if case .battery = self.transient { open = true }
@@ -415,6 +417,9 @@ final class NotchViewModel: ObservableObject {
             self?.show(.toast(symbol: phase.symbol, text: text, tint: phase.color), for: 4, kind: .timer)
         }
         notifications.onNotification = { [weak self] item in self?.show(.notification(item), for: 5) }
+        // AirPods and Beats: Apple's island shows its card as they connect, so follow it straight away (the pop-up
+        // decision below waits 2.5 s for the battery level).
+        bluetooth.onConnecting = { [weak self] device in self?.appleIslandAnnounces(device) }
         bluetooth.onConnect = { [weak self] device in
             // Only counts as announced if it's on screen: the open island has no room for this pop-up, and Apple's
             // island shows AirPods and Beats connections itself.

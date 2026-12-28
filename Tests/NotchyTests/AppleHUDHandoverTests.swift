@@ -37,7 +37,7 @@ struct AppleHUDHandoverTests {
     }
 
     /// A handover that has seen Apple's island grow to `hud` for this kind once (from a key press at rest).
-    private func learnedHandover(_ kind: HUDKind = .volume) -> AppleHUDHandover {
+    private func learnedHandover(_ kind: AppleHUDHandover.Kind = .volume) -> AppleHUDHandover {
         var h = AppleHUDHandover()
         h.noteSteady(pill, at: 0)
         _ = h.begin(kind, at: 0, current: pill, key: true)
@@ -353,5 +353,87 @@ struct AppleHUDHandoverTests {
         #expect(hidden.isHiddenIdle)
         hidden.appleHUDChanged(.brightness, key: true)
         #expect(!hidden.hudHandover.isActive && hidden.handoverTimer == nil)
+    }
+
+    // MARK: The charger and headphones
+
+    /// Once Apple's charging pill has been seen, the next plug-in moves Notchy aside in the same turn, before anything
+    /// is measured, and the burst follows it back and stops (nothing keeps measuring afterwards).
+    @Test @MainActor func theChargerMovesNotchyAsideInTheSameTurnOnceApplesPillIsKnown() {
+        var island = M(width: 126, bottom: 29)
+        let vm = islandModel { island }
+        defer { vm.collapse(); vm.hudHandover.cancel(); vm.handoverTimer?.invalidate() }
+        // First plug-in: the burst follows Apple's pill as it grows, then back.
+        vm.battery.demoPowerSource(onAC: true)
+        #expect(vm.hudHandover.isActive && vm.handoverTimer != nil)
+        island = M(width: 236, bottom: 29)
+        spin(until: { vm.islandGap >= DynamicIsland.reservedWidth(cutout: 126, measured: 236, musicPlaying: false) })
+        #expect(vm.islandGap >= DynamicIsland.reservedWidth(cutout: 126, measured: 236, musicPlaying: false))
+        island = M(width: 126, bottom: 29)
+        spin(until: { !vm.hudHandover.isActive })
+        #expect(vm.handoverTimer == nil && vm.hudHandover.learned[.charger] == M(width: 236, bottom: 29))
+        // Unplugging is its own: Apple's island may show nothing for it, so a plug-in's size never moves Notchy for it.
+        vm.battery.demoPowerSource(onAC: false)
+        #expect(vm.hudHandover.isActive && vm.islandGap == DynamicIsland.reservedWidth(cutout: 126, measured: 126, musicPlaying: false))
+        spin(until: { !vm.hudHandover.isActive })
+        #expect(vm.handoverTimer == nil && vm.hudHandover.learned[.unplugged] == nil)
+        // The next plug-in makes room for the pill before Apple's island has grown at all.
+        vm.battery.demoPowerSource(onAC: true)
+        #expect(vm.islandGap == DynamicIsland.reservedWidth(cutout: 126, measured: 236, musicPlaying: false))
+        // Volume's remembered size is its own: the charger didn't teach it anything.
+        #expect(vm.hudHandover.learned[.volume] == nil)
+    }
+
+    /// AirPods and Beats headphones: Apple's island shows its card as they connect, so Notchy follows it from the moment
+    /// the connection is seen. A keyboard or a speaker is Notchy's own pop-up, and a Mac without Apple's island has
+    /// nothing to follow.
+    @Test @MainActor func connectingAirPodsFollowsApplesCardButOtherDevicesDont() {
+        let airPods = BluetoothService.makeDevice(id: "aa", name: "AirPods Pro", isConnected: true, major: 0x04, minor: 0x06,
+                                                  isAppleVendor: true)
+        let keyboard = BluetoothService.makeDevice(id: "bb", name: "Keyboard", isConnected: true, major: 0x05, minor: 0x10,
+                                                   isAppleVendor: false)
+        let vm = islandModel { M(width: 126, bottom: 29) }
+        defer { vm.collapse(); vm.hudHandover.cancel(); vm.handoverTimer?.invalidate() }
+        vm.appleIslandAnnounces(keyboard)
+        #expect(!vm.hudHandover.isActive && vm.handoverTimer == nil)
+        vm.bluetooth.onConnecting?(airPods) // the real hook BluetoothService fires
+        #expect(vm.hudHandover.isActive && vm.handoverTimer != nil)
+        vm.hudHandover.cancel(); vm.handoverTimer?.invalidate(); vm.handoverTimer = nil
+        // A first pairing: the maker isn't known yet, but it's headphones, so Apple's card may come.
+        let newPair = BluetoothService.makeDevice(id: "cc", name: "Headphones", isConnected: true, major: 0x04, minor: 0x06)
+        vm.appleIslandAnnounces(newPair)
+        #expect(vm.hudHandover.isActive)
+
+        let flat = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        flat.measureIsland = { M(width: 300, bottom: 80) }
+        flat.appleIslandAnnounces(airPods)
+        flat.battery.demoPowerSource(onAC: true)
+        #expect(!flat.hudHandover.isActive && flat.handoverTimer == nil)
+    }
+
+    /// Every kind of thing Apple's island shows on its own maps to what `IslandOwnership` says Apple owns, so the burst
+    /// only ever runs for something Apple's island really draws.
+    @Test func everyHandoverKindIsSomethingApplesIslandOwns() {
+        for kind in AppleHUDHandover.Kind.allCases {
+            #expect(IslandOwnership.owner(of: kind.item, hasDynamicIsland: true, native: .init()) == .apple, "\(kind)")
+            #expect(IslandOwnership.owner(of: kind.item, hasDynamicIsland: false, native: .init()) == .notchy, "\(kind)")
+        }
+    }
+
+    /// The charger plugged in during a volume change: the burst follows both, but its peak may be the charging pill's,
+    /// so volume doesn't learn it (the next volume key would jump to the pill's size).
+    @Test func aBurstThatMixesTwoThingsLearnsNeither() {
+        var h = AppleHUDHandover()
+        h.noteSteady(pill, at: 0)
+        _ = h.begin(.volume, at: 0, current: pill, key: false)
+        _ = h.begin(.charger, at: 0.02, current: nil, key: false)
+        _ = run(&h) { t in (0.05..<1).contains(t) ? hud : pill }
+        #expect(!h.isActive && h.learned.isEmpty)
+        // On its own, the same burst teaches volume its size.
+        var alone = AppleHUDHandover()
+        alone.noteSteady(pill, at: 0)
+        _ = alone.begin(.volume, at: 0, current: pill, key: false)
+        _ = run(&alone) { t in (0.05..<1).contains(t) ? hud : pill }
+        #expect(alone.learned[.volume] == hud)
     }
 }
