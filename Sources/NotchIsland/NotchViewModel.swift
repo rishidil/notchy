@@ -456,6 +456,9 @@ final class NotchViewModel: ObservableObject {
         }
         voice.canListen = { [weak self] in self?.isTabEnabled(.claude) ?? true }
         voice.onBlocked = { [weak self] in self?.showAIOffNotice() }
+        voice.onNoMicrophone = { [weak self] in
+            self?.show(.toast(symbol: "mic.slash.fill", text: Self.noMicrophoneToast, tint: .orange), for: 4, kind: .feedback)
+        }
         voice.onTranscript = { [weak self] text in
             guard let self else { return }
             // The AI tab was turned off while you spoke: say so, instead of dropping what you said.
@@ -1625,6 +1628,9 @@ final class NotchViewModel: ObservableObject {
     /// `fromLink` is a `notchy://ask` link (any website can send one): it waits rather than replace any pop-up that is
     /// showing (an update, an agent that needs you, a notification, a finished timer, "Path copied"). One flag holds it;
     /// it shows once the notch is free.
+    /// The pop-up when someone holds the talk key on a Mac with no microphone.
+    static let noMicrophoneToast = "No microphone. Connect one to talk"
+
     func showAIOffNotice(fromLink: Bool = false) {
         // The open panel draws no pop-ups, so the notice would expire unseen: hold it until the notch closes.
         guard !Self.aiOffNoticeWaits(isExpanded: isExpanded, fromLink: fromLink, popUpShowing: transient != nil,

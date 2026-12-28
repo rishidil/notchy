@@ -247,6 +247,9 @@ Speech is turned into text by Apple, on your Mac for languages that support it (
 with dictation). Notchy watches only for that one key, never your typing. The microphone is on while you hold the
 key, or after you click the mic or a Talk to AI button, until you click again or 60 seconds pass.
 
+No microphone, as on a Mac mini with nothing plugged in? The mic button hides and the talk key says "No microphone".
+Plug one in (a USB mic, a headset or AirPods) and voice comes back on its own.
+
 ### Daily brief
 
 The first time you open the notch each morning (after 5am), Home shows a short brief: today's meetings with a
@@ -355,7 +358,7 @@ own prompt.
 | Permission | What it's for | When it's needed |
 | --- | --- | --- |
 | **Calendar** | Your meetings (including Google and Outlook calendars), the daily brief, and events the AI adds | With the Calendar, Home or AI tab on |
-| **Microphone** | Voice: only while you hold the talk key | With the AI tab on and a talk key set |
+| **Microphone** | Voice: only while you hold the talk key | With the AI tab on, a talk key set and a microphone connected |
 | **Speech Recognition** | Turns what you say into text, on your Mac | Same as Microphone |
 | **Location** | Weather where you are. Your rough location goes to Open-Meteo for the forecast. Or pick a city in **Settings → Features → Weather → Choose a city** | With the Weather tab or a Weather tile on Home |
 | **Bluetooth** | Lists your devices and their battery levels, and tells you when one connects | With the Bluetooth tab on, or Devices connecting on at Medium or Small. Also asked by **Allow Bluetooth** in the tab |

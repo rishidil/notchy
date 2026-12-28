@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.34.43: Voice on a Mac with no microphone
+
+- **Fixed: on a Mac with no microphone (such as a Mac mini with nothing plugged in), holding the talk key or clicking
+  the mic asked for microphone access and then did nothing.** The mic button now hides, the AI tab says "Connect a
+  microphone to talk", the talk key shows "No microphone" instead of listening, and Notchy no longer asks for
+  microphone access you can't use. Plug in a microphone, a headset or AirPods and voice comes back on its own.
+
 ## 1.34.40: Clearer AI and voice messages
 
 - **Voice and on-device AI messages now say what to do next.** On a Mac without a microphone, when speech recognition

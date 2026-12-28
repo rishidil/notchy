@@ -1072,7 +1072,9 @@ private struct PermissionsPage: View {
     @EnvironmentObject var vm: NotchViewModel
     @State private var requesting = false
 
-    private var voiceOn: Bool { vm.isTabEnabled(.claude) && vm.voice.hotkey != .off }
+    private var voiceOn: Bool {
+        VoiceService.needsPermissions(aiTabOn: vm.isTabEnabled(.claude), hotkey: vm.voice.hotkey, hasMicrophone: vm.voice.hasMicrophone)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -1472,6 +1474,11 @@ private struct AIExtrasSection: View {
         .frame(maxWidth: 360)
         Text("Hold the key anywhere, speak, and let go to ask. Speech is turned into text on your Mac. Notchy only watches for that key, never your typing, and the microphone is on only while you hold it.")
             .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if !voice.hasMicrophone {
+            Label("This Mac has no microphone. Connect one, or a headset like AirPods, to talk to the notch.",
+                  systemImage: "mic.slash.fill")
+                .font(.system(size: 12)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+        }
         if voice.hotkeyNeedsAccessibility {
             HStack {
                 Label("The talk key needs Accessibility permission", systemImage: "exclamationmark.triangle.fill")
