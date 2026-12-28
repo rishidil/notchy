@@ -1142,11 +1142,14 @@ enum SettingsSnapshot {
     }
 }
 
-/// The switches row's drag handle: a small capsule over the row's top-right corner, inside a target big enough to
-/// grab (it was only as big as the 18 × 14 pt capsule).
+/// The switches row's drag handle: a small capsule on the row's top-right corner, inside a target big enough to grab
+/// (it was only as big as the 18 × 14 pt capsule). The target reaches only `reach` past the row's edges, at most half
+/// the gap between tiles, so it never covers the tile above or beside the row.
 struct HomeBuilderRowHandle: View {
     static let iconSize = CGSize(width: 18, height: 14)
     static let hitSize = CGSize(width: HomeGrid.controlHeight, height: HomeGrid.controlHeight)
+    /// How far the target (and the capsule, in its top-right corner) sticks out past the row's top and right edges.
+    static let reach: CGFloat = 4
 
     var body: some View {
         Image(systemName: "line.3.horizontal")
@@ -1155,9 +1158,8 @@ struct HomeBuilderRowHandle: View {
             .frame(width: Self.iconSize.width, height: Self.iconSize.height)
             .background(Capsule().fill(Color.black.opacity(0.8)))
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
-            .frame(width: Self.hitSize.width, height: Self.hitSize.height)
+            .frame(width: Self.hitSize.width, height: Self.hitSize.height, alignment: .topTrailing)
             .contentShape(Rectangle())
-            // The capsule stays where it was (4 pt right of the corner, 6 pt above it); the target is centred on it.
-            .offset(x: 4 + (Self.hitSize.width - Self.iconSize.width) / 2, y: -6 - (Self.hitSize.height - Self.iconSize.height) / 2)
+            .offset(x: Self.reach, y: -Self.reach)
     }
 }
