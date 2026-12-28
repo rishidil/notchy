@@ -1129,6 +1129,7 @@ struct AgentsTab: View {
                         Text(statusText(t)).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                     } else {
                         Text(t.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                            .layoutPriority(1) // the model name gives way first
                     }
                     if !t.model.isEmpty {
                         Text(t.model).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.5))
@@ -1136,7 +1137,9 @@ struct AgentsTab: View {
                             .background(Capsule().fill(.white.opacity(0.08))).lineLimit(1)
                     }
                     Spacer(minLength: 4)
+                    // Never wraps: a two-line button pushed the request's heading out of view. The title gives way.
                     PillButton(title: "Open in T3 Code", symbol: "arrow.up.forward.app") { agents.openInT3(t) }
+                        .fixedSize()
                 }
                 messageList(t)
             } else {
@@ -1333,8 +1336,16 @@ struct AgentsTab: View {
         VStack(alignment: .leading, spacing: 5) {
             switch r.kind {
             case .approval(let kind, let prompt, let reason, let options):
-                Label(Self.approvalTitle(kind), systemImage: "hand.raised.fill")
-                    .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.orange)
+                HStack(spacing: 6) {
+                    Label(Self.approvalTitle(kind), systemImage: "hand.raised.fill")
+                        .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.orange).lineLimit(1)
+                        .layoutPriority(1)
+                    if busy { ProgressView().controlSize(.mini) }
+                    Spacer(minLength: 4)
+                    // Up here, so the answers below keep one line and their whole labels.
+                    Button("Review in T3 Code") { agents.openInT3(t) }
+                        .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).fixedSize()
+                }
                 if let main = prompt ?? reason {
                     Text(main)
                         .font(.system(size: 10.5, design: prompt != nil && kind == "command" ? .monospaced : .default))
@@ -1344,21 +1355,8 @@ struct AgentsTab: View {
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.06)))
                         .help(main)
                 }
-                HStack(spacing: 6) {
-                    ForEach(options, id: \.self) { o in
-                        PillButton(title: o.label, tint: Self.isAccept(o.decision) && o.decision == options.first?.decision
-                                       ? .orange.opacity(0.9) : .white.opacity(0.14),
-                                   foreground: Self.isAccept(o.decision) && o.decision == options.first?.decision ? .black : .white) {
-                            act(on: r) { agents.respond(to: r, decision: o.decision, completion: { if $0 { answeredByPerson(r) } }) }
-                        }
-                        .help(o.warning ?? o.label)
-                        .disabled(off)
-                    }
-                    if busy { ProgressView().controlSize(.mini) }
-                    Spacer(minLength: 0)
-                    Button("Review in T3 Code") { agents.openInT3(t) }
-                        .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
-                }
+                ApprovalButtons(options: options, off: off,
+                                pick: { d in act(on: r) { agents.respond(to: r, decision: d, completion: { if $0 { answeredByPerson(r) } }) } })
             case .questions(let qs):
                 if let q = currentQuestion {
                     HStack(spacing: 5) {
@@ -1473,5 +1471,27 @@ struct AgentsTab: View {
         case "mcp-elicitation": "A tool needs your input"
         default: "Allow this action?"
         }
+    }
+}
+
+/// An approval's answers. They wrap onto a second line rather than cutting a label short ("Approve for this session"
+/// showed as "Approve fo…" in a narrow pane); "Review in T3 Code" sits by the heading, so in the tab they fit one line.
+/// A label wider than the whole pane (T3 Code sends its own) is still narrowed to fit.
+struct ApprovalButtons: View {
+    let options: [AgentsService.PendingRequest.ApprovalOption]
+    var off = false
+    let pick: (String) -> Void
+
+    var body: some View {
+        WrapStack(spacing: 6, lineSpacing: 6) {
+            ForEach(options, id: \.self) { o in
+                let primary = o.decision.hasPrefix("accept") && o.decision == options.first?.decision
+                PillButton(title: o.label, tint: primary ? .orange.opacity(0.9) : .white.opacity(0.14),
+                           foreground: primary ? .black : .white) { pick(o.decision) }
+                    .help(o.warning ?? o.label)
+                    .disabled(off)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
