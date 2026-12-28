@@ -507,14 +507,7 @@ private struct HomeBuilderGridTile: View {
     /// The switches row's chips drag single switches out, so the row as a whole moves by this handle (drawn over the
     /// corner, so the preview keeps the island's layout).
     private var rowHandle: some View {
-        Image(systemName: "line.3.horizontal")
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.white.opacity(0.6))
-            .frame(width: 18, height: 14)
-            .background(Capsule().fill(Color.black.opacity(0.8)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
-            .offset(x: 4, y: -6)
-            .contentShape(Rectangle())
+        HomeBuilderRowHandle()
             .onTapGesture { draft.selection = tile.identity }
             .draggable(HomeBuilderDrag.tile(tile.identity).text) { dragPreview }
             .help("Drag to move the switches row")
@@ -1146,5 +1139,27 @@ enum SettingsSnapshot {
         guard isDemoMode, let view = window?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+}
+
+/// The switches row's drag handle: a small capsule on the row's top-right corner, inside a target big enough to grab
+/// (it was only as big as the 18 × 14 pt capsule). The target reaches only `reach` past the row's edges, at most half
+/// the gap between tiles, so it never covers the tile above or beside the row.
+struct HomeBuilderRowHandle: View {
+    static let iconSize = CGSize(width: 18, height: 14)
+    static let hitSize = CGSize(width: HomeGrid.controlHeight, height: HomeGrid.controlHeight)
+    /// How far the target (and the capsule, in its top-right corner) sticks out past the row's top and right edges.
+    static let reach: CGFloat = 4
+
+    var body: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.white.opacity(0.6))
+            .frame(width: Self.iconSize.width, height: Self.iconSize.height)
+            .background(Capsule().fill(Color.black.opacity(0.8)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+            .frame(width: Self.hitSize.width, height: Self.hitSize.height, alignment: .topTrailing)
+            .contentShape(Rectangle())
+            .offset(x: Self.reach, y: -Self.reach)
     }
 }

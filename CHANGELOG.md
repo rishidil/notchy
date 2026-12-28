@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.57: The switches row is easier to move
+
+- **Fixed: the handle that moves the switches row in Settings → Home was tiny and hard to grab.** It now responds
+  anywhere in a 28 × 28 pt area around it; it looks the same.
+
 ## 1.34.56: A far-away city's hours match its days
 
 - **Fixed: a city in another time zone showed hours on your Mac's clock** under days named on the city's. The Weather
