@@ -40,12 +40,29 @@ final class ScreenTimeTracker: ObservableObject {
     private static let ignored: Set<String> = ["com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "dev.notchisland.app"]
     private static let idleLimit: TimeInterval = 120
 
-    private static let fileURL: URL = {
+    /// Where the tally is kept (tests pass a file of their own, so they never touch yours).
+    private let fileURL: URL
+
+    init(fileURL: URL = ScreenTimeTracker.defaultFileURL) {
+        self.fileURL = fileURL
+    }
+
+    /// Inside a test run, a file of the run's own: a test that forgets to pass one must never overwrite your history.
+    static let defaultFileURL: URL = {
+        if isTestProcess(ProcessInfo.processInfo) {
+            return FileManager.default.temporaryDirectory.appendingPathComponent("notchy-tests-screentime-\(getpid()).json")
+        }
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("NotchIsland", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("screentime.json")
     }()
+
+    /// Whether this process runs Notchy's tests (`swift test`, Xcode) rather than Notchy itself.
+    static func isTestProcess(_ info: ProcessInfo) -> Bool {
+        info.processName == "xctest" || info.processName.hasPrefix("swiftpm-testing-helper")
+            || info.environment["XCTestConfigurationFilePath"] != nil || info.environment["XCTestSessionIdentifier"] != nil
+    }
 
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -200,7 +217,7 @@ final class ScreenTimeTracker: ObservableObject {
     private struct Stored: Codable { var since: Date?; var days: [String: [String: Double]] }
 
     private func load() {
-        guard let data = try? Data(contentsOf: Self.fileURL),
+        guard let data = try? Data(contentsOf: fileURL),
               let s = try? JSONDecoder().decode(Stored.self, from: data) else { return }
         days = s.days
         since = s.since
@@ -212,7 +229,7 @@ final class ScreenTimeTracker: ObservableObject {
         let cutoff = Self.key(for: Date().addingTimeInterval(-30 * 86400))
         days = days.filter { $0.key >= cutoff }
         if let data = try? JSONEncoder().encode(Stored(since: since, days: days)) {
-            try? data.write(to: Self.fileURL, options: .atomic)
+            try? data.write(to: fileURL, options: .atomic)
         }
         dirty = false
         lastSave = Date()
