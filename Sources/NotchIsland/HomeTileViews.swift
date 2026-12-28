@@ -138,7 +138,7 @@ private struct NowPlayingTile: View {
     var body: some View {
         NowPlayingFace(model: NowPlayingModel(
             hasTrack: music.hasTrack, title: music.title, artist: music.artist, artwork: music.artwork, isPlaying: music.isPlaying,
-            duration: music.duration, position: { [music] in music.position(at: $0) },
+            duration: music.duration, isLive: music.isLiveStream, position: { [music] in music.position(at: $0) },
             playerName: (music.player ?? music.installedPlayers.first)?.name ?? "Music"), size: size)
     }
 }

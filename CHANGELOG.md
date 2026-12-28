@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.60: Live radio shows Live
+
+- **Fixed: a live stream (internet radio, a live set) showed "0:00 / -0:00"** in the Now Playing tile. It now says
+  **Live**, with no progress bar to drag.
+
 ## 1.34.45: Update links ask before installing
 
 - **Fixed: a link could make Notchy install an update and restart without asking.** `notchy://update` links now only
