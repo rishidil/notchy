@@ -1,11 +1,15 @@
 # Changelog
 
-## 1.34.49: The Calendar's week heading fits
+## 1.34.52: The Calendar's week heading fits
 
 - **Fixed: in the Calendar tab's Week view, a week across New Year was cut off as "Dec 27, 2026 – Ja…".** The
   heading now shows just the days ("Dec 27 – Jan 2") with the years on the line below ("2026 – 2027"), and fits in
   every language.
 
+## 1.34.45: Update links ask before installing
+
+- **Fixed: a link could make Notchy install an update and restart without asking.** `notchy://update` links now only
+  check for an update and open **Settings → About**, where you choose whether to install it.
 ## 1.34.44: Weather starts in your Mac's temperature unit
 
 - **Fixed: the weather started in °F on a US Mac set to Celsius** in System Settings → General → Language & Region →
