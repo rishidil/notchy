@@ -567,7 +567,7 @@ the island and flags the island dropping, jumping or blinking. More in the
 | `MusicController.swift` | Spotify / Apple Music via distributed notifications + AppleScript |
 | `HUDServices.swift` | Volume (CoreAudio), brightness (DisplayServices: change notification, slow poll as backstop), media-key event tap |
 | `AppleHUDHandover.swift`, `NotchViewModel+HUDHandover.swift` | With Apple's island: moving aside for its volume and brightness HUD, charging pill and AirPods card as soon as the change happens (short measurement burst, nothing between changes) |
-| `NotificationWatcher.swift` | Reads new entries from Notification Center's local database (read-only) |
+| `NotificationWatcher.swift` | Reads new entries from Notification Center's local database (read-only) when a file event says it changed; nothing runs while it's off or the display sleeps |
 | `SystemServices.swift` | Battery (IOKit), Calendar (EventKit), quick toggles, app shelf |
 | `BatteryReminders.swift` | Low-battery reminder rules (pure, tested) and turning on Low Power Mode |
 | `TimerService.swift`, `FileShelf.swift` | Timer/Pomodoro, file shelf and drop-action helpers |

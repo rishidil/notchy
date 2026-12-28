@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SQLite3
 
 struct NotificationItem: Equatable, Identifiable {
@@ -23,6 +24,11 @@ struct NotificationItem: Equatable, Identifiable {
 
 /// Mirrors new macOS notifications by watching Notification Center's local database.
 /// There's no public API for this; it requires Full Disk Access. Nothing leaves the Mac.
+///
+/// Event-driven: a file-system event source on the database, its write-ahead log and their folder wakes Notchy when
+/// Notification Center writes, and only then is the database read (read-only). Nothing runs while the feature is off or
+/// while the display sleeps; waking up reads once to catch up. Without Full Disk Access there's nothing to watch, so it
+/// checks for access every `accessRetry` seconds (coalesced) while the feature is on and the display is awake.
 final class NotificationWatcher: ObservableObject {
     @Published private(set) var hasAccess = false
     @Published private(set) var enabled: Bool
@@ -30,11 +36,15 @@ final class NotificationWatcher: ObservableObject {
     /// Recent notifications, newest first (for the Notifications tab).
     @Published private(set) var history: [NotificationItem] = []
     /// Keep reading the database for the Notifications tab even if previews are off.
-    var historyEnabled = false { didSet { if historyEnabled && !oldValue { poll() } } }
+    var historyEnabled = false { didSet { if historyEnabled != oldValue { update() } } }
     var onNotification: ((NotificationItem) -> Void)?
 
-    private static let dbPath = databasePath(macOSMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
-                                             home: NSHomeDirectory(), userDir: darwinUserDir())
+    private static let defaultPath = databasePath(macOSMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+                                                  home: NSHomeDirectory(), userDir: darwinUserDir())
+    /// How often to check for Full Disk Access while it's missing (and the feature is on).
+    static let accessRetry: TimeInterval = 10
+    /// Notification Center writes a record in several steps; one read after they settle.
+    static let coalesce: TimeInterval = 0.25
 
     /// Where Notification Center keeps its database. macOS 15 moved it into a group container; on macOS 14 it's in the
     /// per-user folder under /var/folders. (Notifications never worked on macOS 14: Notchy only looked in the new place,
@@ -52,24 +62,149 @@ final class NotificationWatcher: ObservableObject {
         guard confstr(_CS_DARWIN_USER_DIR, &buffer, buffer.count) > 0 else { return NSTemporaryDirectory() + "../0/" }
         return String(cString: buffer)
     }
+    private let dbPath: String
+    private let demo: Bool
     private let queue = DispatchQueue(label: "notchisland.notifications")
     private var db: OpaquePointer? // only touched on `queue`
     private var lastID: Int64 = -1
-    private var timer: Timer?
-    private var tick = 0
     private var deduper = NotificationDeduper()
+    private var awake = true
+    private var awakeObserver: AnyCancellable?
+    /// While watching: one event source per watched file (main thread owns the array; events arrive on `queue`).
+    private var sources: [DispatchSourceFileSystemObject] = []
+    private var retryTimer: Timer?
+    /// A read is already scheduled for a burst of events (only touched on `queue`).
+    private var readPending = false
+    private var pendingRearm = false
+    /// Bumped whenever watching stops or restarts, so a read already on its way from an older run is dropped.
+    private var generation = 0
 
-    init() {
-        enabled = AppDefaults.store.object(forKey: "notificationPreviews") as? Bool ?? true
+    /// Whether anything is running: event sources on the database, or the access check. False while off or asleep.
+    var isWatching: Bool { !sources.isEmpty }
+    var isCheckingAccess: Bool { retryTimer != nil }
+    /// Reads finished (for tests: how many times the database was actually read).
+    private(set) var reads = 0
+
+    init(path: String? = nil, awake: AnyPublisher<Bool, Never> = Efficiency.shared.$isAwake.eraseToAnyPublisher(),
+         demo: Bool = isDemoMode, previews: Bool? = nil) {
+        dbPath = path ?? Self.defaultPath
+        self.demo = demo
+        enabled = previews ?? AppDefaults.store.object(forKey: "notificationPreviews") as? Bool ?? true
         mutedApps = Set(AppDefaults.store.stringArray(forKey: "mutedNotificationApps") ?? [])
-        timer = Timer.every(3) { [weak self] _ in self?.poll() }
-        poll()
+        awakeObserver = awake.removeDuplicates().sink { [weak self] isAwake in
+            guard let self else { return }
+            self.awake = isAwake
+            self.update()
+        }
+        update()
+    }
+
+    deinit {
+        sources.forEach { $0.cancel() }
+        retryTimer?.invalidate()
+    }
+
+    private var wanted: Bool { (enabled || historyEnabled) && !demo && awake }
+
+    /// Starts or stops watching to match the settings and the display. Always reads once on (re)start: notifications
+    /// that arrived while asleep or switched off are caught up (new ones pop up only if they're under a minute old).
+    private func update() {
+        stopWatching()
+        guard wanted else { return }
+        read()
+    }
+
+    private func stopWatching() {
+        generation &+= 1
+        sources.forEach { $0.cancel() }
+        sources = []
+        retryTimer?.invalidate()
+        retryTimer = nil
+    }
+
+    /// Watches the database, its write-ahead log and their folder (which sees the log being created or replaced).
+    /// Returns false if they can't be opened (no Full Disk Access).
+    private func startSources() -> Bool {
+        let dir = (dbPath as NSString).deletingLastPathComponent
+        var opened: [DispatchSourceFileSystemObject] = []
+        for (path, required) in [(dir, true), (dbPath, true), (dbPath + "-wal", false)] {
+            let fd = open(path, O_EVTONLY)
+            guard fd >= 0 else {
+                if required { opened.forEach { $0.cancel() }; return false }
+                continue
+            }
+            let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd,
+                                                                   eventMask: [.write, .extend, .delete, .rename], queue: queue)
+            let run = generation
+            source.setEventHandler { [weak self, weak source] in
+                guard let self else { return }
+                let replaced = !(source?.data.intersection([.delete, .rename]).isEmpty ?? true)
+                self.changed(run: run, rearm: replaced || path == dir)
+            }
+            source.setCancelHandler { close(fd) }
+            source.resume()
+            opened.append(source)
+        }
+        sources = opened
+        return true
+    }
+
+    /// Called on `queue` for each file event: one read per burst, `coalesce` seconds after the first.
+    private func changed(run: Int, rearm: Bool) {
+        pendingRearm = pendingRearm || rearm
+        guard !readPending else { return }
+        readPending = true
+        queue.asyncAfter(deadline: .now() + Self.coalesce) { [weak self] in
+            guard let self else { return }
+            self.readPending = false
+            let rearm = self.pendingRearm
+            self.pendingRearm = false
+            // A replaced file: reopen the database on the next read rather than keep reading the old one.
+            if rearm, self.db != nil { sqlite3_close(self.db); self.db = nil }
+            DispatchQueue.main.async {
+                guard run == self.generation, self.wanted else { return }
+                // The log was created, deleted or replaced: watch the new file (and keep watching the folder).
+                if rearm { self.stopWatching() }
+                self.read()
+            }
+        }
+    }
+
+    /// Reads new records, then makes sure the right thing is running: event sources with access, the access check
+    /// without it.
+    private func read() {
+        let last = lastID
+        let run = generation
+        queue.async { [weak self] in
+            guard let self else { return }
+            let result = self.fetch(after: last)
+            DispatchQueue.main.async {
+                guard run == self.generation, self.wanted else { return }
+                self.reads += 1
+                self.apply(result)
+                if result.ok {
+                    self.retryTimer?.invalidate()
+                    self.retryTimer = nil
+                    if self.sources.isEmpty, !self.startSources() { self.scheduleRetry() }
+                } else {
+                    self.sources.forEach { $0.cancel() }
+                    self.sources = []
+                    self.scheduleRetry()
+                }
+            }
+        }
+    }
+
+    private func scheduleRetry() {
+        guard retryTimer == nil else { return }
+        retryTimer = Timer.every(Self.accessRetry) { [weak self] _ in self?.read() }
     }
 
     func setEnabled(_ on: Bool) {
         enabled = on
         AppDefaults.store.set(on, forKey: "notificationPreviews")
-        if on { lastID = -1; poll() }
+        if on { lastID = -1 }
+        update()
     }
 
     func mute(_ bundleID: String) {
@@ -95,38 +230,28 @@ final class NotificationWatcher: ObservableObject {
         }
     }
 
-    private func poll() {
-        guard (enabled || historyEnabled), !isDemoMode else { return }
-        tick += 1
-        if !hasAccess && tick % 6 != 1 { return } // back off to ~9s while we lack permission
-        let last = lastID
-        queue.async { [weak self] in
-            guard let self else { return }
-            let result = self.fetch(after: last)
-            DispatchQueue.main.async {
-                if self.hasAccess != result.ok { self.hasAccess = result.ok }
-                guard result.ok else { return }
-                if self.lastID < 0 { // first read: don't pop up old notifications, just list them
-                    self.lastID = result.maxID
-                    // Remember these (by when they were posted) so a re-post doesn't pop up, and list each once.
-                    for item in result.items { self.deduper.remember(item, at: item.date) }
-                    self.history = NotificationDeduper.unique(result.items).reversed()
-                    return
-                }
-                self.lastID = max(self.lastID, result.maxID)
-                let incoming = result.items.filter { !self.mutedApps.contains($0.bundleID) }
-                // An app that re-posts the same notification shows up as a new record each time; treat it as one.
-                var fresh: [NotificationItem] = []
-                // Each record is judged by when it was posted, so one that arrives late can't silence newer ones.
-                let now = Date()
-                for item in incoming where self.deduper.isNew(item, now: min(item.date, now)) { fresh.append(item) }
-                if !fresh.isEmpty {
-                    self.history = Array((fresh.reversed() + self.history).prefix(60))
-                }
-                if self.enabled, let item = fresh.last(where: { Date().timeIntervalSince($0.date) < 60 }) {
-                    self.onNotification?(item)
-                }
-            }
+    private func apply(_ result: (ok: Bool, items: [NotificationItem], maxID: Int64)) {
+        if hasAccess != result.ok { hasAccess = result.ok }
+        guard result.ok else { return }
+        if lastID < 0 { // first read: don't pop up old notifications, just list them
+            lastID = result.maxID
+            // Remember these (by when they were posted) so a re-post doesn't pop up, and list each once.
+            for item in result.items { deduper.remember(item, at: item.date) }
+            history = NotificationDeduper.unique(result.items).reversed()
+            return
+        }
+        lastID = max(lastID, result.maxID)
+        let incoming = result.items.filter { !mutedApps.contains($0.bundleID) }
+        // An app that re-posts the same notification shows up as a new record each time; treat it as one.
+        var fresh: [NotificationItem] = []
+        // Each record is judged by when it was posted, so one that arrives late can't silence newer ones.
+        let now = Date()
+        for item in incoming where deduper.isNew(item, now: min(item.date, now)) { fresh.append(item) }
+        if !fresh.isEmpty {
+            history = Array((fresh.reversed() + history).prefix(60))
+        }
+        if enabled, let item = fresh.last(where: { Date().timeIntervalSince($0.date) < 60 }) {
+            onNotification?(item)
         }
     }
 
@@ -134,7 +259,7 @@ final class NotificationWatcher: ObservableObject {
         let fail = (ok: false, items: [NotificationItem](), maxID: last)
         if db == nil {
             var handle: OpaquePointer?
-            guard sqlite3_open_v2(Self.dbPath, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+            guard sqlite3_open_v2(dbPath, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
                 sqlite3_close(handle)
                 return fail
             }
