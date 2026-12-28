@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.34.39: Out of the way of Apple's charging pill at once
+
+- **Fixed: on a Mac with Apple's Dynamic Island, plugging in the charger during a timer or another live activity could
+  draw Notchy under Apple's charging pill for about half a second.** Notchy now moves aside the moment you plug in or
+  unplug, and does the same when AirPods or Beats headphones connect, the way it already did for volume and
+  brightness.
+
 ## 1.34.38: Calendar invites can't make the AI act
 
 - **Fixed: an event someone invited you to could steer the AI.** Anyone can put an event in your calendar, so once

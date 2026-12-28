@@ -18,9 +18,34 @@ import Foundation
 /// didn't grow for stops change events from predicting until Apple's island grows for one again (at most one wrong
 /// move). Mute shares volume's remembered size: Apple shows both in the same volume HUD.
 ///
+/// The same burst follows Apple's island for the other things it shows on its own that Notchy hears about as they
+/// happen: the charger plugged in or out (IOKit's power-source notification; Apple's charging pill) and AirPods or Beats
+/// headphones connecting (IOBluetooth; Apple's card). Both are change events, so they lay out a remembered size only
+/// while the last one came true.
+///
 /// Pure state, so the timing decisions are testable. Times are seconds on any monotonic clock.
 struct AppleHUDHandover {
     typealias Measurement = DynamicIsland.Measurement
+
+    /// What Apple's island is about to show on its own: the volume and brightness HUDs, its charging pill when the
+    /// charger is plugged in (`charger`) or out (`unplugged`), and its card for AirPods and Beats headphones connecting.
+    /// Each has its own remembered size and its own trust, since each grows Apple's island differently (and Apple's
+    /// island may show nothing at all for an unplug, which then never moves Notchy for a plug-in's size).
+    enum Kind: Hashable, CaseIterable {
+        case volume, brightness, charger, unplugged, headphones
+
+        init(_ hud: HUDKind) { self = hud == .volume ? .volume : .brightness }
+
+        /// The thing Apple's island shows for it (see `IslandOwnership`).
+        var item: IslandOwnership.Item {
+            switch self {
+            case .volume: .volumeHUD
+            case .brightness: .brightnessHUD
+            case .charger, .unplugged: .battery
+            case .headphones: .headphonesConnected
+            }
+        }
+    }
 
     /// Time between measurements while Apple's island grows or shrinks (and right after a change, when it's about to).
     static let fastInterval: TimeInterval = 1.0 / 30
@@ -48,7 +73,7 @@ struct AppleHUDHandover {
     }
 
     private(set) var isActive = false
-    private var kind: HUDKind = .volume
+    private var kind: Kind = .volume
     private var predicts = false
     private var lastChange: TimeInterval = 0
     private(set) var resting: Measurement?
@@ -62,11 +87,14 @@ struct AppleHUDHandover {
     private var previous: Measurement?
     private var steady: [(at: TimeInterval, measurement: Measurement)] = []
     /// The size Apple's island last grew to for each HUD, so the next key press can make room straight away.
-    private(set) var learned: [HUDKind: Measurement] = [:]
+    private(set) var learned: [Kind: Measurement] = [:]
     /// HUDs whose change events (not key presses) may lay out the learned size: the last such prediction came true.
-    private(set) var trustsChanges: Set<HUDKind> = []
+    private(set) var trustsChanges: Set<Kind> = []
     /// This burst laid out a learned size for a change event (not a key press).
     private var predictedChange = false
+    /// Something else Apple's island shows joined this burst (the charger plugged in during a volume change, say): its
+    /// peak may be either one's, so nothing is learned from it.
+    private var mixed = false
 
     /// A reading from the regular (slow) measurement, between bursts.
     mutating func noteSteady(_ measured: Measurement?, at now: TimeInterval) {
@@ -83,7 +111,7 @@ struct AppleHUDHandover {
     /// right now; it's only needed to start a burst (nil if one is running). `key`: the change is a key press, so a
     /// remembered size may be laid out before it's measured. Returns what to lay out now and when to measure next, or nil
     /// when the running burst already covers it.
-    mutating func begin(_ kind: HUDKind, at now: TimeInterval, current: Measurement?, key: Bool) -> Step? {
+    mutating func begin(_ kind: Kind, at now: TimeInterval, current: Measurement?, key: Bool) -> Step? {
         let wasActive = isActive
         if !wasActive {
             isActive = true
@@ -98,7 +126,10 @@ struct AppleHUDHandover {
             if grown { peak = current }
             keyAtRest = key && !grown
             predictedChange = false
+            mixed = false
             self.kind = kind
+        } else if kind != self.kind {
+            mixed = true
         }
         lastChange = now
         if key {
@@ -164,7 +195,7 @@ struct AppleHUDHandover {
     }
 
     private mutating func finish(_ measured: Measurement?) -> Step {
-        if everGrown, let peak {
+        if everGrown, !mixed, let peak {
             learned[kind] = peak
             trustsChanges.insert(kind)
         }
@@ -191,7 +222,7 @@ struct AppleHUDHandover {
 
     /// Which HUD a media key (an `NSEvent` of type `.systemDefined`, subtype 8) belongs to, for key presses only (not
     /// releases). Sound up/down and mute are volume; brightness up/down are brightness. nil for anything else.
-    static func kind(subtype: Int16, data1: Int) -> HUDKind? {
+    static func kind(subtype: Int16, data1: Int) -> Kind? {
         guard subtype == 8 else { return nil }
         let code = (data1 & 0xFFFF_0000) >> 16
         let isDown = (data1 & 0xFF00) >> 8 == 0xA

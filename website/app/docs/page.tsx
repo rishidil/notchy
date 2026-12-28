@@ -210,7 +210,10 @@ export default function DocsPage() {
                 change itself lays out the size Apple’s island grew to last time, in the same turn, before measuring:
                 a key press always (the size is forgotten if a press from rest doesn’t grow it), a change event while
                 its last guess came true (one that Apple’s island didn’t show, such as auto-brightness or Control
-                Center, stops event guesses until Apple’s island grows for one again). These moves use a quicker spring (<C>NotchViewModel.handoverSpring</C>) so both islands
+                Center, stops event guesses until Apple’s island grows for one again). The same burst starts when the
+                charger is plugged in or out (IOKit’s power-source notification, for Apple’s charging pill) and when
+                AirPods or Beats headphones connect (IOBluetooth, for Apple’s card), each with its own remembered
+                size, so Notchy’s live activity is never drawn under them. These moves use a quicker spring (<C>NotchViewModel.handoverSpring</C>) so both islands
                 move together.
               </li>
               <li>

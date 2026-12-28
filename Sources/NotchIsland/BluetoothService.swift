@@ -98,6 +98,9 @@ final class BluetoothService: NSObject, ObservableObject {
     @Published private(set) var busy: Set<String> = []
     /// Fired when a device connects (after its battery level has been read). Returns whether the pop-up was shown (a device only counts as announced when it was).
     var onConnect: ((Device) -> Bool)?
+    /// Fired the moment a new connection is seen (before `onConnect`, which waits for the battery level), so Notchy can
+    /// make room for Apple's island announcing AirPods. The device is what's known so far.
+    var onConnecting: ((Device) -> Void)?
 
     private var connectNote: IOBluetoothUserNotification?
     /// One disconnect registration per device: macOS reports the same connection more than once (and again on every
@@ -238,6 +241,7 @@ final class BluetoothService: NSObject, ObservableObject {
         // dropped and rejoined (iPhones do, for Handoff) was already announced. Only a genuinely new connection waits
         // for its battery level, and it only counts as announced if it's still connected when the pop-up shows.
         guard announcer.connected(id, sinceLaunch: Date().timeIntervalSince(startedAt)) == .verify else { return }
+        if let known = devices.first(where: { $0.id == id }) { onConnecting?(known) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
             // Whose device this is decides whether Apple's island announces it, so a lookup that failed earlier is
             // tried once more before the pop-up decision. If the record is still missing, the pop-up goes ahead.

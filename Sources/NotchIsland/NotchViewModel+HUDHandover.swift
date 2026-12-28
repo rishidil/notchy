@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Volume and brightness on a Mac with Apple's island: the change itself (not the slow island poll) moves Notchy out of
-/// the way, and a short burst of measurements follows Apple's island until it's back (see `AppleHUDHandover`).
+/// Volume, brightness, the charger and headphones on a Mac with Apple's island: the change itself (not the slow island
+/// poll) moves Notchy out of the way, and a short burst of measurements follows Apple's island until it's back (see `AppleHUDHandover`).
 extension NotchViewModel {
     /// Quicker than `spring`, so Notchy and Apple's island move together, like one surface handing over. Apple's HUD
     /// pops in within a frame or two, so Notchy has to be out of the way about as fast.
@@ -11,9 +11,9 @@ extension NotchViewModel {
     /// A volume or brightness change (`key: false`: CoreAudio, DisplayServices), or its key (`key: true`, only with
     /// Accessibility). Lays out Apple's last HUD size in the same turn, before it's measured (see `AppleHUDHandover` for
     /// when a change event may), then the burst corrects it with real measurements.
-    func appleHUDChanged(_ kind: HUDKind, key: Bool) {
-        // Only while Apple's island shows this HUD and some of Notchy is on screen beside it.
-        guard hasDynamicIsland, !shows(kind == .volume ? .volumeHUD : .brightnessHUD), Efficiency.shared.isAwake,
+    func appleHUDChanged(_ kind: AppleHUDHandover.Kind, key: Bool) {
+        // Only while Apple's island shows this and some of Notchy is on screen beside it.
+        guard hasDynamicIsland, !shows(kind.item), Efficiency.shared.isAwake,
               !isHiddenIdle, let measureIsland else { return }
         let now = ProcessInfo.processInfo.systemUptime
         // A running burst is already measuring: don't add a measurement per key repeat.
@@ -23,6 +23,16 @@ extension NotchViewModel {
         // Measure soon, but never later than a timer that's already due sooner.
         if let due = handoverTimer?.fireDate, due.timeIntervalSinceNow <= next { return }
         scheduleHandover(after: next)
+    }
+
+    /// A Bluetooth device just connected: if it may be one Apple's island announces (AirPods, Beats headphones), follow
+    /// Apple's card the way a HUD is followed. Headphones whose maker isn't known yet (a first pairing, looked up a
+    /// moment later) count too: a burst Apple's island doesn't grow for only measures, and moves nothing. Other devices
+    /// are Notchy's own pop-up.
+    func appleIslandAnnounces(_ device: BluetoothService.Device) {
+        let maybeApple = device.audioRole == .headphones && device.isAppleVendor != false
+        guard maybeApple || IslandOwnership.item(for: device) == .headphonesConnected else { return }
+        appleHUDChanged(.headphones, key: false)
     }
 
     func scheduleHandover(after seconds: TimeInterval) {
