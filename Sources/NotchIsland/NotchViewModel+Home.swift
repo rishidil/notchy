@@ -243,7 +243,7 @@ extension NotchViewModel {
         case .todos: return todos.items.contains { !$0.done } ? .content : .empty
         case .agents: return agents.runningCount + agents.waitingThreads.count > 0 ? .content : .empty
         case .toggles, .volume, .brightness, .apps: return .content
-        case .askAI: return homeShortcut.isAvailable(enabledTabs: Set(tabs)) ? .content : .unavailable
+        case .askAI: return homeShortcut.isAvailable(enabledTabs: Set(tabs), hasMicrophone: voice.hasMicrophone) ? .content : .unavailable
         case .battery:
             return battery.hasBattery || bluetooth.devices.contains { $0.isConnected && $0.battery?.isEmpty == false } ? .content : .unavailable
         case .sports:

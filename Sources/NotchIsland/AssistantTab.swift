@@ -32,6 +32,18 @@ struct AssistantTab: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.claude.opacity(0.12)))
     }
 
+    /// The hint under "Ask anything": the talk key, or, on a Mac with no microphone, what to plug in. Nil with no talk key.
+    static func talkHint(hotkey: VoiceService.Hotkey, hasMicrophone: Bool) -> String? {
+        guard hotkey != .off else { return nil }
+        return hasMicrophone ? "Hold \(hotkey.keyName) to talk" : "Connect a microphone to talk"
+    }
+
+    /// The composer's mic button: only with the AI tab on and a microphone to listen with. Kept while listening, so a
+    /// microphone unplugged mid-question can still be stopped.
+    static func showsMicButton(aiTabOn: Bool, hasMicrophone: Bool, isListening: Bool) -> Bool {
+        aiTabOn && (hasMicrophone || isListening)
+    }
+
     var body: some View {
         if !claude.isConfigured {
             if claude.checking {
@@ -69,6 +81,7 @@ struct AssistantTab: View {
             .onChange(of: focused) { vm.composerActive = $0 }
             .onAppear {
                 claude.prewarm()
+                vm.voice.refreshMicrophone() // plugged in or out while Notchy wasn't told
                 // A link's question that arrived while the panel was open, or just before this tab was built: placed now,
                 // into an empty composer only (see `AssistantService.linkQuestionMayFill`).
                 applyLinkDraft()
@@ -170,8 +183,8 @@ struct AssistantTab: View {
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center)
                 HStack(spacing: 6) {
                     if vm.brief.enabled { PillButton(title: "Brief me", symbol: "sun.horizon.fill") { vm.showBrief() } }
-                    if vm.voice.hotkey != .off {
-                        Text("Hold \(vm.voice.hotkey.keyName) to talk").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.4))
+                    if let hint = AssistantTab.talkHint(hotkey: vm.voice.hotkey, hasMicrophone: vm.voice.hasMicrophone) {
+                        Text(hint).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.4))
                     }
                 }
                 .padding(.top, 2)
@@ -283,7 +296,8 @@ struct AssistantTab: View {
                 .lineLimit(1...3)
                 .focused($focused)
                 .onSubmit(submit)
-            if vm.isTabEnabled(.claude) {
+            if AssistantTab.showsMicButton(aiTabOn: vm.isTabEnabled(.claude), hasMicrophone: vm.voice.hasMicrophone,
+                                           isListening: vm.voice.isListening) {
                 Button { vm.voice.isListening ? vm.voice.finish() : vm.voice.start() } label: {
                     Image(systemName: vm.voice.isListening ? "waveform" : "mic.fill")
                         .font(.system(size: 11, weight: .semibold))

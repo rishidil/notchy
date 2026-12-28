@@ -199,6 +199,8 @@ final class NotchViewModel: ObservableObject {
     private var pendingCleanupNotice: Int?
     /// The "AI tab is off" notice asked for while the panel was open (the open panel draws no pop-ups): shown once it closes.
     private var pendingAIOffNotice = false
+    /// "No microphone", held while the panel is open (it draws no pop-ups) and shown once the notch closes.
+    private var pendingNoMicrophoneNotice = false
     /// Threads that needed you while the panel was open (it draws no pop-ups): their pop-ups are shown once the panel
     /// closes, one after another, for each that still needs you. The sound already played when it asked.
     private var heldNeedsYou = HeldNeedsYouThreads()
@@ -456,6 +458,7 @@ final class NotchViewModel: ObservableObject {
         }
         voice.canListen = { [weak self] in self?.isTabEnabled(.claude) ?? true }
         voice.onBlocked = { [weak self] in self?.showAIOffNotice() }
+        voice.onNoMicrophone = { [weak self] in _ = self?.showNoMicrophoneNotice() }
         voice.onTranscript = { [weak self] text in
             guard let self else { return }
             // The AI tab was turned off while you spoke: say so, instead of dropping what you said.
@@ -729,7 +732,8 @@ final class NotchViewModel: ObservableObject {
     /// Shows a held reminder once there's room for it, if it still holds (Low Power Mode may have been turned on, or
     /// the Mac plugged in, meanwhile).
     private func releaseHeldBatteryReminder() {
-        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice || !heldNeedsYou.isEmpty
+        guard pendingBatteryReminder != nil || pendingCleanupNotice != nil || pendingAIOffNotice || pendingNoMicrophoneNotice
+                || !heldNeedsYou.isEmpty
                 || assistant.heldLinkQuestion != nil else { return }
         // On the next turn of the run loop, so whatever closed the island or the pop-up can finish first (a drop
         // that shows its own "Copied" pop-up, say); the reminder only shows if there's still room for it.
@@ -760,6 +764,13 @@ final class NotchViewModel: ObservableObject {
         if pendingAIOffNotice {
             pendingAIOffNotice = false
             if !isTabEnabled(.claude) { showAIOffNotice(); return } // the other held notices follow when it goes
+        }
+        if pendingNoMicrophoneNotice {
+            pendingNoMicrophoneNotice = false
+            voice.refreshMicrophone()
+            // (Plugged in meanwhile: nothing to say.) A notice this size hides leaves no pop-up whose dismissal would
+            // release the next one, so the drain goes on.
+            if !voice.hasMicrophone, showNoMicrophoneNotice() { return }
         }
         guard let reminder = pendingBatteryReminder else {
             if let moved = pendingCleanupNotice { showCleanupNotice(moved) }
@@ -1166,7 +1177,7 @@ final class NotchViewModel: ObservableObject {
     /// Medium Home shows the shortcut button on a row under the switches (there is no room beside them), so it is taller.
     var mediumHomeShortcutOnItsOwnRow: Bool {
         let content = expandedWidth - 2 * MinimalLayout.contentPadding(.medium).horizontal
-        return minimal.size == .medium && homeShortcut.isAvailable(enabledTabs: Set(tabs))
+        return minimal.size == .medium && homeShortcut.isAvailable(enabledTabs: Set(tabs), hasMicrophone: voice.hasMicrophone)
             && !MinimalLayout.homeShortcutFitsBeside(contentWidth: content)
     }
     /// The island grows a little wider when many tabs are on, instead of hiding the battery.
@@ -1637,6 +1648,30 @@ final class NotchViewModel: ObservableObject {
         show(.toast(symbol: "sparkle", text: Self.aiOffNoticeText, tint: .claude), for: 6, kind: .feedback,
              action: { [weak self] in self?.openAIOffSettings() })
     }
+
+    /// The pop-up when someone tries to talk on a Mac with no microphone.
+    static let noMicrophoneToast = "No microphone. Connect one to talk"
+
+    /// Says there's no microphone: at once on a closed notch, or once the open panel (which draws no pop-ups) closes
+    /// and no pop-up you can click (an agent that needs you, an update) is showing. True if the pop-up is on screen.
+    @discardableResult
+    func showNoMicrophoneNotice() -> Bool {
+        guard !Self.noMicrophoneNoticeWaits(isExpanded: isExpanded, clickablePopUpShowing: showingClickableToast) else {
+            pendingNoMicrophoneNotice = true
+            return false
+        }
+        pendingNoMicrophoneNotice = false
+        return present(.toast(symbol: "mic.slash.fill", text: Self.noMicrophoneToast, tint: .orange), for: 4,
+                       kind: .feedback) == .shown
+    }
+
+    /// Holding the talk key is your own action, but "No microphone" never replaces a pop-up you can click to act on.
+    static func noMicrophoneNoticeWaits(isExpanded: Bool, clickablePopUpShowing: Bool = false) -> Bool {
+        isExpanded || clickablePopUpShowing
+    }
+
+    /// Whether "No microphone" is waiting for the panel to close (tests read it).
+    var noMicrophoneNoticeHeld: Bool { pendingNoMicrophoneNotice }
 
     /// The notice is held while the panel is open, and (when a link asked) while any pop-up is showing, clickable or
     /// not: a website never takes the place of a real notice. Holding the talk key (your own action) shows it at once,
