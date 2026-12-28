@@ -450,7 +450,10 @@ export default function DocsPage() {
               and an <C>AVAudioEngine</C> tap, shows the words in the notch as you speak, and sends the text to the AI tab
               when you let go. Clicking the mic in the AI tab (or a Home shortcut button set to Talk to AI) starts the same
               recording, which keeps going until you click Stop &amp; Send or the mic again. The audio engine is created when you start talking and released afterwards, and a recording
-              stops after 60 seconds at most.
+              stops after 60 seconds at most. Whether a microphone exists is read from <C>AVCaptureDevice.default(for: .audio)</C> at
+              launch, when the AI tab opens and on <C>AVCaptureDevice.wasConnectedNotification</C> and{" "}
+              <C>wasDisconnectedNotification</C> (events, nothing at idle). With none, the mic button hides, the talk key shows
+              a &quot;No microphone&quot; pop-up before any permission prompt, and the microphone and speech permissions aren&apos;t asked for.
             </P>
             <P>
               <strong className="text-foreground">The daily brief</strong> (<Src file="BriefService.swift" />) is built

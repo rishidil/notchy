@@ -116,7 +116,8 @@ enum Permissions {
     /// only be turned on in System Settings: Accessibility shows Apple's own prompt, Full Disk Access has its row's button.
     static func requestAll(vm: NotchViewModel, completion: @escaping () -> Void) {
         guard !isDemoMode else { return completion() } // the demo asks for nothing
-        let needsVoice = vm.isTabEnabled(.claude) && vm.voice.hotkey != .off
+        let needsVoice = VoiceService.needsPermissions(aiTabOn: vm.isTabEnabled(.claude), hotkey: vm.voice.hotkey,
+                                                       hasMicrophone: vm.voice.hasMicrophone)
         let needsLocation = needsLocation(vm) && vm.weather.manualPlace == nil && vm.weather.locationStatus == .notDetermined
         let needsBluetooth = vm.needsBluetooth && bluetooth == .missing
 

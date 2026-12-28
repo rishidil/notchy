@@ -79,8 +79,9 @@ struct WeatherTab: View {
         switch weather.status {
         case .needsLocation where weather.current == nil:
             EmptyTabMessage(symbol: "location.slash.fill", title: "Where are you?",
-                            subtitle: "Allow location access, or pick a city in Settings → Features → Weather.", button: "Choose a city") {
-                vm.openSettings(page: .features)
+                            subtitle: Self.noLocationHint(locationOff: WeatherService.locationOff(weather.locationStatus)),
+                            button: "Choose a city") {
+                vm.openWeatherCityPicker()
             }
         case .failed(let msg) where weather.current == nil:
             EmptyTabMessage(symbol: "cloud.fill", title: msg, button: "Try again") { weather.refresh() }
@@ -93,12 +94,19 @@ struct WeatherTab: View {
                     if weather.manualPlace == nil {
                         Text("If macOS asked for your location, allow it, or pick a city instead.")
                             .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.45))
-                        PillButton(title: "Choose a city") { vm.openSettings(page: .features) }
+                        PillButton(title: "Choose a city") { vm.openWeatherCityPicker() }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+
+    /// "Where are you?": with Location off, how to turn it on; with it on (macOS just couldn't tell where this Mac is,
+    /// often for a moment), never to turn on what's already on.
+    static func noLocationHint(locationOff: Bool) -> String {
+        locationOff ? "Notchy can't see your location. Choose a city, or turn on Location in Settings → Permissions."
+            : "Notchy can't find where this Mac is right now. Choose a city, or try again later."
     }
 
     private func content(_ c: WeatherService.Current) -> some View {
