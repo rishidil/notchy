@@ -400,6 +400,16 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         day.formatted(Date.FormatStyle(timeZone: placeTimeZone).weekday(.abbreviated))
     }
 
+    /// A forecast hour ("5 PM"), as the clock reads at the place, like the day labels.
+    static func hourName(_ time: Date, in timeZone: TimeZone) -> String {
+        time.formatted(Date.FormatStyle(timeZone: timeZone).hour())
+    }
+
+    /// "Now" for the hour that `now` falls in, else the hour at the place.
+    func hourLabel(_ time: Date, now: Date = Date()) -> String {
+        placeCalendar.isDate(time, equalTo: now, toGranularity: .hour) ? "Now" : Self.hourName(time, in: placeTimeZone)
+    }
+
     /// "Today" for the place's today, else its weekday.
     func dayLabel(_ day: Date, now: Date = Date()) -> String {
         placeCalendar.isDate(day, inSameDayAs: now) ? "Today" : weekday(day)

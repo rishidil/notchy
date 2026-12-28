@@ -127,7 +127,7 @@ struct WeatherTab: View {
                 HStack(spacing: 0) {
                     ForEach(weather.hours.prefix(7)) { h in
                         VStack(spacing: 4) {
-                            Text(hourLabel(h.time)).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+                            Text(weather.hourLabel(h.time)).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
                             Image(systemName: WeatherService.symbol(code: h.code, isDay: h.isDay))
                                 .symbolRenderingMode(.multicolor).font(.system(size: 15)).frame(height: 18)
                             Text(weather.format(h.temperature)).font(.system(size: 12, weight: .semibold))
@@ -153,9 +153,6 @@ struct WeatherTab: View {
         }
     }
 
-    private func hourLabel(_ d: Date) -> String {
-        Calendar.current.isDate(d, equalTo: Date(), toGranularity: .hour) ? "Now" : d.formatted(.dateTime.hour())
-    }
 }
 
 // MARK: - To-Do

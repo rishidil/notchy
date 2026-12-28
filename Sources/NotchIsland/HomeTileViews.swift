@@ -177,12 +177,13 @@ private struct WeatherTile: View {
             WeatherModel.Now(symbol: WeatherService.symbol(code: c.code, isDay: c.isDay), temperature: format(c.temperature),
                              condition: WeatherService.describe(code: c.code),
                              highLow: today.map { "H \(format($0.high)) L \(format($0.low))" }, place: weather.placeName,
-                             rainSoon: WeatherGlance.rainSoon(weather.hours, now: now, raining: WeatherGlance.isWet(code: c.code)))
+                             rainSoon: WeatherGlance.rainSoon(weather.hours, now: now, raining: WeatherGlance.isWet(code: c.code),
+                                                    timeZone: weather.placeTimeZone))
         }
         let days = weather.days.dropFirst().prefix(3).map { d in
             (label: weather.weekday(d.date), highLow: "\(format(d.high)) / \(format(d.low))")
         }
-        return WeatherModel(now: current, hours: WeatherGlance.hours(weather.hours, now: now, count: 6, format: format), days: Array(days))
+        return WeatherModel(now: current, hours: WeatherGlance.hours(weather.hours, now: now, count: 6, timeZone: weather.placeTimeZone, format: format), days: Array(days))
     }
 }
 
