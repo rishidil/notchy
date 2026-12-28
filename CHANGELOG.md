@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.48: Tests for Reset Screen Time History
+
+- **For contributors:** Reset Screen Time History now has tests. Tests always use a Screen Time file of their own,
+  even ones that forget to ask for it, so running them never touches your Screen Time history. Nothing changes in the
+  app itself.
+
 ## 1.34.47: Choose a city when Notchy can't find you
 
 - **Fixed: when your Mac couldn't work out where it is (a Mac mini, no Wi-Fi nearby, Location turned off), the Weather
