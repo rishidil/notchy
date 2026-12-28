@@ -221,7 +221,7 @@ final class NotchViewModel: ObservableObject {
     let brightness: BrightnessController
     let timer = TimerService()
     let notifications = NotificationWatcher()
-    let files = FileShelf()
+    let files: FileShelf
     let weather = WeatherService()
     let todos = TodoStore()
     let google: GoogleTasksSync
@@ -308,6 +308,7 @@ final class NotchViewModel: ObservableObject {
         // Set the display mode before any service decides whether to request Accessibility for media keys.
         self.hasDynamicIsland = hasDynamicIsland
         self.isolatedForTests = isolatedForTests
+        files = FileShelf(persists: !isolatedForTests) // test fixtures never read or write your shelf
         google = GoogleTasksSync(todos: todos)
         // The demo and test fixtures show sample readings, never this Mac's battery, volume, brightness or music.
         let readsMac = Self.readsMac(demo: isDemoMode, isolatedForTests: isolatedForTests)

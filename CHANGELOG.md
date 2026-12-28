@@ -1,11 +1,17 @@
 # Changelog
 
-## 1.34.53: Every answer to an agent's question shows whole
+## 1.34.54: Every answer to an agent's question shows whole
 
 - **Fixed: in the Agents tab, when an agent asked a question with several long answers, the answer buttons were cut
   off, sometimes to half a button or a thin sliver.** The answers now wrap onto more lines when there's room, and
   otherwise sit in one row you scroll sideways, so every button is whole and can be clicked, at every notch size.
   "Review in T3 Code" moved up next to the question's heading to make room.
+
+## 1.34.53: Tests never touch the saved shelf
+
+- **Behind the scenes: Notchy's own tests no longer save files to the shelf's settings.** Nothing changes in the app:
+  your shelf is saved and restored exactly as before. This only keeps test runs from sharing (and leaving behind)
+  shelf files.
 
 ## 1.34.52: Voice on a Mac with no microphone
 
