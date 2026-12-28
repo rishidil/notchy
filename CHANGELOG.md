@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.41: Weather switches between °C and °F at once
+
+- **Fixed: switching Settings → Features → Weather → Units kept showing the old numbers in the new unit** (3 °C showed
+  as 3°F) until the next forecast arrived, or for good while you were offline. The forecast now switches the moment
+  you pick a unit.
+
 ## 1.34.40: Clearer AI and voice messages
 
 - **Voice and on-device AI messages now say what to do next.** On a Mac without a microphone, when speech recognition

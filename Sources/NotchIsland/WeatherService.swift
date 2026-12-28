@@ -149,9 +149,30 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     // MARK: Settings
 
     func setFahrenheit(_ on: Bool) {
+        let was = useFahrenheit
         useFahrenheit = on
         defaults.set(on, forKey: "weatherFahrenheit")
+        // What's on screen switches at once (and stays right offline), instead of showing the old numbers in the new
+        // unit until the next forecast arrives.
+        if was != on { convertShown(toFahrenheit: on) }
         if isRunning { refresh() }
+    }
+
+    /// A temperature in the other unit.
+    static func convert(_ t: Double, toFahrenheit: Bool) -> Double { toFahrenheit ? t * 9 / 5 + 32 : (t - 32) * 5 / 9 }
+    /// A wind speed in the other unit (mph for °F, km/h for °C).
+    static func convertWind(_ w: Double, toFahrenheit: Bool) -> Double { toFahrenheit ? w / 1.609344 : w * 1.609344 }
+
+    private func convertShown(toFahrenheit f: Bool) {
+        let t = { Self.convert($0, toFahrenheit: f) }
+        if var c = current {
+            c.temperature = t(c.temperature)
+            c.feelsLike = c.feelsLike.map(t)
+            c.wind = c.wind.map { Self.convertWind($0, toFahrenheit: f) }
+            current = c
+        }
+        hours = hours.map { var h = $0; h.temperature = t(h.temperature); return h }
+        days = days.map { var d = $0; d.high = t(d.high); d.low = t(d.low); return d }
     }
 
     /// nil = use the Mac's location.
@@ -255,7 +276,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     private func fetch(latitude: Double, longitude: Double) {
         // Nothing is sent while stopped; a reply to a request sent before a stop is dropped.
         guard isRunning else { return }
-        let sentIn = activation
+        let sentIn = activation, sentFahrenheit = useFahrenheit
         if current == nil { status = .loading }
         var c = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
         c.queryItems = [
@@ -273,7 +294,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
             let parsed = data.flatMap { try? JSONDecoder().decode(ForecastResponse.self, from: $0) }
             DispatchQueue.main.async {
                 guard let self, self.isRunning, sentIn == self.activation else { return }
-                guard let parsed, self.apply(parsed) else {
+                guard let parsed, self.apply(parsed, fahrenheit: sentFahrenheit) else {
                     if self.current == nil { self.status = .failed(error == nil ? "Weather unavailable" : "You're offline") }
                     return
                 }
@@ -282,7 +303,9 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     /// Shows what the reply holds. Returns false (and changes nothing) when it holds nothing to show for right now.
-    private func apply(_ r: ForecastResponse) -> Bool {
+    /// `fahrenheit`: the unit the forecast was asked for. The unit may have been switched while it was on its way, so
+    /// its numbers are converted to the one picked now.
+    private func apply(_ r: ForecastResponse, fahrenheit: Bool) -> Bool {
         let tz = Self.timeZone(identifier: r.timezone, offset: r.utc_offset_seconds)
         let hourFmt = DateFormatter()
         hourFmt.locale = Locale(identifier: "en_US_POSIX")
@@ -331,6 +354,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         if placeTimeZone != tz { placeTimeZone = tz }
         lastFetch = Date()
         status = .ready
+        if fahrenheit != useFahrenheit { convertShown(toFahrenheit: useFahrenheit) }
         return true
     }
 
