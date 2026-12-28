@@ -1,9 +1,15 @@
 # Changelog
 
-## 1.34.44: Update links ask before installing
+## 1.34.45: Update links ask before installing
 
 - **Fixed: a link could make Notchy install an update and restart without asking.** `notchy://update` links now only
   check for an update and open **Settings → About**, where you choose whether to install it.
+## 1.34.44: Weather starts in your Mac's temperature unit
+
+- **Fixed: the weather started in °F on a US Mac set to Celsius** in System Settings → General → Language & Region →
+  Temperature (and in °C on a Mac set to Fahrenheit outside the US). Until you pick a unit in Settings → Features →
+  Weather → Units, Notchy now uses your Mac's Temperature setting.
+
 ## 1.34.43: An impossible temperature can't crash Notchy
 
 - **Fixed: a forecast with an impossible temperature in it could crash Notchy** when it showed the weather, answered a
