@@ -377,20 +377,21 @@ enum WeatherGlance {
         let rain: Int?
     }
 
-    /// The next `count` hours from the current one.
-    static func hours(_ hours: [WeatherService.Hour], now: Date, count: Int, format: (Double) -> String) -> [Hour] {
+    /// The next `count` hours from the current one, labelled as the clock reads at the place.
+    static func hours(_ hours: [WeatherService.Hour], now: Date, count: Int, timeZone: TimeZone = .current,
+                      format: (Double) -> String) -> [Hour] {
         let start = now.addingTimeInterval(-3600)
         return hours.filter { $0.time > start }.prefix(count).map { h in
-            Hour(time: h.time, label: h.time.formatted(.dateTime.hour()), symbol: WeatherService.symbol(code: h.code, isDay: h.isDay),
+            Hour(time: h.time, label: WeatherService.hourName(h.time, in: timeZone), symbol: WeatherService.symbol(code: h.code, isDay: h.isDay),
                  temperature: format(h.temperature), rain: h.precipitation >= 30 ? h.precipitation : nil)
         }
     }
 
     /// "Rain at 5 PM" when rain is likely (30% or more) in the next 3 hours and isn't falling now.
-    static func rainSoon(_ hours: [WeatherService.Hour], now: Date, raining: Bool) -> String? {
+    static func rainSoon(_ hours: [WeatherService.Hour], now: Date, raining: Bool, timeZone: TimeZone = .current) -> String? {
         guard !raining else { return nil }
         let soon = hours.filter { $0.time > now && $0.time <= now.addingTimeInterval(3 * 3600) }
-        return soon.first { $0.precipitation >= 30 }.map { "Rain at \($0.time.formatted(.dateTime.hour()))" }
+        return soon.first { $0.precipitation >= 30 }.map { "Rain at \(WeatherService.hourName($0.time, in: timeZone))" }
     }
 
     /// Weather codes that mean it's raining, drizzling or snowing.

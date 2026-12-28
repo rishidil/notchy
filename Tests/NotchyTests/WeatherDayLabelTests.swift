@@ -36,6 +36,34 @@ struct WeatherDayLabelTests {
         }
     }
 
+    /// The hour labels used this Mac's clock while the day labels used the city's, so a forecast for Tokyo read "3 AM,
+    /// 4 AM" on a Mac in California under Tokyo's "Mon". Every hour in the Weather tab, the Home tile and "Rain at …" now
+    /// reads as the clock does at the place, and "Now" is the hour it is now. Sweeps places from GMT−11 to GMT+14,
+    /// including half- and quarter-hour zones, so whatever time zone this Mac is in, most of them differ from it.
+    @Test @MainActor func aFarAwayCityShowsItsOwnHours() async throws {
+        let places = ["Pacific/Pago_Pago", "America/Los_Angeles", "America/New_York", "Europe/London", "Asia/Kolkata",
+                      "Asia/Kathmandu", "Asia/Tokyo", "Australia/Adelaide", "Pacific/Auckland", "Pacific/Kiritimati"]
+        var differed = 0
+        for place in places {
+            let tz = TimeZone(identifier: place)!
+            let weather = try await WeatherReplyHelper.load(WeatherReplyHelper.reply(
+                timezone: place, offset: tz.secondsFromGMT(for: Date()), days: ["2026-12-27", "2026-12-28", "2026-12-29"]))
+            #expect(weather.hours.count == 2, "[\(place)]")
+            let atPlace = weather.hours.map { $0.time.formatted(Date.FormatStyle(timeZone: tz).hour()) }
+            let early = weather.hours[0].time.addingTimeInterval(-6 * 3600)
+            #expect(weather.hours.map { weather.hourLabel($0.time, now: early) } == atPlace, "[\(place)] Weather tab")
+            #expect(weather.hourLabel(weather.hours[0].time, now: weather.hours[0].time.addingTimeInterval(600)) == "Now")
+            let glance = WeatherGlance.hours(weather.hours, now: early, count: 6, timeZone: weather.placeTimeZone) { "\(Int($0))°" }
+            #expect(glance.map(\.label) == atPlace, "[\(place)] Home tile \(glance.map(\.label))")
+            let rainy = weather.hours.map { WeatherService.Hour(time: $0.time, temperature: $0.temperature, code: 61, isDay: true,
+                                                                precipitation: 80) }
+            #expect(WeatherGlance.rainSoon(rainy, now: weather.hours[0].time.addingTimeInterval(-600), raining: false,
+                                           timeZone: weather.placeTimeZone) == "Rain at \(atPlace[0])", "[\(place)]")
+            if atPlace != weather.hours.map({ $0.time.formatted(.dateTime.hour()) }) { differed += 1 }
+        }
+        #expect(differed >= places.count / 2, "the sweep didn't reach time zones other than this Mac's")
+    }
+
     /// A reply with no time zone name uses its offset from GMT.
     @Test func aReplyWithoutAZoneNameUsesItsOffset() {
         #expect(WeatherService.timeZone(identifier: nil, offset: 50400).secondsFromGMT() == 50400)

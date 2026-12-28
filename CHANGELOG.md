@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.56: A far-away city's hours match its days
+
+- **Fixed: a city in another time zone showed hours on your Mac's clock** under days named on the city's. The Weather
+  tab, the Home weather tile and "Rain at …" now show the hours as the clock reads in that city.
+
 ## 1.34.55: The Calendar's week heading fits
 
 - **Fixed: in the Calendar tab's Week view, a week across New Year was cut off as "Dec 27, 2026 – Ja…".** The
