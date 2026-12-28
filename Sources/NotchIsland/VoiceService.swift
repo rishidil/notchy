@@ -95,6 +95,7 @@ final class VoiceService: ObservableObject {
 
     /// Looks again for a microphone (on plug and unplug, when the AI tab opens, and before listening). Publishes only a change.
     func refreshMicrophone() {
+        guard !isDemoMode else { return } // the demo shows the mic, whatever this Mac has (website clips stay the same)
         let present = microphonePresent()
         if present != hasMicrophone { hasMicrophone = present }
     }

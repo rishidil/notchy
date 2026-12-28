@@ -71,4 +71,32 @@ import Testing
         NotificationCenter.default.post(name: AVCaptureDevice.wasDisconnectedNotification, object: nil)
         #expect(await waitUntil { !voice.hasMicrophone }, "an unplugged microphone wasn't noticed")
     }
+
+    /// The Home "Talk to AI" button and the talk key pressed while the island was open said "No microphone" in a
+    /// pop-up the open panel never draws, so nothing showed at all. With no microphone the Home button isn't offered,
+    /// and the notice waits until the notch closes, then shows.
+    @Test @MainActor func noMicrophoneIsNeverSaidOutOfSight() async {
+        for shortcut in HomeShortcut.allCases {
+            let all = Set(NotchTab.allCases)
+            #expect(shortcut.isAvailable(enabledTabs: all, hasMicrophone: false) == (shortcut != .off && shortcut != .talk),
+                    "[\(shortcut)] with no microphone")
+            #expect(shortcut.isAvailable(enabledTabs: all, hasMicrophone: true) == (shortcut != .off))
+        }
+        let vm = NotchViewModel(hasDynamicIsland: false, isolatedForTests: true)
+        vm.voice.microphonePresent = { false }
+        vm.voice.refreshMicrophone()
+        vm.expand()
+        defer { vm.collapse() }
+        vm.voice.start()
+        #expect(vm.noMicrophoneNoticeHeld && vm.transient == nil, "the notice went to a pop-up the open panel can't show")
+        vm.collapse()
+        let shown = await waitUntil {
+            if case .toast(_, let text, _) = vm.transient { return text == NotchViewModel.noMicrophoneToast }
+            return false
+        }
+        #expect(shown, "the held notice didn't show once the notch closed")
+        #expect(!vm.noMicrophoneNoticeHeld)
+        // On a closed notch it shows at once.
+        #expect(!NotchViewModel.noMicrophoneNoticeWaits(isExpanded: false) && NotchViewModel.noMicrophoneNoticeWaits(isExpanded: true))
+    }
 }
