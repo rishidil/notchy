@@ -21,16 +21,17 @@ import Testing
             #expect(message != nil, "[\(path)] no reason given")
             guard let message else { continue }
             #expect(!message.contains("/"), "[\(path)] shows a path: \(message)")
-            #expect(message.hasSuffix("Move Notchy to Applications, then try again."), "[\(path)] no next step: \(message)")
+            #expect(message.hasSuffix("Drag Notchy into Applications in Finder, then open it from there and try again."),
+                    "[\(path)] no next step: \(message)")
             #expect(!message.contains("!") && !message.lowercased().contains("oops"))
         }
-        #expect(UpdateService.installBlocker(appPath: blocked[0].0, folderWritable: true)?.contains("where it was downloaded") == true)
+        #expect(UpdateService.installBlocker(appPath: blocked[0].0, folderWritable: true)?.contains("protected copy") == true)
         #expect(UpdateService.installBlocker(appPath: "/Volumes/Notchy/Notchy.app", folderWritable: false)?.contains("disk image") == true)
         // Already in Applications on an account that can't change it (not an administrator): never told to move it to
         // Applications, which would go round in circles.
         for path in ["/Applications/Notchy.app", NSHomeDirectory() + "/Applications/Notchy.app"] {
             let message = UpdateService.installBlocker(appPath: path, folderWritable: false)
-            #expect(message?.contains("Move Notchy to Applications") == false, "[\(path)] \(message ?? "nil")")
+            #expect(message?.contains("Drag Notchy into Applications") == false, "[\(path)] \(message ?? "nil")")
             #expect(message?.contains("administrator") == true && message?.contains("/") == false, "[\(path)] \(message ?? "nil")")
         }
         // Where it can replace itself, nothing stops it (an external drive it can write to is fine).

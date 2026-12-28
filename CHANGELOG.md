@@ -3,8 +3,9 @@
 ## 1.34.45: Update errors in plain words
 
 - **Fixed: with Notchy opened straight from Downloads or from its disk image, Update Now showed a long file path
-  like "Can't write to /private/var/folders/…".** It now says where Notchy is running from and what to do: move
-  Notchy to Applications, then try again.
+  like "Can't write to /private/var/folders/…".** It now says what to do in plain words: drag Notchy
+  into Applications in Finder, then open it from there and try again. On an account that can't change Applications,
+  it says to ask an administrator.
 
 ## 1.34.43: An impossible temperature can't crash Notchy
 

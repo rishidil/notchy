@@ -386,10 +386,12 @@ final class UpdateService: ObservableObject {
     /// means nothing to most people); nil when it can. Opened straight from Downloads, macOS runs the app from a hidden
     /// read-only copy (App Translocation); opened from the disk image, it runs from that read-only disk.
     static func installBlocker(appPath: String, folderWritable: Bool) -> String? {
-        let next = "Move Notchy to Applications, then try again."
-        // (macOS does this for a downloaded app opened anywhere Finder didn't move it to: Downloads, the Desktop, a folder.)
+        // The copy that's running stays where it is, so the next step is to open the one in Applications.
+        let next = "Drag Notchy into Applications in Finder, then open it from there and try again."
+        // (macOS does this for a downloaded app opened anywhere Finder didn't move it to: Downloads, the Desktop, a
+        // folder, or an Applications copy made by an unzip tool.)
         if appPath.contains("/AppTranslocation/") {
-            return "Notchy is running from where it was downloaded, so it can't update itself. \(next)"
+            return "macOS is running Notchy from a protected copy, so it can't update itself. \(next)"
         }
         guard !folderWritable else { return nil }
         if appPath.hasPrefix("/Volumes/") { return "Notchy is running from its disk image, so it can't update itself. \(next)" }
