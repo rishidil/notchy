@@ -1,12 +1,35 @@
 # Changelog
 
-## 1.34.40: Choose a city when Notchy can't find you
+## 1.34.44: Choose a city when Notchy can't find you
 
 - **Fixed: when your Mac couldn't work out where it is (a Mac mini, no Wi-Fi nearby, Location turned off), the Weather
   tab only said "Couldn't find your location" with Try again, and there was no quick way to pick a city.** The tab
   now asks "Where are you?" and its **Choose a city** button opens a city search straight away. Pick a city and the
   forecast loads. To go back to your location, choose **Automatic** in **Settings → Features → Weather**.
 
+## 1.34.43: An impossible temperature can't crash Notchy
+
+- **Fixed: a forecast with an impossible temperature in it could crash Notchy** when it showed the weather, answered a
+  weather question or made your daily brief. A forecast with an odd number where a whole one belongs (like a 55.5%
+  chance of rain) said "Weather unavailable". Now Notchy skips just the hour or day with the bad value and shows the
+  rest of the forecast.
+
+## 1.34.42: Weather tile hours fit narrow tiles
+
+- **Fixed: on a narrow Home, the Weather tile's next hours could wrap onto two lines and spill out of the tile.** It
+  now shows as many hours as fit.
+
+## 1.34.41: Weather switches between °C and °F at once
+
+- **Fixed: switching Settings → Features → Weather → Units kept showing the old numbers in the new unit** (3 °C showed
+  as 3°F) until the next forecast arrived, or for good while you were offline. The forecast now switches the moment
+  you pick a unit.
+
+## 1.34.40: Clearer AI and voice messages
+
+- **Voice and on-device AI messages now say what to do next.** On a Mac without a microphone, when speech recognition
+  isn't available, or when Apple's model can't answer (a language it doesn't support yet, still getting ready, or
+  busy), Notchy says what happened and what to try, such as asking Claude instead.
 ## 1.34.39: Out of the way of Apple's charging pill at once
 
 - **Fixed: on a Mac with Apple's Dynamic Island, plugging in the charger during a timer or another live activity could

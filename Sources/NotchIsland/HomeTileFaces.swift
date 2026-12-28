@@ -445,7 +445,8 @@ private struct WeatherHourView: View {
     let hour: WeatherGlance.Hour
 
     var body: some View {
-        // Three short lines in a 48 pt row: the hour, its symbol (laid out at 12 pt) and the temperature or rain.
+        // Three short lines in a 48 pt row: the hour, its symbol (laid out at 12 pt) and the temperature or rain. Never
+        // squeezed (it would wrap out of the row): `WeatherHourStrip` shows only the hours that fit.
         VStack(spacing: 0) {
             Text(hour.label).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
             Image(systemName: hour.symbol).font(.system(size: 10.5)).symbolRenderingMode(.multicolor).frame(height: 12)
@@ -453,8 +454,31 @@ private struct WeatherHourView: View {
                 .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(hour.rain == nil ? Color.white.opacity(0.9) : NotchTab.weather.tint)
         }
+        .lineLimit(1)
+        .fixedSize()
         .frame(minWidth: 30)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The next hours in a row, as many as fit: "12 PM" and "100%" are wider than "3 PM" and "8°", and on a narrow Home
+/// four of them didn't fit a Medium tile beside the temperature.
+private struct WeatherHourStrip: View {
+    let hours: [WeatherGlance.Hour]
+    var spacing: CGFloat = 2
+    /// Spread the hours across the strip's width (Large and Wide), or keep them together (Medium).
+    var spreads = false
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(Array(stride(from: hours.count, through: 1, by: -1)), id: \.self) { count in
+                HStack(spacing: spacing) {
+                    ForEach(hours.prefix(count)) { hour in
+                        WeatherHourView(hour: hour).frame(maxWidth: spreads ? .infinity : nil)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -484,9 +508,11 @@ private struct WeatherMedium: View {
         HomeTabCard(tab: .weather) {
             HStack(spacing: 8) {
                 WeatherSymbol(name: now.symbol, size: 18)
-                TileTitles(title: now.temperature, subtitle: now.rainSoon ?? now.condition).frame(maxWidth: 96, alignment: .leading)
+                // Room for the temperature at least ("-12°"); the hours come next, as many as fit.
+                TileTitles(title: now.temperature, subtitle: now.rainSoon ?? now.condition)
+                    .frame(minWidth: 44, maxWidth: 96, alignment: .leading)
                 Spacer(minLength: 0)
-                HStack(spacing: 2) { ForEach(hours) { WeatherHourView(hour: $0) } }
+                WeatherHourStrip(hours: hours).layoutPriority(1)
             }
         }
     }
@@ -506,7 +532,7 @@ private struct WeatherLarge: View {
                     TileTitles(title: now.condition, subtitle: [now.place, now.highLow].compactMap { $0 }.joined(separator: " · "), titleSize: 11.5)
                     Spacer(minLength: 0)
                 }
-                HStack { ForEach(hours) { WeatherHourView(hour: $0).frame(maxWidth: .infinity) } }
+                WeatherHourStrip(hours: hours, spacing: 8, spreads: true)
                 HStack {
                     ForEach(days, id: \.label) { d in
                         Text("\(d.label) \(d.highLow)").font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
@@ -527,10 +553,10 @@ private struct WeatherWide: View {
         HomeTabCard(tab: .weather) {
             HStack(spacing: 10) {
                 WeatherSymbol(name: now.symbol)
-                Text(now.temperature).font(.system(size: 16, weight: .semibold).monospacedDigit())
+                Text(now.temperature).font(.system(size: 16, weight: .semibold).monospacedDigit()).lineLimit(1).fixedSize()
                 TileTitles(title: now.condition, subtitle: [now.place, now.highLow].compactMap { $0 }.joined(separator: " · "), titleSize: 11.5)
-                    .frame(maxWidth: 150, alignment: .leading)
-                HStack { ForEach(hours) { WeatherHourView(hour: $0).frame(maxWidth: .infinity) } }
+                    .frame(minWidth: 60, maxWidth: 150, alignment: .leading)
+                WeatherHourStrip(hours: hours, spacing: 8, spreads: true)
             }
         }
     }

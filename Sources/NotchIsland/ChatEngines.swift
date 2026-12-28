@@ -199,20 +199,36 @@ final class OnDeviceEngine: ChatEngine {
                 update(EngineUpdate(text: text, activity: .writing))
             }
         } catch let error as LanguageModelSession.GenerationError {
-            if case .exceededContextWindowSize = error {
-                reset() // start fresh next time; this chat is too long for the small model
-                return .failure("This chat got too long for the on-device model. Click New chat, or ask Claude.")
-            }
-            if case .guardrailViolation = error { return .failure("Apple's model won't answer that one. Try asking Claude.") }
-            return .failure("Apple's on-device model couldn't answer. Try again, or ask Claude.")
+            if case .exceededContextWindowSize = error { reset() } // start fresh next time; too long for the small model
+            return .failure(Self.failureMessage(for: error))
         } catch {
-            return .failure("Apple's on-device model couldn't answer. Try again, or ask Claude.")
+            return .failure(Self.failureMessage(for: error))
         }
         return .answer(text: text, sources: [], note: nil)
         #else
         return .failure(Self.status.note)
         #endif
     }
+
+    /// What to tell the person when Apple's model fails: what happened and what to do next, never a raw error.
+    nonisolated static let genericFailure = "Apple's on-device model couldn't answer. Try again, or ask Claude."
+
+    #if canImport(FoundationModels)
+    @available(macOS 26.0, *)
+    nonisolated static func failureMessage(for error: Error) -> String {
+        guard let error = error as? LanguageModelSession.GenerationError else { return genericFailure }
+        switch error {
+        case .exceededContextWindowSize: return "This chat got too long for the on-device model. Click New chat, or ask Claude."
+        case .guardrailViolation, .refusal: return "Apple's model won't answer that one. Try asking Claude."
+        case .unsupportedLanguageOrLocale:
+            return "Apple's model doesn't speak this language yet. Ask in English or another supported language, or ask Claude."
+        case .assetsUnavailable:
+            return "Apple's model isn't ready yet. Check System Settings → Apple Intelligence & Siri, then try again, or ask Claude."
+        case .rateLimited, .concurrentRequests: return "Apple's model is busy. Try again in a moment, or ask Claude."
+        default: return genericFailure
+        }
+    }
+    #endif
 
     #if canImport(FoundationModels)
     @available(macOS 26.0, *)
