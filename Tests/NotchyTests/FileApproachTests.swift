@@ -83,10 +83,9 @@ struct FileApproachTests {
     }
 
     @MainActor private func checkShelfDrop(finder: Bool) async throws {
-        // Save and restore the test runner's shelf. Never use the installed app's domain.
-        let defaults = UserDefaults.standard
-        let previous = defaults.stringArray(forKey: "fileShelfPaths")
-        defer { defaults.set(previous, forKey: "fileShelfPaths") }
+        // The test model's shelf is its own: it starts empty and saves nothing, so no settings need saving here.
+        let saved = AppDefaults.store.stringArray(forKey: "fileShelfPaths")
+        defer { #expect(AppDefaults.store.stringArray(forKey: "fileShelfPaths") == saved, "the drop reached the saved shelf") }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -95,6 +94,7 @@ struct FileApproachTests {
         let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
         vm.setDemoTabs([.home, .shelf])
         let initial = Set(vm.files.items.map(\.url))
+        #expect(initial.isEmpty, "a test model read the saved shelf: \(initial)")
         vm.fileDragMoved(to: nil)
         defer { vm.collapse() }
         vm.dropTileFrames = [.shelf: CGRect(x: 10, y: 100, width: 90, height: 90)]
@@ -121,5 +121,28 @@ struct FileApproachTests {
         #expect(Set(vm.files.items.map(\.url)) == initial.union(urls))
         #expect(vm.tab == .shelf && !vm.showsDropActions)
         #expect(urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
+    /// The shelf tests saved and restored the shelf in the test runner's own settings, which every test model shared:
+    /// two running at once could see each other's files, and a crash mid-test left files behind for the next run. A
+    /// test model's shelf now starts empty and never writes, whatever is added, removed or cleared.
+    @Test @MainActor func aTestModelNeverReadsOrWritesTheSavedShelf() throws {
+        let saved = AppDefaults.store.stringArray(forKey: "fileShelfPaths")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let urls = ["One.txt", "Two.txt"].map { folder.appendingPathComponent($0) }
+        for url in urls { try Data("Test file".utf8).write(to: url) }
+        let shelf = FileShelf(persists: false)
+        #expect(shelf.items.isEmpty)
+        shelf.add(urls)
+        #expect(shelf.items.map(\.url) == urls)
+        shelf.remove(shelf.items[0])
+        shelf.clear()
+        #expect(AppDefaults.store.stringArray(forKey: "fileShelfPaths") == saved, "the test shelf wrote to the saved one")
+        let vm = NotchViewModel(hasDynamicIsland: true, isolatedForTests: true)
+        defer { vm.collapse() }
+        vm.files.add(urls)
+        #expect(AppDefaults.store.stringArray(forKey: "fileShelfPaths") == saved, "a test model wrote to the saved shelf")
     }
 }
