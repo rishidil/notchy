@@ -1360,47 +1360,53 @@ struct AgentsTab: View {
             case .questions(let qs):
                 if let q = currentQuestion {
                     HStack(spacing: 5) {
-                        Text(q.header.uppercased()).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.orange)
+                        Text(q.header.uppercased()).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.orange).lineLimit(1)
                         if qs.count > 1, let i = qs.firstIndex(of: q) {
-                            Text("\(i + 1) of \(qs.count)").font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.4))
+                            Text("\(i + 1) of \(qs.count)").font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.4)).fixedSize()
                         }
                         if busy { ProgressView().controlSize(.mini) }
+                        Spacer(minLength: 4)
+                        // Up here (as for approvals), so the answers get the line it took.
+                        Button("Review in T3 Code") { agents.openInT3(t) }
+                            .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).fixedSize()
                     }
                     Text(q.question).font(.system(size: 11.5, weight: .semibold)).lineLimit(2).help(q.question)
-                    ScrollsWhenTall(maxHeight: 52) {
-                        WrapStack(spacing: 5, lineSpacing: 5) {
-                            ForEach(q.options, id: \.self) { o in
-                                let picked = multiPick.picks(for: r.id).contains(o.label)
-                                PillButton(title: o.label, symbol: q.multiSelect ? (picked ? "checkmark.square.fill" : "square") : nil,
-                                           tint: picked ? .orange.opacity(0.9) : .white.opacity(0.14), foreground: picked ? .black : .white) {
-                                    act(on: r, question: q) {
-                                        if q.multiSelect {
-                                            multiPick.toggle(o.label, for: r.id)
-                                        } else {
-                                            answer(q, with: o.value ?? o.label, in: r)
-                                        }
-                                    }
-                                }
-                                .help(o.description)
-                                .disabled(off)
-                            }
-                            if q.multiSelect {
-                                PillButton(title: "Done", symbol: "arrow.right", tint: multiPick.picks(for: r.id).isEmpty ? .white.opacity(0.08) : .orange.opacity(0.9),
-                                           foreground: multiPick.picks(for: r.id).isEmpty ? .white.opacity(0.4) : .black) {
-                                    act(on: r, question: q) {
-                                        let ticked = multiPick.picks(for: r.id)
-                                        answer(q, with: q.options.map(\.label).filter { ticked.contains($0) }, in: r)
-                                    }
-                                }
-                                .disabled(multiPick.picks(for: r.id).isEmpty || off)
-                            }
-                        }
-                    }
+                    // The answers are never cut: they wrap while every line fits, and otherwise sit in one whole row that
+                    // moves with scrolling (a box that cut them off showed half a pill, or none, in a short pane).
+                    QuestionAnswers { answerPills(q, in: r, off: off) }
                     .layoutPriority(1) // the question gives up its second line before the answers get squeezed
-                    Button("Review in T3 Code") { agents.openInT3(t) }
-                        .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
                 }
             }
+        }
+    }
+
+    /// A question's answers (and Done for one with several picks), as pills.
+    @ViewBuilder private func answerPills(_ q: AgentsService.PendingRequest.Question, in r: AgentsService.PendingRequest,
+                                          off: Bool) -> some View {
+        ForEach(q.options, id: \.self) { o in
+            let picked = multiPick.picks(for: r.id).contains(o.label)
+            PillButton(title: o.label, symbol: q.multiSelect ? (picked ? "checkmark.square.fill" : "square") : nil,
+                       tint: picked ? .orange.opacity(0.9) : .white.opacity(0.14), foreground: picked ? .black : .white) {
+                act(on: r, question: q) {
+                    if q.multiSelect {
+                        multiPick.toggle(o.label, for: r.id)
+                    } else {
+                        answer(q, with: o.value ?? o.label, in: r)
+                    }
+                }
+            }
+            .help(o.description)
+            .disabled(off)
+        }
+        if q.multiSelect {
+            PillButton(title: "Done", symbol: "arrow.right", tint: multiPick.picks(for: r.id).isEmpty ? .white.opacity(0.08) : .orange.opacity(0.9),
+                       foreground: multiPick.picks(for: r.id).isEmpty ? .white.opacity(0.4) : .black) {
+                act(on: r, question: q) {
+                    let ticked = multiPick.picks(for: r.id)
+                    answer(q, with: q.options.map(\.label).filter { ticked.contains($0) }, in: r)
+                }
+            }
+            .disabled(multiPick.picks(for: r.id).isEmpty || off)
         }
     }
 
@@ -1470,6 +1476,19 @@ struct AgentsTab: View {
         case "file-read": "Allow reading these files?"
         case "mcp-elicitation": "A tool needs your input"
         default: "Allow this action?"
+        }
+    }
+}
+
+/// A question's answer pills, never cut off: they wrap while every line fits, and otherwise sit in one whole row that
+/// moves with scrolling (`SideScroller`). A box that cut them off showed half a pill, or none, in a short pane.
+struct QuestionAnswers<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            WrapStack(spacing: 5, lineSpacing: 5) { content }
+            SideScroller(spacing: 5) { content }
         }
     }
 }
