@@ -104,9 +104,9 @@ final class BriefService: ObservableObject {
         }
 
         if let w = i.weatherNow {
-            var text = "\(Int(w.temp.rounded()))° \(WeatherService.describe(code: w.code).lowercased())"
+            var text = "\(WeatherService.degrees(w.temp)) \(WeatherService.describe(code: w.code).lowercased())"
             if let d = i.weatherToday {
-                text += ", \(Int(d.low.rounded()))°–\(Int(d.high.rounded()))°"
+                text += ", \(WeatherService.degrees(d.low))–\(WeatherService.degrees(d.high))"
                 if d.rain >= 30 { text += ", \(d.rain)% rain" }
             }
             items.append(Item(kind: .weather, symbol: WeatherService.symbol(code: w.code, isDay: true), text: text))

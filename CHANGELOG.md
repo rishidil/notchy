@@ -1,10 +1,28 @@
 # Changelog
 
-## 1.34.42: Update errors say what really went wrong
+## 1.34.46: Update errors say what really went wrong
 
 - **Fixed: when checking for or downloading an update failed, Notchy always said "You're offline", even when your Mac
   was online.** It now tells apart being offline, GitHub not answering, GitHub asking Notchy to wait (with how long),
   and a download that broke off, and says what to do next for each.
+
+## 1.34.43: An impossible temperature can't crash Notchy
+
+- **Fixed: a forecast with an impossible temperature in it could crash Notchy** when it showed the weather, answered a
+  weather question or made your daily brief. A forecast with an odd number where a whole one belongs (like a 55.5%
+  chance of rain) said "Weather unavailable". Now Notchy skips just the hour or day with the bad value and shows the
+  rest of the forecast.
+
+## 1.34.42: Weather tile hours fit narrow tiles
+
+- **Fixed: on a narrow Home, the Weather tile's next hours could wrap onto two lines and spill out of the tile.** It
+  now shows as many hours as fit.
+
+## 1.34.41: Weather switches between °C and °F at once
+
+- **Fixed: switching Settings → Features → Weather → Units kept showing the old numbers in the new unit** (3 °C showed
+  as 3°F) until the next forecast arrived, or for good while you were offline. The forecast now switches the moment
+  you pick a unit.
 
 ## 1.34.40: Clearer AI and voice messages
 

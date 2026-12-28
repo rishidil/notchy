@@ -449,9 +449,9 @@ final class ActionCenter {
             return open.isEmpty ? "No open to-dos." : open.prefix(20).map { "- \($0.title)" + ($0.priority == .none ? "" : " (\($0.priority.rawValue) priority)") }.joined(separator: "\n")
         case "get_weather":
             guard let w = s.weather, let c = w.current else { return "Weather isn't available (is the Weather tab on?)." }
-            var text = "\(Int(c.temperature.rounded()))°, \(WeatherService.describe(code: c.code))"
+            var text = "\(WeatherService.degrees(c.temperature)), \(WeatherService.describe(code: c.code))"
             if let d = w.days.first {
-                text += "; today \(Int(d.low.rounded()))°–\(Int(d.high.rounded()))°, \(d.precipitation)% chance of rain"
+                text += "; today \(WeatherService.degrees(d.low))–\(WeatherService.degrees(d.high)), \(d.precipitation)% chance of rain"
             }
             return text
         case "get_daily_brief":
