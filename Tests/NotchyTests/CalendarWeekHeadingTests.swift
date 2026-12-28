@@ -6,15 +6,10 @@ import Testing
 /// The Calendar tab's Week heading fits the sidebar.
 @Suite struct CalendarWeekHeadingTests {
     private static let locales = ["en_US", "en_GB", "de_DE", "fr_FR", "es_ES", "it_IT", "pt_BR", "nl_NL", "sv_SE",
-                                  "ru_RU", "pl_PL", "ja_JP", "zh_Hans_CN", "ko_KR", "ar_SA", "he_IL"].map(Locale.init(identifier:))
+                                  "ru_RU", "pl_PL", "ja_JP", "zh_Hans_CN", "ko_KR", "ar_SA", "he_IL", "fi_FI", "mn_MN",
+                                  "hu_HU", "cs_CZ", "el_GR", "uk_UA", "tr_TR", "vi_VN"].map(Locale.init(identifier:))
 
-    /// How wide `text` is in the heading's font at its smallest allowed size.
-    private static func smallestWidth(_ text: String) -> CGFloat {
-        let size = 24 * CalendarTitle.bigMinimumScale
-        let base = NSFont.systemFont(ofSize: size, weight: .semibold)
-        let font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? base
-        return ceil((text as NSString).size(withAttributes: [.font: font]).width)
-    }
+    private static func smallestWidth(_ text: String) -> CGFloat { CalendarTitle.smallestWidth(text) }
 
     /// A week across New Year showed "Dec 27, 2026 – Ja…": the range carried both years and was cut off. Every week
     /// from 2026 to 2031, in many languages and both week starts, now shows its days without a year, fits the sidebar at
@@ -55,5 +50,11 @@ import Testing
         let anchor = cal.date(from: DateComponents(year: 2026, month: 12, day: 28))!
         let title = CalendarTitle.make(.week, anchor: anchor, now: anchor, calendar: cal, locale: en)
         #expect(title.big == "Dec 27 – Jan 2" && title.detail == "2026 – 2027", "\(title.big) / \(title.detail)")
+        // Finnish spells out both months in a range ("26. tammikuuta – 1. helmikuuta", 179 pt): each end is shown short.
+        let fi = Locale(identifier: "fi_FI")
+        cal.locale = fi
+        let finnish = CalendarTitle.make(.week, anchor: cal.date(from: DateComponents(year: 2026, month: 1, day: 28))!,
+                                         now: anchor, calendar: cal, locale: fi)
+        #expect(Self.smallestWidth(finnish.big) <= CalendarSidebar.width, "\(finnish.big)")
     }
 }
