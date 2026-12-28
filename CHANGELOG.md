@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.62: A far-away city's hours match its days
+
+- **Fixed: a city in another time zone showed hours on your Mac's clock** under days named on the city's. The Weather
+  tab, the Home weather tile and "Rain at …" now show the hours as the clock reads in that city.
+
 ## 1.34.45: Update links ask before installing
 
 - **Fixed: a link could make Notchy install an update and restart without asking.** `notchy://update` links now only
