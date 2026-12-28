@@ -105,4 +105,67 @@ struct SystemEventsTests {
             #expect(config.dynamicIsland || sawPopUp, "[\(config)] plugging in never showed Notchy's charger pop-up")
         }
     }
+
+    /// The charger through the journey on a Mac with Apple's island, in every size, look and screen: Apple's charging
+    /// pill grows (110 pt wider, as the demo scripts it) right after IOKit reports the change. Whenever some of Notchy is
+    /// on screen, the change itself must start following Apple's island within one fast step of the hand-over burst,
+    /// not at the next slow measurement (0.4 to 0.8 s), so Notchy's live-activity line is never drawn under the pill.
+    /// The burst is the only timer, and it's one-shot.
+    @Test @MainActor func notchyStepsAsideForApplesChargingPillAtOnce() {
+        for config in IslandConfig.all where config.dynamicIsland && config.screen != .offscreen {
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse(); vm.hudHandover.cancel(); vm.handoverTimer?.invalidate() }
+            // The config's own reading of Apple's island (demo states such as `space-switch` script their own for a while).
+            let rest = vm.measureIsland
+            var checked = 0
+            for state in SystemEventsJourney.states {
+                guard state.hasPrefix("power-") else { IslandSweep.show(state, on: vm); continue }
+                // Apple's island as the config reads it, plus the charging pill once it has grown. Read on the test's
+                // clock: the demo's own scripted pill (installed by the hook) runs on the wall clock, so it's replaced.
+                var grown = false
+                let reader: () -> DynamicIsland.Measurement? = {
+                    guard let m = rest?() else { return nil }
+                    return grown ? DynamicIsland.Measurement(width: m.width + 110, bottom: m.bottom, top: m.top) : m
+                }
+                vm.measureIsland = rest
+                IslandSweep.measure(vm)
+                let hidden = vm.isHiddenIdle
+                DemoData.apply(state: state, on: vm) // IOKit's power-source change, through the real path
+                vm.measureIsland = reader
+                if hidden {
+                    // Nothing of Notchy beside Apple's island: nothing to move, so nothing runs.
+                    #expect(vm.handoverTimer == nil, "[\(config)] \(state) measured with nothing on screen")
+                } else {
+                    checked += 1
+                    #expect(vm.hudHandover.isActive, "[\(config)] \(state) waited for the slow measurement")
+                    let due = vm.handoverTimer?.fireDate.timeIntervalSinceNow ?? .infinity
+                    #expect(due <= AppleHUDHandover.fastInterval * 1.2, "[\(config)] \(state): next look at Apple's island in \(due) s")
+                    // Apple's pill grows; the burst's next measurement lays Notchy out around it.
+                    grown = true
+                    if vm.handoverTimer != nil { vm.handoverTick() }
+                    let pill = vm.measureIsland?()
+                    #expect(vm.islandGap >= DynamicIsland.reservedWidth(cutout: vm.notchSize.width, measured: pill?.width,
+                                                                       musicPlaying: vm.music.isPlaying && vm.music.hasTrack),
+                            "[\(config)] \(state): Notchy drawn under Apple's charging pill")
+                }
+                // Apple's pill goes away; the regular measurement takes over again.
+                vm.hudHandover.cancel(); vm.handoverTimer?.invalidate(); vm.handoverTimer = nil
+                vm.measureIsland = rest
+                IslandSweep.measure(vm)
+            }
+            #expect(checked > 0, "[\(config)] the journey never plugged in during a live activity")
+        }
+    }
+
+    /// Without Apple's island there's nothing to follow: the charger never starts a burst (its pop-up is Notchy's own).
+    @Test @MainActor func aNotchMacNeverMeasuresForTheCharger() {
+        for config in IslandConfig.all where !config.dynamicIsland && config.look == .black {
+            let vm = IslandSweep.model(config)
+            defer { vm.timer.cancel(); vm.dismissTransient(); vm.collapse() }
+            for state in SystemEventsJourney.states {
+                IslandSweep.show(state, on: vm)
+                #expect(!vm.hudHandover.isActive && vm.handoverTimer == nil, "[\(config)] \(state) started a burst")
+            }
+        }
+    }
 }
