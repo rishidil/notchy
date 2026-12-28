@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.34.47: Choose a city when Notchy can't find you
+
+- **Fixed: when your Mac couldn't work out where it is (a Mac mini, no Wi-Fi nearby, Location turned off), the Weather
+  tab only said "Couldn't find your location" with Try again, and there was no quick way to pick a city.** The tab
+  now asks "Where are you?" and its **Choose a city** button opens a city search straight away. Pick a city and the
+  forecast loads. To go back to your location, choose **Automatic** in **Settings → Features → Weather**.
+
 ## 1.34.46: Efficiency mode waits for a full busy minute after sleep
 
 - **Fixed: Efficiency mode could switch on right after your Mac woke up.** A busy moment just before the display went
