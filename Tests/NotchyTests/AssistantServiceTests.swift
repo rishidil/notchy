@@ -3,14 +3,58 @@ import Testing
 @testable import NotchIsland
 
 /// Serves canned API responses and records every request Notchy sends.
+///
+/// Each test gets its own script (`MockAPI.reset` returns it, and the next `makeService` is wired to it), found again by
+/// a header on every request. Several suites use the fake Claude API and run at the same time, so one shared list of
+/// replies let a test on a busy Mac take another test's reply (or see its requests) while it waited for an answer.
 final class MockAPI: URLProtocol {
     struct Reply { var status = 200; var body: String }
-    nonisolated(unsafe) static var replies: [Reply] = []
-    nonisolated(unsafe) static var requests: [URLRequest] = []
-    nonisolated(unsafe) static var bodies: [[String: Any]] = []
-    static let lock = NSLock()
+    static let header = "X-Notchy-Test-Script"
 
-    static func reset(_ r: [Reply]) { lock.lock(); replies = r; requests = []; bodies = []; lock.unlock() }
+    /// One test's replies and what was sent to it.
+    final class Script: @unchecked Sendable {
+        let id = UUID().uuidString
+        private let lock = NSLock()
+        private var _replies: [Reply]
+        private var _requests: [URLRequest] = []
+        private var _bodies: [[String: Any]] = []
+        init(_ replies: [Reply]) { _replies = replies }
+        var requests: [URLRequest] { lock.withLock { _requests } }
+        var bodies: [[String: Any]] { lock.withLock { _bodies } }
+        fileprivate func take(_ request: URLRequest, body: [String: Any]?) -> Reply {
+            lock.withLock {
+                _requests.append(request)
+                if let body { _bodies.append(body) }
+                return _replies.isEmpty ? Reply(status: 500, body: "{}") : _replies.removeFirst()
+            }
+        }
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var scripts: [String: Script] = [:]
+    nonisolated(unsafe) private static var next: Script?
+    nonisolated(unsafe) private static var _unmatched = 0
+    /// Requests that carried no known script (a session not made by `makeService`). Always 0, or a test checking
+    /// "nothing was sent" could pass without looking.
+    static var unmatched: Int { lock.withLock { _unmatched } }
+
+    /// A new script for the test that calls it; the next `makeService` answers from it.
+    @discardableResult
+    static func reset(_ r: [Reply]) -> Script {
+        let script = Script(r)
+        lock.withLock { scripts[script.id] = script; next = script }
+        return script
+    }
+
+    /// The script `reset` just made (or an empty one), for a new service.
+    static func takeNext() -> Script {
+        lock.withLock {
+            if let script = next { next = nil; return script }
+            let script = Script([])
+            scripts[script.id] = script
+            return script
+        }
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -24,11 +68,13 @@ final class MockAPI: URLProtocol {
             while stream.hasBytesAvailable { let n = stream.read(&buf, maxLength: buf.count); if n <= 0 { break }; d.append(buf, count: n) }
             stream.close(); data = d
         }
-        Self.lock.lock()
-        Self.requests.append(request)
-        if let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { Self.bodies.append(obj) }
-        let reply = Self.replies.isEmpty ? Reply(status: 500, body: "{}") : Self.replies.removeFirst()
-        Self.lock.unlock()
+        let id = request.value(forHTTPHeaderField: Self.header) ?? ""
+        let script = Self.lock.withLock {
+            if Self.scripts[id] == nil { Self._unmatched += 1 }
+            return Self.scripts[id]
+        }
+        let body = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let reply = script?.take(request, body: body) ?? Reply(status: 500, body: "{}")
         let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1",
                                        headerFields: ["content-type": reply.status == 200 ? "text/event-stream" : "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -39,13 +85,16 @@ final class MockAPI: URLProtocol {
     static func stream(_ events: [[String: Any]]) -> Reply { Reply(body: sse(events).joined(separator: "\n") + "\n") }
 }
 
+/// A service talking to the fake Claude API. Call `MockAPI.reset` first (with no `await` in between): the service
+/// answers from that script and no other.
 @MainActor
 func makeService(credential: ClaudeCredential? = ClaudeCredential(kind: .apiKey, secret: "sk-ant-test", source: .keychain),
-                 defaults: UserDefaults = .standard) -> AssistantService {
+                 defaults: UserDefaults = .standard, api: MockAPI.Script? = nil) -> AssistantService {
     let s = AssistantService(agents: AgentsService(), detectClaudeCode: { _ in .notInstalled }, defaults: defaults,
                              resolver: ClaudeCredentialResolver(keychainKey: { credential?.secret }, environment: { [:] }, antToken: { nil }))
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [MockAPI.self]
+    config.httpAdditionalHeaders = [MockAPI.header: (api ?? MockAPI.takeNext()).id]
     s.session = URLSession(configuration: config)
     s.model = .sonnet
     s.webSearch = true
@@ -58,7 +107,7 @@ func makeService(credential: ClaudeCredential? = ClaudeCredential(kind: .apiKey,
 @MainActor
 struct AssistantServiceTests {
     @Test func streamsAnAnswerAndKeepsTheConversation() async throws {
-        MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Hello", " there"])), MockAPI.stream(Events.simpleAnswer(["Again"]))])
+        let api = MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Hello", " there"])), MockAPI.stream(Events.simpleAnswer(["Again"]))])
         let s = makeService()
         var announced: String?
         s.onAnswer = { announced = $0 }
@@ -74,14 +123,14 @@ struct AssistantServiceTests {
         #expect(!s.messages[1].isError)
         #expect(announced == "Hello there")
 
-        let first = try #require(MockAPI.bodies.first)
+        let first = try #require(api.bodies.first)
         #expect(first["model"] as? String == "claude-sonnet-5-5")
         #expect((first["tools"] as? [[String: Any]])?.first?["type"] as? String == "web_search_20260209")
-        #expect(MockAPI.requests.first?.value(forHTTPHeaderField: "x-api-key") == "sk-ant-test")
+        #expect(api.requests.first?.value(forHTTPHeaderField: "x-api-key") == "sk-ant-test")
 
         s.send("And again?")
         await waitUntilIdle(s)
-        let second = try #require(MockAPI.bodies.last?["messages"] as? [[String: Any]])
+        let second = try #require(api.bodies.last?["messages"] as? [[String: Any]])
         try #require(second.count == 3) // a failure here must not crash the run on the lines below
         #expect(second[1]["role"] as? String == "assistant")
         #expect(second[1]["content"] as? String == "Hello there")
@@ -93,7 +142,7 @@ struct AssistantServiceTests {
         let t = TempDir()
         let notes = t.file("notes.txt", "Buy milk")
         let blob = t.file("x.bin", Data([0, 0, 1]))
-        MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Milk."]))])
+        let api = MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Milk."]))])
         let s = makeService()
         s.attach([notes, blob, notes])
         #expect(s.attachments.count == 2) // no duplicates
@@ -102,13 +151,13 @@ struct AssistantServiceTests {
         #expect(s.attachments.isEmpty)
         #expect(s.messages[0].text == "What's in this file?")
         #expect(s.messages[0].attachmentNames == ["notes.txt"]) // the unreadable file isn't sent
-        let content = try #require((MockAPI.bodies.first?["messages"] as? [[String: Any]])?.first?["content"] as? [[String: Any]])
+        let content = try #require((api.bodies.first?["messages"] as? [[String: Any]])?.first?["content"] as? [[String: Any]])
         #expect(content.map { $0["type"] as? String } == ["document", "text"])
         #expect(content[0]["title"] as? String == "notes.txt")
     }
 
     @Test func apiErrorIsShownAndTheTurnIsDropped() async throws {
-        MockAPI.reset([MockAPI.Reply(status: 401, body: #"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#),
+        let api = MockAPI.reset([MockAPI.Reply(status: 401, body: #"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#),
                        MockAPI.stream(Events.simpleAnswer(["ok"]))])
         let s = makeService()
         s.send("Hi")
@@ -117,7 +166,7 @@ struct AssistantServiceTests {
         #expect(s.messages[1].text.contains("API key"))
         s.send("Hi again")
         await waitUntilIdle(s)
-        #expect((MockAPI.bodies.last?["messages"] as? [[String: Any]])?.count == 1)
+        #expect((api.bodies.last?["messages"] as? [[String: Any]])?.count == 1)
     }
 
     @Test func pausedTurnIsResumed() async throws {
@@ -129,12 +178,12 @@ struct AssistantServiceTests {
             Events.stop(1),
             Events.done("pause_turn"), Events.end,
         ]
-        MockAPI.reset([MockAPI.stream(paused), MockAPI.stream(Events.simpleAnswer(["It's sunny."]))])
+        let api = MockAPI.reset([MockAPI.stream(paused), MockAPI.stream(Events.simpleAnswer(["It's sunny."]))])
         let s = makeService()
         s.send("Weather?")
         await waitUntilIdle(s)
-        #expect(MockAPI.bodies.count == 2)
-        let resumed = try #require(MockAPI.bodies.last?["messages"] as? [[String: Any]])
+        #expect(api.bodies.count == 2)
+        let resumed = try #require(api.bodies.last?["messages"] as? [[String: Any]])
         #expect(resumed.count == 2)
         let assistant = try #require(resumed[1]["content"] as? [[String: Any]])
         #expect(assistant.map { $0["type"] as? String } == ["text", "server_tool_use"])
@@ -143,7 +192,7 @@ struct AssistantServiceTests {
     }
 
     @Test func refusalIsNotShownAsAnAnswer() async {
-        MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Partial"], reason: "refusal")), MockAPI.stream(Events.simpleAnswer(["ok"]))])
+        let api = MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Partial"], reason: "refusal")), MockAPI.stream(Events.simpleAnswer(["ok"]))])
         let s = makeService()
         s.send("Something")
         await waitUntilIdle(s)
@@ -151,7 +200,7 @@ struct AssistantServiceTests {
         #expect(!s.messages[1].text.contains("Partial"))
         s.send("Next")
         await waitUntilIdle(s)
-        #expect((MockAPI.bodies.last?["messages"] as? [[String: Any]])?.count == 1)
+        #expect((api.bodies.last?["messages"] as? [[String: Any]])?.count == 1)
     }
 
     @Test func cutOffAnswerGetsANote() async {
@@ -164,13 +213,13 @@ struct AssistantServiceTests {
     }
 
     @Test func noCredentialAsksToConnect() async {
-        MockAPI.reset([])
+        let api = MockAPI.reset([])
         let s = makeService(credential: nil)
         s.send("Hi")
         await waitUntilIdle(s)
         #expect(s.messages[1].isError)
         #expect(s.messages[1].text.contains("isn't available"))
-        #expect(MockAPI.requests.isEmpty)
+        #expect(api.requests.isEmpty)
     }
 
     @Test func emptyPromptDoesNothingAndClearResets() async {
@@ -183,5 +232,22 @@ struct AssistantServiceTests {
         s.clear()
         #expect(s.messages.isEmpty)
         #expect(s.attachments.isEmpty)
+    }
+
+    /// Suites that use the fake Claude API run at the same time. With one shared list of replies, a test on a busy Mac
+    /// took another test's reply (a tool turn waiting for Confirm, say) and its answer never finished.
+    @Test func aTestsFakeRepliesNeverGoToAnotherTest() async {
+        let first = MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["One"]))])
+        let a = makeService()
+        let second = MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Two"]))])
+        let b = makeService()
+        b.send("Second")
+        a.send("First")
+        await waitUntilIdle(a)
+        await waitUntilIdle(b)
+        #expect(a.messages.last?.text == "One")
+        #expect(b.messages.last?.text == "Two")
+        #expect(first.requests.count == 1 && second.requests.count == 1)
+        #expect(MockAPI.unmatched == 0, "a request reached the fake without its test's script")
     }
 }

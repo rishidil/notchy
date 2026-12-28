@@ -1,3 +1,4 @@
+import Combine
 import AVFoundation
 import Foundation
 import Testing
@@ -89,11 +90,12 @@ import Testing
         defer { vm.collapse() }
         vm.voice.start()
         #expect(vm.noMicrophoneNoticeHeld && vm.transient == nil, "the notice went to a pop-up the open panel can't show")
+        // Every pop-up shown, not just the current one: on a busy Mac the four-second notice can come and go before
+        // this test gets to look.
+        var popUps = PopUpRecorder(vm)
+        defer { popUps.stop() }
         vm.collapse()
-        let shown = await waitUntil {
-            if case .toast(_, let text, _) = vm.transient { return text == NotchViewModel.noMicrophoneToast }
-            return false
-        }
+        let shown = await waitUntil { popUps.texts.contains(NotchViewModel.noMicrophoneToast) }
         #expect(shown, "the held notice didn't show once the notch closed")
         #expect(!vm.noMicrophoneNoticeHeld)
         // On a closed notch it shows at once.
@@ -111,12 +113,30 @@ import Testing
         vm.voice.start()
         #expect(vm.transient == clickable, "the clickable pop-up was replaced")
         #expect(vm.noMicrophoneNoticeHeld)
+        var popUps = PopUpRecorder(vm)
+        defer { popUps.stop() }
         vm.dismissTransient()
-        let shown = await waitUntil {
-            if case .toast(_, let text, _) = vm.transient { return text == NotchViewModel.noMicrophoneToast }
-            return false
-        }
+        let shown = await waitUntil { popUps.texts.contains(NotchViewModel.noMicrophoneToast) }
         #expect(shown, "the held notice didn't show once the pop-up went")
         #expect(NotchViewModel.noMicrophoneNoticeWaits(isExpanded: false, clickablePopUpShowing: true))
     }
+}
+
+/// Records the text of every toast a model shows, so a test can't miss one that a busy Mac showed and hid again (pop-ups
+/// close on the real clock) before the test looked.
+@MainActor
+struct PopUpRecorder {
+    private final class Box { var texts: [String] = [] }
+    private let box = Box()
+    private var watch: AnyCancellable?
+    var texts: [String] { box.texts }
+
+    init(_ vm: NotchViewModel) {
+        let box = box
+        watch = vm.$transient.sink { transient in
+            if case .toast(_, let text, _)? = transient { box.texts.append(text) }
+        }
+    }
+
+    mutating func stop() { watch?.cancel(); watch = nil }
 }
