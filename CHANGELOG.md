@@ -1,11 +1,16 @@
 # Changelog
 
-## 1.34.51: Voice on a Mac with no microphone
+## 1.34.52: Voice on a Mac with no microphone
 
 - **Fixed: on a Mac with no microphone (such as a Mac mini with nothing plugged in), holding the talk key or clicking
   the mic asked for microphone access and then did nothing.** The mic button now hides, the AI tab says "Connect a
   microphone to talk", the talk key shows "No microphone" instead of listening, and Notchy no longer asks for
   microphone access you can't use. Plug in a microphone, a headset or AirPods and voice comes back on its own.
+
+## 1.34.51: A locked Mac stays paused
+
+- **Fixed: when the screen lit up on a locked Mac (you moved the mouse, or a notification arrived), Notchy started its
+  background work again and Screen Time counted the time on the lock screen.** Both now wait until you unlock.
 
 ## 1.34.50: Update errors say what really went wrong
 
