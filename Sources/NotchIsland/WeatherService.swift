@@ -316,33 +316,40 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         dayFmt.timeZone = tz
         dayFmt.dateFormat = "yyyy-MM-dd"
 
+        // A temperature no place on Earth has, in either unit, is treated as missing: shown or rounded to a whole number,
+        // a value like 1e20 would crash Notchy.
+        func sane(_ t: Double??) -> Double? { (t ?? nil).flatMap { Self.plausible($0) ? $0 : nil } }
+        // Codes, day/night and chances of rain are whole numbers; anything else in their place counts as missing.
+        func whole(_ w: Whole??) -> Int? { (w ?? nil)?.value }
+        func chance(_ w: Whole??) -> Int { whole(w).map { min(100, max(0, $0)) } ?? 0 }
         // The reply is the network's: any value can be null or missing, and its lists can be shorter than `time` or hold
         // gaps. A missing hour or day is skipped, never read past the end of a list.
         let now = Date().addingTimeInterval(-3600)
         let newHours = (r.hourly.map { hourly in (hourly.time ?? []).indices.compactMap { i -> Hour? in
             guard let text = hourly.time?[i], let t = hourFmt.date(from: text), t > now,
-                  let temperature = hourly.temperature_2m?[safe: i] ?? nil,
-                  let code = hourly.weather_code?[safe: i] ?? nil else { return nil }
+                  let temperature = sane(hourly.temperature_2m?[safe: i]),
+                  let code = whole(hourly.weather_code?[safe: i]) else { return nil }
             return Hour(time: t, temperature: temperature, code: code,
-                        isDay: ((hourly.is_day?[safe: i] ?? nil) ?? 1) == 1,
-                        precipitation: hourly.precipitation_probability?[safe: i].flatMap { $0 } ?? 0)
+                        isDay: (whole(hourly.is_day?[safe: i]) ?? 1) == 1,
+                        precipitation: chance(hourly.precipitation_probability?[safe: i]))
         } } ?? []).prefix(8).map { $0 }
         let newDays = r.daily.map { daily in (daily.time ?? []).indices.compactMap { i -> Day? in
             guard let text = daily.time?[i], let d = dayFmt.date(from: text),
-                  let code = daily.weather_code?[safe: i] ?? nil,
-                  let high = daily.temperature_2m_max?[safe: i] ?? nil,
-                  let low = daily.temperature_2m_min?[safe: i] ?? nil else { return nil }
+                  let code = whole(daily.weather_code?[safe: i]),
+                  let high = sane(daily.temperature_2m_max?[safe: i]),
+                  let low = sane(daily.temperature_2m_min?[safe: i]) else { return nil }
             return Day(date: d, code: code, high: high, low: low,
-                       precipitation: daily.precipitation_probability_max?[safe: i].flatMap { $0 } ?? 0)
+                       precipitation: chance(daily.precipitation_probability_max?[safe: i]))
         } } ?? []
         // Right now: what the reply says, with a missing temperature or sky taken from this hour's forecast.
         let c = r.current
         let thisHour = newHours.first
-        let newCurrent = (c?.temperature_2m ?? thisHour?.temperature).flatMap { temperature in
-            (c?.weather_code ?? thisHour?.code).map { code in
-                Current(temperature: temperature, feelsLike: c?.apparent_temperature, code: code,
-                        isDay: c?.is_day.map { $0 == 1 } ?? thisHour?.isDay ?? true,
-                        wind: c?.wind_speed_10m, humidity: c?.relative_humidity_2m)
+        let newCurrent = (sane(c?.temperature_2m) ?? thisHour?.temperature).flatMap { temperature in
+            (c?.weather_code?.value ?? thisHour?.code).map { code in
+                Current(temperature: temperature, feelsLike: sane(c?.apparent_temperature), code: code,
+                        isDay: c?.is_day?.value.map { $0 == 1 } ?? thisHour?.isDay ?? true,
+                        wind: c?.wind_speed_10m.flatMap { (0..<2000).contains($0) ? $0 : nil },
+                        humidity: c?.relative_humidity_2m.flatMap { (0...100).contains($0) ? $0 : nil })
             }
         }
         // Nothing to show for right now (no hours either): it counts as failed, so an old "now" is never shown as fresh
@@ -407,7 +414,13 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     // MARK: Formatting
 
-    func format(_ t: Double) -> String { "\(Int(t.rounded()))°" }
+    func format(_ t: Double) -> String { Self.degrees(t) }
+
+    /// Whether a temperature (°C or °F) is one a forecast can really have.
+    static func plausible(_ t: Double) -> Bool { (-150...200).contains(t) }
+
+    /// A temperature as a whole number of degrees ("-3°"), or "–°" for one no forecast can have (never a crash).
+    static func degrees(_ t: Double) -> String { plausible(t) ? "\(Int(t.rounded()))°" : "–°" }
 
     static func symbol(code: Int, isDay: Bool) -> String {
         switch code {
@@ -441,29 +454,39 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 }
 
+/// A whole number in the reply (a sky code, day or night, a chance of rain). Anything else there (55.5 rounds; 1e20, a
+/// word or a list counts as missing) never fails the whole forecast.
+private struct Whole: Decodable {
+    let value: Int?
+    init(from decoder: Decoder) throws {
+        let d = try? decoder.singleValueContainer().decode(Double.self)
+        value = d.flatMap { $0.isFinite && abs($0) <= 1_000_000 ? Int($0.rounded()) : nil }
+    }
+}
+
 /// Every field is optional: a null or missing value skips only that value, never the whole forecast.
 private struct ForecastResponse: Decodable {
     struct Current: Decodable {
         let temperature_2m: Double?
         let apparent_temperature: Double?
-        let weather_code: Int?
-        let is_day: Int?
+        let weather_code: Whole?
+        let is_day: Whole?
         let wind_speed_10m: Double?
         let relative_humidity_2m: Double?
     }
     struct Hourly: Decodable {
         let time: [String?]?
         let temperature_2m: [Double?]?
-        let weather_code: [Int?]?
-        let precipitation_probability: [Int?]?
-        let is_day: [Int?]?
+        let weather_code: [Whole?]?
+        let precipitation_probability: [Whole?]?
+        let is_day: [Whole?]?
     }
     struct Daily: Decodable {
         let time: [String?]?
-        let weather_code: [Int?]?
+        let weather_code: [Whole?]?
         let temperature_2m_max: [Double?]?
         let temperature_2m_min: [Double?]?
-        let precipitation_probability_max: [Int?]?
+        let precipitation_probability_max: [Whole?]?
     }
     let utc_offset_seconds: Int?
     /// The place's time zone name, such as "Asia/Tokyo" (asked for with `timezone=auto`).
