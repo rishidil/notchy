@@ -181,7 +181,7 @@ final class UpdateService: ObservableObject {
                   let reset = http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(TimeInterval.init) {
             wait = reset - now.timeIntervalSince1970
         }
-        guard let wait, wait.isFinite, wait > 0 else { return "GitHub is busy. Try again in an hour." }
+        guard let wait, wait.isFinite, wait >= 0 else { return "GitHub is busy. Try again in an hour." }
         let minutes = min(max(Int((wait / 60).rounded(.up)), 1), 60)
         return minutes >= 60 ? "GitHub is busy. Try again in an hour."
             : "GitHub is busy. Try again in \(minutes) minute\(minutes == 1 ? "" : "s")."
