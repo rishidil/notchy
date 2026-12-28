@@ -387,12 +387,23 @@ final class UpdateService: ObservableObject {
     /// read-only copy (App Translocation); opened from the disk image, it runs from that read-only disk.
     static func installBlocker(appPath: String, folderWritable: Bool) -> String? {
         let next = "Move Notchy to Applications, then try again."
+        // (macOS does this for a downloaded app opened anywhere Finder didn't move it to: Downloads, the Desktop, a folder.)
         if appPath.contains("/AppTranslocation/") {
-            return "Notchy is running from your Downloads folder, so it can't update itself. \(next)"
+            return "Notchy is running from where it was downloaded, so it can't update itself. \(next)"
         }
         guard !folderWritable else { return nil }
         if appPath.hasPrefix("/Volumes/") { return "Notchy is running from its disk image, so it can't update itself. \(next)" }
+        // Already in Applications, on an account that can't change it (not an administrator): moving it wouldn't help.
+        if isInApplications(appPath) {
+            return "This account can't replace apps in Applications. Download the new version from GitHub, then ask an administrator to drag it into Applications."
+        }
         return "Notchy can't update itself in the folder it's in. \(next)"
+    }
+
+    /// Whether the app is in the Applications folder (the Mac's, or this account's own).
+    static func isInApplications(_ appPath: String) -> Bool {
+        let parent = (appPath as NSString).deletingLastPathComponent
+        return parent == "/Applications" || parent == (NSHomeDirectory() as NSString).appendingPathComponent("Applications")
     }
 
     /// The oldest macOS an app bundle says it runs on (`LSMinimumSystemVersion`), or nil if it doesn't say.

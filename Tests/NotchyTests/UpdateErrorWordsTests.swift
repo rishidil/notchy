@@ -14,7 +14,6 @@ import Testing
             ("/private/var/folders/xy/abc123/T/AppTranslocation/1F2E3D4C-0000/d/Notchy.app", true),
             ("/Volumes/Notchy/Notchy.app", false),
             ("/Volumes/Notchy 1/Notchy.app", false),
-            ("/Applications/Notchy.app", false), // an Applications folder this account can't write to
             ("/Users/sam/Downloads/Notchy.app", false),
         ]
         for (path, writable) in blocked {
@@ -25,8 +24,15 @@ import Testing
             #expect(message.hasSuffix("Move Notchy to Applications, then try again."), "[\(path)] no next step: \(message)")
             #expect(!message.contains("!") && !message.lowercased().contains("oops"))
         }
-        #expect(UpdateService.installBlocker(appPath: blocked[0].0, folderWritable: true)?.contains("Downloads") == true)
+        #expect(UpdateService.installBlocker(appPath: blocked[0].0, folderWritable: true)?.contains("where it was downloaded") == true)
         #expect(UpdateService.installBlocker(appPath: "/Volumes/Notchy/Notchy.app", folderWritable: false)?.contains("disk image") == true)
+        // Already in Applications on an account that can't change it (not an administrator): never told to move it to
+        // Applications, which would go round in circles.
+        for path in ["/Applications/Notchy.app", NSHomeDirectory() + "/Applications/Notchy.app"] {
+            let message = UpdateService.installBlocker(appPath: path, folderWritable: false)
+            #expect(message?.contains("Move Notchy to Applications") == false, "[\(path)] \(message ?? "nil")")
+            #expect(message?.contains("administrator") == true && message?.contains("/") == false, "[\(path)] \(message ?? "nil")")
+        }
         // Where it can replace itself, nothing stops it (an external drive it can write to is fine).
         for path in ["/Applications/Notchy.app", "/Users/sam/Applications/Notchy.app", "/Volumes/External/Apps/Notchy.app"] {
             #expect(UpdateService.installBlocker(appPath: path, folderWritable: true) == nil, "[\(path)] blocked")
