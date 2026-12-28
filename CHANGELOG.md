@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.42: Update errors say what really went wrong
+
+- **Fixed: when checking for or downloading an update failed, Notchy always said "You're offline", even when your Mac
+  was online.** It now tells apart being offline, GitHub not answering, GitHub asking Notchy to wait (with how long),
+  and a download that broke off, and says what to do next for each.
+
 ## 1.34.40: Clearer AI and voice messages
 
 - **Voice and on-device AI messages now say what to do next.** On a Mac without a microphone, when speech recognition
