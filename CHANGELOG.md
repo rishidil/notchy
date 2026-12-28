@@ -1,10 +1,15 @@
 # Changelog
 
-## 1.34.37: Calendar invites can't make the AI act
+## 1.34.38: Calendar invites can't make the AI act
 
 - **Fixed: an event someone invited you to could steer the AI.** Anyone can put an event in your calendar, so once
   the AI has read your calendar or your daily brief in a chat, everything it wants to do in that chat waits for your
   **Confirm**. Start a **New Chat** to go back to your usual setting.
+## 1.34.37: Agent buttons show their whole label
+
+- **Fixed: in the Agents tab, "Open in T3 Code" broke onto two lines and hid the request's heading, and "Approve for
+  this session" and "Review in T3 Code" were cut short.** The buttons keep one line and their whole label now:
+  "Review in T3 Code" sits next to the heading, and the answers wrap onto a second line if the pane is too narrow.
 
 ## 1.34.36: The Music tab rests while music is paused
 
