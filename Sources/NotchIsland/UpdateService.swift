@@ -405,10 +405,12 @@ final class UpdateService: ObservableObject {
         return "Notchy can't update itself in the folder it's in. \(next)"
     }
 
-    /// Whether the app is in the Applications folder (the Mac's, or this account's own).
+    /// Whether the app is in an Applications folder (the Mac's, or this account's own), or a folder inside one
+    /// (`/Applications/Utilities`).
     static func isInApplications(_ appPath: String) -> Bool {
         let parent = (appPath as NSString).deletingLastPathComponent
-        return parent == "/Applications" || parent == (NSHomeDirectory() as NSString).appendingPathComponent("Applications")
+        let home = (NSHomeDirectory() as NSString).appendingPathComponent("Applications")
+        return ["/Applications", home].contains { parent == $0 || parent.hasPrefix($0 + "/") }
     }
 
     /// The oldest macOS an app bundle says it runs on (`LSMinimumSystemVersion`), or nil if it doesn't say.

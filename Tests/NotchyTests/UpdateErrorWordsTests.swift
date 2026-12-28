@@ -29,7 +29,8 @@ import Testing
         #expect(UpdateService.installBlocker(appPath: "/Volumes/Notchy/Notchy.app", folderWritable: false)?.contains("disk image") == true)
         // Already in Applications on an account that can't change it (not an administrator): never told to move it to
         // Applications, which would go round in circles.
-        for path in ["/Applications/Notchy.app", NSHomeDirectory() + "/Applications/Notchy.app"] {
+        for path in ["/Applications/Notchy.app", NSHomeDirectory() + "/Applications/Notchy.app",
+                     "/Applications/Utilities/Notchy.app", NSHomeDirectory() + "/Applications/Tools/Notchy.app"] {
             let message = UpdateService.installBlocker(appPath: path, folderWritable: false)
             #expect(message?.contains("Drag Notchy into Applications") == false, "[\(path)] \(message ?? "nil")")
             #expect(message?.contains("administrator") == true && message?.contains("/") == false, "[\(path)] \(message ?? "nil")")
