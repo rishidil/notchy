@@ -250,11 +250,12 @@ enum DemoData {
             vm.dismissTransient()
             vm.tab = .home
             vm.expand()
-        case "music-stream":
-            // A live radio stream (no length): the Now Playing tile at every size shows "Live", never "0:00 … -0:00".
+        case "music-stream", "music-stream-large":
+            // A live radio stream (no length): the Wide or Large Now Playing tile (the ones with times) shows "Live",
+            // never "0:00 … -0:00".
             vm.music.applyDemo(title: "Late Night Radio", artist: "Neon Coast FM", album: "", duration: 0, position: 0,
                                artwork: artwork())
-            vm.demoSetHomeLayout(HomeLayout(tiles: HomeTileKind.nowPlaying.sizes.map { HomeTile(.nowPlaying, $0, hidesWhenEmpty: false) }))
+            vm.demoSetHomeLayout(HomeLayout(tiles: [HomeTile(.nowPlaying, state == "music-stream" ? .wide : .large, hidesWhenEmpty: false)]))
             vm.brief.dismiss()
             vm.dropPreview = false
             vm.dismissTransient()

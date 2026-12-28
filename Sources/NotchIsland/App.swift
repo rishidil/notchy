@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let pages = HomeLayout.demoGallery(width: vm.largeHomeGridWidth).indices.map { ("home-gallery-\($0)", "home-gallery-\($0)") }
                 shots = [("home", "warmup"), ("tab-home", "home")] + pages
                     + [("home-custom", "home-custom"), ("settings-home", "settings-home"), ("settings-home-editing", "settings-home-editing")]
-                    + [("music-stream", "music-stream")] // a live stream: "Live", no times
+                    + [("music-stream", "music-stream"), ("music-stream-large", "music-stream-large")] // a live stream: "Live", no times
             }
             // `--sizes`: only the Medium and Small notch (see `NotchSize`): closed activities and the open panel.
             if CommandLine.arguments.contains("--sizes") { shots = Self.sizeShots }
