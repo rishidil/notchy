@@ -250,6 +250,16 @@ enum DemoData {
             vm.dismissTransient()
             vm.tab = .home
             vm.expand()
+        case "music-stream":
+            // A live radio stream (no length): the Now Playing tile at every size shows "Live", never "0:00 … -0:00".
+            vm.music.applyDemo(title: "Late Night Radio", artist: "Neon Coast FM", album: "", duration: 0, position: 0,
+                               artwork: artwork())
+            vm.demoSetHomeLayout(HomeLayout(tiles: HomeTileKind.nowPlaying.sizes.map { HomeTile(.nowPlaying, $0, hidesWhenEmpty: false) }))
+            vm.brief.dismiss()
+            vm.dropPreview = false
+            vm.dismissTransient()
+            vm.tab = .home
+            vm.expand()
         case let s where s.hasPrefix("home-gallery-"):
             // Every tile at every size, a page at a time (`HomeLayout.demoGallery`), sample data only. Not saved.
             let pages = HomeLayout.demoGallery(width: vm.largeHomeGridWidth)
