@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.61: The switches row is easier to move
+
+- **Fixed: the handle that moves the switches row in Settings → Home was tiny and hard to grab.** It now responds
+  anywhere in a 28 × 28 pt area around it; it looks the same.
+
 ## 1.34.45: Update links ask before installing
 
 - **Fixed: a link could make Notchy install an update and restart without asking.** `notchy://update` links now only
