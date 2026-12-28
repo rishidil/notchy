@@ -155,8 +155,11 @@ final class FakeT3 {
         DB='\(db)'
         echo "$*" >> '\(log)'
         # Waits for the test to say it saw the previous step, so no step can be skipped on a slow machine. No time limit
-        # (a busy runner can take longer than any): it stops once the test's folder is gone, so nothing is left behind.
-        release() { while [ ! -f '\(dir.url.path)/'"$1" ]; do [ -d '\(dir.url.path)' ] || exit 0; sleep 0.05; done; }
+        # (a busy runner can take longer than any): it stops once the test's folder is gone or the test process itself
+        # (this command's parent) has ended, say killed or crashed, so nothing is left behind either way.
+        RUNNER=$PPID
+        release() { while [ ! -f '\(dir.url.path)/'"$1" ]; do
+          { [ -d '\(dir.url.path)' ] && kill -0 "$RUNNER" 2>/dev/null; } || exit 0; sleep 0.05; done; }
         # Waits for the database instead of failing when Notchy happens to be reading it (with no wait, a write that
         # collides with a read fails with "database is locked", silently, and that step of the answer is lost).
         db() { sqlite3 -cmd ".timeout 60000" "$DB" "$@"; }
