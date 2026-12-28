@@ -38,7 +38,7 @@ ${s.frames.map((f) => `        <img id="f-${f}" class="frame" src="frames/${f}.p
           </svg>
         </div>
       </div>
-      <div id="keyspace"><div id="key" class="clip" data-start="0" data-duration="${s.duration}"><kbd>⌘</kbd><span>Hold Right ⌘ and talk</span></div></div>
+      <div id="keyspace"><div id="key" class="clip" data-start="0" data-duration="${s.duration}"><kbd>⌘</kbd><span>Hold right ⌘ and talk</span></div></div>
     </div>
     <script>
       const story = ${JSON.stringify(s)};
