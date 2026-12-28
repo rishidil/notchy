@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.55: The Calendar's week heading fits
+
+- **Fixed: in the Calendar tab's Week view, a week across New Year was cut off as "Dec 27, 2026 – Ja…".** The
+  heading now shows just the days ("Dec 27 – Jan 2") with the years on the line below ("2026 – 2027"), and fits in
+  every language.
+
 ## 1.34.54: Every answer to an agent's question shows whole
 
 - **Fixed: in the Agents tab, when an agent asked a question with several long answers, the answer buttons were cut

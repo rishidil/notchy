@@ -131,6 +131,7 @@ enum DemoData {
                 }
                 if rest == "weather-no-location" { config.setTab(.weather, on: true, for: size, largeTabs: Set(vm.largeNotchTabs)) }
                 if rest.hasPrefix("question") || rest == "approval" { config.setTab(.agents, on: true, for: size, largeTabs: Set(vm.largeNotchTabs)) }
+                if rest.hasPrefix("calendar-") { config.setTab(.calendar, on: true, for: size, largeTabs: Set(vm.largeNotchTabs)) }
                 vm.minimal = config
                 vm.demoSetSize(size)
             }
