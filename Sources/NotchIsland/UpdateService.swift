@@ -183,7 +183,8 @@ final class UpdateService: ObservableObject {
         }
         // (A reset time already past means the window just opened again: a minute is plenty.)
         guard let wait, wait.isFinite else { return "GitHub is busy. Try again in an hour." }
-        let minutes = min(max(Int((wait / 60).rounded(.up)), 1), 60)
+        // Clamped before it becomes an Int: a header like "1e300" must not crash.
+        let minutes = Int(min(max((wait / 60).rounded(.up), 1), 60))
         return minutes >= 60 ? "GitHub is busy. Try again in an hour."
             : "GitHub is busy. Try again in \(minutes) minute\(minutes == 1 ? "" : "s")."
     }

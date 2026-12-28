@@ -35,6 +35,13 @@ import Testing
                     == "GitHub is busy. Try again in 25 minutes.")
             #expect(say(nil, Self.reply(429, ["Retry-After": "30"]), download: download) == "GitHub is busy. Try again in 1 minute.")
             #expect(say(nil, Self.reply(429, ["Retry-After": "0"]), download: download) == "GitHub is busy. Try again in 1 minute.")
+            // Headers are the network's: absurd numbers can't crash Notchy.
+            for value in ["1e300", "-1e300", "inf", "nan", "-5"] {
+                let reply = Self.reply(429, ["Retry-After": value])
+                #expect(say(nil, reply, download: download)?.hasPrefix("GitHub is busy. Try again in") == true, "[\(value)]")
+                let reset = Self.reply(403, ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": value])
+                #expect(say(nil, reset, download: download)?.hasPrefix("GitHub is busy. Try again in") == true, "[\(value)]")
+            }
             #expect(say(nil, Self.reply(429), download: download) == "GitHub is busy. Try again in an hour.")
             // GitHub's short "slow down" limit says Retry-After: a far-off hourly reset with requests left doesn't count.
             let farReset = String(Int(now.timeIntervalSince1970) + 50 * 60)
