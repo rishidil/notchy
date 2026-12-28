@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.34.54: A loose charging cable can't keep Notchy busy
+
+- **Fixed: on a Mac with Apple's Dynamic Island, a loose charging cable that kept connecting and disconnecting kept
+  Notchy measuring Apple's charging pill for as long as it flapped.** Notchy still moves aside for each plug-in, but
+  after a handful in quick succession it waits for the cable to settle. The same goes for headphones that keep
+  reconnecting. Volume and brightness are never affected.
+
 ## 1.34.53: Tests never touch the saved shelf
 
 - **Behind the scenes: Notchy's own tests no longer save files to the shelf's settings.** Nothing changes in the app:

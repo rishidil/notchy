@@ -45,6 +45,10 @@ struct AppleHUDHandover {
             case .headphones: .headphonesConnected
             }
         }
+
+        /// Events a device sends on its own, not the person's hand: a loose charging cable or a Bluetooth headset that
+        /// keeps reconnecting can send them over and over (see `admits`).
+        var isDeviceEvent: Bool { self == .charger || self == .unplugged || self == .headphones }
     }
 
     /// Time between measurements while Apple's island grows or shrinks (and right after a change, when it's about to).
@@ -64,6 +68,11 @@ struct AppleHUDHandover {
     /// Apple's island at rest is the smallest the regular measurement saw over this long. A change can be reported
     /// after Apple's HUD is already up (brightness especially), so the reading at that moment isn't the resting size.
     static let restWindow: TimeInterval = 3
+    /// A loose cable: this many charger or headphone events within `flapWindow` and Notchy stops following them until
+    /// they slow down. Each one would otherwise start (or keep alive) a burst of measurements for as long as the cable
+    /// keeps flapping. The regular slow measurement still moves Notchy for Apple's charging pill meanwhile.
+    static let flapLimit = 4
+    static let flapWindow: TimeInterval = 30
 
     enum Step: Equatable {
         /// Lay Notchy out around this (nil: Apple's island wasn't found), and measure again after `next` seconds.
@@ -95,11 +104,25 @@ struct AppleHUDHandover {
     /// Something else Apple's island shows joined this burst (the charger plugged in during a volume change, say): its
     /// peak may be either one's, so nothing is learned from it.
     private var mixed = false
+    /// When recent device events arrived (`Kind.isDeviceEvent`), within `flapWindow`, oldest first.
+    private var deviceEvents: [TimeInterval] = []
 
     /// A reading from the regular (slow) measurement, between bursts.
     mutating func noteSteady(_ measured: Measurement?, at now: TimeInterval) {
         steady.removeAll { now - $0.at > Self.restWindow }
         if let measured { steady.append((now, measured)) }
+    }
+
+    /// Whether a change may start or extend a burst. Records device events (charger, headphones); once they come faster
+    /// than `flapLimit` per `flapWindow` (a loose cable), they're ignored until they slow down, so a running burst
+    /// ends within `maxDuration` and no new one starts. Key presses and volume or brightness changes always pass: those
+    /// are the person's own hand. Called before measuring, so an ignored event costs nothing.
+    mutating func admits(_ kind: Kind, key: Bool, at now: TimeInterval) -> Bool {
+        guard kind.isDeviceEvent, !key else { return true }
+        deviceEvents.removeAll { now - $0 >= Self.flapWindow }
+        deviceEvents.append(now)
+        if deviceEvents.count > Self.flapLimit { deviceEvents.removeFirst(deviceEvents.count - Self.flapLimit - 1) }
+        return deviceEvents.count <= Self.flapLimit
     }
 
     /// Apple's island at rest: the smallest of the recent regular readings and `current`.
