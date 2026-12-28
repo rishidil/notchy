@@ -130,6 +130,8 @@ struct SystemEventsTests {
                 vm.measureIsland = rest
                 IslandSweep.measure(vm)
                 let hidden = vm.isHiddenIdle
+                // The journey plugs in many times a second; each is a separate plug-in, not a loose cable.
+                vm.hudHandover.deviceEvents = []
                 DemoData.apply(state: state, on: vm) // IOKit's power-source change, through the real path
                 vm.measureIsland = reader
                 if hidden {

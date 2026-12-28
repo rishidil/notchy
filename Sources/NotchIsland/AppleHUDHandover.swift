@@ -104,8 +104,9 @@ struct AppleHUDHandover {
     /// Something else Apple's island shows joined this burst (the charger plugged in during a volume change, say): its
     /// peak may be either one's, so nothing is learned from it.
     private var mixed = false
-    /// When recent device events arrived (`Kind.isDeviceEvent`), within `flapWindow`, oldest first.
-    private var deviceEvents: [TimeInterval] = []
+    /// When recent device events arrived (`Kind.isDeviceEvent`), within `flapWindow`, oldest first. Settable so tests
+    /// that replay plug-ins faster than real life can say each one is a separate, settled plug-in.
+    var deviceEvents: [TimeInterval] = []
 
     /// A reading from the regular (slow) measurement, between bursts.
     mutating func noteSteady(_ measured: Measurement?, at now: TimeInterval) {
