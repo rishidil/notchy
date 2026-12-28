@@ -253,6 +253,9 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     // MARK: Forecast
 
+    /// Whether Location is off for Notchy (denied, or not allowed on this Mac).
+    static func locationOff(_ status: CLAuthorizationStatus) -> Bool { status == .denied || status == .restricted }
+
     /// Whether a location from macOS is used to ask for the forecast: only while running, and only with no city picked.
     static func usesLocation(running: Bool, manualPlace: Place?) -> Bool { running && manualPlace == nil }
 

@@ -36,6 +36,22 @@ import Testing
         #expect(reason.contains("Pick a city") && reason.contains("Settings → Features → Weather"))
     }
 
+    /// With Location already allowed (macOS just couldn't tell where the Mac is), the tab and tile said to turn on
+    /// Location, which goes nowhere. Only with Location off do they say to turn it on.
+    @Test func onlyAMacWithLocationOffIsToldToTurnItOn() {
+        let all: [CLAuthorizationStatus] = [.notDetermined, .restricted, .denied, .authorizedAlways]
+        for status in all {
+            let off = WeatherService.locationOff(status)
+            #expect(off == (status == .denied || status == .restricted))
+            let hint = WeatherTab.noLocationHint(locationOff: off)
+            let reason = NotchViewModel.weatherHiddenReason(.needsLocation, locationOff: off)
+            #expect(hint.contains("Choose a city") && reason.contains("Pick a city"), "[\(status.rawValue)] no city offered")
+            #expect(hint.contains("turn on Location") == off, "[\(status.rawValue)] \(hint)")
+            #expect(reason.contains("allow Location") == off, "[\(status.rawValue)] \(reason)")
+            #expect(!hint.contains("!") && !reason.contains("!"))
+        }
+    }
+
     /// The Weather tab's "Choose a city" opened Settings at the top of Features, leaving someone to find the
     /// Weather section at the bottom. It now asks Features to open the city picker.
     @Test @MainActor func chooseACityOpensTheCityPicker() {
