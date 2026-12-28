@@ -250,4 +250,24 @@ extension WeatherReplyTests {
             }
         }
     }
+
+    /// The first unit (before one is picked in Settings) ignored the Mac's own Temperature setting: a US English Mac set
+    /// to Celsius showed °F. Every setting × every measurement system: the Mac's setting wins, otherwise the region's
+    /// system (°F only for US units).
+    @Test func theFirstUnitFollowsTheMacsTemperatureSetting() {
+        for system in [Locale.MeasurementSystem.us, .uk, .metric] {
+            #expect(WeatherService.defaultFahrenheit(macSetting: "Celsius", measurementSystem: system) == false, "\(system)")
+            #expect(WeatherService.defaultFahrenheit(macSetting: "Fahrenheit", measurementSystem: system) == true, "\(system)")
+            for unset in [nil, "", "Kelvin"] as [String?] {
+                #expect(WeatherService.defaultFahrenheit(macSetting: unset, measurementSystem: system) == (system == .us), "\(system)")
+            }
+        }
+        // Locales as people really set them: the region decides only while the Mac's setting is unset.
+        for (id, fahrenheit) in [("en_US", true), ("en_GB", false), ("de_DE", false), ("ja_JP", false), ("en_CA", false),
+                                 ("es_US", true), ("ar_SA", false), ("he_IL", false)] {
+            let system = Locale(identifier: id).measurementSystem
+            #expect(WeatherService.defaultFahrenheit(macSetting: nil, measurementSystem: system) == fahrenheit, "\(id)")
+            #expect(WeatherService.defaultFahrenheit(macSetting: "Celsius", measurementSystem: system) == false, "\(id)")
+        }
+    }
 }
