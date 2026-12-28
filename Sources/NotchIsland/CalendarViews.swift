@@ -72,13 +72,28 @@ extension CalendarTitle {
     /// A week's days without the year ("Dec 6 – 12", "Dec 27 – Jan 2"): the year is on the line below. A week across
     /// New Year showed "Dec 27, 2026 – Jan 2, 2027", far too wide for the sidebar, cut to "Dec 27, 2026 – Ja…".
     static func weekSpan(_ first: Date, _ last: Date, calendar: Calendar, locale: Locale) -> String {
+        var choices: [String] = []
         if calendar.isDate(first, equalTo: last, toGranularity: .year) {
             var style = Date.IntervalFormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
             style = style.month(.abbreviated).day()
-            return style.format(first..<last)
+            choices.append(style.format(first..<last))
         }
-        let day = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
-        return "\(day.format(first)) – \(day.format(last))"
+        // Some languages spell out both months in a range even when asked for short ones (Finnish
+        // "26. tammikuuta – 1. helmikuuta"), or have long short month names (Mongolian "10-р сарын 24"): too wide even
+        // at the smallest size, so fall back to each end short, then to month numbers.
+        let day = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).day()
+        for month in [day.month(.abbreviated), day.month(.defaultDigits)] {
+            choices.append("\(month.format(first)) – \(month.format(last))")
+        }
+        return choices.first { smallestWidth($0) <= CalendarSidebar.width } ?? choices[choices.count - 1]
+    }
+
+    /// How wide `text` is in the Week heading's font (24 pt rounded semibold) at its smallest allowed size.
+    static func smallestWidth(_ text: String) -> CGFloat {
+        let size = 24 * bigMinimumScale
+        let base = NSFont.systemFont(ofSize: size, weight: .semibold)
+        let font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? base
+        return ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
     /// The week's year, or both years for a week across New Year ("2026 – 2027").
