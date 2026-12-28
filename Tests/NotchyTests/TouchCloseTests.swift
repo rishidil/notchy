@@ -640,7 +640,9 @@ import Testing
             vm.handleTap() // a finger: the pointer is elsewhere
             #expect(vm.isExpanded, "\(name)")
             nudge(vm)
-            try? await Task.sleep(for: .milliseconds(500)) // well past hover's own close delay (0.12–0.3 s)
+            // Past hover's own close delay (0.12–0.3 s): the main queue runs delayed work in deadline order, so once
+            // this has run, so has hover's close (however busy the Mac is), with no guess at how long that takes.
+            await drainMainQueue(after: 0.5)
             #expect(vm.isExpanded, "\(name): closed before the touch timeout")
             clock.advance(vm.touchCloseDelay)
             #expect(!vm.isExpanded, "\(name): still open after the touch timeout")

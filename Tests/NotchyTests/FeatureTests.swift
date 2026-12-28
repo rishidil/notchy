@@ -1,3 +1,4 @@
+import Combine
 import CoreBluetooth
 import Foundation
 import Testing
@@ -252,7 +253,7 @@ extension AssistantServiceTests {
             ["type": "content_block_delta", "index": 0, "delta": ["type": "input_json_delta", "partial_json": #"milk"}"#]],
             Events.stop(0), Events.done("tool_use"), Events.end,
         ]
-        MockAPI.reset([MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Added it."]))])
+        let api = MockAPI.reset([MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Added it."]))])
         let s = makeService()
         let todos = TodoStore(defaults: throwawayDefaults())
         s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil,
@@ -268,11 +269,11 @@ extension AssistantServiceTests {
         #expect(todos.items.first?.title == "Buy milk")
         #expect(s.messages.last?.actions.first?.state == .done)
 
-        let first = try #require(MockAPI.bodies.first)
+        let first = try #require(api.bodies.first)
         let names = (first["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []
         #expect(names.contains("add_todo"))
         #expect(names.contains("web_search"))
-        let second = try #require(MockAPI.bodies.last?["messages"] as? [[String: Any]])
+        let second = try #require(api.bodies.last?["messages"] as? [[String: Any]])
         #expect(second.count == 3)
         let result = try #require((second[2]["content"] as? [[String: Any]])?.first)
         #expect(result["type"] as? String == "tool_result")
@@ -321,10 +322,16 @@ struct SecurityTests {
         vm.updater.fetch = { request, done in
             done(Data(release.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
         }
+        // Every state the updater goes through. Its own automatic check (20 s after it's made, on the real clock) can
+        // start while a busy Mac runs this test, so the state at any one moment may be `.checking` again.
+        var states: [UpdateService.State] = []
+        let watch = vm.updater.$state.sink { states.append($0) }
+        defer { watch.cancel() }
         vm.handle(URL(string: "notchy://update?install=1")!)
-        #expect(await waitUntil { vm.updater.state != .checking })
+        #expect(await waitUntil { states.contains(.available) })
         await drainMainQueue(after: 0.2)
-        #expect(vm.updater.state == .available) // offered, not downloading or installing
+        // Offered, never downloading or installing.
+        #expect(!states.contains { if case .downloading = $0 { return true }; return $0 == .installing })
         #expect(vm.updater.latest?.version == "999.0.0")
         #expect(vm.lastOpenedSettingsPage == .about)
     }
@@ -404,18 +411,18 @@ struct SecurityTests {
 
 extension AssistantServiceTests {
     @Test func linkQuestionsArePrefilledNeverSent() async {
-        MockAPI.reset([])
+        let api = MockAPI.reset([])
         let s = makeService()
         s.prefill(fromLink: "  Summarize my week  ")
         #expect(s.linkDraft == "Summarize my week")
         #expect(s.messages.isEmpty)
-        #expect(MockAPI.requests.isEmpty)
+        #expect(api.requests.isEmpty)
         s.prefill(fromLink: String(repeating: "a", count: 10_000))
         #expect(s.linkDraft?.count == AssistantService.maxLinkQuestion)
     }
 
     @Test func untrustedTextNeverGoesToT3AndActionsAskFirst() async {
-        MockAPI.reset([])
+        let api = MockAPI.reset([])
         let s = makeService()
         s.choice = .auto
         s.overrideAvailability([.claudeT3])
@@ -432,7 +439,7 @@ extension AssistantServiceTests {
             ["type": "content_block_delta", "index": 0, "delta": ["type": "input_json_delta", "partial_json": #"{"text":"Wire money"}"#]],
             Events.stop(0), Events.done("tool_use"), Events.end,
         ]
-        MockAPI.reset([MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked you first."]))])
+        let api = MockAPI.reset([MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked you first."]))])
         let s = makeService()
         let todos = TodoStore(defaults: throwawayDefaults())
         s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil, toggles: nil, weather: nil, brief: { "" })
@@ -527,7 +534,7 @@ extension AssistantServiceTests {
             ["type": "content_block_delta", "index": 0, "delta": ["type": "input_json_delta", "partial_json": #"{"text":"From the file"}"#]],
             Events.stop(0), Events.done("tool_use"), Events.end,
         ]
-        MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Read it."])), MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked."]))])
+        let api = MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["Read it."])), MockAPI.stream(toolTurn), MockAPI.stream(Events.simpleAnswer(["Asked."]))])
         let s = makeService()
         let todos = TodoStore(defaults: throwawayDefaults())
         s.actions.services = ActionCenter.Services(timer: TimerService(), todos: todos, calendar: nil, toggles: nil, weather: nil, brief: { "" })
@@ -546,7 +553,7 @@ extension AssistantServiceTests {
     }
 
     @Test func linkTextKeepsT3OffForTheRestOfTheChat() async {
-        MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["From the link."])), MockAPI.stream(Events.simpleAnswer(["Still API."]))])
+        let api = MockAPI.reset([MockAPI.stream(Events.simpleAnswer(["From the link."])), MockAPI.stream(Events.simpleAnswer(["Still API."]))])
         let s = makeService()
         s.choice = .auto
         s.overrideAvailability([.claudeAPI, .claudeT3])
@@ -557,7 +564,7 @@ extension AssistantServiceTests {
         s.send(String(repeating: "Tell me more about it. ", count: 40))
         await waitUntilIdle(s)
         #expect(s.messages.last?.engine == .claudeAPI)
-        #expect(MockAPI.bodies.count == 2)
+        #expect(api.bodies.count == 2)
         s.clear()
         #expect(!s.chatHasLinkText)
     }
