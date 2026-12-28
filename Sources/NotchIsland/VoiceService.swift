@@ -179,7 +179,7 @@ final class VoiceService: ObservableObject {
             }
             self.permissionNote = nil
             do { try self.beginRecognition() } catch {
-                self.state = .failed("Couldn't start listening. Check your microphone, then try again.")
+                self.state = .failed(Self.startFailure(error))
                 self.stopAudio()
             }
         }
@@ -208,9 +208,21 @@ final class VoiceService: ObservableObject {
         transcript = ""
     }
 
+    static let noMicrophone = "No microphone found. Connect one, or a headset like AirPods, then try again."
+    static let noSpeechRecognition = "Speech recognition isn't available for your language right now. Type your question instead, "
+        + "or turn on Dictation in System Settings → Keyboard and try again."
+
+    /// What a failed start says: Notchy's own reasons as they are (each says what to do), anything else with a next step.
+    static func startFailure(_ error: Error) -> String {
+        if let e = error as? EngineError { return e.message }
+        return "Couldn't start listening. Check the microphone in System Settings → Sound → Input, then try again."
+    }
+
     private func beginRecognition() throws {
+        // A Mac without a microphone (a Mac mini, a Mac Studio) says so before the audio hardware is touched.
+        guard AVCaptureDevice.default(for: .audio) != nil else { throw EngineError(Self.noMicrophone) }
         let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-        guard let recognizer, recognizer.isAvailable else { throw EngineError("Speech recognition isn't available for your language. Type your question instead.") }
+        guard let recognizer, recognizer.isAvailable else { throw EngineError(Self.noSpeechRecognition) }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
@@ -221,7 +233,7 @@ final class VoiceService: ObservableObject {
         audioEngine = audio
         let input = audio.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0 else { throw EngineError("No microphone found. Connect one, then try again.") }
+        guard format.sampleRate > 0 else { throw EngineError(Self.noMicrophone) }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak req] buffer, _ in req?.append(buffer) }
         tapInstalled = true
         audio.prepare()

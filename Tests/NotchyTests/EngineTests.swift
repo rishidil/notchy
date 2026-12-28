@@ -1,4 +1,7 @@
 import Combine
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 import Foundation
 import SQLite3
 import Testing
@@ -375,5 +378,49 @@ struct T3ChatEngineTests {
         await waitUntilIdle(s)
         #expect(s.messages.last?.isError == true)
         #expect(s.messages.last?.text.contains("T3 Code") == true)
+    }
+}
+
+/// Every way the on-device model or the microphone can fail tells the person what to do next (an unsupported language,
+/// Apple Intelligence not ready, a Mac mini with no microphone), never a raw system error.
+@Suite("AI and voice errors say what to do next")
+struct AIVoiceErrorCopyTests {
+    static let nextSteps = ["Try again", "try again", "ask Claude", "Ask Claude", "Try asking Claude", "Click New chat", "Type your question instead",
+                            "System Settings", "Connect one"]
+
+    static func saysWhatToDo(_ message: String) -> Bool {
+        nextSteps.contains { message.contains($0) } && message.hasSuffix(".") && !message.contains("Oops")
+            && !message.contains("!") && !message.contains("Error Domain")
+    }
+
+    @Test func voiceFailuresSayWhatToDo() {
+        struct SystemFailure: Error {}
+        let messages = [VoiceService.noMicrophone, VoiceService.noSpeechRecognition,
+                        VoiceService.startFailure(EngineError(VoiceService.noMicrophone)),
+                        VoiceService.startFailure(SystemFailure()),
+                        VoiceService.startFailure(NSError(domain: "com.apple.coreaudio.avfaudio", code: -10868))]
+        for m in messages { #expect(Self.saysWhatToDo(m), "\(m)") }
+        #expect(VoiceService.startFailure(EngineError(VoiceService.noMicrophone)) == VoiceService.noMicrophone)
+    }
+
+    @Test func onDeviceFailuresSayWhatToDo() {
+        #expect(Self.saysWhatToDo(OnDeviceEngine.genericFailure))
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            typealias E = LanguageModelSession.GenerationError
+            let context = E.Context(debugDescription: "test")
+            let errors: [E] = [.exceededContextWindowSize(context), .assetsUnavailable(context), .guardrailViolation(context),
+                               .unsupportedGuide(context), .unsupportedLanguageOrLocale(context), .decodingFailure(context),
+                               .rateLimited(context), .concurrentRequests(context)]
+            for e in errors {
+                let m = OnDeviceEngine.failureMessage(for: e)
+                #expect(Self.saysWhatToDo(m), "\(e): \(m)")
+                #expect(!m.contains("test"))
+            }
+            #expect(OnDeviceEngine.failureMessage(for: E.unsupportedLanguageOrLocale(context)).contains("language"))
+            struct Other: Error {}
+            #expect(OnDeviceEngine.failureMessage(for: Other()) == OnDeviceEngine.genericFailure)
+        }
+        #endif
     }
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.40: Clearer AI and voice messages
+
+- **Voice and on-device AI messages now say what to do next.** On a Mac without a microphone, when speech recognition
+  isn't available, or when Apple's model can't answer (a language it doesn't support yet, still getting ready, or
+  busy), Notchy says what happened and what to try, such as asking Claude instead.
 ## 1.34.39: Out of the way of Apple's charging pill at once
 
 - **Fixed: on a Mac with Apple's Dynamic Island, plugging in the charger during a timer or another live activity could
