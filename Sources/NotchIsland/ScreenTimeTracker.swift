@@ -32,7 +32,7 @@ final class ScreenTimeTracker: ObservableObject {
 
     private var currentApp: String?
     private var segmentStart: Date?
-    private var paused = false
+    private(set) var paused = false
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var timer: Timer?
     private var dirty = false
@@ -86,15 +86,10 @@ final class ScreenTimeTracker: ObservableObject {
             let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             self?.switchTo(app?.bundleIdentifier)
         }
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
-            observe(ws, name) { [weak self] _ in self?.setPaused(true) }
-        }
-        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
-            observe(ws, name) { [weak self] _ in self?.setPaused(false) }
-        }
-        let dnc = DistributedNotificationCenter.default()
-        observe(dnc, .init("com.apple.screenIsLocked")) { [weak self] _ in self?.setPaused(true) }
-        observe(dnc, .init("com.apple.screenIsUnlocked")) { [weak self] _ in self?.setPaused(false) }
+        // Counts only while you can be using the Mac: waking the display on the lock screen doesn't count.
+        awake = AwakeState(lockedNow: AwakeState.screenLockedNow())
+        paused = !awake.isAwake
+        observers += AwakeState.observe { [weak self] event in self?.handle(event) }
 
         currentApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         segmentStart = Date()
@@ -124,6 +119,14 @@ final class ScreenTimeTracker: ObservableObject {
         commit(until: Date())
         currentApp = bundleID
         segmentStart = Date()
+    }
+
+    private var awake = AwakeState()
+
+    /// Sleep, wake, lock, unlock or a switch of user: counts only while the Mac is awake and unlocked.
+    func handle(_ event: AwakeState.Event, lockedNow: Bool? = AwakeState.screenLockedNow()) {
+        awake.handle(event, lockedNow: lockedNow)
+        setPaused(!awake.isAwake)
     }
 
     private func setPaused(_ p: Bool) {
