@@ -153,9 +153,8 @@ private struct NowPlayingProgress: View {
 
     @ViewBuilder private func content(at date: Date) -> some View {
         // (A new song whose length hasn't arrived yet: the empty bar with no times, so nothing jumps.)
-        let shown = PlaybackTime.display(position: model.position(date), duration: model.duration, isLive: false)
-        var elapsed = "", remaining = "", fraction = 0.0
-        if case .times(let e, let r, let f) = shown { (elapsed, remaining, fraction) = (e, r, f) }
+        let (elapsed, remaining, fraction) = PlaybackTime.parts(PlaybackTime.display(position: model.position(date),
+                                                                                     duration: model.duration, isLive: false))
         if stacked {
             VStack(spacing: 0) {
                 TileProgress(value: fraction)

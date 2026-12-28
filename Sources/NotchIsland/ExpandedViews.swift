@@ -479,6 +479,12 @@ enum PlaybackTime {
         }
         return isLive ? .live : .waiting
     }
+
+    /// The times and bar to draw: blank and empty for anything but `.times`.
+    static func parts(_ display: Display) -> (elapsed: String, remaining: String, fraction: Double) {
+        if case .times(let elapsed, let remaining, let fraction) = display { return (elapsed, remaining, fraction) }
+        return ("", "", 0)
+    }
 }
 
 struct NextEventRow: View {
