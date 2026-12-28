@@ -124,10 +124,28 @@ private struct NowPlayingProgress: View {
     var stacked = false
 
     var body: some View {
-        if model.isPlaying {
+        if PlaybackTime.isLive(duration: model.duration) {
+            live // nothing to count, so nothing ticks
+        } else if model.isPlaying {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in content(at: ctx.date) }
         } else {
             content(at: Date())
+        }
+    }
+
+    /// A live stream: "Live" instead of "0:00 … -0:00", and no scrub position.
+    @ViewBuilder private var live: some View {
+        let label = Text("Live").font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
+        if stacked {
+            HStack {
+                label
+                Spacer()
+                NowPlayingControls(isPlaying: model.isPlaying, all: true)
+                Spacer()
+                label.hidden() // keeps the controls centred
+            }
+        } else {
+            HStack { label; Spacer(minLength: 0) }
         }
     }
 

@@ -403,9 +403,31 @@ struct ProgressBar: View {
     var body: some View {
         // Moves once a second while music plays; paused (or a stream with no length, where nothing moves), it's a fixed
         // value, so nothing ticks.
-        TimerClock(running: music.isPlaying && music.duration > 0, every: 1) { date in
+        TimerClock(running: music.isPlaying && !PlaybackTime.isLive(duration: music.duration), every: 1) { date in
             let pos = music.position(at: date)
-            let frac = music.duration > 0 ? pos / music.duration : 0
+            if let times = PlaybackTime.labels(position: pos, duration: music.duration) {
+                bar(fraction: pos / music.duration, times: times)
+            } else {
+                live
+            }
+        }
+    }
+
+    /// A live stream (radio, a live set) has no length: no scrub position and no times, just "Live". It showed
+    /// "0:00 / -0:00".
+    private var live: some View {
+        VStack(spacing: 3) {
+            Color.clear.frame(height: 10)
+            HStack {
+                Text("Live")
+                Spacer()
+            }
+            .font(.system(size: 9.5, weight: .medium))
+            .foregroundStyle(.white.opacity(0.45))
+        }
+    }
+
+    private func bar(fraction frac: Double, times: (elapsed: String, remaining: String)) -> some View {
             VStack(spacing: 3) {
                 GeometryReader { geo in
                     LevelBar(level: frac, color: music.accent)
@@ -419,19 +441,31 @@ struct ProgressBar: View {
                 }
                 .frame(height: 10)
                 HStack {
-                    Text(Self.format(pos))
+                    Text(times.elapsed)
                     Spacer()
-                    Text("-" + Self.format(music.duration - pos))
+                    Text(times.remaining)
                 }
                 .font(.system(size: 9.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.45))
             }
-        }
     }
 
     static func format(_ t: Double) -> String {
-        let s = max(0, Int(t))
+        guard t.isFinite else { return "0:00" } // (Int of infinity would crash)
+        let s = Int(min(max(t, 0), 359_999)) // at most 99:59:59 worth of minutes
         return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// Elapsed and remaining time for the Music tab and the Now Playing tile.
+enum PlaybackTime {
+    /// A stream with no length (radio, a live set), or a length that makes no sense: there's nothing to count.
+    static func isLive(duration: Double) -> Bool { !(duration.isFinite && duration > 0) }
+
+    /// "1:02" and "-2:32", or nil for a live stream (which shows "Live" and no scrub position instead).
+    static func labels(position: Double, duration: Double) -> (elapsed: String, remaining: String)? {
+        guard !isLive(duration: duration) else { return nil }
+        return (ProgressBar.format(position), "-" + ProgressBar.format(duration - position))
     }
 }
 
