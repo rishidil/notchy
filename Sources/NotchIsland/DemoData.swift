@@ -127,6 +127,7 @@ enum DemoData {
                 if rest.hasPrefix("tab-"), let t = NotchTab(rawValue: String(rest.dropFirst(4))) {
                     config.setTab(t, on: true, for: size, largeTabs: Set(vm.largeNotchTabs))
                 }
+                if rest.hasPrefix("calendar-") { config.setTab(.calendar, on: true, for: size, largeTabs: Set(vm.largeNotchTabs)) }
                 vm.minimal = config
                 vm.demoSetSize(size)
             }

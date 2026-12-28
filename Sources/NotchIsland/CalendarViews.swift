@@ -26,7 +26,7 @@ struct CalendarTab: View {
 
     private var content: some View {
         HStack(alignment: .top, spacing: 16) {
-            CalendarSidebar(calendar: calendar).frame(width: 160, alignment: .leading)
+            CalendarSidebar(calendar: calendar).frame(width: CalendarSidebar.width, alignment: .leading)
             CalendarPane(calendar: calendar)
         }
     }
@@ -39,7 +39,11 @@ struct CalendarTitle: Equatable {
     var detail: String
     var captionIsToday: Bool
 
-    static func make(_ mode: CalendarViewMode, anchor: Date, now: Date = Date(), calendar: Calendar = .current) -> CalendarTitle {
+    /// The big line shrinks to at most this share of its size to fit the sidebar (24 pt → 12 pt, above the 9.5 pt floor).
+    static let bigMinimumScale: CGFloat = 0.5
+
+    static func make(_ mode: CalendarViewMode, anchor: Date, now: Date = Date(), calendar: Calendar = .current,
+                     locale: Locale = .current) -> CalendarTitle {
         let range = CalendarRange.visibleRange(mode, anchor: anchor, calendar: calendar)
         let isToday = range.contains(now)
         // The Month grid also shows a few days of the neighboring months, so "this month" compares months.
@@ -54,8 +58,8 @@ struct CalendarTitle: Equatable {
             let next = CalendarRange.visibleRange(.week, anchor: now, calendar: calendar)
             let relative = isToday ? "THIS WEEK"
                 : (range.start == next.end ? "NEXT WEEK" : (range.end == next.start ? "LAST WEEK" : anchor.formatted(.dateTime.year())))
-            return CalendarTitle(caption: relative, big: (range.start..<last).formatted(.interval.month(.abbreviated).day()),
-                                 detail: last.formatted(.dateTime.year()), captionIsToday: isToday)
+            return CalendarTitle(caption: relative, big: weekSpan(range.start, last, calendar: calendar, locale: locale),
+                                 detail: weekYears(range.start, last, calendar: calendar, locale: locale), captionIsToday: isToday)
         case .month:
             return CalendarTitle(caption: isThisMonth ? "THIS MONTH" : anchor.formatted(.dateTime.year()),
                                  big: anchor.formatted(.dateTime.month(.wide)),
@@ -64,10 +68,32 @@ struct CalendarTitle: Equatable {
     }
 }
 
+extension CalendarTitle {
+    /// A week's days without the year ("Dec 6 – 12", "Dec 27 – Jan 2"): the year is on the line below. A week across
+    /// New Year showed "Dec 27, 2026 – Jan 2, 2027", far too wide for the sidebar, cut to "Dec 27, 2026 – Ja…".
+    static func weekSpan(_ first: Date, _ last: Date, calendar: Calendar, locale: Locale) -> String {
+        if calendar.isDate(first, equalTo: last, toGranularity: .year) {
+            var style = Date.IntervalFormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            style = style.month(.abbreviated).day()
+            return style.format(first..<last)
+        }
+        let day = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
+        return "\(day.format(first)) – \(day.format(last))"
+    }
+
+    /// The week's year, or both years for a week across New Year ("2026 – 2027").
+    static func weekYears(_ first: Date, _ last: Date, calendar: Calendar, locale: Locale) -> String {
+        let year = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).year()
+        let a = year.format(first), b = year.format(last)
+        return a == b ? b : "\(a) – \(b)"
+    }
+}
+
 // MARK: Sidebar
 
 struct CalendarSidebar: View {
     @ObservedObject var calendar: CalendarService
+    static let width: CGFloat = 160
 
     var body: some View {
         let title = CalendarTitle.make(calendar.viewMode, anchor: calendar.anchor)
@@ -78,7 +104,7 @@ struct CalendarSidebar: View {
                     .foregroundStyle(title.captionIsToday ? NotchTab.calendar.tint : .white.opacity(0.5))
                 Text(title.big)
                     .font(.system(size: calendar.viewMode == .day ? 38 : 24, weight: .semibold, design: .rounded))
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .lineLimit(1).minimumScaleFactor(CalendarTitle.bigMinimumScale)
                 Text(title.detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
             .animation(nil, value: title)
